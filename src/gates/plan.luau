@@ -14,6 +14,7 @@
 
 local briefs = require("@brief")
 local commitRules = require("./commits")
+local gitStatus = require("@workflow/status")
 local workflow = require("@workflow/types")
 
 type Ctx = workflow.DeterministicContext
@@ -103,40 +104,14 @@ local function answersOf(body: { [string]: any }, judged: { string }?): ({ Answe
 	return out, issues
 end
 
-local function git(ctx: Ctx, dir: string, args: { string }): string?
-	local full = { "-C", dir }
-	table.move(args, 1, #args, 3, full)
-	local result = ctx.tools.run("git", full)
-	return if result.ok then result.stdout else nil
-end
-
 -- Each entry `git status` gives with `args`, as its two-letter code and its
 -- path, a rename's new one. Read with -z, where git never quotes a path, so
 -- a name holding a space, a quote or a non-ASCII letter reads as it is. Nil
 -- when git fails.
 function plan.status(ctx: Ctx, dir: string, args: { string }): { { code: string, path: string } }?
-	local full = { "status", "--porcelain=v1", "-z" }
-	table.move(args, 1, #args, #full + 1, full)
-	local out = git(ctx, dir, full)
-	if out == nil then
-		return nil
-	end
-	local parts = string.split(out, "\0")
-	local entries = {}
-	local index = 1
-	while index <= #parts do
-		local item = parts[index]
-		if #item > 3 then
-			local code = string.sub(item, 1, 2)
-			table.insert(entries, { code = code, path = string.sub(item, 4) })
-			-- A rename or copy is followed by the path it came from.
-			if string.find(code, "[RC]") then
-				index += 1
-			end
-		end
-		index += 1
-	end
-	return entries
+	return gitStatus.read(function(program: string, argv: { string })
+		return ctx.tools.run(program, argv)
+	end, dir, args)
 end
 
 -- Every file the worktree holds uncommitted, but jig's own.

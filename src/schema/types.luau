@@ -220,4 +220,42 @@ export type Oracles = {
 	gates: { { id: string, cwd: string, run: { string }, paths: { Glob }? } },
 }
 
+-- One uncommitted change from `git status --porcelain=v1 -z`.
+export type ChangedFile = {
+	code: string,
+	path: string,
+}
+
+-- A role's identifier and scope resolved for the run's target.
+export type SnapshotRole = {
+	id: string,
+	owns: { Glob },
+	reads: {
+		targets: { Glob },
+		pack: { Glob },
+	},
+	forbids: {
+		paths: { Glob },
+		vocabulary: { string },
+	},
+	exposes: { Glob },
+}
+
+-- The run state written outside the worktree before a gate node runs.
+export type Snapshot = {
+	version: number,
+	run: string,
+	node: string,
+	attempt: number,
+	worktree: string?,
+	base: string?,
+	head: string?,
+	changed: { ChangedFile },
+	paths: { string },
+	role: SnapshotRole?,
+	policies: { [string]: ComposedPolicy },
+	brief: string?,
+	handoff: string?,
+}
+
 return nil

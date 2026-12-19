@@ -288,6 +288,90 @@ local Launcher = check.record({
 	config = { check = Text, optional = true },
 })
 
+local WorkflowId = check.stringWhere(function(value: string): string?
+	if not string.match(value, "^[a-z][a-z0-9%-]*$") then
+		return "is not a workflow id: use lowercase words joined by hyphens"
+	end
+	return nil
+end)
+
+local function integer(minimum: number?): check.Check
+	return function(value: unknown, path: string, issues: check.Issues)
+		if typeof(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge or value % 1 ~= 0 then
+			check.issue(issues, path, "expected an integer")
+		elseif minimum and (value :: number) < minimum then
+			check.issue(issues, path, `must be at least {minimum}, got {value}`)
+		end
+	end
+end
+
+local function versionOne(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "number" or value ~= 1 then
+		check.issue(issues, path, "expected 1")
+	end
+end
+
+local StatusCode = check.stringWhere(function(value: string): string?
+	local len = utf8.len(value)
+	if len == nil then
+		return "is not valid UTF-8"
+	end
+	if len ~= 2 then
+		return "must be a two-character git status code"
+	end
+	return nil
+end)
+
+local ChangedFile = check.record({
+	code = { check = StatusCode },
+	path = { check = Text },
+})
+
+local SnapshotRole = check.record({
+	id = { check = Id },
+	owns = { check = check.array(Glob) },
+	reads = {
+		check = check.record({
+			targets = { check = check.array(Glob) },
+			pack = { check = check.array(Glob) },
+		}),
+	},
+	forbids = {
+		check = check.record({
+			paths = { check = check.array(Glob) },
+			vocabulary = { check = check.array(Text) },
+		}),
+	},
+	exposes = { check = check.array(Glob) },
+})
+
+local PolicyLayer = check.record({
+	pack = { check = Id },
+	source = { check = Text },
+})
+
+local ComposedPolicy = check.record({
+	kind = { check = Id },
+	layers = { check = check.array(PolicyLayer) },
+	rules = { check = check.array(PolicyRule) },
+})
+
+local Snapshot = check.record({
+	version = { check = versionOne },
+	run = { check = Text },
+	node = { check = WorkflowId },
+	attempt = { check = integer(1) },
+	worktree = { check = Text, optional = true },
+	base = { check = Text, optional = true },
+	head = { check = Text, optional = true },
+	changed = { check = check.array(ChangedFile) },
+	paths = { check = check.array(Text) },
+	role = { check = SnapshotRole, optional = true },
+	policies = { check = check.map(Id, ComposedPolicy) },
+	brief = { check = Text, optional = true },
+	handoff = { check = Text, optional = true },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -307,4 +391,5 @@ return table.freeze({
 	pack = run(Pack, "pack") :: (value: unknown, path: string?) -> (types.Pack?, Issues),
 	target = run(Target, "target") :: (value: unknown, path: string?) -> (types.Target?, Issues),
 	launcher = run(Launcher, "launcher") :: (value: unknown, path: string?) -> (types.Launcher?, Issues),
+	snapshot = run(Snapshot, "snapshot") :: (value: unknown, path: string?) -> (types.Snapshot?, Issues),
 })
