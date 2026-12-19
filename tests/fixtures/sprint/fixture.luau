@@ -33,25 +33,20 @@ end
 
 export type Fixture = { base: string, root: string, repo: string, brief: string, layout: planning.Layout }
 
--- A new fixture. `layout` is the target's planning; `fields` adds to the target file.
-function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?): Fixture
-	local base = `{runtime.tempDir()}/jig-tests-sprint-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+local templateBase: string? = nil
+
+-- Builds a reusable template fixture once per process so each `fixture.new`
+-- copies it instead of running five git processes.
+local function ensureTemplate(): string
+	if templateBase and runtime.isDir(templateBase) then
+		return templateBase
+	end
+	local base = `{runtime.tempDir()}/jig-tests-sprint-tpl-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	local root, repo = `{base}/context`, `{base}/example`
 	workspace.makeDirs(runtime :: any, `{root}/targets`)
 	fixture.copyTree(`{fixture.DIR}/pack`, `{root}/packs/example`)
 	fixture.copyTree(`{fixture.ROOT}/packs/base`, `{root}/packs/base`)
 	fixture.copyTree(`{fixture.ROOT}/schemas`, `{root}/schemas`)
-	local target: { [string]: any } = {
-		id = "example",
-		path = "../example",
-		pack = "example@0.1.0",
-		env = { EXAMPLE_MARK = "{worktree}/mark" },
-		planning = layout,
-	}
-	for key, value in fields or {} do
-		target[key] = value
-	end
-	runtime.writeFile(`{root}/targets/example.json`, runtime.jsonEncode(target))
 	workspace.makeDirs(runtime :: any, `{repo}/src`)
 	workspace.makeDirs(runtime :: any, `{repo}/docs`)
 	local git = fixture.git
@@ -68,6 +63,34 @@ function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?):
 	runtime.writeFile(`{repo}/README.md`, "# Example\n")
 	git(repo, { "add", "." })
 	git(repo, { "commit", "-q", "-m", "feat: add the example" })
+	templateBase = base
+	return base
+end
+
+-- Removes the cached template directory at the end of a test run.
+function fixture.cleanup()
+	if templateBase and runtime.isDir(templateBase) then
+		pcall(workspace.remove, runtime, templateBase)
+	end
+	templateBase = nil
+end
+
+-- A new fixture. `layout` is the target's planning; `fields` adds to the target file.
+function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?): Fixture
+	local base = `{runtime.tempDir()}/jig-tests-sprint-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	fixture.copyTree(ensureTemplate(), base)
+	local root, repo = `{base}/context`, `{base}/example`
+	local target: { [string]: any } = {
+		id = "example",
+		path = "../example",
+		pack = "example@0.1.0",
+		env = { EXAMPLE_MARK = "{worktree}/mark" },
+		planning = layout,
+	}
+	for key, value in fields or {} do
+		target[key] = value
+	end
+	runtime.writeFile(`{root}/targets/example.json`, runtime.jsonEncode(target))
 	local resolved = planning.layout(target :: any)
 	local queued = planning.briefs(repo, resolved).queued
 	workspace.makeDirs(runtime :: any, queued)
@@ -92,6 +115,16 @@ function fixture.scripted(f: Fixture, id: string, behaviour: string)
 	fixture.launcher(f, {
 		id = id,
 		command = { runtime.executable, "run", `{fixture.ROOT}/tests/fixtures/pull/client.luau`, behaviour, { "--usd", "{usd}" }, { "--turns", "{turns}" }, "{prompt}" },
+		spend = false,
+	})
+end
+
+-- A faster scripted launcher that reads the open packet and records done.json
+-- directly without spawning shell subcommands for `jig work show` and `done`.
+function fixture.fastScripted(f: Fixture, id: string, behaviour: string)
+	fixture.launcher(f, {
+		id = id,
+		command = { runtime.executable, "run", `{fixture.ROOT}/tests/fixtures/pull/fast-client.luau`, behaviour, "{run}", { "--usd", "{usd}" }, { "--turns", "{turns}" } },
 		spend = false,
 	})
 end

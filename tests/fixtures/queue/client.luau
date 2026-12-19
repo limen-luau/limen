@@ -13,9 +13,12 @@
 -- it does not name is worked at once, as "good". Each start is a file in the
 -- folder named for the plan file with `.starts` added: `<brief id>-<seconds>`.
 
+local act = require("../pull/act")
 local runtime = require("@runtime")
+local workflow = require("@workflow")
+local workspace = require("@workspace")
 
-local planFile, dir, prompt = runtime.args[1], runtime.args[2], runtime.args[3]
+local planFile, dir = runtime.args[1], runtime.args[2]
 
 local plan = runtime.jsonDecode(runtime.readFile(planFile)) :: any
 local run = runtime.jsonDecode(runtime.readFile(`{dir}/run.json`)) :: any
@@ -31,6 +34,18 @@ if step.behaviour == "unstarted" then
 	runtime.print(runtime.readFile(plan.unstarted))
 	runtime.exit(1)
 end
-local result = runtime.run(runtime.executable, { "run", plan.client, step.behaviour or "good", prompt })
-runtime.print(result.stdout)
-runtime.exit(result.code)
+local view = workflow.read(dir)
+local working = view.checkpoint.working
+local packetRef = if working then working.packet else nil
+if not working or not packetRef then
+	return runtime.exit(0)
+end
+local text = runtime.readFile(`{dir}/{packetRef.file}`)
+local acted = act.act(text, (step.behaviour or "good") :: act.Behaviour)
+if acted.done then
+	local packet = act.read(text)
+	local doneDir = `{packet.workspace}/.jig/local/run`
+	workspace.makeDirs(runtime :: any, doneDir)
+	runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = working.attempt, note = acted.note }) .. "\n")
+end
+runtime.exit(0)

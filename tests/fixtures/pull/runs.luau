@@ -7,6 +7,7 @@
 
 local fixtures = require("../sprint/fixture")
 local runtime = require("@runtime")
+local shared = require("../sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -33,15 +34,11 @@ function runs.setup(): (fixtures.Fixture, string, (args: { string }) -> runtime.
 		spend = true,
 		reports = "claude-code",
 	})
-	fixtures.scripted(f, "scripted", "good")
-	local file = `{f.base}/sprint.json`
-	runtime.writeFile(
-		file,
-		runtime.jsonEncode({
-			extends = fixtures.SPRINT,
-			patch = { implement = { retries = 0, budget = { usd = 1, turns = 20, seconds = 120 } } },
-			limits = { usd = 10, visits = 6 },
-		})
+	fixtures.fastScripted(f, "scripted", "good")
+	local file = shared.implementOnlyWorkflow(
+		f,
+		{ implement = { retries = 0, checks = { "ownership", "paths", "plan" }, budget = { usd = 1, turns = 20, seconds = 120 } } },
+		{ usd = 10, visits = 6 }
 	)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
