@@ -67,7 +67,7 @@ function checks.fromGateNode(node: workflowTypes.Node): Check
 		if #argv == 0 then
 			error(`gate node "{node.id}" has an empty command list`, 2)
 		end
-		local claim = BUILTIN_CLAIMS[node.id] or `Gate {node.id} exits zero.`
+		local claim = node.claim or `Gate {node.id} exits zero.`
 		return {
 			id = node.id,
 			claim = claim,
@@ -83,7 +83,7 @@ function checks.fromGateNode(node: workflowTypes.Node): Check
 		error(`gate node "{node.id}" has no built-in run name`, 2)
 	end
 	local name = node.run :: string
-	local claim = BUILTIN_CLAIMS[name] or `Built-in gate {name} passes.`
+	local claim = node.claim or BUILTIN_CLAIMS[name] or `Built-in gate {name} passes.`
 	local params: BuiltinParams? = if typeof(node.role) == "string" and node.role ~= ""
 		then ({ role = node.role :: string } :: BuiltinParams)
 		else nil

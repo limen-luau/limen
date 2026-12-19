@@ -110,6 +110,10 @@ function record.flags(view: View): { { [string]: any } }
 		end
 	end
 	for _, entry in view.records do
+		local details: any = entry.details
+		if typeof(details) == "table" and typeof(details.flags) == "table" then
+			judged = { node = entry.id, attempt = entry.attempts, flags = details.flags }
+		end
 		look(entry.checks, entry.id)
 	end
 	local working = view.checkpoint.working
@@ -202,14 +206,18 @@ function record.build(view: View, self: string): { [string]: any }
 	end
 
 	-- A gate node is known by the built-in gate it runs, or by its own id when
-	-- it runs a command list.
+	-- it runs a command list. Built-in claims apply only to built-in gates.
 	local gateNode: { [string]: boolean } = {}
 	local runOf: { [string]: string } = {}
+	local claimOf: { [string]: string } = {}
 	for id, node in declared do
 		if node.kind == "gate" then
 			gateNode[id] = true
 			if typeof(node.run) == "string" then
 				runOf[id] = node.run
+			end
+			if typeof(node.claim) == "string" then
+				claimOf[id] = node.claim
 			end
 		end
 	end
@@ -220,10 +228,14 @@ function record.build(view: View, self: string): { [string]: any }
 	local gates = {}
 	for _, id in order do
 		local gate = runOf[id] or id
+		local claim = claimOf[id]
+			or (if runOf[id] then CLAIMS[runOf[id]] else nil)
+			or (if not gateNode[id] then CLAIMS[id] else nil)
+			or `The gate {gate} passes`
 		table.insert(gates, {
 			id = id,
 			gate = gate,
-			claim = CLAIMS[gate] or `The gate {gate} passes`,
+			claim = claim,
 			ok = last[id].ok,
 			result = if last[id].ok then "Passed" else "**Failed**",
 			summary = last[id].summary,

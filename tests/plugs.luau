@@ -9,6 +9,7 @@
 
 local fixtures = require("./fixtures/sprint/fixture")
 local nodes = require("./fixtures/workflows/nodes")
+local record = require("@planning/record")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local workflow = require("@workflow")
@@ -141,6 +142,26 @@ return function(report: Report)
 		},
 	}, emptyRegistry, ROOT)
 	report(#detListIssues > 0, "workflow validation refuses a command list on a deterministic node", joined(detListIssues))
+
+	local validClaim, validClaimIssues = workflow.validate({
+		id = "plug-claim",
+		version = "0.1.0",
+		start = "check",
+		nodes = {
+			{ id = "check", kind = "gate", run = { runtime.executable, "run", passScript, "{snapshot}" }, claim = "Every custom check passes" },
+		},
+	}, emptyRegistry, ROOT)
+	report(validClaim ~= nil, "workflow validation accepts an optional claim on a gate node", joined(validClaimIssues))
+
+	local _, detClaimIssues = workflow.validate({
+		id = "det-claim",
+		version = "0.1.0",
+		start = "step",
+		nodes = {
+			{ id = "step", kind = "deterministic", run = "step", claim = "Only gates have claims" },
+		},
+	}, nil, ROOT)
+	report(#detClaimIssues > 0, "workflow validation refuses claim on a non-gate node", joined(detClaimIssues))
 
 	-- 2. Pass (exit 0): summary is the first line of stdout.
 	local passView = runWorkflow({
@@ -342,8 +363,14 @@ return function(report: Report)
 			and typeof(snapData.policies) == "table"
 			and typeof(snapData.policies.commits) == "table"
 			and norm(snapData.brief or "") == norm(f.brief)
-			and norm(snapData.handoff or "") == norm(`{snapView.dir}/handoffs/seed.json`),
-		"the snapshot holds version, run, node, attempt, worktree, base, head, changed (with spaces unquoted), paths, role scope, composed policies, brief and handoff",
+			and norm(snapData.plan or "") == norm(`{wt.dir}/.jig/local/run/commits.json`)
+			and norm(snapData.handoff or "") == norm(`{snapView.dir}/handoffs/seed.json`)
+			and typeof(snapData.receiver) == "table"
+			and snapData.receiver.node == "work"
+			and typeof(snapData.receiver.role) == "table"
+			and snapData.receiver.role.id == "engineer"
+			and #(snapData.receiver.roles or {}) >= 1,
+		"the snapshot holds version, run, node, attempt, worktree, base, head, changed (with spaces unquoted), paths, role scope, composed policies, brief, plan, handoff and receiver",
 		runtime.jsonEncode({
 			version = snapData.version,
 			node = snapData.node,
@@ -353,8 +380,54 @@ return function(report: Report)
 			role = snapData.role and snapData.role.id,
 			hasCommitsPolicy = snapData.policies and snapData.policies.commits ~= nil,
 			brief = snapData.brief ~= nil,
+			plan = snapData.plan ~= nil,
 			handoff = snapData.handoff ~= nil,
+			receiver = snapData.receiver and snapData.receiver.node,
 		})
+	)
+
+	-- 6. A run's record shows a gate node's own claim when it has one, and uses
+	-- BUILTIN_CLAIMS only for built-in gates (never matching a script gate by id).
+	local claimRegistry = workflow.implementations()
+	workflow.register(claimRegistry, "gate", "commands", function(): workflow.Result
+		return { ok = true, summary = "built-in passed" }
+	end)
+	local claimView = runWorkflow({
+		id = "plug-claims",
+		version = "0.1.0",
+		start = "custom-plug",
+		nodes = {
+			{
+				id = "custom-plug",
+				kind = "gate",
+				run = { runtime.executable, "run", passScript, "{snapshot}" },
+				claim = "Every custom invariant holds",
+				next = "comments",
+			},
+			{
+				id = "comments",
+				kind = "gate",
+				run = { runtime.executable, "run", passScript, "{snapshot}" },
+				next = "builtin-commands",
+			},
+			{
+				id = "builtin-commands",
+				kind = "gate",
+				run = "commands",
+			},
+		},
+	}, claimRegistry)
+	local built = record.build(claimView, "record")
+	local claimsById: { [string]: string } = {}
+	for _, row in built.gates or {} do
+		claimsById[row.id] = row.claim
+	end
+	report(
+		claimsById["custom-plug"] == "Every custom invariant holds"
+			and claimsById.comments == "The gate comments passes"
+			and claimsById["builtin-commands"] == record.CLAIMS.commands,
+		"a run's record shows a gate node's own claim, never matches a script gate to BUILTIN_CLAIMS by id, and keeps built-in claims for built-in gates",
+		runtime.jsonEncode(claimsById)
 	)
 
 	workspace.removeWorktree(runtime :: any, wt, true)

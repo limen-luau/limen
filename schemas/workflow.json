@@ -170,6 +170,7 @@
 				"id": { "$ref": "#/$defs/workflowId" },
 				"kind": { "type": "string", "const": "gate" },
 				"run": { "$ref": "#/$defs/gateRun" },
+				"claim": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"next": { "$ref": "#/$defs/workflowId" },
 				"onFail": { "$ref": "#/$defs/workflowId" },
 				"role": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
@@ -256,6 +257,7 @@
 					"enum": ["deterministic", "gate", "agent", "human"]
 				},
 				"run": { "$ref": "#/$defs/gateRun" },
+				"claim": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"next": { "$ref": "#/$defs/workflowId" },
 				"onFail": { "$ref": "#/$defs/workflowId" },
 				"retries": { "type": "integer", "minimum": 0, "maximum": 2 },

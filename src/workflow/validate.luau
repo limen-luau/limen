@@ -97,6 +97,7 @@ local NodeShape = check.record({
 	id = { check = Id },
 	kind = { check = check.string("^[a-z]+$") },
 	run = { check = RunField, optional = true },
+	claim = { check = check.string(), optional = true },
 	next = { check = Id, optional = true },
 	onFail = { check = Id, optional = true },
 	retries = { check = check.number(0), optional = true },
@@ -148,6 +149,7 @@ local INPUT_TYPES = { string = true, path = true, list = true }
 -- Fields only some kinds may have.
 local ONLY: { [string]: { [string]: boolean } } = {
 	run = { deterministic = true, gate = true, agent = true },
+	claim = { gate = true },
 	next = { deterministic = true, gate = true, agent = true },
 	onFail = { deterministic = true, gate = true, agent = true },
 	retries = { agent = true },
