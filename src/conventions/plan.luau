@@ -1,24 +1,21 @@
 --!strict
--- A session's commit plan, checked whole: every message against the target's
--- commit policy, every changed file in exactly one commit, and no file named
--- that did not change or lies outside the worktree. The commit node checks the
--- plan this way before it commits anything, and the `plan` gate checks it as
--- a session's check, so a refused plan goes back to the session that wrote it
--- while it can still be fixed.
+-- A session's commit plan, checked whole: every changed file in exactly one
+-- commit, no file named that did not change or lies outside the worktree, and
+-- optionally every message checked against the target's commit policy. The
+-- commit node checks the plan with the policy before committing anything, and
+-- the plan script checks file coverage and flags while the session can still
+-- fix its plan.
 --
 -- A plan of version 2 also answers the brief's flags, when the session it
 -- judges was given them: one answer for each, saying what was found and the
 -- evidence for it. A plan with no version is version 1, which answers
--- nothing, and is still read where no flag asks for an answer. Whether an
--- answer answers or defers is not judged here; the record shows it.
+-- nothing, and is still read where no flag asks for an answer.
 
-local briefs = require("@brief")
 local commitRules = require("./commits")
 local gitStatus = require("@workflow/status")
 local workflow = require("@workflow/types")
 
 type Ctx = workflow.DeterministicContext
-type Result = workflow.Result
 
 -- One flag and what the plan says of it: nil `found` when it has no answer.
 export type Answer = { flag: number, text: string, found: string?, evidence: string? }
@@ -33,23 +30,6 @@ plan.PLAN = PLAN
 -- The plan's version that answers flags.
 plan.VERSION = 2
 
--- The flags the session a check judges must answer: the brief's, when the
--- agent node it checks is given the brief rather than handoffs. None for a
--- check no agent node names, or of a node that receives handoffs.
-function plan.asked(ctx: Ctx): { string }
-	local brief = ctx.state.brief
-	if typeof(brief) ~= "table" or typeof(brief.sections) ~= "table" then
-		return {}
-	end
-	local given = false
-	for _, node in ctx.run.workflow.nodes do
-		if node.kind == "agent" and node.checks and table.find(node.checks, ctx.node.id) and not (node.receives and #node.receives > 0) then
-			given = true
-		end
-	end
-	return if given then briefs.flags(brief.sections.Flag) else {}
-end
-
 local function text(value: unknown): string?
 	if typeof(value) ~= "string" then
 		return nil
@@ -60,7 +40,7 @@ end
 
 -- Each flag with the plan's answer to it, and why any answer is refused. With
 -- no flags given, the answers are not judged: only the plan's version is.
-local function answersOf(body: { [string]: any }, judged: { string }?): ({ Answer }, { string })
+function plan.answers(body: { [string]: any }, judged: { string }?): ({ Answer }, { string })
 	local issues: { string } = {}
 	local version = body.version
 	if version ~= nil and version ~= 1 and version ~= plan.VERSION then
@@ -134,29 +114,30 @@ local function outsideWorktree(path: unknown): boolean
 	return string.match(p, "^%a:") ~= nil or string.match(p, "^[/\\]") ~= nil or string.find(p, "..", 1, true) ~= nil
 end
 
-local function trim(text: string): string
-	return (string.match(text, "^%s*(.-)%s*$") :: string)
+local function trim(value: string): string
+	return (string.match(value, "^%s*(.-)%s*$") :: string)
 end
 
--- The plan's commits, or nil; every way the plan is refused; the reason when
--- the plan commits nothing; and each of `flags`, the flags the plan must
--- answer, with its answer.
-function plan.check(ctx: Ctx, policy: commitRules.Policy, flags: { string }?): ({ any }?, { string }, string?, { Answer })
+-- Evaluates a decoded commit plan against `changed` (the worktree's pending
+-- paths, excluding `.jig/`), an optional commit `policy`, and optional `flags`
+-- the plan must answer. When `policy` is nil, commit messages are not judged
+-- against the commit policy.
+function plan.evaluate(
+	exists: boolean,
+	decoded: unknown,
+	changed: { string },
+	policy: commitRules.Policy?,
+	flags: { string }?
+): ({ any }?, { string }, string?, { Answer })
 	local asked = flags or {}
 	local unanswered: { Answer } = {}
 	for index, flag in asked do
 		table.insert(unanswered, { flag = index, text = flag })
 	end
-	local worktree = ctx.state.worktree
-	if typeof(worktree) ~= "table" then
-		return nil, { "no worktree: a worktree node runs before the plan is read" }, nil, unanswered
-	end
-	local planFile = `{worktree.dir}/{PLAN}`
-	if not ctx.tools.isFile(planFile) then
+	if not exists then
 		return nil, { `no commit plan: write {PLAN} with the commits to make` }, nil, unanswered
 	end
-	local ok, decoded = pcall(ctx.tools.jsonDecode, ctx.tools.readFile(planFile))
-	if not ok or typeof(decoded) ~= "table" then
+	if typeof(decoded) ~= "table" then
 		return nil, { `{PLAN} holds one object with a "commits" list of at least one commit, or an empty "commits" list with a "nothing" reason` }, nil, unanswered
 	end
 	local body = decoded :: { [string]: any }
@@ -164,13 +145,12 @@ function plan.check(ctx: Ctx, policy: commitRules.Policy, flags: { string }?): (
 	if typeof(commits) ~= "table" or (#commits == 0 and next(commits) ~= nil) then
 		return nil, { `{PLAN} holds one object with a "commits" list of at least one commit, or an empty "commits" list with a "nothing" reason` }, nil, unanswered
 	end
-	local answers, answerIssues = answersOf(body, flags)
+	local answers, answerIssues = plan.answers(body, flags)
 	-- The plan's own issues first, then its answers'.
 	local function with(issues: { string }): { string }
 		table.move(answerIssues, 1, #answerIssues, #issues + 1, issues)
 		return issues
 	end
-	local changed = plan.pending(ctx, worktree.dir)
 	if #commits == 0 then
 		local reason = if typeof(body.nothing) == "string" then trim(body.nothing) else ""
 		if reason == "" then
@@ -196,8 +176,10 @@ function plan.check(ctx: Ctx, policy: commitRules.Policy, flags: { string }?): (
 			table.insert(issues, `{where} needs a message and at least one file`)
 			continue
 		end
-		for _, problem in commitRules.check(policy, entry.message) do
-			table.insert(issues, `{where}: {problem}`)
+		if policy then
+			for _, problem in commitRules.check(policy, entry.message) do
+				table.insert(issues, `{where}: {problem}`)
+			end
 		end
 		for _, path in entry.files do
 			if outsideWorktree(path) then
@@ -217,6 +199,27 @@ function plan.check(ctx: Ctx, policy: commitRules.Policy, flags: { string }?): (
 		end
 	end
 	return commits, with(issues), nil, answers
+end
+
+-- The plan's commits, or nil; every way the plan is refused; the reason when
+-- the plan commits nothing; and each of `flags`, the flags the plan must
+-- answer, with its answer.
+function plan.check(ctx: Ctx, policy: commitRules.Policy?, flags: { string }?): ({ any }?, { string }, string?, { Answer })
+	local asked = flags or {}
+	local unanswered: { Answer } = {}
+	for index, flag in asked do
+		table.insert(unanswered, { flag = index, text = flag })
+	end
+	local worktree = ctx.state.worktree
+	if typeof(worktree) ~= "table" then
+		return nil, { "no worktree: a worktree node runs before the plan is read" }, nil, unanswered
+	end
+	local planFile = `{worktree.dir}/{PLAN}`
+	if not ctx.tools.isFile(planFile) then
+		return plan.evaluate(false, nil, {}, policy, flags)
+	end
+	local ok, decoded = pcall(ctx.tools.jsonDecode, ctx.tools.readFile(planFile))
+	return plan.evaluate(true, if ok then decoded else nil, plan.pending(ctx, worktree.dir), policy, flags)
 end
 
 -- The layers a composed policy came from, in order.
@@ -280,28 +283,6 @@ function plan.instructions(policy: commitRules.Policy?, file: string, flags: { s
 	table.insert(lines, "")
 	table.insert(lines, `Commit plan: {file}`)
 	return lines
-end
-
--- The plan as a gate: refused with every issue as feedback, or passed.
---
--- The flags the judged session was asked, with what the plan answered, go in
--- its details as `flags`, whether it passes or not, so the record shows them.
-function plan.gate(ctx: Ctx, policy: commitRules.Policy): Result
-	local asked = plan.asked(ctx)
-	local commits, issues, nothing, answers = plan.check(ctx, policy, asked)
-	local flags = if #asked > 0 then answers else nil
-	local answered = if #asked > 0 then `, and its {#asked} flag(s) answered` else ""
-	if #issues > 0 then
-		return { ok = false, summary = `the commit plan would be refused: {issues[1]}`, details = { issues = issues, flags = flags }, feedback = issues }
-	end
-	if nothing then
-		return { ok = true, summary = `nothing to commit, verified against a clean worktree: "{nothing}"{answered}`, details = { nothing = nothing, flags = flags } }
-	end
-	return {
-		ok = true,
-		summary = `a commit plan of {#(commits :: { any })} commit(s), each message keeping the commit policy and every change in one{answered}`,
-		details = if flags then { flags = flags } else nil,
-	}
 end
 
 return table.freeze(plan)

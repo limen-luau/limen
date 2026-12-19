@@ -19,7 +19,7 @@
 --
 -- Run from tests/run.
 
-local commitRules = require("@gates/commits")
+local commitRules = require("@conventions/commits")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local template = require("@template")

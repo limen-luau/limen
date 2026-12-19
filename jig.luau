@@ -69,9 +69,8 @@
 --                    (scope check only; its id and version must match the pin)
 
 local brief = require("@brief")
-local commitRules = require("@gates/commits")
+local commitRules = require("@conventions/commits")
 local lookup = require("@planning/lookup")
-local gates = require("@gates")
 local notes = require("@notes")
 local oracle = require("@oracle")
 local planning = require("@planning")
@@ -574,7 +573,7 @@ local function commitsCheck(range: string)
 		fail(packIssues, file)
 		return
 	end
-	local policy, problem = gates.policyIn(loaded)
+	local policy, problem = commitRules.policyIn(loaded)
 	if not policy then
 		fail({ problem :: string }, target.id)
 		return

@@ -2,8 +2,8 @@
 -- A commit message against a commit policy: rules as data, composed from the
 -- layers of a target's pack, each naming one of the checks below and giving
 -- it its fields. Every finding names the rule it breaks. The commit-rules
--- gate, the commit plan and `jig commits check` all judge a message here.
--- Pure Luau.
+-- script, the commit node, the agent's packet and `jig commits check` all
+-- judge or describe a policy here. Pure Luau.
 --
 --   header            <type>(<scope>)!: <summary>, Conventional Commits 1.0.0;
 --                     `types`, and optionally `scopes` and `scopeOptional`,
@@ -308,6 +308,20 @@ function commits.validate(policy: Policy): { string }
 		end
 	end
 	return issues
+end
+
+-- A composed pack's commit policy, refused when missing or when any rule
+-- cannot be judged by this evaluator.
+function commits.policyIn(loaded: schema.LoadedPack): (Policy?, string?)
+	local policy = loaded.policies.commits
+	if not policy then
+		return nil, `pack {loaded.pack.id} has no commit policy in any of its layers`
+	end
+	local issues = commits.validate(policy)
+	if #issues > 0 then
+		return nil, table.concat(issues, "; ")
+	end
+	return policy, nil
 end
 
 local function parse(message: string): Message

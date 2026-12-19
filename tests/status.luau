@@ -5,7 +5,7 @@
 --
 -- Run from tests/run.
 
-local planCheck = require("@gates/plan")
+local planCheck = require("@conventions/plan")
 local runtime = require("@runtime")
 local workspace = require("@workspace")
 

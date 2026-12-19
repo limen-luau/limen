@@ -9,6 +9,7 @@
 -- Every file is owned by exactly one role. Overlapping `owns` globs are an
 -- error, never resolved by precedence, so one role file shows its whole scope.
 
+local clearance = require("@self/clearance")
 local glob = require("@self/glob")
 local runtime = require("@runtime")
 local schema = require("@schema")
@@ -43,6 +44,7 @@ local NAMED = 3
 
 local scope = {}
 
+scope.clearance = clearance
 scope.glob = glob
 
 local function globsFor(table_: { [string]: { string } }, target: string): { string }

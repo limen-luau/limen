@@ -2,11 +2,11 @@
 -- What a handoff may carry to its receiver: no path the receiver is forbidden,
 -- no term of its forbidden vocabulary, and no run of words copied verbatim
 -- from anything its sender saw that the receiver may not read. Information
--- flow control by checking, as a gate between a sender that saw more and a
--- receiver that may hold less: the label is where each text came from, and a
--- copy carries its source's label. Pure Luau.
+-- flow control by checking, between a sender that saw more and a receiver
+-- that may hold less: the label is where each text came from, and a copy
+-- carries its source's label. Pure Luau.
 
-local scope = require("@scope")
+local glob = require("./glob")
 
 -- Words in a row that make a copy, not a paraphrase.
 local RUN = 8
@@ -20,6 +20,9 @@ export type Receiver = {
 -- One text the sender saw and the receiver may not read, and where it is
 -- from, as a finding names it.
 export type Source = { where: string, text: string }
+
+-- Inputs recorded by a sender node, as stored in a gate snapshot.
+export type Seen = { dir: string, files: { string } }
 
 export type Finding = { kind: "path" | "term" | "copied", what: string, where: string? }
 
@@ -82,6 +85,52 @@ function clearance.diffFiles(diff: string): { { path: string, text: string } }
 	return out
 end
 
+-- Everything a sender saw that its receiver may not read, by where it came
+-- from. When `seen` is absent, every tracked file outside `reads` is a source.
+function clearance.sources(
+	seen: Seen?,
+	receiverInputs: { string }?,
+	reads: { [string]: boolean },
+	files: { string },
+	worktreeDir: string,
+	readFile: (string) -> string
+): { Source }
+	local sources: { Source } = {}
+	if not seen then
+		for _, path in files do
+			if not reads[path] then
+				table.insert(sources, { where = path, text = readFile(`{worktreeDir}/{path}`) })
+			end
+		end
+		return sources
+	end
+	local own: { [string]: boolean } = {}
+	for _, input in receiverInputs or {} do
+		own[input] = true
+	end
+	for _, path in seen.files do
+		local text = readFile(`{seen.dir}/{path}`)
+		if path == "brief.md" then
+			if not own.brief then
+				table.insert(sources, { where = "the brief", text = text })
+			end
+		elseif path == "diff.patch" then
+			for _, part in clearance.diffFiles(text) do
+				if not reads[part.path] then
+					table.insert(sources, { where = `the diff of {part.path}`, text = part.text })
+				end
+			end
+		elseif string.sub(path, 1, 12) == "transcripts/" then
+			if not own.transcripts then
+				table.insert(sources, { where = `the transcript {string.sub(path, 13)}`, text = text })
+			end
+		elseif string.sub(path, 1, 6) == "files/" and not reads[string.sub(path, 7)] then
+			table.insert(sources, { where = string.sub(path, 7), text = text })
+		end
+	end
+	return sources
+end
+
 -- What in `handoff` the receiver may not hold. `sources` is every text the
 -- sender saw that the receiver may not read.
 function clearance.check(handoff: unknown, receiver: Receiver, sources: { Source }): { Finding }
@@ -96,11 +145,11 @@ function clearance.check(handoff: unknown, receiver: Receiver, sources: { Source
 		local path = string.gsub(string.gsub(word, "^%.?/", ""), "[%.,:;]+$", "") :: string
 		if string.find(path, "/", 1, true) and not seen[path] then
 			seen[path] = true
-			for _, glob in receiver.paths do
+			for _, pattern in receiver.paths do
 				-- A directory named alone, as `host/`, is forbidden when its files are.
 				local probe = if string.sub(path, -1) == "/" then path .. "x" else path
-				if scope.glob.match(glob, probe) or scope.glob.match(glob, path .. "/x") then
-					table.insert(found, { kind = "path", what = path, where = glob } :: Finding)
+				if glob.match(pattern, probe) or glob.match(pattern, path .. "/x") then
+					table.insert(found, { kind = "path", what = path, where = pattern } :: Finding)
 					break
 				end
 			end

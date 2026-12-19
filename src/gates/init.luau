@@ -9,17 +9,11 @@
 --   commits-exist   the run's branch holds a commit since its base
 --   tree-clean      nothing in the worktree is left uncommitted
 --   ownership       every file the attempt changed is the node's role's
---   commit-rules    every commit since the base keeps the target's commit rules
 --   paths           no tool call of a session named a path outside the worktree
---   clearance       a handoff carries nothing its receiver may not hold
---   plan            the session's commit plan would be committed as it stands
 
 local briefs = require("@brief")
-local clearanceCheck = require("@self/clearance")
-local planCheck = require("@self/plan")
-local commitRules = require("@self/commits")
+local planCheck = require("@conventions/plan")
 local pathAudit = require("@self/paths")
-local resolve = require("@workflow/resolve")
 local schema = require("@schema")
 local scope = require("@scope")
 local silo = require("@work/silo")
@@ -291,48 +285,6 @@ function gates.ownership(ctx: Ctx): Result
 	return { ok = true, summary = `{#changed} changed file(s), each owned by {role.id}`, details = { changed = changed } }
 end
 
--- A composed pack's commit policy, refused when any of its rules is not one
--- the evaluator can judge.
-function gates.policyIn(loaded: schema.LoadedPack): (commitRules.Policy?, string?)
-	local policy = loaded.policies.commits
-	if not policy then
-		return nil, `pack {loaded.pack.id} has no commit policy in any of its layers`
-	end
-	local issues = commitRules.validate(policy)
-	if #issues > 0 then
-		return nil, table.concat(issues, "; ")
-	end
-	return policy, nil
-end
-
--- The target's commit policy, composed from every layer of its pack.
-function gates.policyOf(ctx: Ctx): commitRules.Policy
-	local target = targetOf(ctx)
-	local policy, problem = gates.policyIn((packOf(ctx, target)))
-	if not policy then
-		error(problem, 0)
-	end
-	return policy
-end
-
-function gates.commitRules(ctx: Ctx): Result
-	local worktree = worktreeOf(ctx)
-	local policy = gates.policyOf(ctx)
-	local checked, broken = commitRules.log(policy, git(ctx, worktree.dir, commitRules.logArgs(`{worktree.commit}..HEAD`)) or "")
-	local feedback = {}
-	for _, commit in broken do
-		table.insert(feedback, `{string.sub(commit.sha, 1, 7)} "{commit.subject}": {table.concat(commit.problems, "; ")}`)
-	end
-	if #broken > 0 then
-		return fail(`{#broken} of {checked} commit(s) break the commit policy: {feedback[1]}`, { broken = broken :: any }, feedback)
-	end
-	local from = {}
-	for _, layer in policy.layers do
-		table.insert(from, layer.pack)
-	end
-	return { ok = true, summary = `{checked} commit(s), each keeping the commit policy of {table.concat(from, " and ")}` }
-end
-
 -- Every tool call a client reported, each against the directory it worked
 -- in: the worktree, or the workspace it was given. A client whose launcher
 -- reads no reports, or that nobody launched, reports no calls, so nothing of
@@ -413,113 +365,12 @@ function gates.paths(ctx: Ctx): Result
 	return { ok = true, summary = `{calls} tool call(s), none reaching a path outside the worktree or workspace{unaudited}`, details = { audited = sessions - unreported } }
 end
 
--- Everything `sender` saw that `receiver` may not read, by where it came
--- from: from the inputs the sender's node recorded in the run, a brief or a
--- transcript the receiver does not declare as its own input, each file's
--- part of a diff, and each file, outside the receiver's reads. A sender
--- that recorded no inputs could have seen anything, so then every file of
--- the target outside the receiver's reads is a source.
-function gates.sources(ctx: Ctx, sender: string, receiver: any, reads: { [string]: boolean }, files: { string }): { clearanceCheck.Source }
-	local worktree = worktreeOf(ctx)
-	local sources: { clearanceCheck.Source } = {}
-	local seen = ctx.state.seen and ctx.state.seen[sender]
-	if typeof(seen) ~= "table" then
-		for _, path in files do
-			if not reads[path] then
-				table.insert(sources, { where = path, text = ctx.tools.readFile(`{worktree.dir}/{path}`) })
-			end
-		end
-		return sources
-	end
-	local own: { [string]: boolean } = {}
-	for _, input in receiver.inputs or {} do
-		own[input] = true
-	end
-	for _, path in seen.files do
-		local text = ctx.tools.readFile(`{seen.dir}/{path}`)
-		if path == "brief.md" then
-			if not own.brief then
-				table.insert(sources, { where = "the brief", text = text })
-			end
-		elseif path == "diff.patch" then
-			for _, part in clearanceCheck.diffFiles(text) do
-				if not reads[part.path] then
-					table.insert(sources, { where = `the diff of {part.path}`, text = part.text })
-				end
-			end
-		elseif string.sub(path, 1, 12) == "transcripts/" then
-			if not own.transcripts then
-				table.insert(sources, { where = `the transcript {string.sub(path, 13)}`, text = text })
-			end
-		elseif string.sub(path, 1, 6) == "files/" and not reads[string.sub(path, 7)] then
-			table.insert(sources, { where = string.sub(path, 7), text = text })
-		end
-	end
-	return sources
-end
-
-function gates.clearance(ctx: Ctx): Result
-	local sender, handoff = next(ctx.handoffs)
-	if sender == nil then
-		return fail("no handoff to clear: clearance checks the agent that hands one on")
-	end
-	local from: any = nil
-	for _, node in ctx.run.workflow.nodes do
-		if node.id == sender then
-			from = node
-		end
-	end
-	local receiver: any = nil
-	for _, node in ctx.run.workflow.nodes do
-		if from and from.handoff and node.id == from.handoff.to then
-			receiver = resolve.node(node, ctx.state, ctx.inputs)
-		end
-	end
-	if not receiver or not receiver.role then
-		return fail(`{sender} hands its value to no node with a role`)
-	end
-	local worktree = worktreeOf(ctx)
-	local target = targetOf(ctx)
-	local loaded = packOf(ctx, target)
-	local role = roleOf(loaded, receiver.role)
-	local files = lines(git(ctx, worktree.dir, { "ls-files" }) or "")
-	local readable, issues = scope.reads(role, target.id, files, loaded.roles)
-	if not readable then
-		return fail(`{role.id}'s reads in {target.id}: {table.concat(issues, "; ")}`)
-	end
-	local reads: { [string]: boolean } = {}
-	for _, path in readable do
-		reads[path] = true
-	end
-	local found = clearanceCheck.check(
-		handoff,
-		{ paths = role.forbids.paths[target.id] or {}, vocabulary = role.forbids.vocabulary },
-		gates.sources(ctx, sender, receiver, reads, files)
-	)
-	if #found > 0 then
-		local named = {}
-		for _, finding in found do
-			table.insert(named, if finding.kind == "path"
-				then `the path {finding.what}, forbidden by {finding.where}`
-				elseif finding.kind == "term" then `the term "{finding.what}"`
-				else `"{finding.what}", copied from {finding.where}`)
-		end
-		return fail(`the handoff to {receiver.id} carries what {role.id} may not hold: {table.concat(named, "; ")}`, { found = found :: any })
-	end
-	return { ok = true, summary = `the handoff to {receiver.id} carries nothing {role.id} may not hold` }
-end
-
 local NAMES: { [string]: (ctx: Ctx) -> Result } = {
 	commands = gates.commands,
 	["commits-exist"] = gates.commitsExist,
 	["tree-clean"] = gates.treeClean,
 	ownership = gates.ownership,
-	["commit-rules"] = gates.commitRules,
 	paths = gates.paths,
-	clearance = gates.clearance,
-	plan = function(ctx: Ctx): Result
-		return planCheck.gate(ctx, gates.policyOf(ctx))
-	end,
 }
 
 gates.NAMES = NAMES

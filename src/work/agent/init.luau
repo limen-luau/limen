@@ -21,9 +21,9 @@
 -- byte. It names no client and none of a client's tools.
 
 local briefs = require("@brief")
-local clearance = require("@gates/clearance")
-local commitRules = require("@gates/commits")
-local planCheck = require("@gates/plan")
+local clearance = require("@scope/clearance")
+local commitRules = require("@conventions/commits")
+local planCheck = require("@conventions/plan")
 local notes = require("@notes")
 local record = require("@planning/record")
 local schema = require("@schema")
@@ -207,28 +207,43 @@ end
 local function checksOf(ctx: Ctx): { { id: string, says: string } }
 	local out = {}
 	for _, id in ctx.node.checks or {} do
-		local run = id
+		local found: workflow.Node? = nil
 		for _, node in ctx.run.workflow.nodes do
-			if node.id == id and typeof(node.run) == "string" then
-				run = node.run :: string
+			if node.id == id then
+				found = node
+				break
 			end
 		end
-		table.insert(out, { id = id, says = record.CLAIMS[run] or `The check {run} passes` })
+		local says: string
+		if found and typeof(found.claim) == "string" then
+			says = found.claim :: string
+		elseif found and typeof(found.run) == "string" then
+			says = record.CLAIMS[found.run :: string] or `The check {found.run :: string} passes`
+		else
+			says = `The check {id} passes`
+		end
+		table.insert(out, { id = id, says = says })
 	end
 	return out
 end
 
--- Whether any check on this node runs the gate named `kind`.
+-- Whether any check on this node runs the gate named `kind` (built-in or script).
 local function hasCheck(ctx: Ctx, kind: string): boolean
 	for _, id in ctx.node.checks or {} do
-		local run = id
 		for _, node in ctx.run.workflow.nodes do
-			if node.id == id and typeof(node.run) == "string" then
-				run = node.run :: string
+			if node.id == id then
+				if typeof(node.run) == "string" then
+					if node.run == kind then
+						return true
+					end
+				elseif typeof(node.run) == "table" then
+					for _, part in node.run :: { string } do
+						if string.match(part, `[/\\]{kind}%.luau$`) or part == `{kind}.luau` then
+							return true
+						end
+					end
+				end
 			end
-		end
-		if run == kind then
-			return true
 		end
 	end
 	return false
@@ -703,6 +718,24 @@ function session.close(ctx: Ctx, _closing: workflow.Closing, packet: Packet): Re
 	end
 	local pending = planCheck.pending(ctx :: any, worktree.dir)
 	details.pending = ctx.tools.jsonArray(pending)
+	if packet.profile == "write" then
+		local brief = ctx.state.brief
+		local received = next(ctx.handoffs) ~= nil
+		local asked = if typeof(brief) == "table" and not received and typeof(brief.sections) == "table"
+			then briefs.flags(brief.sections.Flag)
+			else {}
+		if #asked > 0 then
+			local planFile = `{worktree.dir}/{PLAN}`
+			local body: { [string]: any } = {}
+			if ctx.tools.isFile(planFile) then
+				local ok, decoded = pcall(ctx.tools.jsonDecode, ctx.tools.readFile(planFile))
+				if ok and typeof(decoded) == "table" then
+					body = decoded :: { [string]: any }
+				end
+			end
+			details.flags = planCheck.answers(body, asked)
+		end
+	end
 	return { ok = true, summary = `closed with {#pending} changed file(s) in the worktree`, details = details }
 end
 

@@ -14,8 +14,8 @@
 -- `base` (HEAD when absent). The worktree is `state.worktree`.
 
 local briefs = require("@brief")
-local gates = require("@gates")
-local planCheck = require("@gates/plan")
+local commitRules = require("@conventions/commits")
+local planCheck = require("@conventions/plan")
 local oracle = require("@oracle")
 local schema = require("@schema")
 local scope = require("@scope")
@@ -59,9 +59,22 @@ local function git(ctx: Ctx, dir: string, args: { string }): (string?, string?)
 end
 
 local function targetOf(ctx: Ctx): (schema.Target?, string)
-	local id = (ctx.state.brief and ctx.state.brief.target) or ctx.inputs.target
+	local id = (ctx.state.brief and ctx.state.brief.target) or (ctx.run.pins and ctx.run.pins.target) or ctx.inputs.target
 	local target, issues = schema.load.target(`{ctx.run.root}/targets/{id}.json`)
 	return target, `target {id}: {table.concat(issues, "; ")}`
+end
+
+local function policyOf(ctx: Ctx): (commitRules.Policy?, string?)
+	local target, problem = targetOf(ctx)
+	if not target then
+		return nil, problem
+	end
+	local id = string.match(target.pack, "^([^@]+)@") :: string
+	local loaded, issues = scope.packFor(target, `{ctx.run.root}/packs/{id}`)
+	if not loaded then
+		return nil, `pack for {target.id}: {table.concat(issues, "; ")}`
+	end
+	return commitRules.policyIn(loaded)
 end
 
 -- A worktree of the target at the base, under the target's worktrees path,
@@ -352,7 +365,11 @@ function nodes.commit(ctx: Ctx): Result
 		return fail("no worktree: a worktree node runs before the commit node")
 	end
 	local planFile = `{worktree.dir}/{PLAN}`
-	local found, issues, nothing = planCheck.check(ctx, gates.policyOf(ctx))
+	local policy, policyProblem = policyOf(ctx)
+	if not policy then
+		return fail(policyProblem :: string)
+	end
+	local found, issues, nothing = planCheck.check(ctx, policy)
 	if #issues > 0 then
 		return fail(`the commit plan is refused, nothing committed: {issues[1]}`, { issues = issues }, issues)
 	end

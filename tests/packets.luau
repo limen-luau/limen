@@ -9,7 +9,7 @@
 
 local act = require("./fixtures/pull/act")
 local agent = require("@work/agent")
-local clearance = require("@gates/clearance")
+local clearance = require("@scope/clearance")
 local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
@@ -201,7 +201,7 @@ return function(report: Report)
 	local launchPatched, launchCount = string.gsub(launchSource, 'launch%.ANYTHING = "%[%^;&|%$%(%){}<>`@\\\\r\\\\n%]%*"', 'launch.ANYTHING = "[^;&|$(){}<>`#\\\\r\\\\n]*"', 1)
 	runtime.writeFile(launchFile, launchPatched)
 
-	local clearanceFile = `{copyDir}/src/gates/clearance.luau`
+	local clearanceFile = `{copyDir}/src/scope/clearance.luau`
 	local clearanceSource = runtime.readFile(clearanceFile)
 	local clearancePatched, clearanceCount = string.gsub(clearanceSource, "local RUN = 8", "local RUN = 5", 1)
 	runtime.writeFile(clearanceFile, clearancePatched)
