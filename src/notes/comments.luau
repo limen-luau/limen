@@ -29,6 +29,15 @@ export type Line = {
 
 local comments = {}
 
+-- The comment policy rule that caps an implementation comment block.
+local IMPLEMENTATION_LINES = "implementation-lines"
+
+-- The commit policy rule whose patterns name a project's private planning.
+local PLANNING = "planning-references"
+
+comments.IMPLEMENTATION_LINES = IMPLEMENTATION_LINES
+comments.PLANNING = PLANNING
+
 -- The language a path's extension names, or nil for one this does not read.
 function comments.language(path: string): ("rust" | "luau")?
 	if string.match(path, "%.rs$") then
@@ -180,6 +189,86 @@ function comments.references(text: string): { string }
 		end
 	end
 	return found
+end
+
+-- The line numbers `diff -U0` says were added.
+function comments.added(diff: string): { [number]: boolean }
+	local lines: { [number]: boolean } = {}
+	for start, count in string.gmatch(diff, "\n@@ %-%d+,?%d* %+(%d+),?(%d*) @@") do
+		local first, n = tonumber(start) :: number, if count == "" then 1 else tonumber(count) :: number
+		for line = first, first + n - 1 do
+			lines[line] = true
+		end
+	end
+	return lines
+end
+
+-- Every way the comments in `text` break the rules, judging only the lines
+-- in `added`. `maxLines` caps implementation comment blocks alone.
+function comments.findings(path: string, text: string, added: { [number]: boolean }, maxLines: number?, vocabulary: { string }): { string }
+	local found: { string } = {}
+	local lines = comments.lines(path, text)
+	local sizes = comments.blocks(lines)
+	local reported: { [number]: boolean } = {}
+	for _, entry in lines do
+		if added[entry.line] then
+			for _, reference in comments.references(entry.text) do
+				table.insert(found, `{path}:{entry.line} names {reference}: {entry.text}`)
+			end
+			for _, pattern in vocabulary do
+				local hit = string.match(entry.text, pattern)
+				if hit then
+					table.insert(found, `{path}:{entry.line} uses the planning term "{hit}": {entry.text}`)
+				end
+			end
+			local size = sizes[entry.block]
+			if entry.kind == "implementation" and maxLines and size > maxLines and not reported[entry.block] then
+				reported[entry.block] = true
+				table.insert(found, `{path}:{entry.line} is in a block of {size} implementation comment lines, more than {maxLines}; move the reasons to a note`)
+			end
+		end
+	end
+	return found
+end
+
+type PolicyLike = { rules: { { [string]: any } } }
+
+-- The most lines an implementation comment block may run to, from a composed
+-- comment policy, or nil when it sets no limit.
+function comments.limit(policy: PolicyLike?): number?
+	for _, rule in if policy then policy.rules else {} do
+		if rule.check == IMPLEMENTATION_LINES and typeof(rule.max) == "number" then
+			return rule.max
+		end
+	end
+	return nil
+end
+
+-- What is wrong with a composed comment policy: a check nothing evaluates,
+-- or a limit that is not a whole number of lines.
+function comments.validate(policy: PolicyLike): { string }
+	local problems = {}
+	for _, rule in policy.rules do
+		if rule.check ~= IMPLEMENTATION_LINES then
+			table.insert(problems, `policies.comments: rule {rule.id} checks {tostring(rule.check)}, and the only check is {IMPLEMENTATION_LINES}`)
+		elseif typeof(rule.max) ~= "number" or rule.max < 1 or rule.max % 1 ~= 0 then
+			table.insert(problems, `policies.comments: rule {rule.id}: max is the most lines an implementation comment block may run to, a whole number above zero`)
+		end
+	end
+	return problems
+end
+
+-- The patterns of a composed commit policy's planning references rule.
+function comments.vocabulary(policy: PolicyLike?): { string }
+	local out: { string } = {}
+	for _, rule in if policy then policy.rules else {} do
+		if rule.id == PLANNING then
+			for _, entry in rule.patterns or {} do
+				table.insert(out, entry.pattern)
+			end
+		end
+	end
+	return out
 end
 
 return table.freeze(comments)

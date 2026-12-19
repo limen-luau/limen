@@ -1,5 +1,4 @@
 {
-	"src/gates/comments.luau": { "rust": 2 },
 	"src/markdown/init.luau": { "dew": 1, "roblox": 2 },
 	"src/notes/comments.luau": { "python": 1, "rust": 11 },
 	"src/notes/init.luau": { "rust": 1 },

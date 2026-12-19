@@ -70,7 +70,6 @@
 
 local brief = require("@brief")
 local commitRules = require("@gates/commits")
-local commentRules = require("@gates/comments")
 local lookup = require("@planning/lookup")
 local gates = require("@gates")
 local notes = require("@notes")
@@ -252,7 +251,7 @@ local function validatePack(dir: string)
 		table.move(problems, 1, #problems, #issues + 1, issues)
 	end
 	if loaded.policies.comments then
-		local problems = commentRules.validate(loaded.policies.comments)
+		local problems = sourceComments.validate(loaded.policies.comments)
 		table.move(problems, 1, #problems, #issues + 1, issues)
 	end
 	local registry = implementations()
@@ -513,7 +512,7 @@ local function notesBaseline(subject: string)
 	local given = runtime.isFile(subject)
 	local base = if given then string.match(string.gsub(subject, "\\", "/"), "^(.*)/[^/]+/[^/]+$") or "." else root()
 	local loaded = scope.packFor(target, `{base}/packs/{string.match(target.pack, "^([^@]+)@")}`)
-	local limit: number? = if loaded then commentRules.limit(loaded) else nil
+	local limit: number? = if loaded then sourceComments.limit(loaded.policies.comments) else nil
 	local bands = { { 1, 1 }, { 2, 3 }, { 4, 6 }, { 7, 10 }, { 11, 20 }, { 21, math.huge } }
 	for _, kind in { "doc", "module", "implementation" } do
 		local tally = kinds[kind]

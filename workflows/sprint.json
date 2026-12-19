@@ -25,7 +25,7 @@
 		{ "id": "commands", "kind": "gate", "run": "commands", "role": "{brief.role}", "onFail": "review" },
 		{ "id": "ownership", "kind": "gate", "run": "ownership", "role": "{brief.role}", "onFail": "review" },
 		{ "id": "paths", "kind": "gate", "run": "paths", "onFail": "review" },
-		{ "id": "comments", "kind": "gate", "run": "comments", "onFail": "review" },
+		{ "id": "comments", "kind": "gate", "run": ["lune", "run", "{jig}/plugs/comments.luau", "{snapshot}"], "onFail": "review" },
 		{ "id": "plan", "kind": "gate", "run": "plan", "onFail": "review" },
 		{ "id": "commit", "kind": "deterministic", "run": "commit", "next": "condense", "onFail": "review" },
 		{

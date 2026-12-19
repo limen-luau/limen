@@ -12,12 +12,10 @@
 --   commit-rules    every commit since the base keeps the target's commit rules
 --   paths           no tool call of a session named a path outside the worktree
 --   clearance       a handoff carries nothing its receiver may not hold
---   comments        no comment the work adds names a plan or runs too long
 --   plan            the session's commit plan would be committed as it stands
 
 local briefs = require("@brief")
 local clearanceCheck = require("@self/clearance")
-local commentsGate = require("@self/comments")
 local planCheck = require("@self/plan")
 local commitRules = require("@self/commits")
 local pathAudit = require("@self/paths")
@@ -519,7 +517,6 @@ local NAMES: { [string]: (ctx: Ctx) -> Result } = {
 	["commit-rules"] = gates.commitRules,
 	paths = gates.paths,
 	clearance = gates.clearance,
-	comments = commentsGate.gate,
 	plan = function(ctx: Ctx): Result
 		return planCheck.gate(ctx, gates.policyOf(ctx))
 	end,
