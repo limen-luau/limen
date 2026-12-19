@@ -8,7 +8,7 @@
 
 local fixtures = require("./fixtures/sprint/fixture")
 local runtime = require("@runtime")
-local workflow = require("@workflow")
+local shared = require("./fixtures/sprint/shared")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
@@ -21,23 +21,15 @@ local function child(f: fixtures.Fixture, args: { string }): runtime.RunResult
 	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = fixtures.SPRINT } })
 end
 
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in runtime.listDir(`{f.base}/runs`) do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
 local function said(result: runtime.RunResult): string
 	return (string.gsub(result.stdout .. result.stderr, "%s+$", ""))
 end
 
 return function(report: Report)
 	local f = fixtures.new(nil)
-	child(f, { "start", f.brief })
-	local dir = only(f)
-	local view = workflow.read(dir)
+	local wf = shared.implementOnlyWorkflow(f)
+	local view = shared.start(f, "interactive", wf)
+	local dir = view.dir
 	local at = (view.awaiting and view.awaiting.workspace or "") :: string
 	local packet = runtime.jsonDecode(runtime.readFile(`{dir}/packets/implement-1.json`)) :: any
 	report(

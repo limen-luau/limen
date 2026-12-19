@@ -25,6 +25,7 @@ local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local shared = require("./fixtures/sprint/shared")
 local work = require("@work")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
@@ -219,7 +220,8 @@ return function(report: Report)
 
 	-- A handoff missing a field is refused, naming it, and the node stays open.
 	local refused = fixtures.new(nil)
-	child(refused, "work", { "start", refused.brief, "--policy", "chained" })
+	local refusedWf = shared.noPreflightWorkflow(refused)
+	child(refused, "work", { "start", refused.brief, "--policy", "chained" }, { JIG_TEST_WORKFLOW = refusedWf })
 	local refusedDir = only(refused)
 	client(refused, "good", refusedDir)
 	local bad = client(refused, "bad-handoff", refusedDir)
@@ -251,7 +253,7 @@ return function(report: Report)
 	-- The same brief, worked by the scripted client through a launcher: the
 	-- records differ only in the launcher, spend and what transcripts hold.
 	local launched = fixtures.new(nil)
-	fixtures.scripted(launched, "scripted", "good")
+	fixtures.fastScripted(launched, "scripted", "good")
 	local ran = child(launched, "run", { fixtures.SPRINT, "--input", `brief={launched.brief}`, "--policy", "chained", "--launcher", "scripted" })
 	local launchedDir = only(launched)
 	local launchedView = workflow.read(launchedDir)
@@ -280,8 +282,9 @@ return function(report: Report)
 
 	-- A client that changes a file it does not own and exits without jig work done.
 	local quiet = fixtures.new(nil)
-	fixtures.scripted(quiet, "scripted-quiet", "outside-owns-quiet")
-	child(quiet, "run", { fixtures.SPRINT, "--input", `brief={quiet.brief}`, "--policy", "chained", "--launcher", "scripted-quiet" })
+	fixtures.fastScripted(quiet, "scripted-quiet", "outside-owns-quiet")
+	local quietWf = shared.implementOnlyWorkflow(quiet, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
+	child(quiet, "run", { quietWf, "--input", `brief={quiet.brief}`, "--policy", "chained", "--launcher", "scripted-quiet" })
 	local quietView = workflow.read(only(quiet))
 	local ownership = visit(quietView, "ownership") or {} :: any
 	local quietImplement = visit(quietView, "implement") or {} :: any
@@ -307,8 +310,9 @@ return function(report: Report)
 
 	-- A client that commits its change itself: undone, and committed from the plan.
 	local committing = fixtures.new(nil)
-	fixtures.scripted(committing, "scripted-commits", "commits-itself")
-	child(committing, "run", { fixtures.SPRINT, "--input", `brief={committing.brief}`, "--policy", "chained", "--launcher", "scripted-commits" })
+	fixtures.fastScripted(committing, "scripted-commits", "commits-itself")
+	local committingWf = shared.implementOnlyWorkflow(committing, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
+	child(committing, "run", { committingWf, "--input", `brief={committing.brief}`, "--policy", "chained", "--launcher", "scripted-commits" })
 	local committed = workflow.read(only(committing))
 	local committedImplement = visit(committed, "implement") or {} :: any
 	local committedTree: any = committed.checkpoint.state.worktree
@@ -322,10 +326,9 @@ return function(report: Report)
 
 	-- A client that hangs: stopped at its wall time, recorded, and the run resumes.
 	local hung = fixtures.new(nil)
-	fixtures.scripted(hung, "scripted-hang", "hang")
-	fixtures.scripted(hung, "scripted", "good")
-	local override = `{hung.base}/sprint.json`
-	runtime.writeFile(override, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { budget = { usd = 1, turns = 20, seconds = 4 } } } }))
+	fixtures.fastScripted(hung, "scripted-hang", "hang")
+	fixtures.fastScripted(hung, "scripted", "good")
+	local override = shared.implementOnlyWorkflow(hung, { implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 4 } } }, nil, { "plan" })
 	local stopped = child(hung, "run", { override, "--input", `brief={hung.brief}`, "--policy", "chained", "--launcher", "scripted-hang" })
 	local hungDir = only(hung)
 	local hungView = workflow.read(hungDir)

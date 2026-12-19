@@ -12,23 +12,19 @@
 --
 -- Run from tests/run. No paid session.
 
+local act = require("./fixtures/pull/act")
 local commitRules = require("@conventions/commits")
 local fixtures = require("./fixtures/sprint/fixture")
-local launch = require("@workflow/launch")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
-local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 local PERSON = `{ROOT}/examples/person`
-
-local function trim(text: string): string
-	return (string.gsub(text, "%s+$", ""))
-end
 
 -- The fixture's policy with each type but docs and chore naming its scope.
 local function scoped(f: fixtures.Fixture)
@@ -39,34 +35,26 @@ local function scoped(f: fixtures.Fixture)
 	runtime.writeFile(file, runtime.jsonEncode(policy))
 end
 
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
--- A run started on the fixture's brief through jig work, with or without the
+-- A run started on the fixture's brief in-process, with or without the
 -- example person's layer; its first packet's Committing section; and the
--- result of its implement node once a scripted client of `behaviour` works it.
-local function packet(f: fixtures.Fixture, person: string, behaviour: string?): (string, workflow.NodeRecord?, workflow.NodeRecord?)
-	local env = { JIG_PERSON = person, JIG_TEST_WORKFLOW = `{f.base}/sprint.json` }
-	runtime.writeFile(`{f.base}/sprint.json`, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { retries = 0 } } }))
-	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work", "start", f.brief, "--policy", "interactive" }
-	runtime.run(runtime.executable, argv, { env = env })
-	local dir = only(f)
-	local view = workflow.read(dir)
-	local working = view.checkpoint.working :: any
-	if not working or not working.packet then
-		return "", nil, nil
+-- result of its implement and commit nodes once `behaviour` works it.
+local function packet(f: fixtures.Fixture, person: string, behaviour: act.Behaviour?): (string, workflow.NodeRecord?, workflow.NodeRecord?, string)
+	local before = schema.person.chosen()
+	schema.person.use(if person == "" then nil else person)
+	local impl = shared.registry()
+	local wf = shared.implementOnlyWorkflow(f)
+	local started = shared.start(f, "interactive", wf, impl)
+	local dir = started.dir
+	local working = started.checkpoint.working :: any
+	local section = ""
+	if working and working.packet then
+		local text = runtime.readFile(`{dir}/{working.packet.file}`)
+		section = string.match(text, "\n## Committing\n(.-)\n## ") or ""
+		if behaviour then
+			shared.driveNode(dir, behaviour, impl)
+		end
 	end
-	local text = runtime.readFile(`{dir}/{working.packet.file}`)
-	local section = string.match(text, "\n## Committing\n(.-)\n## ") or ""
-	if behaviour then
-		local data = runtime.jsonDecode(runtime.readFile(`{dir}/{working.packet.data}`)) :: any
-		runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = env })
-	end
+	schema.person.use(before)
 	local implement: workflow.NodeRecord?, committed: workflow.NodeRecord? = nil, nil
 	for _, entry in workflow.read(dir).records do
 		if entry.id == "implement" then
@@ -75,7 +63,7 @@ local function packet(f: fixtures.Fixture, person: string, behaviour: string?): 
 			committed = entry
 		end
 	end
-	return section, implement, committed
+	return section, implement, committed, dir
 end
 
 local function planCheck(record: workflow.NodeRecord?): string
@@ -87,8 +75,8 @@ local function planCheck(record: workflow.NodeRecord?): string
 	return "not run"
 end
 
-local function cleanup(f: fixtures.Fixture)
-	local view = workflow.read(only(f))
+local function cleanup(f: fixtures.Fixture, dir: string)
+	local view = workflow.read(dir)
 	local tree = view.checkpoint.state.worktree
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
@@ -100,7 +88,7 @@ return function(report: Report)
 	-- A policy that has each feat name its scope.
 	local f = fixtures.new(nil)
 	scoped(f)
-	local section, implement, committed = packet(f, "", "example")
+	local section, implement, committed, fDir = packet(f, "", "example")
 	report(
 		string.find(section, "`<type>(<scope>): <summary>`", 1, true) ~= nil
 			and string.find(section, "Only `docs` and `chore` may leave the scope out", 1, true) ~= nil
@@ -119,10 +107,10 @@ return function(report: Report)
 		"a client that writes exactly the packet's example passes the plan check and commits",
 		`{planCheck(implement)}; commit {if committed then committed.status else "not run"}`
 	)
-	cleanup(f)
+	cleanup(f, fDir)
 	local g = fixtures.new(nil)
 	scoped(g)
-	local _, unscoped, unscopedCommit = packet(g, "", "good")
+	local _, unscoped, unscopedCommit, gDir = packet(g, "", "good")
 	report(
 		string.find(planCheck(unscoped), "passed", 1, true) == 1
 			and unscopedCommit ~= nil
@@ -131,11 +119,12 @@ return function(report: Report)
 		"and one that writes feat: with no scope passes the plan script (which checks only files and flags) and is refused when committing",
 		`{planCheck(unscoped)}; commit: {if unscopedCommit then unscopedCommit.summary else "not run"}`
 	)
-	cleanup(g)
+	cleanup(g, gDir)
 
-	-- The fixture's own policy, which asks for no scope.
-	local h = fixtures.new(nil)
-	local plain = packet(h, "")
+	-- The fixture's own policy, which asks for no scope: read from the shared accepted run.
+	local acc = shared.accepted()
+	local plainPacket = runtime.readFile(`{acc.dir}/packets/implement-1.md`)
+	local plain = string.match(plainPacket, "\n## Committing\n(.-)\n## ") or ""
 	report(
 		plain ~= "" and string.find(string.lower(plain), "scope", 1, true) == nil and string.find(plain, "`<type>: <summary>`", 1, true) ~= nil,
 		"with a policy that asks for no scope, the section does not mention scopes",
@@ -146,9 +135,8 @@ return function(report: Report)
 		"without the person's layer, its body limit is not in the section",
 		string.match(plain, "Each message[^\n]*") or ""
 	)
-	cleanup(h)
 	local p = fixtures.new(nil)
-	local withPerson = packet(p, PERSON)
+	local withPerson, _, _, pDir = packet(p, PERSON)
 	report(
 		string.find(withPerson, "- body-lines: The body, after the first line and a blank line, is at most 6 line(s)", 1, true) ~= nil
 			and string.find(withPerson, "- imperative-summary: ", 1, true) ~= nil
@@ -156,7 +144,7 @@ return function(report: Report)
 		"with the person's layer set, its rules reach the section, the six-line body among them",
 		string.match(withPerson, "Each message.-\n\n") or withPerson
 	)
-	cleanup(p)
+	cleanup(p, pDir)
 
 	-- Every example keeps the policy it was built from, by the plan gate's own check.
 	local kept = {}
@@ -186,5 +174,4 @@ return function(report: Report)
 		"a rule whose check the renderer cannot state is listed by its id and message",
 		table.concat(lines, " | ")
 	)
-	local _ = trim
 end

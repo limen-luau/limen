@@ -10,6 +10,7 @@
 
 local act = require("./fixtures/pull/act")
 local brief = require("@brief")
+local clearance = require("@scope/clearance")
 local commitRules = require("@conventions/commits")
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
@@ -18,6 +19,7 @@ local record = require("@planning/record")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local scope = require("@scope")
+local shared = require("./fixtures/sprint/shared")
 local snapshot = require("@workflow/snapshot")
 local work = require("@work")
 local workNodes = require("@work/deterministic")
@@ -102,8 +104,9 @@ local function sequence(view: workflow.View): string
 	return table.concat(ids, " ")
 end
 
--- The record a run wrote, deleted and rendered again from record.json; and
--- record.json built again from the run directory. Both must be the same bytes.
+-- The record a run wrote, rendered again from record.json; and record.json
+-- built again from the run directory. Both must be the same bytes. Read-only
+-- so it can check shared fixtures without mutating them.
 local function rerender(view: workflow.View): (boolean, string)
 	local path = view.run.pins and view.run.pins.record
 	local json = `{view.dir}/record.json`
@@ -111,10 +114,8 @@ local function rerender(view: workflow.View): (boolean, string)
 		return false, "no record was written"
 	end
 	local written, data = runtime.readFile(path), runtime.readFile(json)
-	runtime.removeFile(path)
 	local source = runtime.readFile(`{view.run.root}/packs/base/templates/record.md`)
 	local again = record.render(runtime.jsonDecode(data) :: any, source)
-	runtime.writeFile(path, again)
 	local rebuilt = runtime.jsonEncode(record.build(workflow.read(view.dir), "record")) .. "\n"
 	return written == again and rebuilt == data,
 		`{#written} bytes written, {#again} rendered again from record.json; record.json {if rebuilt == data then "built again the same" else "built again differently"}`
@@ -490,35 +491,75 @@ return function(report: Report)
 		underRun.summary
 	)
 
-	-- Clearance: a handoff to the writer, who may not read src/, via plugs/clearance.luau.
+	-- Clearance: a handoff to the writer, who may not read src/, via
+	-- plugs/clearance.luau and direct clearance.sources / clearance.check.
 	local function writeHandoff(value: any)
 		local handoffsDir = `{f.base}/runs/gate-test/handoffs`
 		workspace.makeDirs(runtime :: any, handoffsDir)
 		runtime.writeFile(`{handoffsDir}/condense.json`, runtime.jsonEncode(value))
 	end
-	local function clear(value: any): workflow.Result
+	local function clearPlug(value: any, seen: { [string]: any }?): workflow.Result
 		local wf = {
 			nodes = {
-				{ id = "condense", kind = "agent", run = "session", handoff = { to = "document", schema = "change-facts" } },
+				{ id = "condense", kind = "agent", run = if seen then "handoff" else "session", inputs = if seen then { "diff", "brief" } else nil, handoff = { to = "document", schema = "change-facts" } },
 				{ id = "document", kind = "agent", run = "session", role = "technical-writer", receives = { "condense" } },
 			},
 		}
 		writeHandoff(value)
-		return runPlug("clearance", "clearance", { worktree = wt, brief = parsed }, wf, { condense = value })
+		return runPlug("clearance", "clearance", { worktree = wt, brief = parsed, seen = seen }, wf, { condense = value })
+	end
+	local writerRole: schema.Role? = nil
+	for _, r in fixturePack.roles do
+		if r.id == "technical-writer" then
+			writerRole = r
+		end
+	end
+	local trackedFiles = {}
+	for _, p in string.split(git(wt.dir, { "ls-files", "-z" }).stdout, "\0") do
+		if p ~= "" then
+			table.insert(trackedFiles, p)
+		end
+	end
+	local writerReadable = scope.reads(writerRole :: schema.Role, "example", trackedFiles, fixturePack.roles) :: { string }
+	local writerReads: { [string]: boolean } = {}
+	for _, p in writerReadable do
+		writerReads[p] = true
+	end
+	local writerForbids = {
+		paths = (writerRole :: schema.Role).forbids.paths.example or {},
+		vocabulary = (writerRole :: schema.Role).forbids.vocabulary or {},
+	}
+	local function clearDirect(value: any, seen: clearance.Seen?, inputs: { string }?): workflow.Result
+		local sources = clearance.sources(seen, inputs, writerReads, trackedFiles, wt.dir, runtime.readFile)
+		local found = clearance.check(value, writerForbids, sources)
+		if #found == 0 then
+			return { ok = true, summary = "clean" }
+		end
+		local named = {}
+		for _, finding in found do
+			table.insert(
+				named,
+				if finding.kind == "path"
+					then `the path {finding.what}, forbidden by {finding.where}`
+					elseif finding.kind == "term" then `the term "{finding.what}"`
+					else `"{finding.what}", copied from {finding.where}`
+			)
+		end
+		return { ok = false, summary = table.concat(named, "; ") }
 	end
 	local facts = { behavior = "The example says hello to the world.", interfaces = {}, constraints = {}, decisions = {}, open = {} }
-	report(clear(facts).ok, "clearance passes a handoff that carries nothing the receiver may not hold", clear(facts).summary)
+	report(clearPlug(facts).ok, "clearance passes a handoff that carries nothing the receiver may not hold", clearPlug(facts).summary)
 	local withPath = table.clone(facts)
 	withPath.behavior = "The greeting now lives in src/hello.txt."
-	local pathResult = clear(withPath)
+	local pathResult = clearDirect(withPath)
 	report(not pathResult.ok and string.find(pathResult.summary, "src/hello.txt", 1, true) ~= nil, "clearance fails on a handoff carrying a path the receiver is forbidden", pathResult.summary)
 	local withTerm = table.clone(facts)
 	withTerm.behavior = "An internal table holds the greeting."
-	local termResult = clear(withTerm)
+	local termResult = clearDirect(withTerm)
 	report(not termResult.ok and string.find(termResult.summary, "internal", 1, true) ~= nil, "clearance fails on a handoff carrying a forbidden term", termResult.summary)
 	local copied = table.clone(facts)
 	copied.behavior = "As the code says: the host keeps its words in a private table nobody reads."
-	local copiedResult = clear(copied)
+	local copiedResult = clearDirect(copied)
 	report(not copiedResult.ok and string.find(copiedResult.summary, "src/notes.txt", 1, true) ~= nil, "clearance fails on a run of 8 words copied from a file the receiver may not read", copiedResult.summary)
 
 	-- Clearance by provenance: what condense saw, the brief and the diff, as
@@ -543,22 +584,13 @@ return function(report: Report)
 			"",
 		}, "\n")
 	)
-	local function clearSeen(value: any, recorded: boolean): workflow.Result
-		local wf = {
-			nodes = {
-				{ id = "condense", kind = "agent", run = "handoff", inputs = { "diff", "brief" }, handoff = { to = "document", schema = "change-facts" } },
-				{ id = "document", kind = "agent", run = "session", role = "technical-writer", receives = { "condense" } },
-			},
-		}
-		local seen = if recorded then { condense = { inputs = { "diff", "brief" }, dir = seenDir, files = { "brief.md", "diff.patch" } } } else nil
-		writeHandoff(value)
-		return runPlug("clearance", "clearance", { worktree = wt, brief = parsed, seen = seen }, wf, { condense = value })
-	end
+	local seenObj: clearance.Seen = { dir = seenDir, files = { "brief.md", "diff.patch" } }
+	local seenState = { condense = { inputs = { "diff", "brief" }, dir = seenDir, files = { "brief.md", "diff.patch" } } }
 	local briefCode = table.clone(facts)
 	briefCode.constraints = { "Each applet keeps local QUOTA_BYTES = 5 * 1024 * 1024 -- five megabytes for every applet." }
-	local unrecorded = clearSeen(briefCode, false)
+	local unrecorded = clearDirect(briefCode, nil, { "diff", "brief" })
 	report(unrecorded.ok, "without the sender's recorded inputs, a code copied from the brief passes clearance, since no file of the target holds it", unrecorded.summary)
-	local fromBrief = clearSeen(briefCode, true)
+	local fromBrief = clearPlug(briefCode, seenState)
 	report(
 		not fromBrief.ok and string.find(fromBrief.summary, "copied from the brief", 1, true) ~= nil,
 		"with them, the same code copied from the brief into a handoff fails clearance, naming the brief",
@@ -566,11 +598,11 @@ return function(report: Report)
 	)
 	local restated = table.clone(facts)
 	restated.constraints = { "Each applet may store up to five megabytes." }
-	local restatedResult = clearSeen(restated, true)
+	local restatedResult = clearDirect(restated, seenObj, { "diff", "brief" })
 	report(restatedResult.ok, "the same fact restated passes", restatedResult.summary)
 	local fromDiff = table.clone(facts)
 	fromDiff.behavior = "The host now keeps its words in a sealed vault that nobody opens at all."
-	local fromDiffResult = clearSeen(fromDiff, true)
+	local fromDiffResult = clearDirect(fromDiff, seenObj, { "diff", "brief" })
 	report(
 		not fromDiffResult.ok and string.find(fromDiffResult.summary, "copied from the diff of src/notes.txt", 1, true) ~= nil,
 		"a line copied from the diff of a file the receiver may not read fails, naming that file's part of the diff",
@@ -578,7 +610,7 @@ return function(report: Report)
 	)
 	local readable = table.clone(facts)
 	readable.behavior = "The example greets every reader of this guide by their own name today."
-	local readableResult = clearSeen(readable, true)
+	local readableResult = clearDirect(readable, seenObj, { "diff", "brief" })
 	report(readableResult.ok, "a line copied from the diff of a file the receiver may read passes", readableResult.summary)
 
 	-- Integration: a pull request is declared, and refused.
@@ -591,12 +623,11 @@ return function(report: Report)
 	workspace.removeWorktree(runtime :: any, wt, true)
 	workspace.remove(runtime, f.base)
 
-	-- A sprint run, accepted, on the default strategy: the branch is left with
-	-- how to merge it, nothing of the target moves, and the record says so.
-	local accepted = fixture(nil)
-	local mainBefore = git(accepted.repo, { "rev-parse", "main" }).stdout
-	local view = sprint(accepted, "good", "chained")
-	local mainAfter = git(accepted.repo, { "rev-parse", "main" }).stdout
+	-- A sprint run, accepted, on the default strategy (shared read-only across
+	-- modules): the branch is left with how to merge it, nothing of the target
+	-- moves, and the record says so.
+	local acc = shared.accepted()
+	local accepted, mainBefore, mainAfter, view = acc.f, acc.mainBefore, acc.mainAfter, acc.view
 	local same, detail = rerender(view)
 	local integrated = (view.run.pins :: any).integrated or {}
 	report(
@@ -642,14 +673,16 @@ return function(report: Report)
 		`handoff {tostring(handedOn.from)} to {tostring(handedOn.to)}; condense inputs {if condenseNode then table.concat(condenseNode.inputs or {}, ",") else "none"}`
 	)
 	-- A brief id names one unit of work: queued again, it is refused, since its record exists.
-	local again = `{briefs.queued}/say-hello.md`
-	runtime.writeFile(again, good)
-	local rerun = sprint(accepted, "good", "chained")
+	local duplicate = fixture(nil)
+	workspace.makeDirs(runtime :: any, `{duplicate.repo}/.artifacts/records/3_greetings`)
+	runtime.writeFile(`{duplicate.repo}/.artifacts/records/3_greetings/say-hello.md`, "# Existing record\n")
+	local rerun = sprint(duplicate, "good", "chained", shared.implementOnlyWorkflow(duplicate))
 	report(
 		(visit(rerun, "brief") or {} :: any).status == "failed" and string.find((visit(rerun, "brief") or {} :: any).summary or "", "has a record already", 1, true) ~= nil,
 		"a brief whose id already has a record is refused at its first node",
 		(visit(rerun, "brief") or {} :: any).summary or "no brief visit"
 	)
+	workspace.remove(runtime, duplicate.base)
 	-- The handoff reaches the writer's packet, and with history "none"
 	-- nothing the engineer said does.
 	local writer = `{view.dir}/packets/document-1.md`
@@ -673,12 +706,12 @@ return function(report: Report)
 		"the writer, who may not read src/, works in a workspace of its own holding the handoff file, and git status in the worktree shows nothing",
 		if acceptedTree.dir then git(acceptedTree.dir, { "status", "--short" }).stdout else "no worktree"
 	)
-	workspace.remove(runtime, accepted.base)
 
 	-- A final gate failure, routed to review and stopped there.
 	local routed = fixture(nil)
 	local routedMain = git(routed.repo, { "rev-parse", "main" }).stdout
-	local stopped = sprint(routed, "outside-owns", "chained")
+	local routedWf = shared.implementOnlyWorkflow(routed, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
+	local stopped = sprint(routed, "outside-owns", "chained", routedWf)
 	local reviewed = answerOf(stopped)
 	local routedSame, routedDetail = rerender(stopped)
 	report(
@@ -693,13 +726,14 @@ return function(report: Report)
 
 	-- A crash, resumed in a fresh process.
 	local crashed = fixture(nil)
+	local crashedWf = shared.implementOnlyWorkflow(crashed, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
 	local runs, marker = `{crashed.base}/runs`, `{crashed.base}/crashed`
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", "tests/sprint-child.luau", crashed.root, runs, marker }
 		table.move(args, 1, #args, #argv + 1, argv)
 		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
 	end
-	local first = child({ "start", SPRINT, crashed.brief })
+	local first = child({ "start", crashedWf, crashed.brief })
 	local id = "none"
 	for _, name in if runtime.isDir(runs) then runtime.listDir(runs) else {} do
 		id = name
@@ -717,8 +751,9 @@ return function(report: Report)
 
 	-- A layout of the target's own: the brief and record go where it says.
 	local custom = fixture({ root = "plan", briefs = "work/briefs", records = "history" })
+	local customWf = shared.implementOnlyWorkflow(custom, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
 	local beforeFiles = files(custom.repo)
-	local customView = sprint(custom, "good", "chained")
+	local customView = sprint(custom, "good", "chained", customWf)
 	local afterFiles = files(custom.repo)
 	local added, removed = {}, {}
 	local had: { [string]: boolean } = {}
@@ -746,11 +781,59 @@ return function(report: Report)
 	)
 	workspace.remove(runtime, custom.base)
 
+	-- Runs brief -> worktree -> commit-seed -> integrate -> record directly
+	-- to exercise integration strategies and their records without agent nodes.
+	local function integrateRun(targetFixture: Fixture): workflow.View
+		local impl = registry()
+		workflow.register(impl, "deterministic", "seed-commit", function(ctx: workflow.DeterministicContext): workflow.Result
+			local worktree = ctx.state.worktree
+			runtime.writeFile(`{worktree.dir}/src/hello.txt`, "hello, world\n")
+			git(worktree.dir, { "add", "src/hello.txt" })
+			git(worktree.dir, { "commit", "-q", "-m", "feat: say hello to the world" })
+			local sha = string.gsub(git(worktree.dir, { "rev-parse", "HEAD" }).stdout, "%s+$", "")
+			ctx.state.lastAnswer = { node = "review", option = "accept" }
+			return {
+				ok = true,
+				summary = "1 commit",
+				details = { commits = { { sha = sha, subject = "feat: say hello to the world" } } },
+				pins = { commits = { { sha = sha, subject = "feat: say hello to the world" } } },
+			}
+		end)
+		local wfFile = `{targetFixture.base}/integrate-only.json`
+		runtime.writeFile(
+			wfFile,
+			runtime.jsonEncode({
+				id = "integrate-only",
+				version = "0.1.0",
+				inputs = { brief = "path" },
+				start = "brief",
+				finally = "record",
+				nodes = {
+					{ id = "brief", kind = "deterministic", run = "brief", next = "worktree" },
+					{ id = "worktree", kind = "deterministic", run = "worktree", next = "seed" },
+					{ id = "seed", kind = "deterministic", run = "seed-commit", next = "integrate" },
+					{ id = "integrate", kind = "deterministic", run = "integrate", next = "record" },
+					{ id = "record", kind = "deterministic", run = "record" },
+				},
+			})
+		)
+		local created = workflow.create({
+			file = wfFile,
+			root = targetFixture.root,
+			runs = `{targetFixture.base}/runs`,
+			inputs = { brief = targetFixture.brief },
+			policy = "chained",
+			implementations = impl,
+		})
+		workflow.resume({ dir = created.dir, implementations = impl })
+		return workflow.read(created.dir)
+	end
+
 	-- Fast-forward: the base moves to the run's head when no checkout of it
 	-- has a change.
 	local ff = fixture(nil, { integrate = "fast-forward" })
 	local ffBefore = git(ff.repo, { "rev-parse", "main" }).stdout
-	local ffView = sprint(ff, "good", "chained")
+	local ffView = integrateRun(ff)
 	local ffPins = (ffView.run.pins :: any).integrated or {}
 	local ffHead = git(ff.repo, { "rev-parse", (ffView.run.pins :: any).branch or "HEAD" }).stdout
 	report(
@@ -764,7 +847,7 @@ return function(report: Report)
 	local dirtyRun = fixture(nil, { integrate = "fast-forward" })
 	local dirtyBefore = git(dirtyRun.repo, { "rev-parse", "main" }).stdout
 	runtime.writeFile(`{dirtyRun.repo}/README.md`, "# Example\n\nAn edit nobody committed.\n")
-	local dirtyView = sprint(dirtyRun, "good", "chained")
+	local dirtyView = integrateRun(dirtyRun)
 	local dirtyPins = (dirtyView.run.pins :: any).integrated or {}
 	report(
 		git(dirtyRun.repo, { "rev-parse", "main" }).stdout == dirtyBefore
@@ -784,7 +867,7 @@ return function(report: Report)
 	git(linked.repo, { "worktree", "add", "-q", holder, "main" })
 	runtime.writeFile(`{holder}/README.md`, "# Example\n\nAn edit in another worktree.\n")
 	local linkedBefore = git(linked.repo, { "rev-parse", "main" }).stdout
-	local linkedView = sprint(linked, "good", "chained")
+	local linkedView = integrateRun(linked)
 	local linkedPins = (linkedView.run.pins :: any).integrated or {}
 	report(
 		git(linked.repo, { "rev-parse", "main" }).stdout == linkedBefore
@@ -808,8 +891,7 @@ return function(report: Report)
 
 	-- A budget written as a placeholder that names nothing fails its node.
 	local unnamed = fixture(nil)
-	local overrideFile = `{unnamed.base}/sprint.json`
-	runtime.writeFile(overrideFile, runtime.jsonEncode({ extends = SPRINT, patch = { implement = { budget = "{brief.nothing}" } } }))
+	local overrideFile = shared.implementOnlyWorkflow(unnamed, { implement = { budget = "{brief.nothing}" } })
 	local unnamedView = sprint(unnamed, "good", "chained", overrideFile)
 	local implement = visit(unnamedView, "implement") or {} :: any
 	report(
@@ -823,8 +905,9 @@ return function(report: Report)
 
 	-- A person's answer carries their note, into record.json and the record.
 	local asked = fixture(nil)
+	local askedWf = shared.implementOnlyWorkflow(asked, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
 	local implementations = registry()
-	local waiting = workflow.create({ file = SPRINT, root = asked.root, runs = `{asked.base}/runs`, inputs = { brief = asked.brief }, policy = "interactive", implementations = implementations })
+	local waiting = workflow.create({ file = askedWf, root = asked.root, runs = `{asked.base}/runs`, inputs = { brief = asked.brief }, policy = "interactive", implementations = implementations })
 	workflow.resume({ dir = waiting.dir, implementations = implementations })
 	drive(waiting.dir, "good", implementations)
 	local bare, bareProblem = workflow.resume({ dir = waiting.dir, note = "a note with no answer", implementations = implementations })

@@ -19,6 +19,7 @@
 local fixtures = require("./fixtures/sprint/fixture")
 local runs = require("./fixtures/pull/runs")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -26,10 +27,6 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local REPLAY = `{fixtures.ROOT}/tests/fixtures/pull/replay.luau`
 local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/antigravity-unstarted.jsonl`
-
--- The sprint without its writer: brief, worktree, setup, preflight,
--- implement, commit, review, integrate, record.
-local WITHOUT = { "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
 
 local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
@@ -72,15 +69,11 @@ return function(report: Report)
 		spend = false,
 		reports = "antigravity",
 	})
-	local file = `{f.base}/sprint.json`
-	runtime.writeFile(
-		file,
-		runtime.jsonEncode({
-			extends = fixtures.SPRINT,
-			remove = WITHOUT,
-			patch = { implement = { retries = 0, budget = { usd = 1, turns = 20, seconds = 120 } }, commit = { next = "review" } },
-			limits = { usd = 10, visits = 6 },
-		})
+	local file = shared.implementOnlyWorkflow(
+		f,
+		{ implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 120 } } },
+		{ usd = 10, visits = 6 },
+		{ "plan" }
 	)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
@@ -126,7 +119,7 @@ return function(report: Report)
 	runtime.removeFile(`{f.base}/runs/queue.lock`)
 
 	-- The same launcher, its client now one that works.
-	fixtures.scripted(f, "fixture", "good")
+	fixtures.fastScripted(f, "fixture", "good")
 	local resumed = child({ "--resume", dir })
 	local view = workflow.read(dir)
 	report(

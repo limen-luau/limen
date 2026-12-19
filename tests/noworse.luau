@@ -84,9 +84,23 @@ local function fixture(text: string): Fixture
 	return f
 end
 
+local WITHOUT = { "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
+
 local function start(f: Fixture, implementations: workflow.Implementations): string
+	local wf = `{f.base}/noworse-sprint.json`
+	runtime.writeFile(
+		wf,
+		runtime.jsonEncode({
+			extends = fixtures.SPRINT,
+			remove = WITHOUT,
+			patch = {
+				implement = { retries = 0, checks = { "commands", "ownership", "paths" } },
+				commit = { next = "review" },
+			},
+		})
+	)
 	local created = workflow.create({
-		file = fixtures.SPRINT,
+		file = wf,
 		root = f.root,
 		runs = `{f.base}/runs`,
 		inputs = { brief = f.brief },

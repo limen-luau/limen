@@ -18,14 +18,12 @@
 local act = require("./fixtures/pull/act")
 local brief = require("@brief")
 local fixtures = require("./fixtures/sprint/fixture")
-local runs = require("./fixtures/pull/runs")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
-
-local WITHOUT = { "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
 
 local TWO = "- Anything in `docs/` that would need to change.\n- Every caller that repeats the greeting,\n  in code or in tests."
 local SECOND = "Every caller that repeats the greeting, in code or in tests."
@@ -35,26 +33,17 @@ local function trim(text: string): string
 end
 
 -- A fixture run of the sprint without its writer, on a brief whose Flag
--- section is `flag`, worked by the scripted client with `behaviour`.
-local function sprint(flag: string, behaviour: string): (fixtures.Fixture, string)
+-- section is `flag`, worked in-process with `behaviour`.
+local function sprint(flag: string, behaviour: act.Behaviour): (fixtures.Fixture, string)
 	local f = fixtures.new(nil)
 	local text = runtime.readFile(f.brief)
 	local at = string.find(text, "## Flag", 1, true) :: number
 	runtime.writeFile(f.brief, string.sub(text, 1, at - 1) .. "## Flag\n\n" .. flag .. (if flag == "" then "" else "\n"))
-	fixtures.scripted(f, "scripted", behaviour)
-	local file = `{f.base}/sprint.json`
-	runtime.writeFile(
-		file,
-		runtime.jsonEncode({
-			extends = fixtures.SPRINT,
-			remove = WITHOUT,
-			patch = { implement = { retries = 0, budget = { usd = 1, turns = 20, seconds = 120 } }, commit = { next = "review" } },
-			limits = { usd = 10, visits = 6 },
-		})
-	)
-	local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run", file, "--input", `brief={f.brief}`, "--policy", "chained", "--launcher", "scripted" }
-	runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
-	return f, runs.only(f)
+	local file = shared.implementOnlyWorkflow(f, nil, { usd = 10, visits = 6 })
+	local impl = shared.registry()
+	local started = shared.start(f, "chained", file, impl)
+	shared.drive(started.dir, behaviour, impl)
+	return f, started.dir
 end
 
 -- The plan check's last result on implement.
@@ -97,11 +86,6 @@ return function(report: Report)
 		"a Flag section's list items are its flags, a section with no list one flag, an empty one none",
 		`{#two}: {table.concat(two, " | ")}; {#whole} whole; {#nested}: {table.concat(nested, " | ")}`
 	)
-
-	if runtime.lacks.spawn then
-		runtime.print(`skip  flags answered in a run: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
-		return
-	end
 
 	local f, dir = sprint(TWO, "one-flag")
 	local check = planCheck(dir)

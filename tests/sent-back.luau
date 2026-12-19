@@ -16,8 +16,8 @@
 -- Run from tests/run.
 
 local fixtures = require("./fixtures/sprint/fixture")
-local launch = require("@workflow/launch")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local validate = require("@workflow/validate")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
@@ -25,7 +25,6 @@ local workspace = require("@workspace")
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
-local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 local RETRY_NOTE = "the writer had no way to list its files, which it now has"
 local REVISE_NOTE = "greet the world by name, not as everyone"
 
@@ -33,20 +32,6 @@ local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
 	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
-end
-
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in runtime.listDir(`{f.base}/runs`) do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
-local function client(behaviour: string, dir: string): runtime.RunResult
-	local working = workflow.read(dir).checkpoint.working :: workflow.Working
-	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{(working.packet :: any).data}`)) :: any
-	return runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
 end
 
 local function packet(dir: string, name: string): string
@@ -76,14 +61,13 @@ local function trim(text: string): string
 end
 
 return function(report: Report)
+	local impl = shared.registry()
 	local f = fixtures.new(nil)
-	jig(f, "work", { "start", f.brief })
-	local dir = only(f)
-	client("good", dir)
-	client("good", dir)
-	client("mute-writer", dir)
-	jig(f, "work", { "done", dir })
-	jig(f, "work", { "done", dir })
+	local wf = shared.noPreflightWorkflow(f)
+	local dir = shared.start(f, "interactive", wf, impl).dir
+	shared.driveNode(dir, "good", impl)
+	shared.driveNode(dir, "good", impl)
+	shared.driveNode(dir, "mute-writer", impl)
 	report(waitsOn(dir) == "review", "a writer that changes nothing fails both its attempts, and the run waits at review", waitsOn(dir))
 	local before = chained(dir)
 
@@ -104,7 +88,7 @@ return function(report: Report)
 		string.match(third, "## An earlier attempt was not accepted\n\n(.-)\n## ") or trim(retried.stdout .. retried.stderr)
 	)
 
-	client("good", dir)
+	shared.driveNode(dir, "good", impl)
 	local documents = {}
 	for _, entry in workflow.read(dir).records do
 		if entry.id == "document" and not entry.asCheck then

@@ -14,22 +14,23 @@
 -- Run from tests/run. No paid session.
 
 local fixtures = require("./fixtures/sprint/fixture")
-local launch = require("@workflow/launch")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
-local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
+
+local WITHOUT = { "comments", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
 
 local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
 -- A fixture whose brief also asks for `flag` to exist, and a sprint workflow
--- whose implement node takes one attempt.
+-- whose implement node takes one attempt and goes straight from commit to review.
 local function flagged(fields: { [string]: any }?): (fixtures.Fixture, string, string)
 	local f = fixtures.new(nil, fields)
 	local flag = `{f.base}/flag`
@@ -39,7 +40,17 @@ local function flagged(fields: { [string]: any }?): (fixtures.Fixture, string, s
 		return heading .. fence
 	end, 1)))
 	local file = `{f.base}/sprint.json`
-	runtime.writeFile(file, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { retries = 0 } } }))
+	runtime.writeFile(
+		file,
+		runtime.jsonEncode({
+			extends = fixtures.SPRINT,
+			remove = WITHOUT,
+			patch = {
+				implement = { retries = 0, checks = { "commands", "ownership", "paths", "plan" } },
+				commit = { next = "review" },
+			},
+		})
+	)
 	return f, flag, file
 end
 
@@ -57,18 +68,6 @@ local function only(f: fixtures.Fixture): string
 	return `{f.base}/runs/{id}`
 end
 
--- The scripted client for each agent node the run waits on, until it waits on none.
-local function work(dir: string)
-	for _ = 1, 6 do
-		local view = workflow.read(dir)
-		if not (view.awaiting and view.awaiting.kind == "agent") then
-			return
-		end
-		local data = runtime.jsonDecode(runtime.readFile(`{dir}/{((view.checkpoint.working :: any).packet).data}`)) :: any
-		runtime.run(runtime.executable, { "run", CLIENT, "good", launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
-	end
-end
-
 local function waitsOn(dir: string): string
 	local view = workflow.read(dir)
 	return if view.awaiting then view.awaiting.node else view.checkpoint.status
@@ -80,10 +79,10 @@ local function last(dir: string): workflow.NodeRecord
 end
 
 return function(report: Report)
+	local impl = shared.registry()
 	local f, flag, file = flagged(nil)
-	local started = child(f, file, "work", { "start", f.brief, "--policy", "interactive" })
-	local dir = only(f)
-	work(dir)
+	local dir = shared.start(f, "interactive", file, impl).dir
+	shared.driveNode(dir, "good", impl)
 	local failedRecord = last(dir)
 	for _, entry in workflow.read(dir).records do
 		if entry.id == "implement" then
@@ -91,11 +90,18 @@ return function(report: Report)
 		end
 	end
 	report(
-		started.ok and waitsOn(dir) == "review" and failedRecord.id == "implement" and string.find(failedRecord.summary, "the last failed commands", 1, true) ~= nil,
+		waitsOn(dir) == "review" and failedRecord.id == "implement" and string.find(failedRecord.summary, "the last failed commands", 1, true) ~= nil,
 		"a fixture run whose implement node fails its commands check on the flag waits at review",
 		`waits on {waitsOn(dir)}; {failedRecord.id} {failedRecord.status}: {failedRecord.summary}`
 	)
-	local function recheck(note: string?): runtime.RunResult
+	local function recheckDirect(note: string): (workflow.View?, string?)
+		return workflow.resume({
+			dir = dir,
+			recheck = { node = "implement", note = note, by = "Fixture", commit = "abc1234" },
+			implementations = impl,
+		})
+	end
+	local function recheckCli(note: string?): runtime.RunResult
 		local args = { "--resume", dir, "--recheck", "implement" }
 		if note then
 			table.insert(args, "--note")
@@ -104,30 +110,30 @@ return function(report: Report)
 		return child(f, file, "run", args)
 	end
 
-	local silent = recheck(nil)
-	report(not silent.ok and string.find(silent.stdout .. silent.stderr, "give --note", 1, true) ~= nil, "a recheck with no note is refused, asking for one", trim(silent.stdout .. silent.stderr))
+	local silent, silentErr = recheckDirect("")
+	report(silent == nil and string.find(silentErr or "", "give --note", 1, true) ~= nil, "a recheck with no note is refused, asking for one", silentErr or "accepted")
 
 	-- The workspace changed since the attempt closed: a new file, then the same files with other contents.
 	local worktree = workflow.read(dir).checkpoint.state.worktree
 	runtime.writeFile(`{worktree.dir}/src/extra.txt`, "added after\n")
-	local added = recheck("the flag check was wrong")
+	local added, addedErr = recheckDirect("the flag check was wrong")
 	runtime.removeFile(`{worktree.dir}/src/extra.txt`)
 	local hello = runtime.readFile(`{worktree.dir}/src/hello.txt`)
 	runtime.writeFile(`{worktree.dir}/src/hello.txt`, hello .. "and more\n")
-	local edited = recheck("the flag check was wrong")
+	local edited, editedErr = recheckDirect("the flag check was wrong")
 	runtime.writeFile(`{worktree.dir}/src/hello.txt`, hello)
 	report(
-		not added.ok and string.find(added.stdout .. added.stderr, "the workspace changed since attempt 1 closed: src/extra.txt", 1, true) ~= nil
-			and not edited.ok
-			and string.find(edited.stdout .. edited.stderr, "the same files, with other contents", 1, true) ~= nil
+		added == nil and string.find(addedErr or "", "the workspace changed since attempt 1 closed: src/extra.txt", 1, true) ~= nil
+			and edited == nil
+			and string.find(editedErr or "", "the same files, with other contents", 1, true) ~= nil
 			and waitsOn(dir) == "review",
 		"a recheck is refused once the workspace changed since the attempt closed, by a new file or by a file's contents",
-		`{trim(added.stdout .. added.stderr)} | {trim(edited.stdout .. edited.stderr)}`
+		`{addedErr or "accepted"} | {editedErr or "accepted"}`
 	)
 
 	-- Still down: the recheck runs every check, fails, and leaves the run where it was.
 	local before = #workflow.read(dir).records
-	local down = recheck("the flag check was wrong")
+	local down = recheckCli("the flag check was wrong")
 	local downRecord = last(dir)
 	report(
 		down.code == 1
@@ -142,7 +148,7 @@ return function(report: Report)
 
 	-- Fixed: the flag is up, nothing in the workspace changed.
 	runtime.writeFile(flag, "up\n")
-	local up = recheck("the flag was missing from the environment, not the work")
+	local up = recheckCli("the flag was missing from the environment, not the work")
 	local upRecord: workflow.NodeRecord? = nil
 	for _, entry in workflow.read(dir).records do
 		if entry.recheck and entry.status == "passed" then
@@ -168,12 +174,11 @@ return function(report: Report)
 		"once the check is fixed, a recheck passes and the run takes the node's next, commit, as though the attempt had passed",
 		`{trim(up.stdout .. up.stderr)}`
 	)
-	work(dir)
-	local answered = child(f, file, "run", { "--resume", dir, "--answer", "accept" })
+	local answered, answeredErr = workflow.resume({ dir = dir, answer = "accept", implementations = impl })
 	local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/3_greetings/say-hello.md`
 	local record = if runtime.isFile(recordFile) then runtime.readFile(recordFile) else ""
 	report(
-		answered.ok
+		answered ~= nil
 			and workflow.read(dir).checkpoint.status == "finished"
 			and string.find(record, "## Rechecks", 1, true) ~= nil
 			and string.find(record, "the flag was missing from the environment, not the work", 1, true) ~= nil
@@ -182,10 +187,10 @@ return function(report: Report)
 			and string.find(record, "Again: commands failed:", 1, true) ~= nil
 			and string.find(record, "found as the attempt left it by its hash", 1, true) ~= nil,
 		"the run finishes, and its record holds each recheck as its own entry: who asked, the note, the commit, and both verdicts",
-		if record == "" then trim(answered.stdout .. answered.stderr) else (string.match(record, "## Rechecks.-\n\n## ") or string.match(record, "## Rechecks.*$") or "")
+		if record == "" then tostring(answeredErr) else (string.match(record, "## Rechecks.-\n\n## ") or string.match(record, "## Rechecks.*$") or "")
 	)
-	local finished = recheck("again")
-	report(not finished.ok and string.find(finished.stdout .. finished.stderr, "the run is finished, not paused", 1, true) ~= nil, "a recheck of a run that is not paused is refused", trim(finished.stdout .. finished.stderr))
+	local finished, finishedErr = recheckDirect("again")
+	report(finished == nil and string.find(finishedErr or "", "the run is finished, not paused", 1, true) ~= nil, "a recheck of a run that is not paused is refused", finishedErr or "accepted")
 	local tree = workflow.read(dir).checkpoint.state.worktree
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
@@ -198,34 +203,43 @@ return function(report: Report)
 	end
 
 	-- A client that timed out.
-	local g, _, gFile = flagged(nil)
-	fixtures.scripted(g, "scripted-hang", "hang")
-	runtime.writeFile(gFile, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { retries = 0, budget = { usd = 1, turns = 20, seconds = 4 } } } }))
+	local g = fixtures.new(nil)
+	fixtures.fastScripted(g, "scripted-hang", "hang")
+	local gFile = shared.implementOnlyWorkflow(g, { implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 4 } } }, nil, { "plan" })
 	child(g, gFile, "run", { gFile, "--input", `brief={g.brief}`, "--launcher", "scripted-hang" })
 	local gDir = only(g)
-	local timedOut = child(g, gFile, "run", { "--resume", gDir, "--recheck", "implement", "--note", "judge it again" })
+	local timedOut, timedOutErr = workflow.resume({
+		dir = gDir,
+		recheck = { node = "implement", note = "judge it again", by = "Fixture", commit = "abc1234" },
+		implementations = impl,
+	})
 	report(
-		not timedOut.ok and string.find(timedOut.stdout .. timedOut.stderr, "attempt 1 timed out", 1, true) ~= nil,
+		timedOut == nil and string.find(timedOutErr or "", "attempt 1 timed out", 1, true) ~= nil,
 		"a recheck of a node whose attempt timed out is refused, saying so",
-		trim(timedOut.stdout .. timedOut.stderr)
+		timedOutErr or "accepted"
 	)
 	workspace.remove(runtime, g.base)
 
 	-- A client that ran out of budget.
-	local h, _, hFile = flagged(nil)
+	local h = fixtures.new(nil)
 	fixtures.launcher(h, {
 		id = "exhausted",
 		command = { runtime.executable, "run", `{ROOT}/tests/fixtures/pull/replay.luau`, `{ROOT}/tests/fixtures/pull/claude-exhausted.jsonl`, "0" },
 		spend = true,
 		reports = "claude-code",
 	})
+	local hFile = shared.implementOnlyWorkflow(h, { implement = { retries = 0, checks = { "ownership", "paths", "plan" } } })
 	child(h, hFile, "run", { hFile, "--input", `brief={h.brief}`, "--launcher", "exhausted" })
 	local hDir = only(h)
-	local spent = child(h, hFile, "run", { "--resume", hDir, "--recheck", "implement", "--note", "judge it again" })
+	local spent, spentErr = workflow.resume({
+		dir = hDir,
+		recheck = { node = "implement", note = "judge it again", by = "Fixture", commit = "abc1234" },
+		implementations = impl,
+	})
 	report(
-		waitsOn(hDir) == "review" and not spent.ok and string.find(spent.stdout .. spent.stderr, "attempt 1 ran out of budget", 1, true) ~= nil,
+		waitsOn(hDir) == "review" and spent == nil and string.find(spentErr or "", "attempt 1 ran out of budget", 1, true) ~= nil,
 		"a recheck of a node whose client ran out of budget is refused, saying so",
-		`waits on {waitsOn(hDir)}; {trim(spent.stdout .. spent.stderr)}`
+		`waits on {waitsOn(hDir)}; {spentErr or "accepted"}`
 	)
 	workspace.remove(runtime, h.base)
 end

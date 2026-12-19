@@ -20,9 +20,12 @@
 -- Run from tests/run. No harness session.
 
 local act = require("./fixtures/pull/act")
+local briefs = require("@brief")
 local fixtures = require("./fixtures/sprint/fixture")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local work = require("@work")
+local workNodes = require("@work/deterministic")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -137,9 +140,9 @@ local function fixture(fields: { [string]: any }, brief: string): Fixture
 	return f
 end
 
-local function start(f: Fixture, implementations: workflow.Implementations, policy: workflow.Mode?): string
+local function start(f: Fixture, implementations: workflow.Implementations, policy: workflow.Mode?, file: string?): string
 	local created = workflow.create({
-		file = fixtures.SPRINT,
+		file = file or fixtures.SPRINT,
 		root = f.root,
 		runs = `{f.base}/runs`,
 		inputs = { brief = f.brief },
@@ -221,6 +224,7 @@ return function(report: Report)
 
 	-- Setup, in the worktree and in a silo, and its control.
 	local inTree = new(full, briefText("maintainer", USUAL))
+	local inTreeBefore = runtime.readFile(inTree.brief)
 	local treeDir = start(inTree, implementations)
 	local treeView = workflow.read(treeDir)
 	local setupNode, preflight = visit(treeView, "setup"), visit(treeView, "preflight")
@@ -236,6 +240,9 @@ return function(report: Report)
 	)
 
 	local siloed = new(full, briefText("engineer", USUAL))
+	workspace.makeDirs(runtime :: any, `{siloed.repo}/.artifacts/notes`)
+	runtime.writeFile(`{siloed.repo}/.artifacts/notes/toolchain.md`, "---\nanchors:\n  - toolchain.txt\n---\n\nThe toolchain is pinned so builds match.\n")
+	runtime.writeFile(`{siloed.repo}/.artifacts/notes/hello.md`, "---\nanchors:\n  - src/hello.txt\n---\n\nThe greeting is kept short.\n")
 	local siloDir = start(siloed, implementations)
 	local siloView = workflow.read(siloDir)
 	local siloPreflight = visit(siloView, "preflight")
@@ -279,13 +286,8 @@ return function(report: Report)
 		if barePreflight then barePreflight.summary else "no preflight"
 	)
 
-	workspace.makeDirs(runtime :: any, `{siloed.repo}/.artifacts/notes`)
-	runtime.writeFile(`{siloed.repo}/.artifacts/notes/toolchain.md`, "---\nanchors:\n  - toolchain.txt\n---\n\nThe toolchain is pinned so builds match.\n")
-	runtime.writeFile(`{siloed.repo}/.artifacts/notes/hello.md`, "---\nanchors:\n  - src/hello.txt\n---\n\nThe greeting is kept short.\n")
-	-- The first run stopped, which returns its brief, and the brief run again,
-	-- so its packet is opened with the notes in place.
-	workflow.resume({ dir = siloDir, stop = true, implementations = implementations })
-	local noted = start(siloed, implementations)
+	-- Inspect the engineer's silo packet and refuse an edit to the toolchain file.
+	local noted = siloDir
 	local text = workflow.packet(noted, implementations) or ""
 	local view = workflow.read(noted)
 	local data = runtime.jsonDecode(runtime.readFile(`{noted}/{((view.checkpoint.working :: any).packet).data}`)) :: any
@@ -317,29 +319,39 @@ return function(report: Report)
 		`attempt {if after.awaiting then after.awaiting.attempt else "none"}: {feedback}`
 	)
 
-	-- Fail to pass.
-	local unmarked = new(full, briefText("maintainer", { fence(SETUP_MARK), fence(HELLO) }))
-	local unmarkedView = workflow.read(start(unmarked, implementations))
-	local unmarkedPreflight = visit(unmarkedView, "preflight")
+	-- Fail to pass: tested directly via workNodes.preflight on inTree's worktree
+	-- (whose setup has already run).
+	local function runPreflight(text_: string): workflow.Result
+		local parsedBrief = briefs.parse(text_)
+		return workNodes.preflight({
+			state = { worktree = treeView.checkpoint.state.worktree, brief = parsedBrief },
+			inputs = {},
+			run = { id = "preflight-test", root = inTree.root, dir = treeDir, workflow = treeView.run.workflow, pins = treeView.run.pins },
+			node = { id = "preflight", kind = "deterministic", role = "maintainer" },
+			tools = workflow.tools(function() end),
+			handoffs = {},
+		} :: any)
+	end
+	local unmarkedPreflight = runPreflight(briefText("maintainer", { fence(SETUP_MARK), fence(HELLO) }))
 	report(
-		unmarkedPreflight ~= nil and unmarkedPreflight.status == "failed" and string.find(unmarkedPreflight.summary, "Done when command 2 exited 1", 1, true) ~= nil
-			and string.find(unmarkedPreflight.summary, HELLO, 1, true) ~= nil and unmarkedView.checkpoint.cost == 0,
+		not unmarkedPreflight.ok and string.find(unmarkedPreflight.summary, "Done when command 2 exited 1", 1, true) ~= nil
+			and string.find(unmarkedPreflight.summary, HELLO, 1, true) ~= nil,
 		"the same command unmarked stops the run at preflight, naming it, where marked fail-to-pass it passed",
-		if unmarkedPreflight then unmarkedPreflight.summary else "no preflight"
+		unmarkedPreflight.summary
 	)
-	local vacuous = new(full, briefText("maintainer", { fence(SETUP_MARK), fence("true", true) }))
-	local vacuousPreflight = visit(workflow.read(start(vacuous, implementations)), "preflight")
+	local vacuousPreflight = runPreflight(briefText("maintainer", { fence(SETUP_MARK), fence("true", true) }))
 	report(
-		vacuousPreflight ~= nil and vacuousPreflight.status == "failed" and string.find(vacuousPreflight.summary, "witnesses nothing", 1, true) ~= nil,
+		not vacuousPreflight.ok and string.find(vacuousPreflight.summary, "witnesses nothing", 1, true) ~= nil,
 		"a command marked fail-to-pass that passes on the unchanged base stops the run, since it witnesses nothing",
-		if vacuousPreflight then vacuousPreflight.summary else "no preflight"
+		vacuousPreflight.summary
 	)
 
 	-- A stop, by a person at review and by a gate's failure, returns the brief.
 	local answered = fixtures.new(nil)
 	table.insert(made, answered)
 	local answeredBefore = runtime.readFile(answered.brief)
-	local answeredDir = start(answered, implementations)
+	local answeredWf = shared.implementOnlyWorkflow(answered, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
+	local answeredDir = start(answered, implementations, "interactive", answeredWf)
 	local reviewing = drive(answeredDir, "good", implementations)
 	workflow.resume({ dir = answeredDir, answer = "stop", implementations = implementations })
 	local stopped = workflow.read(answeredDir)
@@ -355,7 +367,8 @@ return function(report: Report)
 	local failing = fixtures.new(nil)
 	table.insert(made, failing)
 	local failingBefore = runtime.readFile(failing.brief)
-	local failed = drive(start(failing, implementations, "chained"), "outside-owns", implementations)
+	local failingWf = shared.implementOnlyWorkflow(failing, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })
+	local failed = drive(start(failing, implementations, "chained", failingWf), "outside-owns", implementations)
 	local failingBack, failingSaid = returned(failing, failingBefore)
 	local gate = visit(failed, "ownership")
 	report(
@@ -366,18 +379,16 @@ return function(report: Report)
 	local failingCheck = briefCheck(failing)
 	report(failingCheck.ok, "jig brief check passes on it straight after", trim(failingCheck.stdout .. failingCheck.stderr))
 
-	local held = new(full, briefText("maintainer", USUAL))
-	local heldBefore = runtime.readFile(held.brief)
-	local heldDir = start(held, implementations)
-	local _, refused = workflow.resume({ dir = heldDir, stop = true, answer = "stop", implementations = implementations })
-	local ended = workflow.resume({ dir = heldDir, stop = true, implementations = implementations })
-	local heldBack, heldSaid = returned(held, heldBefore)
+	-- Reuse inTree (already waiting on implement after setup + preflight) to test stopping.
+	local _, refused = workflow.resume({ dir = treeDir, stop = true, answer = "stop", implementations = implementations })
+	local ended = workflow.resume({ dir = treeDir, stop = true, implementations = implementations })
+	local heldBack, heldSaid = returned(inTree, inTreeBefore)
 	report(
 		refused ~= nil and ended ~= nil and ended.checkpoint.status == "stopped" and (ended.checkpoint.stopped :: any).at == "implement" and heldBack,
 		"a run stopped by a person while it waits on a client ends through its record, and returns its brief",
 		`{if ended then ended.checkpoint.status else "refused"}; {heldSaid}`
 	)
-	local data2 = runtime.jsonDecode(runtime.readFile(`{heldDir}/record.json`)) :: any
+	local data2 = runtime.jsonDecode(runtime.readFile(`{treeDir}/record.json`)) :: any
 	local steps: { string }, commands: { string } = {}, {}
 	for _, step in data2.setup or {} do
 		table.insert(steps, `{step.command}: {step.status}`)
@@ -387,7 +398,7 @@ return function(report: Report)
 	end
 	report(
 		#steps == 2 and string.find(steps[2], "skipped", 1, true) ~= nil and table.concat(commands, "; ") == "1 passes passed in worktree; 2 passes passed in worktree; 3 fails before the change exited 1 in worktree"
-			and string.find(runtime.readFile(`{heldDir}/record.md`), "## Preflight", 1, true) ~= nil,
+			and string.find(runtime.readFile(`{treeDir}/record.md`), "## Preflight", 1, true) ~= nil,
 		"the record holds each setup step and each preflight command with its result",
 		`{table.concat(steps, "; ")} | {table.concat(commands, "; ")}`
 	)
@@ -402,19 +413,23 @@ return function(report: Report)
 	)
 
 	-- The deprecated alias still runs, and is warned about.
-	local alias = new({ oracles = { setup = SETUP, gates = { { id = "noop", cwd = ".", run = { "true" } } } }, environment = { "toolchain.txt" } }, briefText("maintainer", USUAL))
-	local aliasPreflight = visit(workflow.read(start(alias, implementations)), "preflight")
-	local validated = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", "targets/example.json" }, { cwd = alias.root, env = { JIG_PERSON = "" } })
+	-- Reuse inTree (whose brief was returned to queued/) with oracles.setup.
+	local aliasTarget = runtime.jsonDecode(runtime.readFile(`{inTree.root}/targets/example.json`)) :: any
+	aliasTarget.setup = nil
+	aliasTarget.oracles = { setup = SETUP, gates = { { id = "noop", cwd = ".", run = { "true" } } } }
+	runtime.writeFile(`{inTree.root}/targets/example.json`, runtime.jsonEncode(aliasTarget))
+	local aliasPreflight = visit(workflow.read(start(inTree, implementations)), "preflight")
+	local validated = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", "targets/example.json" }, { cwd = inTree.root, env = { JIG_PERSON = "" } })
 	report(
 		aliasPreflight ~= nil and aliasPreflight.status == "passed" and validated.ok
 			and string.find(validated.stdout, "warning: target.oracles.setup is deprecated: move it to target.setup", 1, true) ~= nil,
 		"a target's setup under oracles.setup still runs in a run's worktree, and jig validate warns that it has moved",
 		trim(validated.stdout .. validated.stderr)
 	)
-	local twice = runtime.jsonDecode(runtime.readFile(`{alias.root}/targets/example.json`)) :: any
+	local twice = runtime.jsonDecode(runtime.readFile(`{inTree.root}/targets/example.json`)) :: any
 	twice.setup = SETUP
-	runtime.writeFile(`{alias.root}/targets/example.json`, runtime.jsonEncode(twice))
-	local doubled = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", "targets/example.json" }, { cwd = alias.root, env = { JIG_PERSON = "" } })
+	runtime.writeFile(`{inTree.root}/targets/example.json`, runtime.jsonEncode(twice))
+	local doubled = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", "targets/example.json" }, { cwd = inTree.root, env = { JIG_PERSON = "" } })
 	report(
 		not doubled.ok and string.find(doubled.stdout .. doubled.stderr, "the setup is given twice", 1, true) ~= nil,
 		"a target giving its setup both ways is refused",

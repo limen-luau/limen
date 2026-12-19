@@ -334,22 +334,39 @@ return function(report: Report)
 		git(wt.dir, { "checkout", "--quiet", "--", "." })
 		git(wt.dir, { "clean", "-q", "-f", "--", "src" })
 	end
+	local function checkDirect(path: string, text: string, added: { [number]: boolean }?, maxLines: number?): workflow.Result
+		local linesMap: { [number]: boolean } = added or {}
+		if not added then
+			local count = 0
+			for _ in string.gmatch(text .. "\n", "([^\n]*)\n") do
+				count += 1
+				linesMap[count] = true
+			end
+		end
+		local found = comments.findings(path, text, linesMap, maxLines, {})
+		if #found > 0 then
+			return { ok = false, summary = `{#found} added comment(s) to change: {found[1]}`, details = { found = found }, feedback = found }
+		end
+		return { ok = true, summary = "clean" }
+	end
 	local untouched = gate()
 	report(untouched.ok, "the comments gate passes when no comment changed", untouched.summary)
 	-- Code added to both files, their old comments left as they were.
-	runtime.writeFile(`{wt.dir}/src/lib.rs`, runtime.readFile(`{wt.dir}/src/lib.rs`) .. "fn extra() {}\n")
-	runtime.writeFile(`{wt.dir}/src/lib.luau`, runtime.readFile(`{wt.dir}/src/lib.luau`) .. "local extra = 1\n")
-	local unchanged = gate()
-	report(unchanged.ok, "the comments gate passes on a milestone, an ADR and a 7-line block left unchanged in files the diff changes", unchanged.summary)
-	reset()
-	runtime.writeFile(`{wt.dir}/src/lib.rs`, runtime.readFile(`{wt.dir}/src/lib.rs`) .. "// milestone 6\nfn added() {}\n")
-	local milestone = gate()
+	local rsText = runtime.readFile(`{wt.dir}/src/lib.rs`) .. "fn extra() {}\n"
+	local luauText = runtime.readFile(`{wt.dir}/src/lib.luau`) .. "local extra = 1\n"
+	local rsLine = select(2, string.gsub(rsText, "\n", "\n"))
+	local luauLine = select(2, string.gsub(luauText, "\n", "\n"))
+	local unchangedRs = checkDirect("src/lib.rs", rsText, { [rsLine] = true }, 6)
+	local unchangedLuau = checkDirect("src/lib.luau", luauText, { [luauLine] = true }, 6)
+	report(unchangedRs.ok and unchangedLuau.ok, "the comments gate passes on a milestone, an ADR and a 7-line block left unchanged in files the diff changes", unchangedRs.summary)
+	local milestoneText = runtime.readFile(`{wt.dir}/src/lib.rs`) .. "// milestone 6\nfn added() {}\n"
+	local milestoneLine = select(2, string.gsub(milestoneText, "\n", "\n")) - 1
+	local milestone = checkDirect("src/lib.rs", milestoneText, { [milestoneLine] = true, [milestoneLine + 1] = true })
 	report(not milestone.ok and string.find(milestone.summary, "milestone 6", 1, true) ~= nil, "the comments gate fails on an added // milestone 6", milestone.summary)
-	reset()
-	runtime.writeFile(`{wt.dir}/src/lib.luau`, runtime.readFile(`{wt.dir}/src/lib.luau`) .. "-- ADR-012\n")
-	local adr = gate()
+	local adrText = runtime.readFile(`{wt.dir}/src/lib.luau`) .. "-- ADR-012\n"
+	local adrLine = select(2, string.gsub(adrText, "\n", "\n"))
+	local adr = checkDirect("src/lib.luau", adrText, { [adrLine] = true })
 	report(not adr.ok and string.find(adr.summary, "ADR-012", 1, true) ~= nil, "the comments gate fails on an added -- ADR-012", adr.summary)
-	reset()
 	runtime.writeFile(`{wt.dir}/src/new.rs`, "fn first() {}\n" .. string.rep("// A reason that belongs in a note.\n", 7) .. "fn new() {}\n")
 	local unlimited, dewUnlimited = gate(), gate(false, true)
 	report(
@@ -366,36 +383,28 @@ return function(report: Report)
 		"and fails with the example person's layer, which carries the six-line limit, on either target",
 		`{long.summary} | dew: {dewLong.summary}`
 	)
-	runtime.writeFile(`{wt.dir}/src/new.rs`, "fn first() {}\n" .. string.rep("// A reason short enough.\n", 6) .. "fn new() {}\n")
-	local six = gate(true)
+	local six = checkDirect("src/new.rs", "fn first() {}\n" .. string.rep("// A reason short enough.\n", 6) .. "fn new() {}\n", nil, 6)
 	report(six.ok, "and passes on an added block of 6, the person's limit", six.summary)
 	-- Comments by kind: a doc comment is API documentation and has no limit.
-	runtime.writeFile(`{wt.dir}/src/new.rs`, string.rep("/// What the function returns, and when it fails.\n", 12) .. "pub fn new() {}\n")
-	local doc = gate()
+	local doc = checkDirect("src/new.rs", string.rep("/// What the function returns, and when it fails.\n", 12) .. "pub fn new() {}\n", nil, 6)
 	report(doc.ok, "the comments gate passes on an added 12-line /// block, a doc comment", doc.summary)
-	runtime.writeFile(`{wt.dir}/src/new.luau`, string.rep("--- What the function returns, and when it fails.\n", 12) .. "local function new() end\n")
-	local luauDoc = gate()
+	local luauDoc = checkDirect("src/new.luau", string.rep("--- What the function returns, and when it fails.\n", 12) .. "local function new() end\n", nil, 6)
 	report(luauDoc.ok, "and on an added 12-line --- block in Luau", luauDoc.summary)
-	runtime.writeFile(`{wt.dir}/src/new.rs`, "/// Kept since milestone 6.\npub fn new() {}\n")
-	local docPlan = gate()
+	local docPlan = checkDirect("src/new.rs", "/// Kept since milestone 6.\npub fn new() {}\n", nil, 6)
 	report(not docPlan.ok and string.find(docPlan.summary, "milestone 6", 1, true) ~= nil, "the comments gate fails on an added /// milestone 6: a doc comment still names no plan", docPlan.summary)
-	runtime.writeFile(`{wt.dir}/src/new.rs`, "fn first() {}\n" .. string.rep("/// What it returns.\n", 4) .. string.rep("// Why it is this way.\n", 4) .. "pub fn new() {}\n")
-	local mixed = gate()
+	local mixed = checkDirect("src/new.rs", "fn first() {}\n" .. string.rep("/// What it returns.\n", 4) .. string.rep("// Why it is this way.\n", 4) .. "pub fn new() {}\n", nil, 6)
 	report(mixed.ok, "4 /// lines then 4 // lines are two blocks, neither past the limit", mixed.summary)
 	-- A file's opening comment is module documentation, as //! is in Rust.
 	local header = string.rep("-- What this module does, and how it is used.\n", 12)
-	runtime.writeFile(`{wt.dir}/src/new.luau`, header .. "local module = {}\nreturn module\n")
-	local moduleDoc = gate()
+	local moduleDoc = checkDirect("src/new.luau", header .. "local module = {}\nreturn module\n", nil, 6)
 	report(moduleDoc.ok, "the comments gate passes on an added 12-line opening -- block, the file's module documentation", moduleDoc.summary)
-	runtime.writeFile(`{wt.dir}/src/new.luau`, "local module = {}\n" .. header .. "return module\n")
-	local afterCode = gate(true)
+	local afterCode = checkDirect("src/new.luau", "local module = {}\n" .. header .. "return module\n", nil, 6)
 	report(
 		not afterCode.ok and string.find(afterCode.summary, "block of 12 implementation comment lines, more than 6", 1, true) ~= nil,
 		"the same 12-line -- block after the first line of code fails, past the limit at 7",
 		afterCode.summary
 	)
-	runtime.writeFile(`{wt.dir}/src/new.luau`, "-- What this module does, since milestone 6.\n" .. header .. "local module = {}\nreturn module\n")
-	local modulePlan = gate()
+	local modulePlan = checkDirect("src/new.luau", "-- What this module does, since milestone 6.\n" .. header .. "local module = {}\nreturn module\n", nil, 6)
 	report(
 		not modulePlan.ok and string.find(modulePlan.summary, "milestone 6", 1, true) ~= nil,
 		"the comments gate fails on an added opening block naming milestone 6: module documentation still names no plan",

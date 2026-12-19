@@ -11,6 +11,7 @@
 local fixtures = require("./fixtures/sprint/fixture")
 local lookup = require("@planning/lookup")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -24,11 +25,24 @@ end
 
 return function(report: Report)
 	local f = fixtures.new(nil)
-	fixtures.scripted(f, "scripted", "good")
+	fixtures.fastScripted(f, "scripted", "good")
 	-- The fixture's pack overrides the sprint workflow.
 	local packDir = `{f.root}/packs/example`
 	workspace.makeDirs(runtime :: any, `{packDir}/workflows`)
-	runtime.writeFile(`{packDir}/workflows/sprint.json`, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { retries = 0 } } }))
+	local removed = table.clone(shared.IMPLEMENT_ONLY_REMOVE :: { string })
+	table.insert(removed, "plan")
+	runtime.writeFile(
+		`{packDir}/workflows/sprint.json`,
+		runtime.jsonEncode({
+			extends = fixtures.SPRINT,
+			remove = removed,
+			patch = {
+				worktree = { next = "implement" },
+				implement = { retries = 0, checks = { "ownership", "paths" } },
+				commit = { next = "review" },
+			},
+		})
+	)
 	local pack = runtime.jsonDecode(runtime.readFile(`{packDir}/pack.json`)) :: any
 	pack.workflows = { sprint = "workflows/sprint.json" }
 	runtime.writeFile(`{packDir}/pack.json`, runtime.jsonEncode(pack))

@@ -19,15 +19,14 @@
 
 local act = require("./fixtures/pull/act")
 local fixtures = require("./fixtures/sprint/fixture")
-local launch = require("@workflow/launch")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
-local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 local NOTE = "remove embellishing language from the guide"
 local GATES = { "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
 
@@ -35,23 +34,6 @@ local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
 	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
-end
-
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in runtime.listDir(`{f.base}/runs`) do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
-local function client(behaviour: string, dir: string): runtime.RunResult
-	local working = workflow.read(dir).checkpoint.working
-	if not working or not working.packet then
-		return { ok = false, code = 1, stdout = "", stderr = "no attempt is open for a client" }
-	end
-	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{(working.packet :: any).data}`)) :: any
-	return runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
 end
 
 local function packet(dir: string, name: string): string
@@ -78,10 +60,6 @@ local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
-local function refusedWith(result: runtime.RunResult, says: string): boolean
-	return result.code == 2 and string.find(result.stderr .. result.stdout, says, 1, true) ~= nil
-end
-
 local function cleanup(f: fixtures.Fixture, dir: string)
 	local tree = workflow.read(dir).checkpoint.state.worktree
 	if tree then
@@ -95,12 +73,11 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 end
 
 return function(report: Report)
+	local impl = shared.registry()
 	local f = fixtures.new(nil)
-	jig(f, "work", { "start", f.brief })
-	local dir = only(f)
-	client("good", dir)
-	client("good", dir)
-	client("good", dir)
+	local wf = shared.noPreflightWorkflow(f)
+	local dir = shared.start(f, "interactive", wf, impl).dir
+	shared.drive(dir, "good", impl)
 	local firstDocs = visits(dir, "commit-docs")[1]
 	local docsCommit = if firstDocs then ((firstDocs.details :: any).commits[1].sha :: string) else ""
 	report(
@@ -110,18 +87,25 @@ return function(report: Report)
 	)
 
 	-- Refused, each naming why, and the run waits where it did.
-	local cases = {
-		{ args = { "--answer", "revise", "--to", "commits-exist", "--note", NOTE }, says = "commits-exist is a gate node, and only an agent node's work is sent back", label = "a gate" },
-		{ args = { "--answer", "revise", "--to", "integrate", "--note", NOTE }, says = "integrate comes after review", label = "a node after the question" },
-		{ args = { "--answer", "accept", "--to", "document", "--note", NOTE }, says = "accept does not send the run back, so it takes no --to; review sends the run back with revise", label = "accept" },
-		{ args = { "--to", "document", "--note", NOTE }, says = "--to says where a send-back answer sends the run", label = "no answer" },
+	local engineCases: { { answer: string, to: string, says: string, label: string } } = {
+		{ answer = "revise", to = "commits-exist", says = "commits-exist is a gate node, and only an agent node's work is sent back", label = "a gate" },
+		{ answer = "revise", to = "integrate", says = "integrate comes after review", label = "a node after the question" },
+		{ answer = "accept", to = "document", says = "accept does not send the run back, so it takes no --to; review sends the run back with revise", label = "accept" },
 	}
-	for _, case in cases do
-		local args = { "--resume", dir }
-		table.move(case.args, 1, #case.args, #args + 1, args)
-		local result = jig(f, "run", args)
-		report(refusedWith(result, case.says) and waitsOn(dir) == "review", `sending back is refused with --to and {case.label}, saying why`, trim(result.stderr .. result.stdout))
+	for _, case in engineCases do
+		local ok, why = workflow.resume({ dir = dir, answer = case.answer, to = case.to, note = NOTE, by = "Fixture", implementations = impl })
+		report(
+			ok == nil and string.find(why or "", case.says, 1, true) ~= nil and waitsOn(dir) == "review",
+			`sending back is refused with --to and {case.label}, saying why`,
+			why or "accepted"
+		)
 	end
+	local noAnswer = jig(f, "run", { "--resume", dir, "--to", "document", "--note", NOTE })
+	report(
+		noAnswer.code == 2 and string.find(noAnswer.stderr .. noAnswer.stdout, "--to says where a send-back answer sends the run", 1, true) ~= nil and waitsOn(dir) == "review",
+		"sending back is refused with --to and no answer, saying why",
+		trim(noAnswer.stderr .. noAnswer.stdout)
+	)
 
 	local sent = jig(f, "run", { "--resume", dir, "--answer", "revise", "--to", "document", "--note", NOTE })
 	local view = workflow.read(dir)
@@ -149,7 +133,7 @@ return function(report: Report)
 		if already ~= "" then already else "no section"
 	)
 
-	client("revising-writer", dir)
+	shared.driveNode(dir, "revising-writer", impl)
 	local documents = visits(dir, "document")
 	local log = trim(fixtures.git(f.repo, { "log", "--format=%H %s", "--all", "-3" }).stdout)
 	local newest = string.match(log, "^(%x+) docs: say plainly whom the example greets")
@@ -190,26 +174,26 @@ return function(report: Report)
 		string.match(runReport, "\n([^\n]*revise to document[^\n]*)") or "no line"
 	)
 
-	local plain = jig(f, "run", { "--resume", dir, "--answer", "revise", "--note", NOTE })
-	report(waitsOn(dir) == "implement", "revise with no --to goes where the workflow says, to implement", `waits on {waitsOn(dir)}; {trim(plain.stderr)}`)
+	local _, plainErr = workflow.resume({ dir = dir, answer = "revise", note = NOTE, by = "Fixture", implementations = impl })
+	report(waitsOn(dir) == "implement", "revise with no --to goes where the workflow says, to implement", `waits on {waitsOn(dir)}; {plainErr or ""}`)
 	cleanup(f, dir)
 
 	-- A run whose engineer failed, so the writer never ran.
 	local g = fixtures.new(nil)
-	jig(g, "work", { "start", g.brief })
-	local gDir = only(g)
-	local waiting = jig(g, "run", { "--resume", gDir, "--answer", "revise", "--to", "implement", "--note", NOTE })
+	local gWf = shared.noPreflightWorkflow(g, { implement = { retries = 0 } })
+	local gDir = shared.start(g, "interactive", gWf, impl).dir
+	local waiting, waitingErr = workflow.resume({ dir = gDir, answer = "revise", to = "implement", note = NOTE, by = "Fixture", implementations = impl })
 	report(
-		refusedWith(waiting, "waits on a client") and waitsOn(gDir) == "implement",
+		waiting == nil and string.find(waitingErr or "", "waits on a client", 1, true) ~= nil and waitsOn(gDir) == "implement",
 		"sending back is refused on a run that waits on a client",
-		trim(waiting.stderr .. waiting.stdout)
+		waitingErr or "accepted"
 	)
-	client("outside-owns", gDir)
-	local unrun = jig(g, "run", { "--resume", gDir, "--answer", "revise", "--to", "document", "--note", NOTE })
+	shared.driveNode(gDir, "outside-owns", impl)
+	local unrun, unrunErr = workflow.resume({ dir = gDir, answer = "revise", to = "document", note = NOTE, by = "Fixture", implementations = impl })
 	report(
-		waitsOn(gDir) == "review" and refusedWith(unrun, "document has not run, so there is nothing to send back to"),
+		waitsOn(gDir) == "review" and unrun == nil and string.find(unrunErr or "", "document has not run, so there is nothing to send back to", 1, true) ~= nil,
 		"sending back is refused to a node that did not run",
-		trim(unrun.stderr .. unrun.stdout)
+		unrunErr or "accepted"
 	)
 	cleanup(g, gDir)
 end

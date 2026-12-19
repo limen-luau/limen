@@ -13,35 +13,20 @@
 -- Run from tests/run.
 
 local fixtures = require("./fixtures/sprint/fixture")
-local launch = require("@workflow/launch")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
-local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 local PRIVATE = "docs/private/plan.md"
 
 local function child(f: fixtures.Fixture, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work" }
 	table.move(args, 1, #args, #argv + 1, argv)
 	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
-end
-
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in runtime.listDir(`{f.base}/runs`) do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
-local function client(behaviour: string, dir: string): runtime.RunResult
-	local working = workflow.read(dir).checkpoint.working :: workflow.Working
-	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{(working.packet :: any).data}`)) :: any
-	return runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
 end
 
 local function listed(result: runtime.RunResult): string
@@ -53,6 +38,7 @@ local function listed(result: runtime.RunResult): string
 end
 
 return function(report: Report)
+	local impl = shared.registry()
 	local f = fixtures.new(nil, { environment = { PRIVATE } })
 	workspace.makeDirs(runtime :: any, `{f.repo}/docs/private`)
 	runtime.writeFile(`{f.repo}/{PRIVATE}`, "What the writer is not to read.\n")
@@ -63,8 +49,8 @@ return function(report: Report)
 	role.forbids.paths.example = { "src/**", "docs/private/**" }
 	runtime.writeFile(roleFile, runtime.jsonEncode(role))
 
-	child(f, { "start", f.brief })
-	local dir = only(f)
+	local wf = shared.noPreflightWorkflow(f)
+	local dir = shared.start(f, "interactive", wf, impl).dir
 	local engineerFiles = child(f, { "files", dir })
 	report(
 		engineerFiles.ok and listed(engineerFiles) == `README.md build.luau docs/guide.md {PRIVATE} src/hello.txt src/notes.txt`,
@@ -72,8 +58,8 @@ return function(report: Report)
 		listed(engineerFiles) .. engineerFiles.stderr
 	)
 	local implementPacket = runtime.readFile(`{dir}/packets/implement-1.md`)
-	client("good", dir)
-	client("good", dir)
+	shared.driveNode(dir, "good", impl)
+	shared.driveNode(dir, "good", impl)
 	local view = workflow.read(dir)
 	local at = if view.awaiting and view.awaiting.node == "document" then view.awaiting.workspace :: string else ""
 

@@ -13,6 +13,7 @@ local clearance = require("@scope/clearance")
 local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local work = require("@work")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
@@ -51,32 +52,14 @@ end
 return function(report: Report)
 	local implementations = registry()
 
-	-- A sprint fixture run: inspect the real rendered packets for implement,
-	-- condense and document.
-	local f = fixtures.new(nil)
-	local created = workflow.create({
-		file = fixtures.SPRINT,
-		root = f.root,
-		runs = `{f.base}/runs`,
-		inputs = { brief = f.brief },
-		policy = "chained",
-		implementations = implementations,
-	})
-	workflow.resume({ dir = created.dir, implementations = implementations })
-
-	local packets: { [string]: string } = {}
-	for _ = 1, 10 do
-		local view = workflow.read(created.dir)
-		if not (view.checkpoint.status == "awaiting" and view.awaiting and view.awaiting.kind == "agent") then
-			break
-		end
-		local node = view.awaiting.node
-		local text = workflow.packet(created.dir, implementations) :: string
-		packets[node] = text
-		local acted = act.act(text, "good")
-		local closing: workflow.Closing = if acted.done then { by = "client", note = acted.note } else { by = "runner" }
-		workflow.resume({ dir = created.dir, closing = closing, implementations = implementations })
-	end
+	-- Inspect the rendered packets for implement, condense and document from
+	-- the shared read-only accepted sprint run.
+	local acc = shared.accepted()
+	local packets: { [string]: string } = {
+		implement = runtime.readFile(`{acc.dir}/packets/implement-1.md`),
+		condense = runtime.readFile(`{acc.dir}/packets/condense-1.md`),
+		document = runtime.readFile(`{acc.dir}/packets/document-1.md`),
+	}
 
 	local expectedForbids = launch.forbids(launch.ANYTHING)
 	local allHoldNote = true
@@ -118,18 +101,10 @@ return function(report: Report)
 		"packets whose nodes have no handoff (implement and document) do not state the clearance copy rule",
 		`implement={tostring(implementHas)}, document={tostring(documentHas)}`
 	)
-	cleanupFixture(f, created.dir)
 
 	-- A handoff node whose workflow has no clearance check does not state the rule.
 	local unchecked = fixtures.new(nil)
-	local noClearanceFile = `{unchecked.base}/sprint-no-clearance.json`
-	runtime.writeFile(
-		noClearanceFile,
-		runtime.jsonEncode({
-			extends = fixtures.SPRINT,
-			patch = { clearance = { run = "paths" } },
-		})
-	)
+	local noClearanceFile = shared.noPreflightWorkflow(unchecked)
 	local createdUnchecked = workflow.create({
 		file = noClearanceFile,
 		root = unchecked.root,

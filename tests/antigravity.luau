@@ -16,6 +16,7 @@ local harness = require("@harness")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -205,9 +206,13 @@ return function(report: Report)
 		spend = false,
 		reports = "antigravity",
 	})
-	fixtures.scripted(f, "scripted", "good")
-	local override = `{f.base}/sprint.json`
-	runtime.writeFile(override, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { budget = { usd = 1, turns = 20, seconds = 4 } } } }))
+	fixtures.fastScripted(f, "scripted", "good")
+	local override = shared.implementOnlyWorkflow(
+		f,
+		{ implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 4 } } },
+		nil,
+		{ "plan" }
+	)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)

@@ -17,27 +17,35 @@
 local fixtures = require("./fixtures/sprint/fixture")
 local runs = require("./fixtures/pull/runs")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local NOTE = "the launcher refused a quoted command, now allowed"
 
--- A fixture whose launchers are the scripted client, working, and the same
--- client whose writer changes nothing; and a way to run `jig run` on it,
--- with `patch` laid over the sprint workflow.
+-- A fixture with a fast scripted launcher and a way to run `jig run` on it,
+-- with `patch` laid over the no-preflight sprint workflow.
 local function setup(patch: { [string]: any }?): (fixtures.Fixture, string, (args: { string }) -> runtime.RunResult)
 	local f = fixtures.new(nil)
-	fixtures.scripted(f, "scripted", "good")
-	fixtures.scripted(f, "mute", "mute-writer")
-	local file = `{f.base}/sprint.json`
-	runtime.writeFile(file, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = patch or {} }))
+	fixtures.fastScripted(f, "scripted", "good")
+	local file = shared.noPreflightWorkflow(f, patch)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)
 		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
 	end
 	return f, file, child
+end
+
+-- Drives implement and condense to pass and document to fail both attempts in-process.
+local function toFailedDocument(f: fixtures.Fixture, file: string): string
+	local impl = shared.registry()
+	local dir = shared.start(f, "interactive", file, impl).dir
+	shared.driveNode(dir, "good", impl)
+	shared.driveNode(dir, "good", impl)
+	shared.driveNode(dir, "mute-writer", impl)
+	return dir
 end
 
 local function visits(dir: string, id: string): { workflow.NodeRecord }
@@ -64,10 +72,10 @@ return function(report: Report)
 		runtime.print(`skip  a failed node tried again from a person's question: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
 		return
 	end
+	local impl = shared.registry()
 
 	local f, file, child = setup(nil)
-	child({ file, "--input", `brief={f.brief}`, "--launcher", "mute" })
-	local dir = runs.only(f)
+	local dir = toFailedDocument(f, file)
 	local failed = visits(dir, "document")[1]
 	report(
 		failed ~= nil and failed.status == "failed" and failed.attempts == 2 and waitsOn(dir) == "review#0",
@@ -75,14 +83,14 @@ return function(report: Report)
 		if failed then `{failed.status}, attempts {tostring(failed.attempts)}: {failed.summary}; waits on {waitsOn(dir)}` else "no document visit"
 	)
 
-	local passed = child({ "--resume", dir, "--retry", "implement", "--note", NOTE })
+	local passed, passedErr = workflow.resume({ dir = dir, retry = { node = "implement", note = NOTE, by = "Fixture", commit = "abc1234" }, implementations = impl })
 	report(
-		passed.code == 2 and string.find(passed.stderr, "implement's last visit passed", 1, true) ~= nil and waitsOn(dir) == "review#0",
+		passed == nil and string.find(passedErr or "", "implement's last visit passed", 1, true) ~= nil and waitsOn(dir) == "review#0",
 		"a retry of a node whose last visit passed is refused, and the run stays where it was",
-		trim(passed.stderr)
+		passedErr or "accepted"
 	)
-	local unnoted = child({ "--resume", dir, "--retry", "document" })
-	report(unnoted.code == 2 and string.find(unnoted.stderr, "a retry says why", 1, true) ~= nil, "a retry with no note is refused", trim(unnoted.stderr))
+	local unnoted, unnotedErr = workflow.resume({ dir = dir, retry = { node = "document", note = "", by = "Fixture", commit = "abc1234" }, implementations = impl })
+	report(unnoted == nil and string.find(unnotedErr or "", "a retry says why", 1, true) ~= nil, "a retry with no note is refused", unnotedErr or "accepted")
 
 	local retried = child({ "--resume", dir, "--retry", "document", "--note", NOTE, "--launcher", "scripted" })
 	local documents = visits(dir, "document")
@@ -133,41 +141,39 @@ return function(report: Report)
 		"the run's report shows the retry",
 		string.match(report_, "\n([^\n]*retry document[^\n]*)") or "no line"
 	)
-	local twice = child({ "--resume", dir, "--retry", "document", "--note", NOTE })
+	local twice, twiceErr = workflow.resume({ dir = dir, retry = { node = "document", note = NOTE, by = "Fixture", commit = "abc1234" }, implementations = impl })
 	report(
-		twice.code == 2 and string.find(twice.stderr, "document's last visit passed", 1, true) ~= nil,
+		twice == nil and string.find(twiceErr or "", "document's last visit passed", 1, true) ~= nil,
 		"once it passed, the same node is not retried again",
-		trim(twice.stderr)
+		twiceErr or "accepted"
 	)
 	runs.cleanup(f, dir)
 
 	-- A run that waits on a client, not on a person.
-	local g, gFile, gChild = setup(nil)
-	gChild({ gFile, "--input", `brief={g.brief}` })
-	local gDir = runs.only(g)
-	local waiting = gChild({ "--resume", gDir, "--retry", "implement", "--note", NOTE })
+	local g, gFile = setup(nil)
+	local gDir = shared.start(g, "interactive", gFile, impl).dir
+	local waiting, waitingErr = workflow.resume({ dir = gDir, retry = { node = "implement", note = NOTE, by = "Fixture", commit = "abc1234" }, implementations = impl })
 	report(
-		waitsOn(gDir) == "implement#1" and waiting.code == 2 and string.find(waiting.stderr, "not on a person", 1, true) ~= nil,
+		waitsOn(gDir) == "implement#1" and waiting == nil and string.find(waitingErr or "", "not on a person", 1, true) ~= nil,
 		"a retry of a run that waits on a client is refused",
-		trim(waiting.stderr)
+		waitingErr or "accepted"
 	)
 	runs.cleanup(g, gDir)
 
 	-- A node another node passed after: the writer's failed plan check sends
 	-- the run on to the gates, which pass, before review.
-	local h, hFile, hChild = setup({ ["document-plan"] = { onFail = "commits-exist" } })
-	hChild({ hFile, "--input", `brief={h.brief}`, "--launcher", "mute" })
-	local hDir = runs.only(h)
-	local later = hChild({ "--resume", hDir, "--retry", "document", "--note", NOTE })
+	local h, hFile = setup({ document = { retries = 0 }, ["document-plan"] = { onFail = "commits-exist" } })
+	local hDir = toFailedDocument(h, hFile)
+	local later, laterErr = workflow.resume({ dir = hDir, retry = { node = "document", note = NOTE, by = "Fixture", commit = "abc1234" }, implementations = impl })
 	local gate = visits(hDir, "commits-exist")[1]
 	report(
 		gate ~= nil
 			and gate.status == "passed"
 			and waitsOn(hDir) == "review#0"
-			and later.code == 2
-			and string.find(later.stderr, "commits-exist passed since document failed", 1, true) ~= nil,
+			and later == nil
+			and string.find(laterErr or "", "commits-exist passed since document failed", 1, true) ~= nil,
 		"a retry of a node another passed after is refused, naming the node that passed",
-		trim(later.stderr)
+		laterErr or "accepted"
 	)
 	runs.cleanup(h, hDir)
 end

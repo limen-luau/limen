@@ -13,6 +13,7 @@
 
 local fixtures = require("./fixtures/sprint/fixture")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -24,34 +25,46 @@ local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
--- A fixture run paused at review after one priced attempt failed, its
--- implement budget as given.
-local function paused(budget: { [string]: number }): (fixtures.Fixture, string, (args: { string }) -> runtime.RunResult)
+-- A fixture run paused at review after one priced attempt ($0.30) failed,
+-- driven in-process so each case only spawns a client when it tests one.
+local function paused(budget: { [string]: number }, withLauncher: boolean?): (fixtures.Fixture, string, (args: { string }) -> runtime.RunResult)
 	local f = fixtures.new(nil)
-	fixtures.launcher(f, {
-		id = "priced",
-		command = { runtime.executable, "run", `{ROOT}/tests/fixtures/pull/replay.luau`, `{ROOT}/tests/fixtures/pull/claude-priced.jsonl`, "0" },
-		spend = true,
-		reports = "claude-code",
+	if withLauncher then
+		fixtures.fastScripted(f, "scripted", "good")
+	end
+	local file = shared.implementOnlyWorkflow(
+		f,
+		{ implement = { retries = 0, checks = { "ownership", "paths" }, budget = budget } },
+		{ usd = 1, visits = 6 },
+		{ "plan" }
+	)
+	local impl = shared.registry()
+	local started = shared.start(f, "interactive", file, impl)
+	local dir = started.dir
+	local wt = started.checkpoint.state.worktree
+	-- Plant a forbidden edit so ownership fails in-process and routes to review.
+	local guidePath = `{wt.dir}/docs/guide.md`
+	local original = runtime.readFile(guidePath)
+	runtime.writeFile(guidePath, original .. "touched\n")
+	workflow.client(dir, {
+		launcher = "priced",
+		attempt = 1,
+		workspace = wt.dir,
+		transcript = "sessions/implement-1-1.txt",
+		cost = 0.3,
+		turns = 1,
+		seconds = 0,
+		ok = true,
 	})
-	fixtures.scripted(f, "scripted", "good")
-	local file = `{f.base}/sprint.json`
-	runtime.writeFile(file, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { retries = 0, budget = budget } }, limits = { usd = 1, visits = 6 } }))
+	workflow.resume({ dir = dir, closing = { by = "runner" }, spend = true, implementations = impl })
+	-- Restore the guide so a subsequent revise attempt starts clean.
+	runtime.writeFile(guidePath, original)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)
 		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
 	end
-	child({ file, "--input", `brief={f.brief}`, "--launcher", "priced" })
-	return f, only(f), child
+	return f, dir, child
 end
 
 local function cleanup(f: fixtures.Fixture, dir: string)
@@ -78,10 +91,11 @@ return function(report: Report)
 		runtime.print(`skip  the dollar ceiling and a client that reports no spend: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
 		return
 	end
+	local impl = shared.registry()
 	local bounded = { usd = 1, turns = 20, seconds = 120 }
 
 	-- Through a launcher that reports no spend: the second attempt starts.
-	local free, freeDir, freeChild = paused(bounded)
+	local free, freeDir, freeChild = paused(bounded, true)
 	local before = workflow.read(freeDir)
 	report(
 		before.awaiting ~= nil and before.awaiting.node == "review" and math.abs(before.checkpoint.cost - 0.3) < 1e-9,
@@ -107,8 +121,8 @@ return function(report: Report)
 	cleanup(free, freeDir)
 
 	-- Through a launcher that reports spend: refused, as today.
-	local priced, pricedDir, pricedChild = paused(bounded)
-	pricedChild({ "--resume", pricedDir, "--answer", "revise", "--launcher", "priced" })
+	local priced, pricedDir = paused(bounded)
+	workflow.resume({ dir = pricedDir, answer = "revise", spend = true, implementations = impl })
 	local pricedView = workflow.read(pricedDir)
 	local stopped = pricedView.checkpoint.stopped
 	report(
@@ -119,8 +133,8 @@ return function(report: Report)
 	cleanup(priced, pricedDir)
 
 	-- With no launcher: the client is unknown, so refused as today.
-	local unknown, unknownDir, unknownChild = paused(bounded)
-	unknownChild({ "--resume", unknownDir, "--answer", "revise" })
+	local unknown, unknownDir = paused(bounded)
+	workflow.resume({ dir = unknownDir, answer = "revise", implementations = impl })
 	local unknownStopped = workflow.read(unknownDir).checkpoint.stopped
 	report(
 		#implements(unknownDir) == 1 and unknownStopped ~= nil and string.find(unknownStopped.reason, "would pass the ceiling", 1, true) ~= nil,
@@ -130,8 +144,8 @@ return function(report: Report)
 	cleanup(unknown, unknownDir)
 
 	-- No turns and no wall time: $0 is not unbounded.
-	local open, openDir, openChild = paused({ usd = 1 })
-	openChild({ "--resume", openDir, "--answer", "revise", "--launcher", "scripted" })
+	local open, openDir = paused({ usd = 1 })
+	workflow.resume({ dir = openDir, answer = "revise", spend = false, implementations = impl })
 	local openStopped = workflow.read(openDir).checkpoint.stopped
 	report(
 		#implements(openDir) == 1 and openStopped ~= nil and string.find(openStopped.reason, "its budget names neither", 1, true) ~= nil,

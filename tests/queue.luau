@@ -26,6 +26,7 @@
 local fixtures = require("./fixtures/sprint/fixture")
 local planning = require("@planning")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -35,10 +36,6 @@ local CHILD = `{fixtures.ROOT}/tests/queue-child.luau`
 local CLIENT = `{fixtures.ROOT}/tests/fixtures/queue/client.luau`
 local SCRIPTED = `{fixtures.ROOT}/tests/fixtures/pull/client.luau`
 local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/antigravity-unstarted.jsonl`
-
--- The sprint without its writer: brief, worktree, setup, preflight,
--- implement, commit, review, integrate, record.
-local WITHOUT = { "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
 
 type Setup = { f: fixtures.Fixture, runs: string, plan: string, workflow: string, queued: string, active: string }
 
@@ -52,7 +49,7 @@ local function setup(ids: { string }, plan: { [string]: any }): Setup
 	for _, id in ids do
 		runtime.writeFile(`{dirs.queued}/{id}.md`, (string.gsub(text, "(\nid: )say%-hello", "%1" .. id)))
 		-- Each a little older than the next, by its time as well as its name.
-		runtime.sleep(0.05)
+		runtime.sleep(0.01)
 	end
 	local file = `{f.base}/plan.json`
 	plan.client, plan.unstarted = SCRIPTED, UNSTARTED
@@ -64,15 +61,11 @@ local function setup(ids: { string }, plan: { [string]: any }): Setup
 		spend = false,
 		reports = "antigravity",
 	})
-	local wf = `{f.base}/queue.json`
-	runtime.writeFile(
-		wf,
-		runtime.jsonEncode({
-			extends = fixtures.SPRINT,
-			remove = WITHOUT,
-			patch = { implement = { retries = 0, budget = { usd = 1, turns = 20, seconds = 120 } }, commit = { next = "review" } },
-			limits = { usd = 10, visits = 6 },
-		})
+	local wf = shared.implementOnlyWorkflow(
+		f,
+		{ implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 120 } } },
+		{ usd = 10, visits = 6 },
+		{ "plan" }
 	)
 	return { f = f, runs = `{f.base}/runs`, plan = file, workflow = wf, queued = dirs.queued, active = dirs.active }
 end
@@ -125,14 +118,14 @@ local function start(s: Setup, extra: { string }): Watch
 	return watch
 end
 
--- Waits for `condition`, looking every fifth of a second, up to `seconds`.
+-- Waits for `condition`, polling every 0.05s, up to `seconds`.
 local function waitFor(condition: () -> boolean, seconds: number): boolean
 	local deadline = runtime.now() + seconds
 	while not condition() do
 		if runtime.now() > deadline then
 			return false
 		end
-		runtime.sleep(0.2)
+		runtime.sleep(0.05)
 	end
 	return true
 end
@@ -277,7 +270,7 @@ local function childPids(lock: any): { number }
 end
 
 local function parallel(report: Report)
-	local s = setup({ "a-first", "b-second", "c-third" }, { ["a-first"] = { wait = 2 }, ["b-second"] = { wait = 2 }, ["c-third"] = { wait = 2 } })
+	local s = setup({ "a-first", "b-second", "c-third" }, { ["a-first"] = { wait = 0.5 }, ["b-second"] = { wait = 0.5 }, ["c-third"] = { wait = 0.5 } })
 	local watch = start(s, { "--parallel", "2", "--policy", "chained", "--min-free", "0" })
 	local most = 0
 	waitFor(function()
@@ -309,7 +302,7 @@ local function parallel(report: Report)
 end
 
 local function killed(report: Report)
-	local s = setup({ "a-first", "b-second", "c-third" }, { ["a-first"] = { wait = 6 }, ["b-second"] = { wait = 6 } })
+	local s = setup({ "a-first", "b-second", "c-third" }, { ["a-first"] = { wait = 10 }, ["b-second"] = { wait = 10 } })
 	local args = { "--parallel", "2", "--policy", "chained", "--min-free", "0" }
 	local first = start(s, args)
 	local opened = waitFor(function()
@@ -326,6 +319,8 @@ local function killed(report: Report)
 	waitFor(function()
 		return runtime.alive(runner) == false
 	end, 30)
+	-- Clear test sleeps before resuming so the second runner finishes immediately.
+	runtime.writeFile(s.plan, runtime.jsonEncode({ client = SCRIPTED, unstarted = UNSTARTED }))
 	local before = given(s)
 	local second = start(s, args)
 	waitFor(function()
@@ -347,7 +342,7 @@ local function killed(report: Report)
 end
 
 local function alive(report: Report)
-	local s = setup({ "a-first" }, { ["a-first"] = { wait = 6 } })
+	local s = setup({ "a-first" }, { ["a-first"] = { wait = 2 } })
 	local args = { "--parallel", "1", "--policy", "chained", "--min-free", "0" }
 	local first = start(s, args)
 	waitFor(function()
@@ -389,7 +384,7 @@ local function alive(report: Report)
 end
 
 local function locked(report: Report)
-	local s = setup({ "a-first" }, { ["a-first"] = { wait = 4 } })
+	local s = setup({ "a-first" }, { ["a-first"] = { wait = 5 } })
 	local first = start(s, { "--parallel", "1", "--min-free", "0" })
 	waitFor(function()
 		return readLock(s) ~= nil
@@ -401,9 +396,16 @@ local function locked(report: Report)
 		"a second runner while the first holds the lock is refused, naming the first",
 		(string.gsub(refused.stderr, "%s+$", ""))
 	)
-	waitFor(function()
-		return first.done
-	end, 300)
+	local afterLock = readLock(s)
+	first.child:kill()
+	for _, pid in childPids(afterLock) do
+		killTree(pid)
+	end
+	if holder then
+		waitFor(function()
+			return runtime.alive(holder.pid) == false
+		end, 30)
+	end
 
 	-- A lock whose runner is gone.
 	local t = setup({}, {})
@@ -489,7 +491,7 @@ local function gated(report: Report)
 end
 
 local function restarted(report: Report)
-	local s = setup({ "a-first", "b-second" }, { ["a-first"] = { behaviour = "outside-owns" }, ["b-second"] = { wait = 8 } })
+	local s = setup({ "a-first", "b-second" }, { ["a-first"] = { behaviour = "outside-owns" }, ["b-second"] = { wait = 10 } })
 	local args = { "--parallel", "2", "--policy", "chained", "--min-free", "0", "--queue", "again" }
 	local first = start(s, args)
 	-- The first brief's run fails a gate and its brief returns to queued/,
@@ -512,6 +514,7 @@ local function restarted(report: Report)
 	waitFor(function()
 		return runtime.alive(runner) == false
 	end, 30)
+	runtime.writeFile(s.plan, runtime.jsonEncode({ ["a-first"] = { behaviour = "outside-owns" }, client = SCRIPTED, unstarted = UNSTARTED }))
 	local before = given(s)
 	local second = start(s, args)
 	waitFor(function()
@@ -535,7 +538,12 @@ end
 local function floor(report: Report)
 	local s = setup({ "a-first" }, {})
 	local watch = start(s, { "--parallel", "1", "--min-free", "100000" })
-	runtime.sleep(5)
+	waitFor(function()
+		local out = text(watch)
+		return count(out, "under the floor of 100000 GB") + count(out, "cannot be measured") >= 1
+	end, 30)
+	-- Wait across several runner ticks to verify the message is not repeated.
+	runtime.sleep(0.8)
 	watch.child:kill()
 	waitFor(function()
 		return watch.done

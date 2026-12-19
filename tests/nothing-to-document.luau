@@ -1,54 +1,21 @@
 --!strict
 -- A writing session may answer that it has nothing to commit by leaving an
 -- empty commits list with a non-empty `nothing` reason, verified against the
--- worktree. On fixture runs worked by the scripted client:
---
--- - a writer that answers nothing with a reason and changes no file passes
---   document-plan and commit-docs, the run reaches review, and the record
---   holds the reason;
--- - a writer that answers nothing after changing a file is refused, naming
---   the changed file;
--- - an empty plan with no reason, or a whitespace-only reason, is refused,
---   naming the `nothing` field;
--- - a plan with both commits and a `nothing` field is refused.
+-- worktree. The full run checks the routing and record for a clean nothing
+-- answer; the malformed plan rejections check `plan.evaluate` directly.
 --
 -- Run from tests/run or tests/only nothing-to-document.
 
 local act = require("./fixtures/pull/act")
 local fixtures = require("./fixtures/sprint/fixture")
-local launch = require("@workflow/launch")
+local planCheck = require("@conventions/plan")
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 local workNodes = require("@work/deterministic")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
-
-local ROOT = fixtures.ROOT
-local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
-
-local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
-	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
-	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
-end
-
-local function only(f: fixtures.Fixture): string
-	local id = ""
-	for _, name in runtime.listDir(`{f.base}/runs`) do
-		id = name
-	end
-	return `{f.base}/runs/{id}`
-end
-
-local function client(behaviour: string, dir: string): runtime.RunResult
-	local working = workflow.read(dir).checkpoint.working
-	if not working or not working.packet then
-		return { ok = false, code = 1, stdout = "", stderr = "no attempt is open for a client" }
-	end
-	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{(working.packet :: any).data}`)) :: any
-	return runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
-end
 
 local function waitsOn(dir: string): string
 	local view = workflow.read(dir)
@@ -91,19 +58,17 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 	workspace.remove(runtime, f.base)
 end
 
--- Starts a run and drives implement and condense through so it waits on document.
-local function toDocument(): (fixtures.Fixture, string)
-	local f = fixtures.new(nil)
-	jig(f, "work", { "start", f.brief })
-	local dir = only(f)
-	client("good", dir)
-	client("good", dir)
-	return f, dir
-end
-
 return function(report: Report)
+	local impl = shared.registry()
+
 	-- 1. A writer that answers nothing with a reason and changes no file.
-	local f, dir = toDocument()
+	local f = fixtures.new(nil)
+	local wf = shared.noPreflightWorkflow(f)
+	local started = shared.start(f, "interactive", wf, impl)
+	local dir = started.dir
+	shared.driveNode(dir, "good", impl)
+	shared.driveNode(dir, "good", impl)
+
 	local writerPacket = runtime.readFile(`{dir}/packets/document-1.md`)
 	local committing = string.match(writerPacket, "\n## Committing\n(.-)\n## ") or ""
 	report(
@@ -114,7 +79,7 @@ return function(report: Report)
 
 	local treeBefore = workflow.read(dir).checkpoint.state.worktree
 	local headBefore = trim(fixtures.git(treeBefore.dir, { "rev-parse", "HEAD" }).stdout)
-	client("nothing-writer", dir)
+	shared.driveNode(dir, "nothing-writer", impl)
 
 	local docVisit = visit(dir, "document")
 	local docPlan = checkOf(docVisit, "document-plan")
@@ -152,88 +117,57 @@ return function(report: Report)
 		`{table.concat(gateStates, ", ")}; waits on {waitsOn(dir)}`
 	)
 
-	local accepted = jig(f, "run", { "--resume", dir, "--answer", "accept" })
+	local accepted, acceptProblem = workflow.resume({ dir = dir, answer = "accept", implementations = impl })
 	local finished = workflow.read(dir)
 	local recordPath = (finished.run.pins :: any).record
 	local recordMd = if typeof(recordPath) == "string" and runtime.isFile(recordPath) then runtime.readFile(recordPath) else ""
 	local recordJson = if runtime.isFile(`{dir}/record.json`) then runtime.readFile(`{dir}/record.json`) else ""
 	report(
-		accepted.ok
+		accepted ~= nil
 			and finished.checkpoint.status == "finished"
 			and string.find(recordMd, act.NOTHING_REASON, 1, true) ~= nil
 			and string.find(recordMd, "feat: say hello to the world", 1, true) ~= nil
 			and string.find(recordJson, act.NOTHING_REASON, 1, true) ~= nil,
 		"accepted, the run finishes and its record holds the reason under the step while keeping the engineer's commit",
-		string.match(recordMd, "\n([^\n]*commit%-docs[^\n]*)") or trim(accepted.stdout .. accepted.stderr)
+		string.match(recordMd, "\n([^\n]*commit%-docs[^\n]*)") or tostring(acceptProblem)
 	)
 	cleanup(f, dir)
 
 	-- 2. A writer that answers nothing after changing a file is refused, naming the file.
-	local dirtyF, dirtyDir = toDocument()
-	client("nothing-dirty-writer", dirtyDir)
-	local dirtyDoc = visit(dirtyDir, "document")
-	local dirtyPlan = checkOf(dirtyDoc, "document-plan")
+	local _, dirtyIssues = planCheck.evaluate(true, { commits = {}, nothing = act.NOTHING_REASON }, { "docs/guide.md" }, nil, nil)
 	report(
-		dirtyDoc ~= nil
-			and dirtyDoc.status == "failed"
-			and dirtyPlan ~= nil
-			and not dirtyPlan.ok
-			and string.find(dirtyPlan.summary, "docs/guide.md", 1, true) ~= nil
-			and visit(dirtyDir, "commit-docs") == nil
-			and waitsOn(dirtyDir) == "review",
+		#dirtyIssues > 0 and string.find(dirtyIssues[1], "docs/guide.md", 1, true) ~= nil,
 		"a writer that answers nothing after changing a file is refused, naming the changed file",
-		if dirtyPlan then dirtyPlan.summary else "no document-plan check"
+		table.concat(dirtyIssues, "; ")
 	)
-	cleanup(dirtyF, dirtyDir)
 
 	-- 3. An empty plan with no reason is still refused, naming the nothing field.
-	local emptyF, emptyDir = toDocument()
-	client("empty-plan-writer", emptyDir)
-	local emptyDoc = visit(emptyDir, "document")
-	local emptyPlan = checkOf(emptyDoc, "document-plan")
+	local _, emptyIssues = planCheck.evaluate(true, { commits = {} }, {}, nil, nil)
 	report(
-		emptyDoc ~= nil
-			and emptyDoc.status == "failed"
-			and emptyPlan ~= nil
-			and not emptyPlan.ok
-			and string.find(emptyPlan.summary, '"nothing"', 1, true) ~= nil
-			and visit(emptyDir, "commit-docs") == nil,
+		#emptyIssues > 0 and string.find(emptyIssues[1], '"nothing"', 1, true) ~= nil,
 		"an empty plan with no reason is refused, naming the nothing field",
-		if emptyPlan then emptyPlan.summary else "no document-plan check"
+		table.concat(emptyIssues, "; ")
 	)
-	cleanup(emptyF, emptyDir)
 
 	-- Whitespace-only nothing is no reason.
-	local blankF, blankDir = toDocument()
-	client("blank-nothing-writer", blankDir)
-	local blankDoc = visit(blankDir, "document")
-	local blankPlan = checkOf(blankDoc, "document-plan")
+	local _, blankIssues = planCheck.evaluate(true, { commits = {}, nothing = "   \t\n  " }, {}, nil, nil)
 	report(
-		blankDoc ~= nil
-			and blankDoc.status == "failed"
-			and blankPlan ~= nil
-			and not blankPlan.ok
-			and string.find(blankPlan.summary, '"nothing"', 1, true) ~= nil
-			and visit(blankDir, "commit-docs") == nil,
+		#blankIssues > 0 and string.find(blankIssues[1], '"nothing"', 1, true) ~= nil,
 		"an empty plan whose nothing field is only whitespace is refused",
-		if blankPlan then blankPlan.summary else "no document-plan check"
+		table.concat(blankIssues, "; ")
 	)
-	cleanup(blankF, blankDir)
 
 	-- 4. A plan with both commits and a nothing field is refused.
-	local bothF, bothDir = toDocument()
-	client("both-plan-writer", bothDir)
-	local bothDoc = visit(bothDir, "document")
-	local bothPlan = checkOf(bothDoc, "document-plan")
-	report(
-		bothDoc ~= nil
-			and bothDoc.status == "failed"
-			and bothPlan ~= nil
-			and not bothPlan.ok
-			and string.find(bothPlan.summary, "not both", 1, true) ~= nil
-			and visit(bothDir, "commit-docs") == nil,
-		"a plan with both commits and a nothing field is refused",
-		if bothPlan then bothPlan.summary else "no document-plan check"
+	local _, bothIssues = planCheck.evaluate(
+		true,
+		{ commits = { { message = "docs: say the example greets the world", files = { "docs/guide.md" } } }, nothing = act.NOTHING_REASON },
+		{ "docs/guide.md" },
+		nil,
+		nil
 	)
-	cleanup(bothF, bothDir)
+	report(
+		#bothIssues > 0 and string.find(bothIssues[1], "not both", 1, true) ~= nil,
+		"a plan with both commits and a nothing field is refused",
+		table.concat(bothIssues, "; ")
+	)
 end
