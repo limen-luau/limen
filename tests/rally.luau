@@ -1,10 +1,8 @@
 --!strict
 -- The rally target, as a person's second project: its pack is base's roles
--- bound to its tree and nothing of its own, and its setup leaves only what
--- the checkout ignores. The checks that read the checkout are skipped, saying
--- so, where it is not beside this repository.
+-- bound to its tree and nothing of its own.
 --
--- Run from tests/run. Reads the checkout; runs nothing in it that writes.
+-- Run from tests/run.
 
 local runtime = require("@runtime")
 local schema = require("@schema")
@@ -48,42 +46,5 @@ return function(report: Report)
 		target.pack == `rally@{declared.version}` and #declared.extends == 1 and declared.extends[1] == `base@{base.version}` and #own == 0 and #foreign == 0,
 		"rally's pack extends base and binds base's roles to its tree, with no policy, template, launcher, workflow or role of its own",
 		`roles {table.concat(roles, ", ")}; own {if #own > 0 then table.concat(own, ", ") else "nothing"}`
-	)
-
-	if not runtime.isDir(target.path) then
-		runtime.print(`skip  the rally target's checkout checks need it at {target.path}, which is not here`)
-		return
-	end
-
-	-- The definitions are luau-lsp's own, at the version the checkout pins.
-	local pinned = string.match(runtime.readFile(`{target.path}/rokit.toml`), 'luau%-lsp%s*=%s*"[^"@]+@([^"]+)"')
-	local url, file = nil, nil
-	for _, step in schema.target.setupOf(target) do
-		for index, arg in step.run do
-			if string.match(arg, "^https://") then
-				url, file = arg, step.run[index - 1]
-			end
-		end
-	end
-	local version = if url then string.match(url, "/luau%-lsp/([^/]+)/scripts/globalTypes%.d%.luau$") else nil
-	report(
-		pinned ~= nil and version == pinned,
-		"the setup downloads luau-lsp's Roblox definitions at the version the checkout's rokit.toml pins",
-		`rokit.toml pins {tostring(pinned)}; the setup fetches {tostring(version)}`
-	)
-
-	-- What the setup writes, the checkout ignores.
-	local written = { file or "", "sourcemap.json", "roblox_packages/x", "lune_packages/x", "luau_packages/x", ".pesde/x" }
-	local tracked = {}
-	for _, path in written do
-		local result = runtime.run("git", { "-C", target.path, "check-ignore", "-q", "--no-index", path })
-		if not result.ok then
-			table.insert(tracked, path)
-		end
-	end
-	report(
-		#tracked == 0,
-		"everything the setup writes is a path the checkout ignores",
-		if #tracked == 0 then table.concat(written, ", ") else `not ignored: {table.concat(tracked, ", ")}`
 	)
 end

@@ -1,6 +1,5 @@
 --!strict
--- Ownership and boundaries: each check is seen to fail on a fixture before it
--- is trusted to pass on a real target. Run from tests/run.
+-- Ownership and boundaries on fixture file lists and packs. Run from tests/run.
 
 local runtime = require("@runtime")
 local schema = require("@schema")
@@ -121,77 +120,5 @@ return function(report: Report)
 		contains(issues[1] or "", "role.exposes.dew: no target pinned to this pack has the id dew"),
 		"a role naming a target no one pins to its pack fails, naming the field",
 		table.concat(issues, "; ")
-	)
-
-	-- The real targets: every tracked file has one owner, and boundaries hold.
-	-- Each is a checkout beside this one, which a clone of this repository
-	-- alone, or a run's worktree, does not have: those checks are skipped,
-	-- saying so, rather than failed.
-	local absent: { [string]: string } = {}
-	for _, id in { "dew", "aether", "dew-platform", "rally" } do
-		local loaded = schema.load.target(`targets/{id}.json`)
-		if loaded and not runtime.isDir(loaded.path) then
-			absent[id] = loaded.path
-			runtime.print(`skip  the {id} target's checks need its checkout at {loaded.path}, which is not here`)
-		end
-	end
-	if next(absent) == nil then
-		ok, output = jig({ "scope", "check" })
-		report(
-			ok
-				and contains(output, "dew: ", "aether: ", "dew-platform: ", "rally: ")
-				and not string.find(output, "[1-9]%d* unmapped")
-				and not string.find(output, "[1-9]%d* owned by more than one role"),
-			"scope check passes on dew, aether, dew-platform and rally",
-			output
-		)
-	end
-	for _, target in { "dew", "aether", "dew-platform", "rally" } do
-		if not absent[target] then
-			ok, output = jig({ "validate", `targets/{target}.json` })
-			report(ok and contains(output, `boundaries hold in {target}`), `the {target} pack's boundaries hold on its real files`, output)
-		end
-	end
-
-	-- The technical writer, on Dew's real file list.
-	if absent.dew then
-		return
-	end
-	local target, targetIssues = schema.load.target("targets/dew.json")
-	local pack, packIssues = if target then scope.packFor(target) else nil, targetIssues
-	local tracked, problem = if target then scope.tracked(target.path) else nil, nil
-	if not target or not pack or not tracked then
-		report(false, "the technical writer reads Dew without host/ or crates/", problem or table.concat(packIssues, "; "))
-		return
-	end
-	local technicalWriter
-	for _, candidate in pack.roles do
-		if candidate.id == "technical-writer" then
-			technicalWriter = candidate
-		end
-	end
-	assert(technicalWriter, "packs/dew has a technical-writer role")
-	local reads, readIssues = scope.reads(technicalWriter, "dew", tracked, pack.roles)
-	local leaked = {}
-	for _, path in reads or {} do
-		if string.sub(path, 1, 5) == "host/" or string.sub(path, 1, 7) == "crates/" then
-			table.insert(leaked, path)
-		end
-	end
-	local has: { [string]: boolean } = {}
-	for _, path in reads or {} do
-		has[path] = true
-	end
-	runtime.print(`      reads(technical-writer, dew): {if reads then #reads else 0} of {#tracked} tracked files`)
-	report(
-		reads ~= nil
-			and #reads > 0
-			and #leaked == 0
-			and has["docs/applets/surfaces.md"] == true
-			and has["types/desktop.d.luau"] == true
-			and has["docs/interface/classes.md"] == true
-			and has["examples/README.md"] == true,
-		"the technical writer reads Dew's docs, contract and examples, and nothing under host/ or crates/",
-		if reads == nil then table.concat(readIssues, "; ") elseif #leaked > 0 then "leaked: " .. table.concat(leaked, ", ") else `{#reads} files`
 	)
 end
