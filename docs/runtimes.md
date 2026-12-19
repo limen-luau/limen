@@ -52,7 +52,9 @@ they can. The last column says what code outside `src/runtime/` sees instead.
 
 - **Lute's stdout cannot be a file.** A Lute run whose output is redirected to
   a file stops at its first write.
-- **Lute has no stderr writer.** `eprint` writes to stdout on Lute.
+- **Lute has no stderr writer.** `eprint` writes to stdout on Lute, so
+  capturing standard error on unexpected non-zero exits from external gate
+  commands requires a runtime that supports writing to standard error.
 
 ## Type checking
 
