@@ -1,0 +1,35 @@
+{
+	"skip": [".git", ".jig", "scratch", "runs"],
+	"extensions": [".luau", ".lua"],
+	"rules": [
+		{
+			"id": "runtime-boundary",
+			"files": ["**"],
+			"exclude": ["src/runtime/**"],
+			"forbidAliases": ["lune", "lute", "std"],
+			"reason": "outside src/runtime/, require @runtime instead"
+		},
+		{
+			"id": "deterministic-and-gates",
+			"files": ["src/**/deterministic/**", "src/**/gates/**", "src/**/conventions/**"],
+			"forbidAliases": ["runtime", "harness"],
+			"forbidReach": ["src/harness/**"],
+			"exceptReach": ["src/harness/types.luau"],
+			"reason": "a deterministic, gate or convention module reaches processes only through its tools, and never a harness"
+		},
+		{
+			"id": "plugs-boundary",
+			"files": ["plugs/**"],
+			"forbidAliases": ["harness"],
+			"forbidReach": ["src/harness/**"],
+			"exceptReach": ["src/harness/types.luau"],
+			"reason": "a script in plugs/ may require libraries but never a harness"
+		},
+		{
+			"id": "engine-boundary",
+			"files": ["src/workflow/**"],
+			"allowReach": ["src/workflow/**", "src/runtime/**", "src/schema/**", "src/harness/**"],
+			"reason": "the engine names no workflow"
+		}
+	]
+}

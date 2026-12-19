@@ -3,5 +3,6 @@
 	"version": "0.2.0",
 	"extends": ["base@0.2.0"],
 	"roles": ["roles/engineer.json", "roles/technical-writer.json"],
-	"policies": { "commits": "policies/commits.json" }
+	"policies": { "commits": "policies/commits.json" },
+	"workflows": { "sprint": "workflows/sprint.json" }
 }

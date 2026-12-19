@@ -1,8 +1,6 @@
 --!strict
--- Fails when the framework's code or data names a project, language or
--- toolchain more often than its baseline allows, when the baseline allows
--- more than is there, or when it allows more than the baseline on the main
--- branch. See scripts/neutrality.luau for the list and the rules.
+-- Entry point for this repository's neutrality check: runs plugs/neutrality.luau
+-- with packs/jig/settings/neutrality.json, optionally pruning the baseline first.
 --
 --   lune run scripts/check-neutrality [root] [--against <ref>] [--prune]
 --
@@ -12,6 +10,27 @@
 
 local neutrality = require("./neutrality")
 local runtime = require("@runtime")
+
+local SETTINGS_REL = neutrality.BASELINE
+
+local function normalizePath(path: string): string
+	local out = string.gsub(path, "\\", "/")
+	out = string.gsub(out, "/+$", "") :: string
+	return if out == "" then "." else out
+end
+
+local function scriptRoot(): string
+	local source = string.gsub(debug.info(1, "s"), "\\", "/")
+	source = string.match(source, '^%[string "(.*)"%]$') or source
+	local matched = string.match(source, "^(.*)/scripts/[^/]+$")
+	local here = if matched and matched ~= "" then matched else "."
+	if not string.match(here, "^%a:") and not string.match(here, "^/") then
+		here = `{normalizePath(runtime.cwd())}/{here}`
+	end
+	here = string.gsub(here, "/%./", "/") :: string
+	here = string.gsub(here, "/%.$", "") :: string
+	return normalizePath(here)
+end
 
 local root, against, prune = ".", "main", false
 local index = 1
@@ -29,46 +48,46 @@ while index <= #runtime.args do
 	end
 end
 
-local file = `{root}/{neutrality.BASELINE}`
-local baseline, problem = neutrality.decode(if runtime.isFile(file) then runtime.readFile(file) else nil)
-if not baseline then
-	runtime.eprint(`{file}: {problem}`)
-	runtime.exit(2)
-end
-local shown = runtime.run("git", { "-C", root, "show", `{against}:{neutrality.BASELINE}` })
-local reference: neutrality.Counts? = nil
-if shown.ok then
-	reference = neutrality.decode(shown.stdout)
-else
-	runtime.print(`no baseline on {against} to compare with, so its growth is not checked`)
+local repo = scriptRoot()
+local normalizedRoot = normalizePath(root)
+local hasLocalSettings = runtime.isFile(`{normalizedRoot}/{SETTINGS_REL}`)
+local settingsArg = if hasLocalSettings then SETTINGS_REL else `{repo}/{SETTINGS_REL}`
+local settingsFull = if hasLocalSettings then `{normalizedRoot}/{SETTINGS_REL}` else settingsArg
+
+if prune then
+	if not runtime.isFile(settingsFull) then
+		runtime.eprint(`{settingsFull}: settings file does not exist`)
+		runtime.exit(2)
+	end
+	local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(settingsFull))
+	if not ok or typeof(decoded) ~= "table" then
+		runtime.eprint(`{settingsFull}: settings file is not valid JSON`)
+		runtime.exit(2)
+	end
+	local tbl = decoded :: { [string]: any }
+	local baseline, problem = neutrality.decode(runtime.readFile(settingsFull))
+	if not baseline then
+		runtime.eprint(`{settingsFull}: {problem}`)
+		runtime.exit(2)
+	end
+	local counts = neutrality.count(neutrality.scan(neutrality.files(normalizedRoot)))
+	local pruned = neutrality.prune(counts, baseline :: neutrality.Counts)
+	runtime.writeFile(settingsFull, neutrality.encodeSettings(tbl, pruned))
+	runtime.print(`pruned {settingsFull}`)
 end
 
-local hits = neutrality.scan(neutrality.files(root))
-local counts = neutrality.count(hits)
-if prune then
-	baseline = neutrality.prune(counts, baseline :: neutrality.Counts)
-	runtime.writeFile(file, neutrality.encode(baseline :: neutrality.Counts))
-	runtime.print(`pruned {file}`)
+local argv = { "run", `{repo}/plugs/neutrality.luau`, normalizedRoot, settingsArg }
+if against and against ~= "" then
+	table.insert(argv, "--against")
+	table.insert(argv, against)
 end
-local problems = neutrality.compare(counts, baseline :: neutrality.Counts, reference)
-for _, line in problems do
-	runtime.print(line)
+local result = runtime.run(runtime.executable, argv)
+local stdout = string.gsub(result.stdout, "\r?\n$", "")
+if stdout ~= "" then
+	runtime.print(stdout)
 end
-if #problems > 0 then
-	-- Where each name beyond the baseline is.
-	for _, hit in hits do
-		local allowed = ((baseline :: neutrality.Counts)[hit.path] or {})[hit.name] or 0
-		if (counts[hit.path] or {})[hit.name] > allowed then
-			runtime.print(`  {hit.path}:{hit.line}: {hit.name}: {string.match(hit.text, "^%s*(.-)%s*$")}`)
-		end
-	end
-	runtime.exit(1)
+local stderr = string.gsub(result.stderr, "\r?\n$", "")
+if stderr ~= "" then
+	runtime.eprint(stderr)
 end
-local named = 0
-for _, names in baseline :: neutrality.Counts do
-	for _ in names do
-		named += 1
-	end
-end
-runtime.print(`{#hits} name(s) of a project, language or toolchain, each in the baseline ({named} entries); nothing new`)
-runtime.exit(0)
+runtime.exit(result.code)
