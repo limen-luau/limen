@@ -31,7 +31,7 @@ most which pack version they use.
 | `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target (`jig` also bundles its sprint workflow override and guardrail plug settings). |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with Dew's pack. |
 | `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, the oracles that gate changes in it, and how its accepted work is integrated. |
-| `tests/` | Schema, schema-validator agreement, guardrails, markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, the standalone oracle test, and their fixtures, among them a scripted client in `fixtures/pull/`. |
+| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, the standalone oracle test, and their fixtures, among them a scripted client in `fixtures/pull/`. |
 | `docs/` | `runtimes.md` (the measured runtime matrix), `probes.md` (historical transport, confinement, and delivery measurements), `decisions.md` (who owns what, and why), and `conformance.md` (each frontier standard, with its evidence). |
 
 ## Commands
@@ -115,10 +115,12 @@ exit with usage guidance.
 `scripts/check-imports` and `scripts/check-neutrality` keep their entry names
 as thin wrappers over the reusable `layers` and `neutrality` guardrail plugs
 using jig's settings (see [Guardrail plugs](#guardrail-plugs)). Under jig's
-neutrality settings, only the configured standalone self-name `jig` is stripped
-before whole-word scanning, so standalone occurrences of `dew` in source code
-or unmarked comments are reported as violations; `--prune` shrinks stale
-baseline entries directly inside the neutrality settings JSON.
+neutrality settings, `rally` joins the forbidden terms and the plugs folder
+joins the scanned scope, while only the configured standalone self-name `jig`
+is stripped before case-insensitive whole-word scanning, so standalone
+occurrences of `dew` or `rally` in source code or unmarked comments are
+reported as violations; `--prune` shrinks stale baseline entries directly
+inside the neutrality settings JSON.
 
 `lune setup` and `lute setup` write the type definitions the analyzer reads.
 
@@ -763,7 +765,7 @@ witness, all-field, extra-key,
 and recursive field-omission checks (loading repository workflows when
 resolving overrides); subsequent format descriptors can be
 appended without changing runner logic. Whole-tree format schema and shared
-primitive glossary validation moved to the dedicated guardrails test suite (see
+primitive glossary validation moved to the dedicated `guards` test suite (see
 [Test suite](#test-suite)).
 
 - **Parity checks** hold every published schema and its runtime Luau validator
@@ -1569,8 +1571,9 @@ an optional settings JSON file:
   inspected repository or snapshot worktree and never fall back to the
   framework installation root. Absolute settings paths are accepted.
 - **No-settings behavior:** When invoked without a settings file, every plug
-  skips project-specific rules and exits `0` with a notice clearly signaling
-  that nothing project-specific ran.
+  skips repository-specific validation, exits `0`, and states in its first
+  output line that no settings were provided and no repository-specific checks
+  ran.
 - **Exit codes and output:**
   - `0` when passing (or skipped with a no-settings notice).
   - `1` when violations occur, printing a summary line first followed by
@@ -1582,51 +1585,68 @@ an optional settings JSON file:
 
 | Plug | Settings and flags | Defaults and behavior |
 | :--- | :--- | :--- |
-| `layers` | Optional settings JSON with `skip` (directory names), `extensions` (file extensions), and `rules` (`id`, `files`, `exclude`, `forbidAliases`, `forbidReach`, `exceptReach`, `allowReach`, `reason`) | Defaults to checking the working directory with zero rules (exiting `0` with a no-settings notice); omitted `skip` defaults to version-control metadata and omitted `extensions` default to Luau and Lua. Inspects import specifiers through the shared import parser rather than scanning raw lines, so alias violations report file and specifier without line numbers and catch both bare forbidden aliases and subpath aliases. Jig's layer settings also skip the local `.jig` directory |
-| `neutrality` | Optional settings JSON with `names`, `scope`, `strip`, `exampleMarks`, `commentPrefixes`, `against`, and `baseline`, plus optional `--against <ref>` git-reference flag | Defaults to checking the working directory with empty lists and baseline (exiting `0` with a no-settings notice), double-dash comments (`--`), and `e.g.`, `such as`, or `for example` markers. Validates that every baseline count is a non-negative integer, normalizes carriage-return line endings before scanning, strips configured self-names before matching whole words, and ignores matches on comment lines containing configured example phrases. Resolves the reference commit in precedence order: `--against` flag first, snapshot base commit second, and the settings `against` field last. Evaluates baseline growth against that git reference only when the settings path is relative; if an absolute settings path is supplied or the reference commit lacks a valid baseline, growth checking is skipped silently. Jig's neutrality settings consolidate the former standalone baseline into the neutrality settings JSON and scan the plugs folder in addition to `src/`, `workflows/`, `schemas/`, and `packs/base/` |
-| `schema-conventions` | Optional settings JSON with `dir` naming the published schema folder to validate against published schema conventions and its glossary | Defaults to checking the working directory with no schema folder (exiting `0` with a no-settings notice); omitting or emptying `dir` in settings also skips checks. Treats a missing configured schema directory as a rule failure (exit `1`) rather than a configuration error (`2`) |
-| `ownership-coverage` | Optional settings JSON with `pack` (pack folder path) and optional `target` identifier | Defaults to checking the working directory with no pack configured (exiting `0` with a no-settings notice); empty `pack` skips validation, and omitted `target` defaults to the loaded pack id. Inspects git-tracked files and, when given a version-1 snapshot with pending changes, includes untracked additions and omits missing deleted files so uncommitted worktrees are checked before commit |
+| `layers` | Optional settings JSON with `skip` (directory names), `extensions` (file extensions), and `rules` (`files` globs, optional `exclude`, `forbidAliases`, `forbidReach`, `exceptReach`, `allowReach`, `id`, and `reason`) | Defaults to checking the current directory with zero rules and exiting `0` (noting in its first output line that no settings were provided). In settings, `skip` defaults to Git metadata, `extensions` default to Luau and Lua, `rules` defaults to empty, and omitted rule `id` values get a numbered fallback; configuring zero rules in a settings file also causes `layers` to exit `0` without running checks. Inspects imports through the shared specifier parser rather than raw line matching, so forbidden alias findings catch both bare aliases and subpaths while omitting source line numbers. Under jig's layering settings, the local workspace state folder (`.jig`) is skipped alongside version-control, scratch, and runs folders |
+| `neutrality` | Optional settings JSON with `scope` paths, forbidden `names`, `strip` words, `commentPrefixes`, `exampleMarks`, fallback `against` ref, and `baseline` counts, plus optional `--against <ref>` Git-reference flag | Defaults to checking the current directory with empty rules and exiting `0` (empty lists and baseline, double-dash `--` comments, example phrases `e.g.`, `for example`, and `such as`, and no `against` ref). Normalizes Windows carriage-return line endings before scanning, strips configured standalone self-names first, matches configured forbidden terms as case-insensitive whole words, and ignores comment lines carrying configured example phrases. Baseline counts must be non-negative integers; violations occur when matches exceed the baseline, when stale baseline counts exceed actual matches, or when the baseline increases relative to the comparison Git reference. Resolves the comparison Git reference in order: CLI `--against` flag first, snapshot base commit second, and the settings `against` field last. Evaluates baseline growth against that Git reference only when the settings path is relative; if an absolute settings path is supplied or the reference commit lacks a valid baseline, growth checking is skipped silently. Under jig's neutrality settings, the former standalone baseline is consolidated into the neutrality settings JSON, `rally` is included among forbidden terms, and the plugs folder joins the scanned scope (alongside `src/`, `workflows/`, `schemas/`, and `packs/base/`), while `jig` stays stripped so standalone mentions of `dew` or `rally` fail |
+| `schema-conventions` | Optional settings JSON with `dir` naming the published schema folder to validate against published schema conventions and its glossary | Defaults to checking the current directory with no schema folder (exiting `0` with a no-settings notice); omitting or emptying `dir` in settings also skips checks. Treats a missing configured schema directory as a rule violation (exit `1`) rather than a configuration error (`2`) |
+| `ownership-coverage` | Optional settings JSON with `pack` (pack folder path) and optional `target` identifier | Defaults to checking the current directory with no pack configured (exiting `0` with a no-settings notice); omitting or emptying `pack` in settings skips validation and exits `0`. Loads packs without person-layer composition, exits `1` if pack loading fails, and defaults `target` to the loaded pack identifier when omitted. Inspects git-tracked files and, when given a version-1 snapshot containing pending worktree changes, adds newly created untracked files and removes missing deleted files before verifying that every file belongs to a single role |
 
-### Wrapper scripts and sprint workflow override
+### Shared neutrality module, wrappers, and sprint override
 
+- **Shared pure neutrality convention module:** Core neutrality scanning,
+  counting, comparison, baseline validation, pruning, and encoding live in a
+  shared pure convention module—isolated from runtime I/O and harness code—and
+  reused across the `neutrality` plug, wrapper helpers, and tests. It exposes:
+  - Pure functions: `scan`, `count`, `compare`, `prune`, `validateBaseline`
+    (treating `nil` as empty), and `encodeBaseline`.
+  - Defaults: `DEFAULT_COMMENT_PREFIXES` (covering double-dash `--` comments)
+    and `DEFAULT_EXAMPLE_MARKS` (covering `e.g.`, `for example`, and
+    `such as`).
+  - Types: `File`, `Hit`, `Counts`, and `Config`.
 - **Entry wrapper scripts:** `scripts/check-imports` and
   `scripts/check-neutrality` keep their entry names as thin wrappers delegating
   to the `layers` and `neutrality` plugs so existing commands and workflows
   stay compatible:
   - `scripts/check-imports` accepts an optional target repository directory
     (defaulting to the current working directory) and invokes the `layers` plug
-    with local jig layer settings when present, or bundled framework settings
-    otherwise.
+    with local jig layer settings inside the inspected directory when present,
+    falling back to the framework installation's bundled settings otherwise.
   - `scripts/check-neutrality` accepts an optional target repository directory
-    (defaulting to the current working directory), an optional `--against` git
+    (defaulting to the current working directory), an optional `--against` Git
     reference (defaulting to `main`), and an optional `--prune` flag (disabled
-    by default). Core neutrality scanning, counting, comparison, baseline
-    validation, and pruning live in a shared convention module used by both the
-    plug and the wrapper script. Baseline pruning is exposed only through the
-    wrapper script—not directly on the neutrality plug—and rewrites the full
-    neutrality settings JSON with deterministically ordered entries before
-    invoking the plug.
-- **Jig sprint workflow override:** The `jig` pack extends the base `sprint`
-  workflow by adding `layers`, `neutrality`, `schema-conventions`, and
-  `ownership-coverage` gate nodes to the `implement` step's checks, binding
-  each gate to its corresponding plug and the repository settings bundled
-  inside the `jig` pack, each with a verification claim and review-on-failure
-  routing.
+    by default), preferring local jig neutrality settings inside the inspected
+    directory when present and falling back to the framework installation's
+    bundled settings otherwise. Baseline pruning via `--prune` is supported
+    only on the wrapper—not directly on the `neutrality` plug—and rewrites the
+    full neutrality settings JSON with deterministic formatting before
+    delegating to the plug. The legacy neutrality script helper no longer
+    exports static `NAMES` or `SCOPE` lists (reading them lazily from jig's
+    neutrality settings instead), and its baseline decoder accepts either a
+    full settings object or a bare count map with integer validation.
+- **Jig sprint workflow override:** Registered in the `jig` pack manifest to
+  extend `sprint`, appending `layers`, `neutrality`, `schema-conventions`, and
+  `ownership-coverage` gate nodes to `implement` checks with verification
+  claims and `review` routing on failure. The override is active whenever
+  running sprints under the `jig` pack and absent from the base `sprint`
+  workflow.
 
-### Deferred plug work
+### Limitations and deferred plug work
 
-- Declarative pack manifests covering plugs, seats, and workspace state remain
-  deferred; for now, the framework hosts the plugs directly while the `jig`
-  pack registers them in its sprint override.
-- Adopting and seating these four guardrail plugs across downstream consumer
-  repositories is deferred until each repository has a seat.
-- Static type analysis (`scripts/analyze`) stays a per-repository target
-  command rather than becoming a shared plug, because each project runs its own
-  type checker.
-- Exposing baseline pruning directly on the neutrality plug (beyond the
-  `scripts/check-neutrality --prune` wrapper) and checking baseline growth
-  against git history when an absolute settings path is passed remain
-  unsupported.
+- Pack manifest support for declaring plugs, seats, and local workspace
+  metadata is postponed; until then, the four plugs stay hosted inside the
+  framework and wired through `jig`'s sprint workflow override.
+- Enabling these four guardrail plugs in downstream projects (such as Dew,
+  Aether, Dew Platform, and Rally) waits until each consumer repository defines
+  its own seat.
+- Static type analysis (`scripts/analyze`) stays a project-level target check
+  rather than turning into a reusable plug, since different repositories rely
+  on different type checkers.
+- Baseline pruning is not exposed on the `neutrality` plug itself and remains
+  accessible only through the `scripts/check-neutrality --prune` wrapper.
+- Checking neutrality baseline growth against Git history does not operate when
+  an absolute settings location is provided.
+- Forbidden alias violations reported by the `layers` plug omit source line
+  numbers because checking uses the shared import specifier parser rather than
+  line scanning.
 
 ## Notes
 
@@ -1809,14 +1829,19 @@ skipping when subprocess control is absent. Launcher, budget-ceiling, and retry
 checks that require spawning and stopping external client processes still skip
 on runtimes lacking subprocess termination support, such as Lute.
 
-Whole-tree published schema convention checks—glossary compliance and
-full-directory schema validation formerly in the schema test suite, along with
-whole-tree format schema and shared primitive glossary validation formerly in
-the agreement test suite—now reside in a dedicated guardrails test suite.
+A registered `guards` test suite—included automatically in every full
+`lune run tests/run` execution and runnable standalone via
+`lune run tests/only guards`—exercises all four guardrail plugs on fixtures,
+default no-settings behavior, worktree settings resolution, this repository,
+the `check-imports` and `check-neutrality` wrappers, and the `jig` sprint
+workflow override. Whole-tree published schema convention checks—glossary
+validation and full-directory schema validation formerly in the schema test
+suite, along with whole-tree format schema and shared-primitive glossary
+validation formerly in the agreement test suite—also now live in `guards`.
 Schema-checker unit tests stay in the schema test suite, and validator parity
-tests stay in the agreement test suite (which now loads repository workflows
-when resolving overrides). Older socket and oracle suites and opt-in live
-harness suites (`tests/run --live`, `tests/canary`, `tests/pull-live`, and
+tests stay in the agreement test suite (which now resolves repository base
+workflows when checking overrides). Older socket and oracle suites and opt-in
+live harness suites (`tests/run --live`, `tests/canary`, `tests/pull-live`, and
 `tests/oracle`) remain unchanged. Running Lune and Lute concurrently, as well as
 any future removal of schema validation suites and older socket and oracle
 suites, remain deferred.
