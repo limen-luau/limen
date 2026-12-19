@@ -7,10 +7,10 @@
 -- tests/run.
 
 local comments = require("@notes/comments")
-local commentsGate = require("@gates/comments")
 local notes = require("@notes")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local snapshot = require("@workflow/snapshot")
 local work = require("@work")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
@@ -283,24 +283,52 @@ return function(report: Report)
 	local worktree = view.checkpoint.state.worktree
 	report(worktree ~= nil and git(worktree.dir, { "status", "--short" }).stdout == "", "the worktree shows nothing in git status while a client works it", if worktree then git(worktree.dir, { "status", "--short" }).stdout else "no worktree")
 
-	-- The comments gate: what the diff adds, never what was there.
+	-- The comments plug: what the diff adds, never what was there.
 	local wt = worktree
-	-- The gate on the fixture target, or on Dew's real target and pack, with
-	-- the example person's layer composed or with none.
+	-- Runs plugs/comments.luau against a snapshot written outside the worktree,
+	-- on the fixture target or on Dew's real target and pack, with the example
+	-- person's layer composed or with none.
 	local PERSON = `{ROOT}/examples/person`
+	local plugRuns = 0
 	local function gate(person: boolean?, dew: boolean?): workflow.Result
+		plugRuns += 1
 		local before = schema.person.chosen()
 		schema.person.use(if person then PERSON else nil)
-		local result = commentsGate.gate({
+		local runDir = `{base}/runs/comments-test`
+		workspace.makeDirs(runtime :: any, runDir)
+		local snapPath = snapshot.write({
+			run = {
+				id = "comments-test",
+				root = if dew then ROOT else root,
+				dir = runDir,
+				pins = {},
+				inputs = {},
+				workflow = { id = "comments-test", version = "0.1.0", start = "comments", nodes = {} },
+			} :: any,
+			node = { id = "comments", kind = "gate" } :: any,
+			attempt = plugRuns,
 			state = { worktree = wt, brief = { target = if dew then "dew" else "example" } },
-			inputs = {},
-			run = { id = "comments-test", root = if dew then ROOT else root, dir = `{base}/runs/comments-test`, pins = {}, workflow = { nodes = {} } },
-			node = { id = "comments", kind = "gate" },
-			tools = workflow.tools(function() end),
+			sharedState = { worktree = wt, brief = { target = if dew then "dew" else "example" } },
 			handoffs = {},
-		} :: any)
+			checkpointHandoffs = {},
+		})
 		schema.person.use(before)
-		return result
+		local res = runtime.run(runtime.executable, { "run", `{ROOT}/plugs/comments.luau`, snapPath }, { cwd = wt.dir })
+		local normalized = string.gsub(res.stdout, "\r\n", "\n")
+		local first = string.match(normalized, "^([^\n]*)") or ""
+		local rest = string.match(normalized, "^[^\n]*\n(.*)$") or ""
+		local findings = {}
+		for line in string.gmatch(rest .. "\n", "([^\n]*)\n") do
+			if string.match(line, "%S") ~= nil then
+				table.insert(findings, line)
+			end
+		end
+		if res.code == 0 then
+			return { ok = true, summary = first }
+		elseif res.code == 1 then
+			return { ok = false, summary = first, details = { found = findings }, feedback = findings }
+		end
+		return { ok = false, summary = "the check could not run", feedback = { res.stderr } }
 	end
 	local function reset()
 		git(wt.dir, { "checkout", "--quiet", "--", "." })
@@ -372,6 +400,14 @@ return function(report: Report)
 		not modulePlan.ok and string.find(modulePlan.summary, "milestone 6", 1, true) ~= nil,
 		"the comments gate fails on an added opening block naming milestone 6: module documentation still names no plan",
 		modulePlan.summary
+	)
+	reset()
+	runtime.writeFile(`{wt.dir}/src/with spaces.luau`, "-- ADR-099\nreturn 1\n")
+	local spaced = gate()
+	report(
+		not spaced.ok and string.find(spaced.summary, "src/with spaces.luau:1", 1, true) ~= nil,
+		"the comments plug judges an untracked file whose path holds a space",
+		spaced.summary
 	)
 	reset()
 	workspace.removeWorktree(runtime :: any, wt, true)

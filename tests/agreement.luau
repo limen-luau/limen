@@ -167,6 +167,10 @@ local function workflowFiles(): { string }
 	return out
 end
 
+local function snapshotFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/snapshots")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -356,7 +360,7 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 			profile = "write",
 			budget = { usd = 1.5, turns = 20, seconds = 300 },
 			retries = 2,
-			checks = { "gate-check" },
+			checks = { "gate-check", "script-gate" },
 			inputs = { "brief", "diff", "transcripts", "docs/**" },
 			receives = { "prep" },
 			handoff = { to = "review", schema = "change-facts" },
@@ -370,15 +374,17 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 			run = "gate-check",
 			role = "{brief.role}",
 			profile = "read",
+			handoff = { to = "polish", schema = "change-facts" },
 			history = "none",
-			next = "polish",
-			onFail = "polish",
+			next = "script-gate",
+			onFail = "script-gate",
 		},
 		{
 			id = "polish",
 			kind = "agent",
 			run = "polish",
 			budget = "{brief.budget}" :: any,
+			receives = { "gate-check" },
 			next = "review",
 			onFail = "review",
 		},
@@ -401,7 +407,57 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 			run = "finish",
 			receives = { "review" },
 		},
+		{
+			id = "script-gate",
+			kind = "gate",
+			run = { "lune", "run", "{jig}/plugs/check.luau", "{snapshot}" },
+			next = "polish",
+			onFail = "polish",
+		},
 	},
+}
+
+local EVERY_SNAPSHOT: schema.Snapshot = {
+	version = 1,
+	run = "20261219T141052Z-208dc6",
+	node = "comments",
+	attempt = 1,
+	worktree = "/tmp/example-runs/20261219T141052Z-208dc6",
+	base = "0123456789abcdef0123456789abcdef01234567",
+	head = "89abcdef0123456789abcdef0123456789abcdef",
+	changed = {
+		{ code = " M", path = "src/lib.luau" },
+		{ code = "??", path = "src/with spaces.luau" },
+	},
+	paths = {
+		"/tmp/example-runs/20261219T141052Z-208dc6/src/lib.luau",
+	},
+	role = {
+		id = "engineer",
+		owns = { "src/**" },
+		reads = {
+			targets = { "src/**", "docs/**" },
+			pack = { "roles/engineer.json" },
+		},
+		forbids = {
+			paths = { "secrets/**" },
+			vocabulary = { "secret-term" },
+		},
+		exposes = { "src/api/**" },
+	},
+	policies = {
+		commits = {
+			kind = "commits",
+			layers = {
+				{ pack = "base", source = "the base layer" },
+			},
+			rules = {
+				{ id = "header", check = "header", types = { "feat", "fix" } },
+			},
+		},
+	},
+	brief = "/tmp/example/.artifacts/briefs/active/say-hello.md",
+	handoff = "/tmp/runs/20261219T141052Z-208dc6/handoffs/condense.json",
 }
 
 local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
@@ -445,6 +501,14 @@ local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
 			kind = "deterministic",
 			run = "extra-det",
 			handoff = { to = "extra-agent", schema = "change-facts" },
+			next = "extra-gate",
+			onFail = "extra-gate",
+		},
+		{
+			id = "extra-gate",
+			kind = "gate",
+			run = { "lune", "run", "{jig}/plugs/check.luau", "{snapshot}" },
+			handoff = { to = "extra-agent", schema = "change-facts" },
 			next = "extra-agent",
 			onFail = "extra-agent",
 		},
@@ -453,7 +517,7 @@ local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
 			kind = "agent",
 			run = "extra-agent",
 			budget = { usd = 0.5, turns = 5 },
-			receives = { "extra-det" },
+			receives = { "extra-det", "extra-gate" },
 			handoff = { to = "extra-human", schema = "change-facts" },
 			next = "extra-human",
 			onFail = "extra-human",
@@ -750,6 +814,47 @@ local function workflowEdgeCases(): { Case }
 		{ label = "edge:override-empty-extends", value = { extends = "" } },
 		{ label = "edge:override-remove-non-array", value = { extends = "base-workflow", remove = { a = 1 } } },
 		{ label = "edge:override-patch-array", value = { extends = "base-workflow", patch = { "work" } } },
+		{ label = "edge:gate-command-list", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{jig}/plugs/comments.luau", "{snapshot}" } } }) },
+		{ label = "edge:gate-command-empty-list", value = baseWorkflow({ { id = "check", kind = "gate", run = {} } }) },
+		{ label = "edge:gate-command-empty-string", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "" } } }) },
+		{ label = "edge:deterministic-command-list", value = baseWorkflow({ { id = "step", kind = "deterministic", run = { "lune", "run", "a.luau" } } }) },
+		{ label = "edge:agent-command-list", value = baseWorkflow({ { id = "step", kind = "agent", run = { "lune", "run", "a.luau" } } }) },
+	}
+end
+
+local function snapshotEdgeCases(): { Case }
+	local minimal: { [string]: unknown } = {
+		version = 1,
+		run = "run-1",
+		node = "comments",
+		attempt = 1,
+		changed = {},
+		paths = {},
+		policies = {},
+	}
+	local function with(patch: { [string]: unknown }): { [string]: unknown }
+		local copy = table.clone(minimal)
+		for k, v in patch do
+			copy[k] = v
+		end
+		return copy
+	end
+	return {
+		{ label = "edge:minimal-snapshot", value = minimal },
+		{ label = "edge:version-2-refused", value = with({ version = 2 }) },
+		{ label = "edge:attempt-zero-refused", value = with({ attempt = 0 }) },
+		{ label = "edge:attempt-fractional-refused", value = with({ attempt = 1.5 }) },
+		{ label = "edge:bad-node-id", value = with({ node = "Bad_Node" }) },
+		{ label = "edge:changed-short-code", value = with({ changed = { { code = "M", path = "a.luau" } } }) },
+		{ label = "edge:changed-long-code", value = with({ changed = { { code = "MMM", path = "a.luau" } } }) },
+		{ label = "edge:changed-empty-path", value = with({ changed = { { code = " M", path = "" } } }) },
+		{ label = "edge:changed-with-spaces", value = with({ changed = { { code = "??", path = "dir/with spaces/file.luau" } } }) },
+		{ label = "edge:paths-empty-string", value = with({ paths = { "" } }) },
+		{ label = "edge:role-empty-lists", value = with({ role = { id = "engineer", owns = {}, reads = { targets = {}, pack = {} }, forbids = { paths = {}, vocabulary = {} }, exposes = {} } }) },
+		{ label = "edge:role-bad-glob", value = with({ role = { id = "engineer", owns = { "../escape" }, reads = { targets = {}, pack = {} }, forbids = { paths = {}, vocabulary = {} }, exposes = {} } }) },
+		{ label = "edge:policy-bad-key", value = with({ policies = { Bad_Key = { kind = "commits", layers = {}, rules = {} } } }) },
+		{ label = "edge:policy-empty-layers-and-rules", value = with({ policies = { commits = { kind = "commits", layers = {}, rules = {} } } }) },
+		{ label = "edge:empty-worktree-refused", value = with({ worktree = "" }) },
 	}
 end
 
@@ -930,6 +1035,8 @@ local FORMATS: { Format } = {
 					["workflow.nodes[1].handoff"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.nodes[2].receives"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.nodes[2].handoff"] = "workflow-handoff-matches-receives-and-order",
+					["workflow.nodes[3].handoff"] = "workflow-handoff-matches-receives-and-order",
+					["workflow.nodes[4].receives"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.nodes[5].receives"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.nodes[5].handoff"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.nodes[6].receives"] = "workflow-handoff-matches-receives-and-order",
@@ -942,11 +1049,12 @@ local FORMATS: { Format } = {
 					["workflow.start"] = "workflow-all-nodes-reachable",
 					["workflow.add"] = "workflow-edge-targets-exist",
 					["workflow.add[1].handoff"] = "workflow-handoff-matches-receives-and-order",
-					["workflow.add[2].receives"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.add[2].handoff"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.add[3].receives"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.add[3].handoff"] = "workflow-handoff-matches-receives-and-order",
 					["workflow.add[4].receives"] = "workflow-handoff-matches-receives-and-order",
+					["workflow.add[4].handoff"] = "workflow-handoff-matches-receives-and-order",
+					["workflow.add[5].receives"] = "workflow-handoff-matches-receives-and-order",
 				},
 			},
 		},
@@ -1105,6 +1213,17 @@ local FORMATS: { Format } = {
 				},
 			},
 		},
+	},
+	{
+		name = "snapshot",
+		schema = "snapshot.json",
+		validate = schema.validate.snapshot,
+		files = snapshotFiles,
+		cases = snapshotEdgeCases,
+		everyFields = {
+			{ label = "snapshot", value = EVERY_SNAPSHOT },
+		},
+		luauOnly = {},
 	},
 }
 

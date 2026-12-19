@@ -145,18 +145,21 @@ return function(report: Report)
 				local converted = checks.fromGateNode(node)
 				table.insert(gateChecks, converted)
 				verifyCheck(`{file}#{node.id}`, converted, gateFailures)
-				local expectedClaim = record.CLAIMS[node.run :: string]
+				local claimKey = if typeof(node.run) == "string" then node.run else node.id
+				local expectedClaim = record.CLAIMS[claimKey]
 				if expectedClaim and converted.claim ~= expectedClaim then
 					table.insert(gateFailures, `{file}#{node.id}: claim drifted from record.CLAIMS`)
 				end
-				if node.role then
-					if converted.run.params == nil or converted.run.params.role ~= node.role then
-						table.insert(gateFailures, `{file}#{node.id}: role parameter not preserved`)
-					else
-						gateRoleParams += 1
+				if converted.run.kind == "builtin" then
+					if node.role then
+						if converted.run.params == nil or converted.run.params.role ~= node.role then
+							table.insert(gateFailures, `{file}#{node.id}: role parameter not preserved`)
+						else
+							gateRoleParams += 1
+						end
+					elseif converted.run.params ~= nil then
+						table.insert(gateFailures, `{file}#{node.id}: unexpected params without node.role`)
 					end
-				elseif converted.run.params ~= nil then
-					table.insert(gateFailures, `{file}#{node.id}: unexpected params without node.role`)
 				end
 			end
 		end

@@ -129,6 +129,7 @@ require("./schemas")(report)
 require("./agreement")(report)
 require("./sockets")(report)
 require("./packets")(report)
+require("./plugs")(report)
 require("./remove")(report)
 require("./status")(report)
 
