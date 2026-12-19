@@ -36,7 +36,7 @@
 			"id": "plan",
 			"kind": "gate",
 			"run": ["lune", "run", "{jig}/plugs/plan.luau", "{snapshot}"],
-			"claim": "The commit plan holds every change, once, under messages that keep the policy",
+			"claim": "The commit plan holds every change, once, and answers every flag",
 			"onFail": "review"
 		},
 		{ "id": "commit", "kind": "deterministic", "run": "commit", "next": "condense", "onFail": "review" },
@@ -80,7 +80,7 @@
 			"id": "document-plan",
 			"kind": "gate",
 			"run": ["lune", "run", "{jig}/plugs/plan.luau", "{snapshot}"],
-			"claim": "The commit plan holds every change, once, under messages that keep the policy",
+			"claim": "The commit plan holds every change, once, and answers every flag",
 			"onFail": "review"
 		},
 		{ "id": "commit-docs", "kind": "deterministic", "run": "commit", "next": "commits-exist", "onFail": "review" },
