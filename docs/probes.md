@@ -462,10 +462,12 @@ handoff and not the engineer's code, and the handoff does not carry the code
 either. Every gate passed and the run was integrated and recorded. $0.07 for
 the run.
 
-Two earlier runs showed what the run now handles. A commit plan's message
+Two earlier runs showed what the run then handled. A commit plan's message
 held a tool's trailer, and the commit node refused it with nothing to send it
-back to; the `plan` gate now checks a plan as a session's check, so the
-session gets the refusal and another attempt, as the writer did. And a code
+back to; the `plan` gate was added as a session's check, so the session got
+the refusal and another attempt, as the writer did. (The `plan` check script
+has since narrowed to file coverage and brief flag answers, deferring commit
+message policy enforcement to the `commit` step and `commit-rules` gate.) And a code
 put in the brief reached the writer, not by history but through the handoff:
 `condense` reads the brief, and copied the code into the handoff's `open`
 list, which `clearance` passed, since the code was no forbidden path or term
