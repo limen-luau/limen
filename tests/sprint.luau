@@ -10,12 +10,15 @@
 
 local act = require("./fixtures/pull/act")
 local brief = require("@brief")
-local commitRules = require("@gates/commits")
+local commitRules = require("@conventions/commits")
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
 local planning = require("@planning")
 local record = require("@planning/record")
 local runtime = require("@runtime")
+local schema = require("@schema")
+local scope = require("@scope")
+local snapshot = require("@workflow/snapshot")
 local work = require("@work")
 local workNodes = require("@work/deterministic")
 local workflow = require("@workflow")
@@ -280,15 +283,85 @@ return function(report: Report)
 	local exited = gates.commands(gateCtx(f, { worktree = wt, brief = failing }))
 	report(not exited.ok and string.find(exited.summary, "exit 1", 1, true) ~= nil, "commands fails when a Done when command exits 1", exited.summary)
 
-	-- The commit plan, refused whole before anything is committed.
+	-- The commit plan script (`plugs/plan.luau`) and commit node, refused whole before anything is committed.
+	local plugRuns = 0
+	local function runPlug(
+		scriptName: string,
+		nodeId: string,
+		plugState: { [string]: any },
+		plugWorkflow: any?,
+		plugHandoffs: { [string]: unknown }?
+	): workflow.Result
+		plugRuns += 1
+		local runDir = `{f.base}/runs/gate-test`
+		workspace.makeDirs(runtime :: any, runDir)
+		local wf = plugWorkflow or runtime.jsonDecode(runtime.readFile(SPRINT))
+		local snapPath = snapshot.write({
+			run = {
+				id = "gate-test",
+				root = f.root,
+				dir = runDir,
+				pins = {},
+				inputs = {},
+				workflow = wf,
+			} :: any,
+			node = { id = nodeId, kind = "gate" } :: any,
+			attempt = plugRuns,
+			state = plugState,
+			sharedState = plugState,
+			handoffs = plugHandoffs or {},
+			checkpointHandoffs = {},
+		})
+		local res = runtime.run(runtime.executable, { "run", `{ROOT}/plugs/{scriptName}.luau`, snapPath }, { cwd = wt.dir, env = { JIG_PERSON = "" } })
+		local normalized = string.gsub(res.stdout, "\r\n", "\n")
+		local first = string.match(normalized, "^([^\n]*)") or ""
+		local rest = string.match(normalized, "^[^\n]*\n(.*)$") or ""
+		local findings = {}
+		for line in string.gmatch(rest .. "\n", "([^\n]*)\n") do
+			if string.match(line, "%S") ~= nil then
+				table.insert(findings, line)
+			end
+		end
+		if res.code == 0 then
+			return { ok = true, summary = first }
+		elseif res.code == 1 then
+			return { ok = false, summary = first, feedback = if #findings > 0 then findings else { first } }
+		end
+		return { ok = false, summary = "the check could not run", feedback = { res.stderr } }
+	end
+
 	local planFile = `{wt.dir}/{workNodes.PLAN}`
 	workspace.makeDirs(runtime :: any, `{wt.dir}/.jig/local/run`)
 	runtime.writeFile(`{wt.dir}/src/extra.txt`, "more\n")
+	local function planScript(commits: { any }, bodyExtra: { [string]: any }?): workflow.Result
+		local body: { [string]: any } = { commits = commits }
+		for key, value in bodyExtra or {} do
+			body[key] = value
+		end
+		runtime.writeFile(planFile, runtime.jsonEncode(body))
+		return runPlug("plan", "plan", state)
+	end
 	local function plan(commits: { any }): workflow.Result
 		runtime.writeFile(planFile, runtime.jsonEncode({ commits = commits }))
 		return workNodes.commit(gateCtx(f, state))
 	end
 	local head = git(wt.dir, { "rev-parse", "HEAD" }).stdout
+	local scriptLeftOut = planScript({ { message = "feat: say hello to the world", files = { "src/hello.txt" } } })
+	report(not scriptLeftOut.ok and string.find(scriptLeftOut.summary, "src/extra.txt changed and is in no commit", 1, true) ~= nil, "plugs/plan.luau refuses a commit plan that leaves a changed file out", scriptLeftOut.summary)
+	local scriptTwice = planScript({
+		{ message = "feat: say hello to the world", files = { "src/hello.txt", "src/extra.txt" } },
+		{ message = "feat: add more", files = { "src/extra.txt" } },
+	})
+	report(not scriptTwice.ok and string.find(scriptTwice.summary, "a file belongs to one commit", 1, true) ~= nil, "plugs/plan.luau refuses a commit plan that names a file twice", scriptTwice.summary)
+	local scriptUnchanged = planScript({ { message = "feat: say hello to the world", files = { "src/hello.txt", "src/extra.txt", "README.md" } } })
+	report(not scriptUnchanged.ok and string.find(scriptUnchanged.summary, "README.md, which did not change", 1, true) ~= nil, "plugs/plan.luau refuses a commit plan that names a file that did not change", scriptUnchanged.summary)
+	local scriptUnanswered = planScript({ { message = "not conventional at all", files = { "src/hello.txt", "src/extra.txt" } } })
+	report(not scriptUnanswered.ok and string.find(scriptUnanswered.summary, "flag 1 has no answer", 1, true) ~= nil, "plugs/plan.luau refuses a plan that leaves a brief flag unanswered", scriptUnanswered.summary)
+	local scriptBadMsg = planScript(
+		{ { message = "not conventional at all", files = { "src/hello.txt", "src/extra.txt" } } },
+		{ version = 2, answers = { { flag = 1, found = "docs/guide.md", evidence = "docs/guide.md:1" } } }
+	)
+	report(scriptBadMsg.ok, "plugs/plan.luau does not repeat commit-rules: it passes when files and flags hold even if a message breaks commit rules", scriptBadMsg.summary)
 	local leftOut = plan({ { message = "feat: say hello to the world", files = { "src/hello.txt" } } })
 	report(not leftOut.ok and string.find(leftOut.summary, "src/extra.txt changed and is in no commit", 1, true) ~= nil, "a commit plan that leaves a changed file out is refused", leftOut.summary)
 	local twice = plan({
@@ -338,11 +411,14 @@ return function(report: Report)
 	local byHand = gates.ownership(gateCtx(f, state))
 	report(not byHand.ok and string.find(byHand.summary, "docs/guide.md", 1, true) ~= nil, "ownership still fails on a commit the run did not make that changes another role's file", byHand.summary)
 	git(wt.dir, { "reset", "--quiet", "--hard", "HEAD~2" })
-	report(gates.commitRules(gateCtx(f, state)).ok, "commit-rules passes on clean commits", gates.commitRules(gateCtx(f, state)).summary)
+	local cleanRules = runPlug("commit-rules", "commit-rules", state)
+	report(cleanRules.ok, "commit-rules passes on clean commits", cleanRules.summary)
 
 	-- The fixture's commit policy, composed over base: a rule of either layer
 	-- fails its witness, and the fixture's layer wins where it patches base.
-	local policy = gates.policyOf(gateCtx(f, state))
+	local fixtureTarget = schema.load.target(`{f.root}/targets/example.json`) :: schema.Target
+	local fixturePack = scope.packFor(fixtureTarget, `{f.root}/packs/example`) :: schema.LoadedPack
+	local policy = commitRules.policyIn(fixturePack) :: commitRules.Policy
 	for _, case in
 		{
 			{ "a Co-Authored-By trailer naming a tool, from base", "feat: say hello\n\nCo-Authored-By: Claude <noreply@anthropic.com>", "no-tool-attribution:" },
@@ -365,12 +441,12 @@ return function(report: Report)
 	report(rangeCheck.ok and string.find(rangeCheck.stdout, "2 commit(s) in main..jig/gates, 0 breaking the commit policy of base and example", 1, true) ~= nil, "jig commits check passes a clean range, naming the layers of its policy", (string.gsub(rangeCheck.stdout .. rangeCheck.stderr, "%s+$", "")))
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, everyone\n")
 	git(wt.dir, { "commit", "-q", "-am", "feat: say hello\n\nCo-Authored-By: Claude <noreply@anthropic.com>" })
-	local broken = gates.commitRules(gateCtx(f, state))
+	local broken = runPlug("commit-rules", "commit-rules", state)
 	report(not broken.ok and string.find(broken.summary, "no-tool-attribution: it holds a trailer naming a tool", 1, true) ~= nil, "commit-rules fails on the run's branch holding a commit with a tool's trailer", broken.summary)
 	local brokenCli = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "commits", "check", "main..jig/gates", "--target", "example" }, { cwd = f.root, env = { JIG_PERSON = "" } })
 	report(
 		brokenCli.code == 1 and string.find(brokenCli.stdout, "no-tool-attribution: it holds a trailer naming a tool", 1, true) ~= nil,
-		"jig commits check fails on that range, naming the rule, exactly as the gate does",
+		"jig commits check fails on that range, naming the rule, exactly as the script does",
 		(string.gsub(brokenCli.stdout .. brokenCli.stderr, "%s+$", ""))
 	)
 
@@ -414,7 +490,12 @@ return function(report: Report)
 		underRun.summary
 	)
 
-	-- Clearance: a handoff to the writer, who may not read src/.
+	-- Clearance: a handoff to the writer, who may not read src/, via plugs/clearance.luau.
+	local function writeHandoff(value: any)
+		local handoffsDir = `{f.base}/runs/gate-test/handoffs`
+		workspace.makeDirs(runtime :: any, handoffsDir)
+		runtime.writeFile(`{handoffsDir}/condense.json`, runtime.jsonEncode(value))
+	end
 	local function clear(value: any): workflow.Result
 		local wf = {
 			nodes = {
@@ -422,9 +503,8 @@ return function(report: Report)
 				{ id = "document", kind = "agent", run = "session", role = "technical-writer", receives = { "condense" } },
 			},
 		}
-		local ctx = gateCtx(f, { worktree = wt, brief = parsed }, { handoffs = { condense = value } }) :: any
-		ctx.run.workflow = wf
-		return gates.clearance(ctx)
+		writeHandoff(value)
+		return runPlug("clearance", "clearance", { worktree = wt, brief = parsed }, wf, { condense = value })
 	end
 	local facts = { behavior = "The example says hello to the world.", interfaces = {}, constraints = {}, decisions = {}, open = {} }
 	report(clear(facts).ok, "clearance passes a handoff that carries nothing the receiver may not hold", clear(facts).summary)
@@ -471,9 +551,8 @@ return function(report: Report)
 			},
 		}
 		local seen = if recorded then { condense = { inputs = { "diff", "brief" }, dir = seenDir, files = { "brief.md", "diff.patch" } } } else nil
-		local ctx = gateCtx(f, { worktree = wt, brief = parsed, seen = seen }, { handoffs = { condense = value } }) :: any
-		ctx.run.workflow = wf
-		return gates.clearance(ctx)
+		writeHandoff(value)
+		return runPlug("clearance", "clearance", { worktree = wt, brief = parsed, seen = seen }, wf, { condense = value })
 	end
 	local briefCode = table.clone(facts)
 	briefCode.constraints = { "Each applet keeps local QUOTA_BYTES = 5 * 1024 * 1024 -- five megabytes for every applet." }

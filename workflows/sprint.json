@@ -25,8 +25,20 @@
 		{ "id": "commands", "kind": "gate", "run": "commands", "role": "{brief.role}", "onFail": "review" },
 		{ "id": "ownership", "kind": "gate", "run": "ownership", "role": "{brief.role}", "onFail": "review" },
 		{ "id": "paths", "kind": "gate", "run": "paths", "onFail": "review" },
-		{ "id": "comments", "kind": "gate", "run": ["lune", "run", "{jig}/plugs/comments.luau", "{snapshot}"], "onFail": "review" },
-		{ "id": "plan", "kind": "gate", "run": "plan", "onFail": "review" },
+		{
+			"id": "comments",
+			"kind": "gate",
+			"run": ["lune", "run", "{jig}/plugs/comments.luau", "{snapshot}"],
+			"claim": "No comment the work added names a plan, and no implementation comment runs too long",
+			"onFail": "review"
+		},
+		{
+			"id": "plan",
+			"kind": "gate",
+			"run": ["lune", "run", "{jig}/plugs/plan.luau", "{snapshot}"],
+			"claim": "The commit plan holds every change, once, under messages that keep the policy",
+			"onFail": "review"
+		},
 		{ "id": "commit", "kind": "deterministic", "run": "commit", "next": "condense", "onFail": "review" },
 		{
 			"id": "condense",
@@ -42,7 +54,13 @@
 			"next": "document",
 			"onFail": "review"
 		},
-		{ "id": "clearance", "kind": "gate", "run": "clearance", "onFail": "review" },
+		{
+			"id": "clearance",
+			"kind": "gate",
+			"run": ["lune", "run", "{jig}/plugs/clearance.luau", "{snapshot}"],
+			"claim": "The handoff carries nothing its receiver may not hold",
+			"onFail": "review"
+		},
 		{
 			"id": "document",
 			"kind": "agent",
@@ -58,10 +76,23 @@
 			"onFail": "review"
 		},
 		{ "id": "document-paths", "kind": "gate", "run": "paths", "onFail": "review" },
-		{ "id": "document-plan", "kind": "gate", "run": "plan", "onFail": "review" },
+		{
+			"id": "document-plan",
+			"kind": "gate",
+			"run": ["lune", "run", "{jig}/plugs/plan.luau", "{snapshot}"],
+			"claim": "The commit plan holds every change, once, under messages that keep the policy",
+			"onFail": "review"
+		},
 		{ "id": "commit-docs", "kind": "deterministic", "run": "commit", "next": "commits-exist", "onFail": "review" },
 		{ "id": "commits-exist", "kind": "gate", "run": "commits-exist", "next": "commit-rules", "onFail": "review" },
-		{ "id": "commit-rules", "kind": "gate", "run": "commit-rules", "next": "tree-clean", "onFail": "review" },
+		{
+			"id": "commit-rules",
+			"kind": "gate",
+			"run": ["lune", "run", "{jig}/plugs/commit-rules.luau", "{snapshot}"],
+			"claim": "Every commit keeps the commit policy",
+			"next": "tree-clean",
+			"onFail": "review"
+		},
 		{ "id": "tree-clean", "kind": "gate", "run": "tree-clean", "next": "review", "onFail": "review" },
 		{
 			"id": "review",

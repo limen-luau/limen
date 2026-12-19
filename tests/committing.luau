@@ -12,7 +12,7 @@
 --
 -- Run from tests/run. No paid session.
 
-local commitRules = require("@gates/commits")
+local commitRules = require("@conventions/commits")
 local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
@@ -50,7 +50,7 @@ end
 -- A run started on the fixture's brief through jig work, with or without the
 -- example person's layer; its first packet's Committing section; and the
 -- result of its implement node once a scripted client of `behaviour` works it.
-local function packet(f: fixtures.Fixture, person: string, behaviour: string?): (string, workflow.NodeRecord?)
+local function packet(f: fixtures.Fixture, person: string, behaviour: string?): (string, workflow.NodeRecord?, workflow.NodeRecord?)
 	local env = { JIG_PERSON = person, JIG_TEST_WORKFLOW = `{f.base}/sprint.json` }
 	runtime.writeFile(`{f.base}/sprint.json`, runtime.jsonEncode({ extends = fixtures.SPRINT, patch = { implement = { retries = 0 } } }))
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work", "start", f.brief, "--policy", "interactive" }
@@ -59,7 +59,7 @@ local function packet(f: fixtures.Fixture, person: string, behaviour: string?): 
 	local view = workflow.read(dir)
 	local working = view.checkpoint.working :: any
 	if not working or not working.packet then
-		return "", nil
+		return "", nil, nil
 	end
 	local text = runtime.readFile(`{dir}/{working.packet.file}`)
 	local section = string.match(text, "\n## Committing\n(.-)\n## ") or ""
@@ -67,13 +67,15 @@ local function packet(f: fixtures.Fixture, person: string, behaviour: string?): 
 		local data = runtime.jsonDecode(runtime.readFile(`{dir}/{working.packet.data}`)) :: any
 		runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = env })
 	end
-	local implement: workflow.NodeRecord? = nil
+	local implement: workflow.NodeRecord?, committed: workflow.NodeRecord? = nil, nil
 	for _, entry in workflow.read(dir).records do
 		if entry.id == "implement" then
 			implement = entry
+		elseif entry.id == "commit" then
+			committed = entry
 		end
 	end
-	return section, implement
+	return section, implement, committed
 end
 
 local function planCheck(record: workflow.NodeRecord?): string
@@ -98,7 +100,7 @@ return function(report: Report)
 	-- A policy that has each feat name its scope.
 	local f = fixtures.new(nil)
 	scoped(f)
-	local section, implement = packet(f, "", "example")
+	local section, implement, committed = packet(f, "", "example")
 	report(
 		string.find(section, "`<type>(<scope>): <summary>`", 1, true) ~= nil
 			and string.find(section, "Only `docs` and `chore` may leave the scope out", 1, true) ~= nil
@@ -113,18 +115,21 @@ return function(report: Report)
 		string.match(section, "Each message[^\n]*") or "none"
 	)
 	report(
-		string.find(planCheck(implement), "passed", 1, true) == 1,
-		"a client that writes exactly the packet's example passes the plan check",
-		planCheck(implement)
+		string.find(planCheck(implement), "passed", 1, true) == 1 and committed ~= nil and committed.status == "passed",
+		"a client that writes exactly the packet's example passes the plan check and commits",
+		`{planCheck(implement)}; commit {if committed then committed.status else "not run"}`
 	)
 	cleanup(f)
 	local g = fixtures.new(nil)
 	scoped(g)
-	local _, unscoped = packet(g, "", "good")
+	local _, unscoped, unscopedCommit = packet(g, "", "good")
 	report(
-		string.find(planCheck(unscoped), "a feat names its scope", 1, true) ~= nil,
-		"and one that writes feat: with no scope, as the old packet said, fails it",
-		planCheck(unscoped)
+		string.find(planCheck(unscoped), "passed", 1, true) == 1
+			and unscopedCommit ~= nil
+			and unscopedCommit.status == "failed"
+			and string.find(unscopedCommit.summary, "a feat names its scope", 1, true) ~= nil,
+		"and one that writes feat: with no scope passes the plan script (which checks only files and flags) and is refused when committing",
+		`{planCheck(unscoped)}; commit: {if unscopedCommit then unscopedCommit.summary else "not run"}`
 	)
 	cleanup(g)
 
