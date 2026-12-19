@@ -201,15 +201,20 @@ function record.build(view: View, self: string): { [string]: any }
 		})
 	end
 
-	-- A gate node is known by the gate it runs, whatever its id.
+	-- A gate node is known by the built-in gate it runs, or by its own id when
+	-- it runs a command list.
+	local gateNode: { [string]: boolean } = {}
 	local runOf: { [string]: string } = {}
 	for id, node in declared do
-		if node.kind == "gate" and node.run then
-			runOf[id] = node.run
+		if node.kind == "gate" then
+			gateNode[id] = true
+			if typeof(node.run) == "string" then
+				runOf[id] = node.run
+			end
 		end
 	end
 	local function isGate(id: string): boolean
-		return runOf[id] ~= nil or CLAIMS[id] ~= nil
+		return gateNode[id] == true or CLAIMS[id] ~= nil
 	end
 	local order, last = gateResults(records, isGate)
 	local gates = {}

@@ -30,6 +30,7 @@ local schemaChecker = require("@schema/checker")
 local override = require("@self/override")
 local report = require("@self/report")
 local resolve = require("@self/resolve")
+local snapshot = require("@self/snapshot")
 local types = require("@self/types")
 local validate = require("@self/validate")
 local view = require("@self/view")
@@ -264,13 +265,138 @@ local function scope(d: Drive, node: Node): ({ [string]: any }, { [string]: unkn
 	return {}, given
 end
 
+-- This repository's root folder, normalized with `/` and absolute.
+local JIG_ROOT: string = (function(): string
+	local source = string.gsub(debug.info(1, "s"), "\\", "/")
+	source = string.match(source, '^%[string "(.*)"%]$') or source
+	local matched = string.match(source, "^(.*)/src/workflow")
+	local here: string
+	if not matched or matched == "" or matched == "." then
+		here = (string.gsub(runtime.cwd(), "\\", "/"))
+	elseif not string.match(matched, "^%a:") and not string.match(matched, "^/") then
+		here = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{matched}`
+	else
+		here = matched
+	end
+	here = string.gsub(here, "/%./", "/") :: string
+	here = string.gsub(here, "/+$", "") :: string
+	return here
+end)()
+
+local function jigRootFor(runRoot: string): string
+	local normalized = string.gsub(string.gsub(runRoot, "\\", "/"), "/+$", "")
+	if normalized ~= "" and runtime.isFile(`{normalized}/jig.luau`) then
+		if not string.match(normalized, "^%a:") and not string.match(normalized, "^/") then
+			normalized = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{normalized}`
+			normalized = string.gsub(normalized, "/%./", "/") :: string
+			normalized = string.gsub(normalized, "/%.$", "") :: string
+		end
+		return normalized
+	end
+	return JIG_ROOT
+end
+
+local function nonEmptyLines(text: string): { string }
+	local out: { string } = {}
+	local normalized = string.gsub(text, "\r\n", "\n")
+	for line in string.gmatch(normalized .. "\n", "([^\n]*)\n") do
+		if string.match(line, "%S") ~= nil then
+			table.insert(out, line)
+		end
+	end
+	return out
+end
+
+local function parseStdout(stdout: string): (string, { string })
+	local normalized = string.gsub(stdout, "\r\n", "\n")
+	local first = string.match(normalized, "^([^\n]*)") or ""
+	local rest = string.match(normalized, "^[^\n]*\n(.*)$") or ""
+	return first, nonEmptyLines(rest)
+end
+
+-- Runs a gate whose `run` is a command list, expanding `{jig}` and
+-- `{snapshot}` in each argument, executing from the worktree, and judging by
+-- exit code: 0 passes, 1 fails with stdout line 1 as summary and remaining
+-- non-empty lines as findings, and any other exit fails as unable to run.
+local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state: { [string]: any }): Result
+	local command = node.run :: { string }
+	local jigDir = jigRootFor(d.run.root)
+	local argv: { string } = {}
+	for _, part in command do
+		local expanded = string.gsub(part, "{jig}", function()
+			return jigDir
+		end)
+		expanded = string.gsub(expanded, "{snapshot}", function()
+			return snapshotPath
+		end)
+		table.insert(argv, expanded)
+	end
+	local program = argv[1]
+	local args: { string } = {}
+	table.move(argv, 2, #argv, 1, args)
+	local worktree = if typeof(state.worktree) == "table"
+		then state.worktree
+		elseif typeof(d.view.checkpoint.state.worktree) == "table" then d.view.checkpoint.state.worktree
+		else nil
+	local cwd: string = if worktree and typeof(worktree.dir) == "string" and worktree.dir ~= "" then worktree.dir else d.run.dir
+	local env: { [string]: string }? = if worktree and typeof(worktree.env) == "table" then worktree.env :: { [string]: string } else nil
+	local runOptions: types.RunOptions = { cwd = cwd, env = env }
+	local ok, ran = pcall(d.tools.run, program, args, runOptions)
+	if not ok then
+		local why = tostring(ran)
+		return { ok = false, summary = "the check could not run", details = { findings = { why } }, feedback = { why } }
+	end
+	local outcome = ran :: runtime.RunResult
+	if outcome.code == 0 then
+		local first, findings = parseStdout(outcome.stdout)
+		local summary = if first ~= "" then first else `{node.id} passed`
+		return { ok = true, summary = summary, details = if #findings > 0 then { findings = findings } else nil }
+	elseif outcome.code == 1 then
+		local first, findings = parseStdout(outcome.stdout)
+		local summary = if first ~= "" then first else `{node.id} failed`
+		return {
+			ok = false,
+			summary = summary,
+			details = if #findings > 0 then { findings = findings } else nil,
+			feedback = if #findings > 0 then findings else { summary },
+		}
+	end
+	local stderrLines = nonEmptyLines(outcome.stderr)
+	return {
+		ok = false,
+		summary = "the check could not run",
+		details = { code = outcome.code, findings = stderrLines },
+		feedback = if #stderrLines > 0 then stderrLines else { `the check could not run (exit {outcome.code})` },
+	}
+end
+
 local function visitCode(d: Drive, declared: Node): (NodeRecord, Result)
 	local began = os.clock()
 	local node: Node = resolve.node(declared, d.view.checkpoint.state, d.run.inputs)
 	local state, given = scope(d, node)
-	local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given })
-	local registered = (d.implementations :: any)[node.kind]
-	local result = checkHandoff(d, node, attempt(registered[node.run], ctx))
+	local result: Result
+	if node.kind == "gate" then
+		local attemptNumber = (d.view.checkpoint.visits[node.id] or 0) + 1
+		local snapshotPath = snapshot.write({
+			run = d.run,
+			node = node,
+			attempt = attemptNumber,
+			state = state,
+			sharedState = d.view.checkpoint.state,
+			handoffs = given,
+			checkpointHandoffs = d.view.checkpoint.handoffs,
+		})
+		if typeof(node.run) == "table" then
+			result = checkHandoff(d, node, runGateCommand(d, node, snapshotPath, state))
+		else
+			local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given })
+			result = checkHandoff(d, node, attempt(d.implementations.gate[node.run :: string], ctx))
+		end
+	else
+		local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given })
+		local registered = (d.implementations :: any)[node.kind]
+		result = checkHandoff(d, node, attempt(registered[node.run :: string], ctx))
+	end
 	for key, value in if node.receives then state else {} do
 		d.view.checkpoint.state[key] = value
 	end
@@ -313,17 +439,46 @@ local function runChecks(
 	judged[node.id] = result.handoff
 	for _, checkNode in checkNodes do
 		local checkBegan = os.clock()
-		local checkCtx: DeterministicContext = table.freeze({
-			state = state,
-			inputs = d.run.inputs,
-			run = d.run,
-			node = checkNode,
-			tools = d.tools,
-			handoffs = judged,
-			judging = { node = node.id, attempt = attempts },
-		})
-		local registered = (d.implementations :: any)[checkNode.kind]
-		local checkResult = attempt(registered[checkNode.run], checkCtx)
+		local checkResult: Result
+		if checkNode.kind == "gate" then
+			local snapshotPath = snapshot.write({
+				run = d.run,
+				node = checkNode,
+				attempt = attempts,
+				state = state,
+				sharedState = d.view.checkpoint.state,
+				handoffs = judged,
+				checkpointHandoffs = d.view.checkpoint.handoffs,
+				judging = { node = node.id, attempt = attempts },
+				agentRole = node.role,
+			})
+			if typeof(checkNode.run) == "table" then
+				checkResult = runGateCommand(d, checkNode, snapshotPath, state)
+			else
+				local checkCtx: DeterministicContext = table.freeze({
+					state = state,
+					inputs = d.run.inputs,
+					run = d.run,
+					node = checkNode,
+					tools = d.tools,
+					handoffs = judged,
+					judging = { node = node.id, attempt = attempts },
+				})
+				checkResult = attempt(d.implementations.gate[checkNode.run :: string], checkCtx)
+			end
+		else
+			local checkCtx: DeterministicContext = table.freeze({
+				state = state,
+				inputs = d.run.inputs,
+				run = d.run,
+				node = checkNode,
+				tools = d.tools,
+				handoffs = judged,
+				judging = { node = node.id, attempt = attempts },
+			})
+			local registered = (d.implementations :: any)[checkNode.kind]
+			checkResult = attempt(registered[checkNode.run :: string], checkCtx)
+		end
 		last[checkNode.id] = { result = checkResult, seconds = os.clock() - checkBegan }
 		table.insert(checks, { attempt = attempts, node = checkNode.id, ok = checkResult.ok, summary = checkResult.summary, details = checkResult.details })
 		if not checkResult.ok then

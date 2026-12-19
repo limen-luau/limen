@@ -56,11 +56,28 @@ local checks = {}
 
 checks.BUILTIN_CLAIMS = table.freeze(BUILTIN_CLAIMS)
 
--- Converts a workflow node of kind `gate` into a builtin check value.
+-- Converts a workflow node of kind `gate` into a builtin or argv check value.
 -- Workflow routing edges (next, onFail) stay in the workflow graph.
 function checks.fromGateNode(node: workflowTypes.Node): Check
 	if node.kind ~= "gate" then
 		error(`expected a gate node, got kind "{tostring(node.kind)}"`, 2)
+	end
+	if typeof(node.run) == "table" then
+		local argv = node.run :: { string }
+		if #argv == 0 then
+			error(`gate node "{node.id}" has an empty command list`, 2)
+		end
+		local claim = BUILTIN_CLAIMS[node.id] or `Gate {node.id} exits zero.`
+		return {
+			id = node.id,
+			claim = claim,
+			run = {
+				kind = "argv",
+				argv = table.clone(argv),
+				cwd = ".",
+			},
+			judge = "exit-zero",
+		}
 	end
 	if typeof(node.run) ~= "string" or node.run == "" then
 		error(`gate node "{node.id}" has no built-in run name`, 2)

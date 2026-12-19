@@ -209,8 +209,8 @@ local function checksOf(ctx: Ctx): { { id: string, says: string } }
 	for _, id in ctx.node.checks or {} do
 		local run = id
 		for _, node in ctx.run.workflow.nodes do
-			if node.id == id and node.run then
-				run = node.run
+			if node.id == id and typeof(node.run) == "string" then
+				run = node.run :: string
 			end
 		end
 		table.insert(out, { id = id, says = record.CLAIMS[run] or `The check {run} passes` })
@@ -223,8 +223,8 @@ local function hasCheck(ctx: Ctx, kind: string): boolean
 	for _, id in ctx.node.checks or {} do
 		local run = id
 		for _, node in ctx.run.workflow.nodes do
-			if node.id == id and node.run then
-				run = node.run
+			if node.id == id and typeof(node.run) == "string" then
+				run = node.run :: string
 			end
 		end
 		if run == kind then

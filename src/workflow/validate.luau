@@ -83,10 +83,20 @@ local NodeInput = check.stringWhere(function(value: string): string?
 	return nil
 end)
 
+local CommandRun = check.array(check.string(), true)
+
+local function RunField(value: unknown, path: string, issues: { string })
+	if typeof(value) == "table" then
+		CommandRun(value, path, issues)
+	else
+		Id(value, path, issues)
+	end
+end
+
 local NodeShape = check.record({
 	id = { check = Id },
 	kind = { check = check.string("^[a-z]+$") },
-	run = { check = Id, optional = true },
+	run = { check = RunField, optional = true },
 	next = { check = Id, optional = true },
 	onFail = { check = Id, optional = true },
 	retries = { check = check.number(0), optional = true },
@@ -251,6 +261,9 @@ function validate.workflow(value: unknown, implementations: types.Implementation
 		if kind ~= "human" and node.run == nil then
 			issue(`{path}.run`, `a {kind} node names the implementation it runs`)
 		end
+		if typeof(node.run) == "table" and kind ~= "gate" then
+			issue(`{path}.run`, `a {kind} node names a registered implementation; only a gate node may run a command list`)
+		end
 		if node.next and not byId[node.next] then
 			issue(`{path}.next`, `no node is called {node.next}`)
 		end
@@ -263,7 +276,7 @@ function validate.workflow(value: unknown, implementations: types.Implementation
 				issue(`{path}.retries`, `is {retries}; an agent node retries at most {MAX_RETRIES} times`)
 			end
 		end
-		if implementations and node.run then
+		if implementations and typeof(node.run) == "string" then
 			local registered = (implementations :: any)[kind]
 			if registered and registered[node.run] == nil then
 				issue(`{path}.run`, `no {kind} implementation is called {node.run}`)

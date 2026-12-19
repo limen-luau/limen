@@ -15,8 +15,9 @@ export type Mode = "interactive" | "chained"
 export type Node = {
 	id: string,
 	kind: Kind,
-	-- The implementation the node runs, by name; every kind but `human`.
-	run: string?,
+	-- The implementation the node runs, by name, or for a gate node, a command
+	-- list of strings; every kind but `human`.
+	run: (string | { string })?,
 	-- The node visited after this one passes. A node without one ends the run.
 	next: string?,
 	-- Every kind but `human`: the node visited when this one fails for good,
