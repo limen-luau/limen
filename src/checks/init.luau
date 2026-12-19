@@ -49,7 +49,7 @@ local BUILTIN_CLAIMS: { [string]: string } = {
 	paths = "No tool call a client reported named a path outside its worktree or workspace",
 	clearance = "The handoff carries nothing its receiver may not hold",
 	comments = "No comment the work added names a plan, and no implementation comment runs too long",
-	plan = "The commit plan holds every change, once, under messages that keep the policy",
+	plan = "The commit plan holds every change, once, and answers every flag",
 }
 
 local checks = {}
