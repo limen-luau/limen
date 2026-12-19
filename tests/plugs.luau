@@ -214,7 +214,8 @@ return function(report: Report)
 		start = "work",
 		nodes = {
 			{ id = "work", kind = "agent", run = "worker", retries = 1, checks = { "broken" }, next = "broken" },
-			{ id = "broken", kind = "gate", run = { runtime.executable, "run", brokenScript, "{snapshot}" } },
+			-- Always run under lune: Lute 1.0.0 has no stderr writer (runtime.lacks.stderr).
+			{ id = "broken", kind = "gate", run = { "lune", "run", brokenScript, "{snapshot}" } },
 		},
 	}, brokenRegistry)
 	local brokenRec = recordOf(brokenView, "broken")
