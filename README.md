@@ -28,10 +28,10 @@ most which pack version they use.
 | `src/imports/` | What a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts can be shown to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the Check socket, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
-| `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target. |
+| `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target (`jig` also bundles its sprint workflow override and guardrail plug settings). |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with Dew's pack. |
 | `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, the oracles that gate changes in it, and how its accepted work is integrated. |
-| `tests/` | Schema, schema-validator agreement, markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, the standalone oracle test, and their fixtures, among them a scripted client in `fixtures/pull/`. |
+| `tests/` | Schema, schema-validator agreement, guardrails, markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, the standalone oracle test, and their fixtures, among them a scripted client in `fixtures/pull/`. |
 | `docs/` | `runtimes.md` (the measured runtime matrix), `probes.md` (historical transport, confinement, and delivery measurements), `decisions.md` (who owns what, and why), and `conformance.md` (each frontier standard, with its evidence). |
 
 ## Commands
@@ -94,12 +94,15 @@ lune run tests/canary --handoff       # the sprint workflow live: the writer get
 lune run tests/pull-live              # the sprint worked by the scripted client and by Claude Code
                                       # without its hardening: the records differ only by client
 lune run tests/oracle                 # six isolated oracle checks against temporary local Git fixtures
-lune run scripts/check-imports        # no runtime modules outside src/runtime/; no deterministic node,
+lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers plug with jig settings:
+                                      # no runtime modules outside src/runtime/; no deterministic node,
                                       # gate node, or external check script reaches a harness; pure shared
                                       # commit convention logic reaches neither runtime helpers nor any harness;
                                       # the engine reaches no workflow
 lune run scripts/analyze              # luau-lsp analyze, strict, on every file
-lune run scripts/check-neutrality     # no project, language or toolchain named in src/, workflows/,
+lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
+                                      # thin wrapper delegating to the neutrality plug with jig settings:
+                                      # no project, language or toolchain named in src/, plugs, workflows/,
                                       # schemas/ or packs/base/ beyond a baseline that only shrinks
 ```
 
@@ -109,9 +112,13 @@ named options (`--checkout`, `--files`, `--id`, `--notes`, `--out`, `--pack`,
 only inside `run`, `work`, and `queue`. Unknown or removed commands and options
 exit with usage guidance.
 
-`scripts/check-neutrality` strips only the standalone word `jig` before
-scanning for project names, so standalone occurrences of `dew` in source code
-or unmarked comments are reported as violations.
+`scripts/check-imports` and `scripts/check-neutrality` keep their entry names
+as thin wrappers over the reusable `layers` and `neutrality` guardrail plugs
+using jig's settings (see [Guardrail plugs](#guardrail-plugs)). Under jig's
+neutrality settings, only the configured standalone self-name `jig` is stripped
+before whole-word scanning, so standalone occurrences of `dew` in source code
+or unmarked comments are reported as violations; `--prune` shrinks stale
+baseline entries directly inside the neutrality settings JSON.
 
 `lune setup` and `lute setup` write the type definitions the analyzer reads.
 
@@ -751,10 +758,13 @@ runner (`tests/run`, included automatically whenever the full test suite runs)
 and is invocable alone as `agreement`. Driven by a declarative table of format
 descriptors covering all six published authoring and configuration formats
 (targets, pack manifests, complete and partial roles, client launchers,
-policies, and standalone or override workflows), it runs glossary, parity,
+policies, and standalone or override workflows), it runs parity,
 witness, all-field, extra-key,
-and recursive field-omission checks; subsequent format descriptors can be
-appended without changing runner logic.
+and recursive field-omission checks (loading repository workflows when
+resolving overrides); subsequent format descriptors can be
+appended without changing runner logic. Whole-tree format schema and shared
+primitive glossary validation moved to the dedicated guardrails test suite (see
+[Test suite](#test-suite)).
 
 - **Parity checks** hold every published schema and its runtime Luau validator
   to identical accept or refuse verdicts across repository documents, invalid
@@ -1500,7 +1510,10 @@ boundary and execution enforcement inside the engine; folding `commits-exist`
 and `tree-clean` into the commit step and retiring legacy check and oracle
 abstractions remain deferred to later work. Structured JSON findings output and
 allowing packs, seats, or target repositories to supply custom check scripts
-also remain deferred to later work.
+through declarative pack manifests remain deferred to later work. For now, the
+framework hosts four reusable guardrail plugs directly, and the `jig` pack
+registers them as post-implementation gates in its sprint workflow override
+(see [Guardrail plugs](#guardrail-plugs)).
 
 ### The record
 
@@ -1533,6 +1546,87 @@ for built-in gates so gate claims stay identical across planning records,
 packets, and converted Check values. Command-list gates never inherit built-in
 claims by node identifier; when `claim` is omitted, they receive a generic
 exit-zero fallback naming the gate node.
+
+## Guardrail plugs
+
+Four repository guardrails are reusable, settings-driven plugs: **import
+layering** (`layers`), **framework neutrality** (`neutrality`), **published
+schema conventions** (`schema-conventions`), and **role ownership coverage**
+(`ownership-coverage`). Every plug is framework-neutral and contains no
+project-specific names, folder layouts, or baselines; all repository-specific
+configuration lives in project JSON settings so any repository can adopt the
+same guardrails while the plugs themselves pass neutrality checks.
+
+### Common invocation, settings, and exit codes
+
+Each plug accepts an optional target directory, a version-1 workflow snapshot
+file, or no arguments to inspect the current working directory, together with
+an optional settings JSON file:
+
+- **Snapshot input:** Must be a valid JSON object at version `1` containing a
+  non-empty worktree path.
+- **Settings resolution:** Relative settings paths always resolve inside the
+  inspected repository or snapshot worktree and never fall back to the
+  framework installation root. Absolute settings paths are accepted.
+- **No-settings behavior:** When invoked without a settings file, every plug
+  skips project-specific rules and exits `0` with a notice clearly signaling
+  that nothing project-specific ran.
+- **Exit codes and output:**
+  - `0` when passing (or skipped with a no-settings notice).
+  - `1` when violations occur, printing a summary line first followed by
+    individual findings.
+  - `2` on invalid input or configuration (invalid snapshots, missing settings
+    files, malformed JSON, or invalid setting types).
+
+### The four plugs
+
+| Plug | Settings and flags | Defaults and behavior |
+| :--- | :--- | :--- |
+| `layers` | Optional settings JSON with `skip` (directory names), `extensions` (file extensions), and `rules` (`id`, `files`, `exclude`, `forbidAliases`, `forbidReach`, `exceptReach`, `allowReach`, `reason`) | Defaults to checking the working directory with zero rules (exiting `0` with a no-settings notice); omitted `skip` defaults to version-control metadata and omitted `extensions` default to Luau and Lua. Inspects import specifiers through the shared import parser rather than scanning raw lines, so alias violations report file and specifier without line numbers and catch both bare forbidden aliases and subpath aliases. Jig's layer settings also skip the local `.jig` directory |
+| `neutrality` | Optional settings JSON with `names`, `scope`, `strip`, `exampleMarks`, `commentPrefixes`, `against`, and `baseline`, plus optional `--against <ref>` git-reference flag | Defaults to checking the working directory with empty lists and baseline (exiting `0` with a no-settings notice), double-dash comments (`--`), and `e.g.`, `such as`, or `for example` markers. Validates that every baseline count is a non-negative integer, normalizes carriage-return line endings before scanning, strips configured self-names before matching whole words, and ignores matches on comment lines containing configured example phrases. Resolves the reference commit in precedence order: `--against` flag first, snapshot base commit second, and the settings `against` field last. Evaluates baseline growth against that git reference only when the settings path is relative; if an absolute settings path is supplied or the reference commit lacks a valid baseline, growth checking is skipped silently. Jig's neutrality settings consolidate the former standalone baseline into the neutrality settings JSON and scan the plugs folder in addition to `src/`, `workflows/`, `schemas/`, and `packs/base/` |
+| `schema-conventions` | Optional settings JSON with `dir` naming the published schema folder to validate against published schema conventions and its glossary | Defaults to checking the working directory with no schema folder (exiting `0` with a no-settings notice); omitting or emptying `dir` in settings also skips checks. Treats a missing configured schema directory as a rule failure (exit `1`) rather than a configuration error (`2`) |
+| `ownership-coverage` | Optional settings JSON with `pack` (pack folder path) and optional `target` identifier | Defaults to checking the working directory with no pack configured (exiting `0` with a no-settings notice); empty `pack` skips validation, and omitted `target` defaults to the loaded pack id. Inspects git-tracked files and, when given a version-1 snapshot with pending changes, includes untracked additions and omits missing deleted files so uncommitted worktrees are checked before commit |
+
+### Wrapper scripts and sprint workflow override
+
+- **Entry wrapper scripts:** `scripts/check-imports` and
+  `scripts/check-neutrality` keep their entry names as thin wrappers delegating
+  to the `layers` and `neutrality` plugs so existing commands and workflows
+  stay compatible:
+  - `scripts/check-imports` accepts an optional target repository directory
+    (defaulting to the current working directory) and invokes the `layers` plug
+    with local jig layer settings when present, or bundled framework settings
+    otherwise.
+  - `scripts/check-neutrality` accepts an optional target repository directory
+    (defaulting to the current working directory), an optional `--against` git
+    reference (defaulting to `main`), and an optional `--prune` flag (disabled
+    by default). Core neutrality scanning, counting, comparison, baseline
+    validation, and pruning live in a shared convention module used by both the
+    plug and the wrapper script. Baseline pruning is exposed only through the
+    wrapper script—not directly on the neutrality plug—and rewrites the full
+    neutrality settings JSON with deterministically ordered entries before
+    invoking the plug.
+- **Jig sprint workflow override:** The `jig` pack extends the base `sprint`
+  workflow by adding `layers`, `neutrality`, `schema-conventions`, and
+  `ownership-coverage` gate nodes to the `implement` step's checks, binding
+  each gate to its corresponding plug and the repository settings bundled
+  inside the `jig` pack, each with a verification claim and review-on-failure
+  routing.
+
+### Deferred plug work
+
+- Declarative pack manifests covering plugs, seats, and workspace state remain
+  deferred; for now, the framework hosts the plugs directly while the `jig`
+  pack registers them in its sprint override.
+- Adopting and seating these four guardrail plugs across downstream consumer
+  repositories is deferred until each repository has a seat.
+- Static type analysis (`scripts/analyze`) stays a per-repository target
+  command rather than becoming a shared plug, because each project runs its own
+  type checker.
+- Exposing baseline pruning directly on the neutrality plug (beyond the
+  `scripts/check-neutrality --prune` wrapper) and checking baseline growth
+  against git history when an absolute settings path is passed remain
+  unsupported.
 
 ## Notes
 
@@ -1597,8 +1691,12 @@ a pack that exists.
 
 This repository is a target of its own, `targets/jig.json` (pinned to
 `jig@0.2.0`), with its pack in `packs/jig/`: its oracles are its analyzer,
-import check and tests, its writer may not read its source, and its planning
-is in its own ignored `.artifacts/`.
+import check and tests, its pack overrides `sprint` to run the four guardrail
+plugs (`layers`, `neutrality`, `schema-conventions`, and `ownership-coverage`)
+as post-implementation gates on `implement` using jig's bundled settings
+(routing failures to `review`; see [Guardrail plugs](#guardrail-plugs)), its
+writer may not read its source, and its planning is in its own ignored
+`.artifacts/`.
 
 ### A target's setup, environment and gates
 
@@ -1711,7 +1809,13 @@ skipping when subprocess control is absent. Launcher, budget-ceiling, and retry
 checks that require spawning and stopping external client processes still skip
 on runtimes lacking subprocess termination support, such as Lute.
 
-Schema validation suites, older socket and oracle suites, and opt-in live
+Whole-tree published schema convention checks—glossary compliance and
+full-directory schema validation formerly in the schema test suite, along with
+whole-tree format schema and shared primitive glossary validation formerly in
+the agreement test suite—now reside in a dedicated guardrails test suite.
+Schema-checker unit tests stay in the schema test suite, and validator parity
+tests stay in the agreement test suite (which now loads repository workflows
+when resolving overrides). Older socket and oracle suites and opt-in live
 harness suites (`tests/run --live`, `tests/canary`, `tests/pull-live`, and
 `tests/oracle`) remain unchanged. Running Lune and Lute concurrently, as well as
 any future removal of schema validation suites and older socket and oracle
