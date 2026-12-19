@@ -1,0 +1,6 @@
+{
+	"id": "comments",
+	"version": "0.1.0",
+	"source": "the length one maintainer holds an implementation comment to, in every repository: six lines in a row at most, with longer reasons kept in an anchored note",
+	"rules": [{ "id": "implementation-lines", "check": "implementation-lines", "max": 6 }]
+}

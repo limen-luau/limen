@@ -1,0 +1,21 @@
+{
+	"id": "spec-steward",
+	"label": "Spec steward",
+	"audience": "Anyone implementing the DataModel Standard, who needs to know what correct means and how it is shown",
+	"owns": {
+		"dew": ["docs/spec/**", "gallery/**"]
+	},
+	"reads": {
+		"targets": {
+			"dew": ["docs/spec/**", "gallery/**", "types/**", "docs/interface/classes.md"]
+		},
+		"pack": ["roles/spec-steward.json"]
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {
+		"dew": ["docs/spec/**", "gallery/**"]
+	}
+}

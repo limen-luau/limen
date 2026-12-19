@@ -1,0 +1,18 @@
+{
+	"id": "commits",
+	"version": "0.1.0",
+	"source": "The fixture target's layer over base, shaped as a product's is",
+	"rules": [
+		{ "id": "header", "types": ["feat", "fix", "docs", "test", "chore"] },
+		{ "id": "header-length", "max": 72 },
+		{ "id": "no-dashes", "check": "dashes" },
+		{
+			"id": "planning-references",
+			"check": "forbid",
+			"patterns": [
+				{ "pattern": "[Mm]ilestone", "detail": "a milestone" },
+				{ "pattern": "[Ss]print", "detail": "a sprint" }
+			]
+		}
+	]
+}

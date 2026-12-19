@@ -1,0 +1,22 @@
+{
+	"id": "technical-writer",
+	"audience": "People playing or building on Rally for the first time",
+	"owns": {
+		"rally": ["README.md", "docs/**"]
+	},
+	"reads": {
+		"targets": {
+			"rally": ["README.md", "docs/**"]
+		},
+		"pack": ["roles/technical-writer.json"]
+	},
+	"forbids": {
+		"paths": {
+			"rally": ["src/**"]
+		},
+		"vocabulary": []
+	},
+	"exposes": {
+		"rally": ["README.md", "docs/**"]
+	}
+}

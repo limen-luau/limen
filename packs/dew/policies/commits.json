@@ -1,0 +1,27 @@
+{
+	"id": "commits",
+	"version": "0.3.0",
+	"source": "Dew's commitlint (its types and scopes, and which types may leave the scope out), and no reference to the planning its maintainer keeps private",
+	"rules": [
+		{
+			"id": "header",
+			"types": ["feat", "fix", "perf", "refactor", "docs", "chore", "test", "ci"],
+			"scopes": ["core", "host", "crates", "types", "docs", "scripts", "assets", "examples", "deps"],
+			"scopeOptional": ["docs", "chore", "ci", "style"]
+		},
+		{
+			"id": "planning-references",
+			"check": "forbid",
+			"says": "no reader of the history can open it",
+			"patterns": [
+				{ "pattern": "[Mm]ilestone", "detail": "a milestone" },
+				{ "pattern": "[Ss]print", "detail": "a sprint" },
+				{ "pattern": "[Aa][Dd][Rr]%-%d", "detail": "an ADR number" },
+				{ "pattern": "%.artifacts", "detail": "a path under .artifacts" },
+				{ "pattern": "[Ss]tep [A-E][%s%.,:;]", "detail": "a plan step letter" },
+				{ "pattern": "[Ss]tep [A-E]$", "detail": "a plan step letter" },
+				{ "pattern": "[Ss]tep %d", "detail": "a plan step number" }
+			]
+		}
+	]
+}

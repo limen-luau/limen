@@ -1,0 +1,146 @@
+--!strict
+-- A run's report, and two runs side by side, from their run directories alone.
+
+local types = require("./types")
+
+type View = types.View
+type NodeRecord = types.NodeRecord
+
+local report = {}
+
+local function outcome(view: View): string
+	local cp = view.checkpoint
+	if cp.status == "stopped" and cp.stopped then
+		return if cp.stopped.reason == "failed" then `stopped at {cp.stopped.at}` else `stopped at {cp.stopped.at}: {cp.stopped.reason}`
+	elseif cp.status == "awaiting" then
+		return if cp.working then `awaiting a client at {cp.next}` else `awaiting an answer at {cp.next}`
+	end
+	return cp.status
+end
+
+-- Every node's record in visit order, then every node never visited, as not run.
+function report.outline(view: View): { NodeRecord }
+	local cp = view.checkpoint
+	local out = table.clone(view.records)
+	local visited: { [string]: boolean } = {}
+	for _, record in view.records do
+		visited[record.id] = true
+	end
+	local why = if cp.stopped
+		then `not run: the run stopped at {cp.stopped.at}`
+		elseif cp.status == "awaiting" then `not run: the run awaits {if cp.working then "a client" else "an answer"} at {cp.next}`
+		else "not run"
+	for _, node in view.run.workflow.nodes do
+		if not visited[node.id] then
+			local skipped: NodeRecord = { n = 0, id = node.id, kind = node.kind, status = "not run", summary = why, seconds = 0 }
+			table.insert(out, skipped)
+		end
+	end
+	return out
+end
+
+-- The engine's report: what ran, in order, and how the run ended.
+function report.render(view: View): string
+	local run = view.run
+	local inputs = {}
+	for name, value in run.inputs do
+		local shown = if typeof(value) == "table" then table.concat(value :: { string }, ", ") else tostring(value)
+		table.insert(inputs, `\`{name}={shown}\``)
+	end
+	table.sort(inputs)
+	local lines = {
+		`# Run {run.id}`,
+		"",
+		`- Workflow: {run.name}`,
+		`- Policy: {run.policy}`,
+		`- Inputs: {if #inputs > 0 then table.concat(inputs, ", ") else "none"}`,
+		`- Outcome: {outcome(view)}`,
+		string.format("- Cost: $%.4f", view.checkpoint.cost),
+		"",
+		"## Nodes",
+		"",
+		"| # | Node | Kind | Outcome | Seconds | Summary |",
+		"| ---: | :--- | :--- | :--- | ---: | :--- |",
+	}
+	for _, record in report.outline(view) do
+		-- A later visit's attempts are numbered after an earlier one's.
+		local attempts = if record.first and record.first == record.attempts
+			then ` (attempt {record.first})`
+			elseif record.first then ` (attempts {record.first} to {record.attempts})`
+			elseif record.attempts then ` ({record.attempts} attempt(s))`
+			else ""
+		local asCheck = if record.asCheck then ", as a check" else ""
+		local summary = string.gsub(record.summary, "|", "\\|")
+		local n = if record.n > 0 then tostring(record.n) else ""
+		table.insert(lines, `| {n} | {record.id} | {record.kind} | {record.status}{attempts}{asCheck} | {string.format("%.1f", record.seconds)} | {summary} |`)
+	end
+	if view.awaiting then
+		local awaiting = view.awaiting
+		table.insert(lines, "")
+		table.insert(lines, `## Awaiting {awaiting.node}`)
+		table.insert(lines, "")
+		if awaiting.kind == "agent" then
+			table.insert(lines, `Attempt {awaiting.attempt} waits for a client. Its packet is \`{awaiting.packet}\`, sha256 \`{awaiting.sha256}\`.`)
+		else
+			table.insert(lines, `{awaiting.question} Answers: {table.concat(awaiting.options :: { string }, ", ")}.`)
+		end
+	end
+	local senders = {}
+	for sender in view.checkpoint.handoffs do
+		table.insert(senders, sender)
+	end
+	table.sort(senders)
+	if #senders > 0 then
+		table.insert(lines, "")
+		table.insert(lines, "## Handoffs")
+		table.insert(lines, "")
+		for _, sender in senders do
+			table.insert(lines, `- {sender}: \`handoffs/{sender}.json\``)
+		end
+	end
+	return table.concat(lines, "\n") .. "\n"
+end
+
+local function cell(record: NodeRecord?): string
+	if not record then
+		return "-"
+	end
+	local text = `{record.id}: {record.status}`
+	local answer = record.answer
+	if answer then
+		text ..= if answer.rule
+			then `, {answer.option} by policy ({answer.rule.when} {if answer.rule.held then "held" else "did not hold"})`
+			else `, {answer.option} by {answer.name or "a person"}`
+	end
+	return text
+end
+
+-- Two runs' visits side by side, with every visit that differs marked, and
+-- the nodes they differ at.
+function report.diff(a: View, b: View): (string, { string })
+	local left: { string }, right: { string } = {}, {}
+	local width = #`{a.run.id} ({a.run.policy})`
+	local count = math.max(#a.records, #b.records)
+	for i = 1, count do
+		left[i], right[i] = cell(a.records[i]), cell(b.records[i])
+		width = math.max(width, #left[i])
+	end
+	local function row(mark: string, n: string, l: string, r: string): string
+		return `{mark} {string.rep(" ", 3 - #n)}{n}  {l}{string.rep(" ", width - #l)}  {r}`
+	end
+	local lines = { row(" ", "", `{a.run.id} ({a.run.policy})`, `{b.run.id} ({b.run.policy})`) }
+	local differ: { string } = {}
+	for i = 1, count do
+		local same = left[i] == right[i]
+		if not same then
+			local record = (a.records[i] or b.records[i]) :: NodeRecord
+			table.insert(differ, record.id)
+		end
+		table.insert(lines, row(if same then " " else "*", tostring(i), left[i], right[i]))
+	end
+	table.insert(lines, `outcome: {outcome(a)} | {outcome(b)}`)
+	table.insert(lines, if #differ == 0 then "the runs visit the same nodes with the same outcomes" else `{#differ} visit(s) differ: {table.concat(differ, ", ")}`)
+	return table.concat(lines, "\n") .. "\n", differ
+end
+
+return table.freeze(report)

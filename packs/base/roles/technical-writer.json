@@ -1,0 +1,9 @@
+{
+	"id": "technical-writer",
+	"label": "Technical writer",
+	"audience": "People learning to use the project for the first time",
+	"owns": {},
+	"reads": { "targets": {}, "pack": [] },
+	"forbids": { "paths": {}, "vocabulary": [] },
+	"exposes": {}
+}

@@ -1,0 +1,31 @@
+{
+	"id": "technical-writer",
+	"label": "Technical writer",
+	"audience": "People learning to build applets with Dew for the first time",
+	"owns": {
+		"dew": [
+			"docs/applets/**",
+			"docs/get-started/**",
+			"docs/interface/events.md",
+			"docs/interface/images.md",
+			"README.md",
+			"assets/**",
+			".github/assets/**"
+		]
+	},
+	"reads": {
+		"targets": {
+			"dew": ["docs/**", "site/**", "types/**", "examples/**", "README.md", "assets/**"]
+		},
+		"pack": ["roles/technical-writer.json", "guides/voice.md", "guides/content-flow.md"]
+	},
+	"forbids": {
+		"paths": {
+			"dew": ["host/**", "crates/**"]
+		},
+		"vocabulary": ["dew_host", "crates/", "guest", "backlog", "display list", "test double", "conformance"]
+	},
+	"exposes": {
+		"dew": ["docs/applets/**", "docs/get-started/**", "docs/interface/events.md", "docs/interface/images.md"]
+	}
+}

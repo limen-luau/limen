@@ -1,0 +1,41 @@
+{
+	"id": "framework-engineer",
+	"label": "Framework engineer",
+	"audience": "Aether's maintainers, and every applet built on Aether's public surface",
+	"owns": {
+		"aether": [
+			"src/**",
+			"packages/**",
+			"tests/**",
+			"stories/**",
+			"pesde.toml",
+			"pesde.lock",
+			"docs/graduation_followups.md",
+			"docs/hosting_architecture.md"
+		]
+	},
+	"reads": {
+		"targets": {
+			"aether": [
+				"src/**",
+				"packages/**",
+				"tests/**",
+				"stories/**",
+				"pesde.toml",
+				"pesde.lock",
+				"docs/graduation_followups.md",
+				"docs/hosting_architecture.md",
+				"conformance/**",
+				"examples/**"
+			]
+		},
+		"pack": ["roles/framework-engineer.json"]
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {
+		"aether": ["src/api.luau", "src/init.luau"]
+	}
+}

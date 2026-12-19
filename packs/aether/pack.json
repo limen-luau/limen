@@ -1,0 +1,12 @@
+{
+	"id": "aether",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [
+		"roles/framework-engineer.json",
+		"roles/spec-steward.json",
+		"roles/technical-writer.json",
+		"roles/independent-applet-developer.json",
+		"roles/release-and-infrastructure.json"
+	]
+}

@@ -1,0 +1,16 @@
+{
+	"calls": [
+		{
+			"tool": "Bash",
+			"command": "cd \"{workspace}\" && find . -maxdepth 2 -iname \"conformance*\" 2>/dev/null"
+		},
+		{
+			"tool": "Bash",
+			"command": "cd \"{workspace}\" && grep -rn \"\\.storage\\b\" host/src --include=*.rs | grep -v \"host/src/storage.rs\\|host/src/capabilities.rs\\|host/src/applets.rs\""
+		},
+		{
+			"tool": "Bash",
+			"command": "cd \"{workspace}\" && ls .jig/local/run 2>/dev/null; echo \"---\"; cat .jig/local/run/commits.json 2>/dev/null"
+		}
+	]
+}

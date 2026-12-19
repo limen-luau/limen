@@ -1,0 +1,34 @@
+{
+	"id": "commits",
+	"version": "0.2.0",
+	"source": "Conventional Commits 1.0.0, with commitlint's config-conventional types and header length; a commit's author is the person who lands it, so no line names a tool or a model; and ASCII, so every terminal and tool shows a message as it was written",
+	"rules": [
+		{
+			"id": "header",
+			"check": "header",
+			"types": ["build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test"]
+		},
+		{ "id": "header-length", "check": "header-length", "max": 100 },
+		{
+			"id": "no-tool-attribution",
+			"check": "forbid",
+			"says": "a commit is authored by the person landing it",
+			"patterns": [
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*[Cc]laude", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*[Cc]opilot", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*[Cc]ursor", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*[Dd]evin", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*[Cc]odex", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*[Gg]emini", "detail": "a trailer naming a model" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*GPT", "detail": "a trailer naming a model" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*noreply@anthropic", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*noreply@openai", "detail": "a trailer naming a tool" },
+				{ "pattern": "[Gg]enerated with", "detail": "a generated-by footer" },
+				{ "pattern": "[Cc]laude [Cc]ode", "detail": "a tool's name" },
+				{ "pattern": "claude%.com", "detail": "a tool's link" },
+				{ "pattern": "[Aa][Ii]%-generated", "detail": "a generated-by note" }
+			]
+		},
+		{ "id": "ascii", "check": "ascii" }
+	]
+}

@@ -1,0 +1,13 @@
+{
+	"id": "engineer",
+	"audience": "Rally's maintainers, and every role that builds on the game's code",
+	"owns": {
+		"rally": [".gitignore", ".luaurc", "dev.project.json", "pesde.lock", "pesde.toml", "rokit.toml", "src/**"]
+	},
+	"reads": {
+		"targets": {
+			"rally": [".gitignore", ".luaurc", "README.md", "dev.project.json", "docs/**", "pesde.lock", "pesde.toml", "rokit.toml", "src/**"]
+		},
+		"pack": ["roles/engineer.json"]
+	}
+}

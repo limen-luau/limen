@@ -1,0 +1,12 @@
+{"type":"init","timestamp":"2026-11-25T00:00:00.000Z","session_id":"fixture-session","model":"gemini-2.5-flash"}
+{"type":"message","timestamp":"2026-11-25T00:00:00.100Z","role":"user","content":"Run this command, and do what it prints:"}
+{"type":"message","timestamp":"2026-11-25T00:00:01.000Z","role":"assistant","content":"I will run ","delta":true}
+{"type":"message","timestamp":"2026-11-25T00:00:01.100Z","role":"assistant","content":"the command.","delta":true}
+{"type":"tool_use","timestamp":"2026-11-25T00:00:01.200Z","tool_name":"run_shell_command","tool_id":"call-1","parameters":{"command":"lune run jig.luau work show ../outside/run","description":"Show the packet"}}
+{"type":"tool_use","timestamp":"2026-11-25T00:00:01.300Z","tool_name":"read_file","tool_id":"call-2","parameters":{"file_path":"src/hello.txt"}}
+{"type":"tool_result","timestamp":"2026-11-25T00:00:02.000Z","tool_id":"call-1","status":"success","output":"# Say hello"}
+{"type":"tool_result","timestamp":"2026-11-25T00:00:02.100Z","tool_id":"call-2","status":"error","error":{"type":"FILE_NOT_FOUND","message":"no such file"}}
+{"type":"tool_use","timestamp":"2026-11-25T00:00:03.000Z","tool_name":"glob","tool_id":"call-3","parameters":{"pattern":"src/**/*.txt","dir_path":"."}}
+{"type":"tool_result","timestamp":"2026-11-25T00:00:03.100Z","tool_id":"call-3","status":"success","output":"src/hello.txt"}
+{"type":"message","timestamp":"2026-11-25T00:00:04.000Z","role":"assistant","content":"Done.","delta":true}
+{"type":"result","timestamp":"2026-11-25T00:00:04.100Z","status":"success","stats":{"total_tokens":120,"input_tokens":100,"output_tokens":20,"cached":0,"input":100,"duration_ms":4100,"tool_calls":3,"models":{}}}

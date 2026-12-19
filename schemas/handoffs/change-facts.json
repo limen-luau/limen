@@ -1,0 +1,43 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "schema:/handoffs/change-facts.json",
+	"version": "0.1.0",
+	"layer": "socket",
+	"title": "Change facts",
+	"description": "What a change does, for a receiver that cannot read it: what a user can now rely on, the interfaces it names, its limits, the decisions behind it, and what the sender could not settle.",
+	"type": "object",
+	"required": ["behavior", "interfaces", "constraints", "decisions", "open"],
+	"additionalProperties": false,
+	"properties": {
+		"behavior": { "type": "string", "maxLength": 1200 },
+		"interfaces": {
+			"type": "array",
+			"maxItems": 40,
+			"items": {
+				"type": "object",
+				"required": ["name", "signature"],
+				"additionalProperties": false,
+				"properties": {
+					"name": { "type": "string", "maxLength": 120 },
+					"signature": { "type": "string", "maxLength": 300 },
+					"default": { "type": "string", "maxLength": 200 }
+				}
+			}
+		},
+		"constraints": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 300 } },
+		"decisions": {
+			"type": "array",
+			"maxItems": 20,
+			"items": {
+				"type": "object",
+				"required": ["decision", "reason"],
+				"additionalProperties": false,
+				"properties": {
+					"decision": { "type": "string", "maxLength": 300 },
+					"reason": { "type": "string", "maxLength": 400 }
+				}
+			}
+		},
+		"open": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } }
+	}
+}

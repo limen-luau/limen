@@ -1,0 +1,12 @@
+# A slice of Dew's tracked files, each owned by exactly one role in packs/dew.
+README.md
+docs/applets/surfaces.md
+docs/interface/classes.md
+docs/interface/events.md
+docs/spec/host_services.md
+host/Cargo.toml
+host/src/main.rs
+crates/runtime/src/lib.rs
+site/astro.config.mjs
+types/desktop.d.luau
+examples/README.md

@@ -1,0 +1,28 @@
+{
+	"id": "antigravity",
+	"description": "Antigravity CLI 1.5, headless, printing stream-json so its turns, tool calls and the tools it had are read; it reports no spend, as a subscription pays for it, and no MCP servers. Its hardening is an allow list: in accept-edits mode it edits its workspace without asking and asks before any command, and a question headless mode cannot answer is refused, so it runs only the commands the node allows, each matched whole as a regular expression whose wildcards cannot chain or substitute another command; a command outside them, alone or chained to an allowed one, ends its turn. Without the hardening it runs with --dangerously-skip-permissions, which approves everything: that is how it works unattended, not what confines it, and under it no permission rule holds. Neither switches off web search, subagents, scheduling, messaging or workflows, nor reads outside the workspace; the terminal sandbox is left out, since on Windows it stops PowerShell and jig from starting and still lets a command write outside the workspace. The gates are the boundary.",
+	"command": [
+		"agy",
+		"-p",
+		"{prompt}",
+		["--model", "{model}"],
+		"--output-format",
+		"stream-json",
+		"--disable-slash-commands",
+		["--print-timeout", "{seconds}s"]
+	],
+	"allow": ["command(regex:^(& )?{command}$)"],
+	"matches": "regex",
+	"slashes": "either",
+	"hardening": ["--mode", "accept-edits", "--settings", "{\"permissions\":{\"allow\":{allowJson}}}"],
+	"unhardened": ["--dangerously-skip-permissions"],
+	"spend": false,
+	"reports": "antigravity",
+	"upward": [
+		{ "name": "AGENTS.md", "what": "an instruction file Antigravity CLI reads from every parent up to the repository's root" },
+		{ "name": "GEMINI.md", "what": "an instruction file Antigravity CLI reads from every parent up to the repository's root" },
+		{ "name": ".agents", "what": "an Antigravity folder of instructions and rules, read from every parent up to the repository's root" },
+		{ "name": ".agent", "what": "an older Antigravity folder of rules, read from every parent up to the repository's root" }
+	],
+	"config": "~/.gemini"
+}

@@ -1,0 +1,19 @@
+{
+	"id": "codex",
+	"description": "Codex CLI, through codex exec, which works without asking. Not yet run by jig: its flags are as Codex documents them, and its output is not read, so it reports no spend. Its sandbox lets it write only in its workspace, which is where a launched client's jig work done writes.",
+	"command": [
+		"codex",
+		"exec",
+		"--cd",
+		"{workspace}",
+		"--skip-git-repo-check",
+		"--sandbox",
+		"workspace-write",
+		["--model", "{model}"],
+		"{prompt}"
+	],
+	"hardening": ["-c", "sandbox_workspace_write.network_access=false"],
+	"spend": false,
+	"upward": [{ "name": "AGENTS.md", "what": "an instruction file Codex reads from its directory and every parent up to the repository's root" }],
+	"config": "~/.codex"
+}

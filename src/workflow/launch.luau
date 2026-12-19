@@ -1,0 +1,671 @@
+--!strict
+-- Starting a client for each agent node a run waits on, from a launcher: a
+-- command template a pack or the person's layer declares as data. The client
+-- is given one prompt, the same for every client: run `jig work show` and
+-- follow it. It works in the node's workspace, and the runner waits for it.
+--
+-- Whatever the client does, the runner closes the node once it exits, so the
+-- node's checks judge what it left either way: a client that ran `jig work
+-- done` said so, and one that did not is closed by the runner. A client still
+-- running at its wall-time limit is stopped, recorded as timed out, and the
+-- node stays open, so the run resumes from it. So does one whose client ends
+-- in an error before taking a turn, as a client given a model it does not
+-- know does: it never worked, so its checks do not judge the workspace.
+--
+-- The engine knows nothing of any client. A launcher names the program and
+-- its arguments; `reports`, when it names a format harness.report reads,
+-- lets the runner read what the client spent, its turns, its tool calls and
+-- the MCP servers it had from its output.
+
+local harness = require("@harness")
+local runtime = require("@runtime")
+local schema = require("@schema")
+local workflow = require("@workflow")
+
+local resolve = require("./resolve")
+
+local launch = {}
+
+-- The prompt every client is given.
+function launch.prompt(show: string): string
+	return `Run this command, and do what it prints:\n\n{show}\n`
+end
+
+-- What fills a launcher's placeholders.
+export type Values = {
+	prompt: string,
+	workspace: string,
+	run: string,
+	model: string?,
+	usd: number?,
+	turns: number?,
+	-- The node's wall time in seconds, for {seconds}, when it names one.
+	seconds: number?,
+	-- The commands the client may run, for {allow} and {allowJson}.
+	allow: { string },
+}
+
+-- What a `*` in an allowed command matches for a client that matches by
+-- regular expression: any run of characters that cannot end the command,
+-- chain another, or substitute one into it, so an allowed command never
+-- carries a second one along.
+launch.ANYTHING = "[^;&|$(){}<>`@\\r\\n]*"
+
+-- Delimiter pairs and line breaks named as a unit when both appear in a class.
+local FORBID_PAIRS: { { open: string, close: string, name: string } } = {
+	{ open = "(", close = ")", name = "parentheses" },
+	{ open = "{", close = "}", name = "braces" },
+	{ open = "<", close = ">", name = "angle brackets" },
+	{ open = "[", close = "]", name = "square brackets" },
+	{ open = "\r", close = "\n", name = "line breaks" },
+}
+
+-- Plain-word names for single characters a negated class like ANYTHING forbids.
+local FORBID_NAMES: { [string]: string } = {
+	[";"] = "semicolons",
+	["&"] = "ampersands",
+	["|"] = "pipes",
+	["$"] = "dollar signs",
+	["("] = "opening parentheses",
+	[")"] = "closing parentheses",
+	["{"] = "opening braces",
+	["}"] = "closing braces",
+	["<"] = "opening angle brackets",
+	[">"] = "closing angle brackets",
+	["["] = "opening square brackets",
+	["]"] = "closing square brackets",
+	["`"] = "backticks",
+	["@"] = "at signs",
+	["\r"] = "carriage returns",
+	["\n"] = "newlines",
+	["\t"] = "tabs",
+	["!"] = "exclamation marks",
+	["#"] = "hash signs",
+	["%"] = "percent signs",
+	["^"] = "carets",
+	["*"] = "asterisks",
+	["~"] = "tildes",
+	["?"] = "question marks",
+	["'"] = "single quotes",
+	['"'] = "double quotes",
+	[":"] = "colons",
+	[","] = "commas",
+	["."] = "periods",
+	["-"] = "hyphens",
+	["_"] = "underscores",
+	["+"] = "plus signs",
+	["="] = "equals signs",
+}
+
+-- The characters a negated class like ANYTHING forbids, named in plain words
+-- so packet text derives directly from the class and cannot drift.
+function launch.forbids(pattern: string?): { string }
+	local class = pattern or launch.ANYTHING
+	local tokens: { string } = {}
+	local present: { [string]: boolean } = {}
+	if string.sub(class, 1, 2) == "[^" then
+		local index = 3
+		while index <= #class do
+			local ch = string.sub(class, index, index)
+			if ch == "]" then
+				break
+			elseif ch == "\\" and index < #class then
+				local nextCh = string.sub(class, index + 1, index + 1)
+				local token = if nextCh == "r" then "\r" elseif nextCh == "n" then "\n" elseif nextCh == "t" then "\t" else nextCh
+				table.insert(tokens, token)
+				present[token] = true
+				index += 2
+			else
+				table.insert(tokens, ch)
+				present[ch] = true
+				index += 1
+			end
+		end
+	end
+	local pairOf: { [string]: { open: string, close: string, name: string } } = {}
+	for _, pair in FORBID_PAIRS do
+		if present[pair.open] and present[pair.close] then
+			pairOf[pair.open] = pair
+			pairOf[pair.close] = pair
+		end
+	end
+	local out: { string } = {}
+	local emitted: { [string]: boolean } = {}
+	for _, token in tokens do
+		if not emitted[token] then
+			local pair = pairOf[token]
+			if pair then
+				emitted[pair.open] = true
+				emitted[pair.close] = true
+				table.insert(out, pair.name)
+			else
+				emitted[token] = true
+				table.insert(out, FORBID_NAMES[token] or `"{token}"`)
+			end
+		end
+	end
+	return out
+end
+
+-- A word of an allowed command that names a path: one with a slash in it.
+local function isPath(word: string): boolean
+	return string.find(word, "[/\\]") ~= nil
+end
+
+-- The words of one stretch of an allowed command, between its wildcards: each
+-- run of spaces, each span in double quotes, each bare word, and each double
+-- quote left open, whose span a wildcard holds.
+type Token = { text: string, kind: string }
+
+local function tokens(piece: string): { Token }
+	local out: { Token } = {}
+	local at = 1
+	while at <= #piece do
+		local space = string.match(piece, "^%s+", at)
+		local char = string.sub(piece, at, at)
+		if space then
+			table.insert(out, { text = space, kind = "space" })
+			at += #space
+		elseif char == '"' then
+			local close = string.find(piece, '"', at + 1, true)
+			if close then
+				table.insert(out, { text = string.sub(piece, at + 1, close - 1), kind = "quoted" })
+				at = close + 1
+			else
+				table.insert(out, { text = '"', kind = "open" })
+				at += 1
+			end
+		else
+			local word = string.match(piece, '^[^%s"]+', at) :: string
+			table.insert(out, { text = word, kind = "word" })
+			at += #word
+		end
+	end
+	return out
+end
+
+-- The stretches of an allowed command between its wildcards, each as tokens,
+-- each token marked when a wildcard holds its end or its start.
+local function stretches(command: string): { { { token: Token, wild: string? } } }
+	local pieces = {}
+	for piece in string.gmatch(command .. "*", "([^*]*)%*") do
+		table.insert(pieces, piece)
+	end
+	local out = {}
+	for index, piece in pieces do
+		local found = tokens(piece)
+		local marked = {}
+		for at, token in found do
+			local ends = at == #found and index < #pieces
+			local starts = at == 1 and index > 1
+			table.insert(marked, { token = token, wild = if ends and starts then "both" elseif ends then "end" elseif starts then "start" else nil })
+		end
+		table.insert(out, marked)
+	end
+	return out
+end
+
+-- An allowed command as a regular expression: its text literal, each `*`
+-- standing for ANYTHING, and each "/" either separator when the launcher says
+-- the client may turn them. A path it names matches bare, or in single or
+-- double quotes, as a shell reads them alike; a path a wildcard ends or
+-- begins may have a quote on its other side, as the wildcard holds the rest.
+-- The double quotes it holds around anything else are optional, as a client
+-- may drop them. A quote never widens what ANYTHING admits, so none chains a
+-- command.
+local function regexOf(command: string, slashes: boolean): string
+	local function literal(text: string): string
+		local escaped = string.gsub(text, "[%^%$%.%[%]%(%){}%*%+%?|\\]", "\\%0") :: string
+		escaped = string.gsub(escaped, '"', '"?') :: string
+		if slashes then
+			escaped = string.gsub(escaped, "/", "[/\\\\]") :: string
+		end
+		return escaped
+	end
+	local parts = {}
+	for _, stretch in stretches(command) do
+		local out = {}
+		for _, item in stretch do
+			local token, wild = item.token, item.wild
+			local path = (token.kind == "word" or token.kind == "quoted") and isPath(token.text)
+			if token.kind == "space" then
+				table.insert(out, token.text)
+			elseif token.kind == "open" then
+				table.insert(out, '"?')
+			elseif not path then
+				table.insert(out, literal(if token.kind == "quoted" then `"{token.text}"` else token.text))
+			elseif token.kind == "word" and wild == "both" then
+				table.insert(out, literal(token.text))
+			elseif token.kind == "word" and wild == "end" then
+				table.insert(out, `["']?{literal(token.text)}`)
+			elseif token.kind == "word" and wild == "start" then
+				table.insert(out, `{literal(token.text)}["']?`)
+			else
+				local bare = literal(token.text)
+				table.insert(out, `("{bare}"|'{bare}'|{bare})`)
+			end
+		end
+		table.insert(parts, table.concat(out))
+	end
+	return table.concat(parts, launch.ANYTHING)
+end
+
+-- An allowed command for a client that matches it as written: as given, and,
+-- when it names a path, with every path it names in double quotes, and in
+-- single quotes. A path a wildcard ends or begins is left as written.
+local function quotings(command: string): { string }
+	local forms = { command }
+	local seen = { [command] = true }
+	for _, mark in { '"', "'" } do
+		local parts = {}
+		for _, stretch in stretches(command) do
+			local out = {}
+			for _, item in stretch do
+				local token = item.token
+				if token.kind == "word" and isPath(token.text) and item.wild == nil then
+					table.insert(out, `{mark}{token.text}{mark}`)
+				elseif token.kind == "quoted" then
+					local around = if isPath(token.text) then mark else '"'
+					table.insert(out, `{around}{token.text}{around}`)
+				else
+					table.insert(out, token.text)
+				end
+			end
+			table.insert(parts, table.concat(out))
+		end
+		local form = table.concat(parts, "*")
+		if not seen[form] then
+			seen[form] = true
+			table.insert(forms, form)
+		end
+	end
+	return forms
+end
+
+-- Each allowed command in each of the launcher's forms.
+local function allowed(launcher: schema.Launcher, given: { string }): { string }
+	local either = launcher.slashes == "either"
+	local commands = {}
+	for _, command in given do
+		if launcher.matches == "regex" then
+			table.insert(commands, regexOf(command, either))
+		else
+			for _, form in quotings(command) do
+				table.insert(commands, form)
+				local turned = string.gsub(form, "/", "\\") :: string
+				if either and turned ~= form then
+					table.insert(commands, turned)
+				end
+			end
+		end
+	end
+	local out, seen = {}, {}
+	for _, form in launcher.allow or { "{command}" } do
+		for _, command in commands do
+			local word = string.gsub(form, "{command}", function()
+				return command
+			end) :: string
+			if not seen[word] then
+				seen[word] = true
+				table.insert(out, word)
+			end
+		end
+	end
+	return out
+end
+
+local function fill(text: string, values: { [string]: string? }): string?
+	local missing = false
+	local filled = string.gsub(text, "{([%a]+)}", function(name: string): string
+		local value = values[name]
+		if value == nil then
+			missing = true
+			return `\{{name}\}`
+		end
+		return value
+	end)
+	return if missing then nil else filled
+end
+
+-- A launcher's program and arguments, its placeholders filled, its hardening
+-- after the command unless `bare`, when its `unhardened` arguments stand in
+-- its place; and what it reads on its standard input. A group of words is left
+-- out whole when any placeholder in it has no value. {allow} is a word for
+-- each allowed command in each form; {allowJson} is the same list as a JSON
+-- array, for a client that takes its rules inside one argument.
+function launch.argv(launcher: schema.Launcher, values: Values, bare: boolean?): (string, { string }, string?)
+	local text: { [string]: string? } = {
+		prompt = values.prompt,
+		workspace = values.workspace,
+		run = values.run,
+		model = values.model,
+		usd = if values.usd then string.format("%.2f", values.usd) else nil,
+		turns = if values.turns then tostring(values.turns) else nil,
+		seconds = if values.seconds then tostring(math.ceil(values.seconds)) else nil,
+		allowJson = runtime.jsonEncode(runtime.jsonArray(allowed(launcher, values.allow))),
+	}
+	local words: { string } = {}
+	local function add(arg: schema.LauncherArg)
+		if typeof(arg) == "table" then
+			local group = {}
+			for _, item in arg do
+				local filled = fill(item, text)
+				if filled == nil then
+					return
+				end
+				table.insert(group, filled)
+			end
+			table.move(group, 1, #group, #words + 1, words)
+		elseif arg == "{allow}" then
+			for _, word in allowed(launcher, values.allow) do
+				table.insert(words, word)
+			end
+		else
+			local filled = fill(arg, text)
+			if filled ~= nil then
+				table.insert(words, filled)
+			end
+		end
+	end
+	for _, arg in launcher.command do
+		add(arg)
+	end
+	for _, arg in (if bare then launcher.unhardened else launcher.hardening) or {} do
+		add(arg)
+	end
+	local program = table.remove(words, 1) :: string
+	local stdin = if launcher.stdin then fill(launcher.stdin, text) else nil
+	return program, words, stdin
+end
+
+-- Whether a launcher hands the client its own time limit, through {seconds}.
+local function timesItself(launcher: schema.Launcher): boolean
+	for _, list in { launcher.command, launcher.hardening or {}, launcher.unhardened or {} } do
+		for _, arg in list do
+			for _, word in if typeof(arg) == "table" then arg else { arg } do
+				if string.find(word, "{seconds}", 1, true) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- How long the runner waits past a client's own time limit before it stops
+-- the client itself, so a client that stops at its limit reports doing so.
+launch.GRACE = 30
+
+-- How long a client may run: its node's budget in seconds, else a minute a
+-- turn with two at least, else an hour.
+function launch.limit(budget: { usd: number, turns: number?, seconds: number? }?): number
+	if budget and budget.seconds then
+		return budget.seconds
+	end
+	if budget and budget.turns then
+		return math.max(120, budget.turns * 60)
+	end
+	return 3600
+end
+
+-- The model a launcher's client is asked for, nil for its own default, and
+-- why. A run's `model` input names a model of the client the run was started
+-- with, so it goes to that launcher alone; another gets none, unless one is
+-- `given` for it, since no client's name for a model is guessed from
+-- another's.
+function launch.model(run: workflow.Run, launcher: schema.Launcher, given: string?): (string?, string)
+	if given then
+		return given, `given with the resume, for {launcher.id}`
+	end
+	local input = run.inputs.model
+	if typeof(input) ~= "string" then
+		return nil, "the run names no model, so the client uses its default"
+	end
+	local started = run.harness and run.harness.id
+	if started == launcher.id then
+		return input, `the run's model input, for {launcher.id}, which the run was started with`
+	end
+	return nil,
+		`the run's model input {input} is for {started or "no launcher"}, which the run was started with, not {launcher.id}, so the client uses its default`
+end
+
+export type Options = {
+	dir: string,
+	launcher: schema.Launcher,
+	-- The model to ask the launcher's client for, given with the resume.
+	model: string?,
+	-- Leaves the launcher's hardening off.
+	bare: boolean?,
+	implementations: workflow.Implementations,
+	log: ((string) -> ())?,
+}
+
+-- One client, started for the attempt the run waits on, until it exits or
+-- its time runs out; its session recorded with the attempt. Nil and why when
+-- its transcript would replace another's.
+local function work(options: Options, view: workflow.View): (workflow.ClientSession?, string?)
+	local say = options.log or function(_line: string) end
+	local cp, launcher = view.checkpoint, options.launcher
+	local working = cp.working :: workflow.Working
+	local awaiting = view.awaiting :: workflow.Awaiting
+	local packet = runtime.jsonDecode(runtime.readFile(`{options.dir}/{(working.packet :: any).data}`)) :: any
+	local declared: workflow.Node? = nil
+	for _, node in view.run.workflow.nodes do
+		if node.id == working.node then
+			declared = node
+		end
+	end
+	local node = resolve.node(declared, working.state or cp.state, view.run.inputs)
+	local budget = if typeof(node.budget) == "table" then node.budget else nil
+
+	local allow = {}
+	for _, command in packet.commands or {} do
+		table.insert(allow, command)
+	end
+	for _, command in { packet.show, packet.done, `{packet.done} *` } do
+		table.insert(allow, command)
+	end
+	if packet.files then
+		-- What the role may read, all of it or under one folder.
+		table.insert(allow, packet.files)
+		table.insert(allow, `{packet.files} *`)
+	end
+	if packet.notesFor then
+		table.insert(allow, (string.gsub(packet.notesFor, "<path>", "*")))
+	end
+	if packet.remove then
+		table.insert(allow, `{packet.remove} *`)
+	end
+	local workspace = awaiting.workspace or packet.workspace
+	local model, modelWhy = launch.model(view.run, launcher, options.model)
+	local program, args, stdin = launch.argv(launcher, {
+		prompt = launch.prompt(packet.show),
+		workspace = workspace,
+		run = options.dir,
+		model = model,
+		usd = budget and budget.usd,
+		turns = budget and budget.turns,
+		seconds = budget and budget.seconds,
+		allow = allow,
+	}, options.bare)
+
+	local sessions = `{options.dir}/sessions`
+	if not runtime.isDir(sessions) then
+		runtime.makeDir(sessions)
+	end
+	local count = 1
+	for _, session in working.sessions do
+		if session.attempt == working.attempt then
+			count += 1
+		end
+	end
+	local transcript = string.format("sessions/%s-%d-%d.txt", working.node, working.attempt, count)
+	if runtime.isFile(`{options.dir}/{transcript}`) then
+		return nil, `{options.dir}/{transcript} already exists, and an attempt never replaces another's files`
+	end
+	local read = if launcher.reports then harness.report(launcher.reports) else nil
+	if launcher.reports and not read then
+		error(`launcher {launcher.id} reports in {launcher.reports}, which nothing reads; formats: {table.concat(harness.reports(), ", ")}`, 0)
+	end
+
+	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt })
+	local limit = launch.limit(budget)
+	-- A client told its own limit is given time to stop at it and say so.
+	local deadline = if budget and budget.seconds and timesItself(launcher) then limit + launch.GRACE else limit
+	say(`  {working.node}: attempt {working.attempt}, {launcher.id}{if options.bare then " without its hardening" else ""}, for at most {limit} seconds`)
+	say(`  {working.node}: model {model or "the client's default"}: {modelWhy}`)
+	local began = os.clock()
+	local child = runtime.spawn(program, args, { cwd = workspace, env = packet.env })
+	if stdin then
+		child:write(stdin)
+	end
+	child:closeStdin()
+	local ended, timedOut = false, false
+	local cancel = runtime.after(deadline, function()
+		if not ended then
+			timedOut = true
+			child:kill()
+		end
+	end)
+	local lines: { string } = {}
+	local events: { harness.Event } = {}
+	local init: harness.Init? = nil
+	local done: any = nil
+	while true do
+		local line = child:readLine()
+		if line == nil then
+			break
+		end
+		table.insert(lines, line)
+		if read then
+			for _, event in read(line) do
+				table.insert(events, event)
+				if event.kind == "init" then
+					init = event.init
+				elseif event.kind == "done" then
+					done = event
+				end
+			end
+			-- A client that has reported its result may not exit by itself.
+			if done then
+				break
+			end
+		end
+	end
+	ended = true
+	cancel()
+	if done then
+		-- Stopped, but not gone until it exits: on Windows a process holds its
+		-- working directory, so the workspace cannot be removed before this.
+		pcall(child.kill, child)
+	end
+	local status = child:wait()
+	local seconds = os.clock() - began
+	runtime.writeFile(
+		`{options.dir}/{transcript}`,
+		runtime.jsonEncode({ launcher = launcher.id, bare = options.bare == true, program = program, args = runtime.jsonArray(args), workspace = workspace })
+			.. "\n"
+			.. table.concat(lines, "\n")
+			.. "\n"
+	)
+	local reason: string? = nil
+	-- A client that stopped itself at the limit it was given timed out too.
+	timedOut = timedOut or (done ~= nil and done.timedOut == true)
+	if timedOut then
+		reason = `timed out after {limit} seconds`
+	elseif done and not done.ok then
+		reason = done.reason
+	elseif not done and not status.ok then
+		reason = `exited with {status.code}`
+	end
+	-- The commands the packet named, whose paths the system gave the client.
+	local named = { packet.show, packet.done }
+	for _, command in { packet.notesFor, packet.files } do
+		table.insert(named, command)
+	end
+	if packet.remove then
+		table.insert(named, packet.remove)
+	end
+	local session: workflow.ClientSession = {
+		launcher = launcher.id,
+		attempt = working.attempt,
+		workspace = workspace,
+		commands = named,
+		transcript = transcript,
+		cost = if launcher.spend and done then done.cost else nil,
+		free = if launcher.spend == false then true else nil,
+		turns = if done then done.turns else nil,
+		init = init,
+		events = if read then events else nil,
+		output = if done then done.output else nil,
+		seconds = seconds,
+		ok = not timedOut and (if done then done.ok else status.ok),
+		reason = reason,
+		timedOut = if timedOut then true else nil,
+		exhausted = if done and done.exhausted then true else nil,
+		unstarted = if done and done.unstarted and not timedOut then true else nil,
+		model = model,
+		modelWhy = modelWhy,
+	}
+	workflow.client(options.dir, session)
+	return session, nil
+end
+
+export type Outcome = {
+	view: workflow.View,
+	-- The node whose client was stopped at its wall-time limit, when one was.
+	timedOut: string?,
+	-- The node whose client ended in an error before taking a turn, when one did.
+	unstarted: string?,
+}
+
+-- Starts a client for each agent node the run waits on, in turn, closing
+-- each node once its client exits, until the run ends, waits on a person, or
+-- a client runs out of time.
+function launch.drive(options: Options): (Outcome?, string?)
+	local say = options.log or function(_line: string) end
+	if runtime.lacks.spawn then
+		-- A client that cannot be stopped at its wall time is never started.
+		return nil, `{runtime.name} cannot stop a client it starts ({runtime.lacks.spawn}), so it launches none: run jig run --launcher on Lune, or work the run through jig work`
+	end
+	while true do
+		local view = workflow.read(options.dir)
+		local cp = view.checkpoint
+		if cp.status ~= "awaiting" or not view.awaiting or view.awaiting.kind ~= "agent" or not (cp.working and cp.working.opened) then
+			return { view = view }, nil
+		end
+		local session, refused = work(options, view)
+		if not session then
+			return nil, refused
+		end
+		if session.timedOut then
+			say(`  {(cp.working :: workflow.Working).node}: the client was stopped: {session.reason}`)
+			return { view = workflow.read(options.dir), timedOut = (cp.working :: workflow.Working).node }, nil
+		end
+		if session.unstarted then
+			-- It never worked, so nothing it left is judged, and no next attempt
+			-- opens: the node waits on this one, for a person to resume it.
+			say(`  {(cp.working :: workflow.Working).node}: the client ended before taking a turn: {session.reason or "it gave no reason"}`)
+			return { view = workflow.read(options.dir), unstarted = (cp.working :: workflow.Working).node }, nil
+		end
+		-- The client's word that it is done, when it gave it.
+		local closing: workflow.Closing = { by = "runner" }
+		local word = `{session.workspace}/.jig/local/run/done.json`
+		if session.workspace and runtime.isFile(word) then
+			local ok, given = pcall(runtime.jsonDecode, runtime.readFile(word))
+			closing = { by = "client", note = if ok and typeof(given) == "table" and typeof((given :: any).note) == "string" then (given :: any).note else nil }
+		end
+		local resumed, problem = workflow.resume({
+			dir = options.dir,
+			closing = closing,
+			spend = options.launcher.spend,
+			implementations = options.implementations,
+			log = say,
+		})
+		if not resumed then
+			return nil, problem
+		end
+	end
+end
+
+return table.freeze(launch)

@@ -1,0 +1,9 @@
+{
+	"id": "engineer",
+	"label": "Engineer",
+	"audience": "The project's maintainers, and every role that builds on what the engineer changes",
+	"owns": {},
+	"reads": { "targets": {}, "pack": [] },
+	"forbids": { "paths": {}, "vocabulary": [] },
+	"exposes": {}
+}

@@ -1,0 +1,23 @@
+{
+	"id": "gemini",
+	"description": "Gemini CLI 0.36, headless, printing stream-json so its turns and tool calls are read; it reports no spend, as a subscription pays for it, and no MCP servers. Approval mode yolo runs every tool call without asking: that is how it works unattended, not what confines it. The gates are the boundary. Its hardening loads no extension and allows only an MCP server name no server has, since an empty name is refused. Its --sandbox is left out: the sandbox is a container that holds neither this repository's jig nor the run directory, so a client in it could not finish its node.",
+	"command": [
+		"gemini",
+		"-p",
+		"{prompt}",
+		["-m", "{model}"],
+		"--output-format",
+		"stream-json",
+		"--approval-mode",
+		"yolo"
+	],
+	"hardening": ["-e", "none", "--allowed-mcp-server-names", "no-server-is-allowed"],
+	"spend": false,
+	"reports": "gemini",
+	"upward": [
+		{ "name": "GEMINI.md", "what": "an instruction file Gemini CLI reads from every parent" },
+		{ "name": "AGENTS.md", "what": "an instruction file a client may read from every parent" },
+		{ "name": ".gemini", "what": "a Gemini CLI project folder: settings, commands, extensions and policies" }
+	],
+	"config": "~/.gemini"
+}

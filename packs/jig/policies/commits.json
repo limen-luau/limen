@@ -1,0 +1,17 @@
+{
+	"id": "commits",
+	"version": "0.2.0",
+	"source": "no numbered reference to private planning in jig's history. The sprint workflow and the .artifacts layout are jig's own words, so only a number makes a reference",
+	"rules": [
+		{
+			"id": "planning-references",
+			"check": "forbid",
+			"says": "no reader of the history can open it",
+			"patterns": [
+				{ "pattern": "[Mm]ilestones? %d", "detail": "a milestone by its number" },
+				{ "pattern": "[Ss]prints? %d", "detail": "a sprint by its number" },
+				{ "pattern": "[Aa][Dd][Rr]%-?%d", "detail": "an ADR number" }
+			]
+		}
+	]
+}

@@ -1,0 +1,12 @@
+{
+	"id": "resume-test",
+	"version": "0.1.0",
+	"description": "Four nodes, the third of which ends the process the first time it runs, for showing a resumed run skips the nodes it finished.",
+	"start": "hash",
+	"nodes": [
+		{ "id": "hash", "kind": "deterministic", "run": "hash", "next": "middle" },
+		{ "id": "middle", "kind": "deterministic", "run": "count", "next": "crash" },
+		{ "id": "crash", "kind": "deterministic", "run": "crash", "next": "last" },
+		{ "id": "last", "kind": "deterministic", "run": "count" }
+	]
+}

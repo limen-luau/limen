@@ -1,0 +1,11 @@
+# Toolchain for jig, managed by Rokit.
+#
+# Lute and Lune are both pinned because both are measured: docs/runtimes.md
+# records which capabilities each passes, and src/runtime/ hides the difference.
+# Lune here is newer than the version Dew pins; the two repositories do not share
+# scripts, so they need not share a version.
+
+[tools]
+lune = "lune-org/lune@0.11.0"
+lute = "luau-lang/lute@1.0.0"
+luau-lsp = "JohnnyMorganz/luau-lsp@1.69.0"

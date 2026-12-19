@@ -1,0 +1,19 @@
+{
+	"id": "technical-writer",
+	"label": "Technical writer",
+	"audience": "People learning to build applets with Dew for the first time",
+	"owns": {
+		"dew": ["docs/applets/**", "docs/interface/events.md"]
+	},
+	"reads": {
+		"targets": {
+			"dew": ["docs/applets/**", "types/**", "host/**"]
+		},
+		"pack": []
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {}
+}

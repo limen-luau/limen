@@ -1,0 +1,7 @@
+{
+	"id": "person",
+	"version": "0.2.0",
+	"extends": [],
+	"roles": [],
+	"policies": { "commits": "policies/commits.json", "comments": "policies/comments.json" }
+}

@@ -1,0 +1,1083 @@
+--!strict
+-- The jig command line.
+--
+--   lune run jig validate <pack directory>   validate a pack, every file it names,
+--                                            and its roles' boundaries in every
+--                                            target pinned to it
+--   lune run jig validate <target file>      validate a target, its pack, and the
+--                                            boundaries of that pack's roles in it
+--   lune run jig scope check [target]        map every tracked file of a target,
+--                                            or of every target, to its one owner
+--   lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained]
+--                    [--harness <id>]        run a workflow from workflows/, or from a
+--                                            file, into runs/<id>/
+--   lune run jig run --resume <id> [--answer <option> [--note <text>]] [--launcher <id> | none]
+--                                            continue a run that stopped mid-node or
+--                                            waits on a question; a note is kept
+--                                            with the answer. With no launcher
+--                                            named, on the one the run last ran;
+--                                            none waits for a client
+--   lune run jig run --resume <id> --recheck <node> --note <why>
+--                                            judge a failed agent node again on its
+--                                            workspace as it stands, its checks and
+--                                            nothing else; the run goes on when they
+--                                            pass
+--   lune run jig brief validate <brief>      check a brief: every field and section,
+--                                            and the commands under Done when
+--   lune run jig brief check <brief> --target <id>
+--                                            check a brief against its target without
+--                                            a run: its role, base and workflow there,
+--                                            each Done when command, and what a run
+--                                            would meet, listed apart
+--   lune run jig gates <target> --checkout <dir>
+--                                            run the target's setup and gates in a
+--                                            worktree of it, with its environment
+--   lune run jig commits check <range> --target <id>
+--                                            every commit in a range of the target's
+--                                            checkout against its composed commit
+--                                            policy, each finding naming its rule
+--   lune run jig init <repo> [--id <id>] [--out <dir>]
+--                                            draft a target and a pack extending
+--                                            base for a repository, marked for
+--                                            review, into this repository or --out
+--   lune run jig notes for <target> <path> [--notes <dir>] [--checkout <dir>]
+--                                            the notes for a file, each with the
+--                                            anchor that matched; --checkout reads
+--                                            the file from a run's worktree
+--   lune run jig notes check <target> [--notes <dir>]
+--                                            every note's anchors name something
+--   lune run jig notes baseline <target>     planning references in the target's
+--                                            comments, and how long its comment
+--                                            blocks run: doc, module documentation
+--                                            and implementation apart
+--   lune run jig queue run --target <id | file>... --parallel <n> --launcher <id>
+--                          [--policy interactive | chained] [--retries <n>]
+--                          [--min-free <GB>] [--queue <name>]
+--                                            work the briefs queued on the targets,
+--                                            n runs at a time, each a jig run process;
+--                                            started again, it resumes what it began
+--   lune run jig queue summary [<queue>]     what a queue did, the latest by default:
+--                                            each brief by how its run stands, the
+--                                            cost, and the flags left unanswered,
+--                                            read from the run records
+--   lune run jig run show <id>               print a run from its directory
+--   lune run jig run diff <id> <id>          two runs' visits side by side
+--
+-- Options, for running on fixtures instead of a real checkout:
+--   --files <list>   a file of paths, one per line, in place of `git ls-files`
+--   --pack <dir>     the pack to use in place of the one the target pins
+--                    (scope check only; its id and version must match the pin)
+
+local brief = require("@brief")
+local commitRules = require("@gates/commits")
+local commentRules = require("@gates/comments")
+local lookup = require("@planning/lookup")
+local gates = require("@gates")
+local notes = require("@notes")
+local oracle = require("@oracle")
+local planning = require("@planning")
+local queue = require("@queue")
+local sourceComments = require("@notes/comments")
+local runtime = require("@runtime")
+local schema = require("@schema")
+local scope = require("@scope")
+local workflow = require("@workflow")
+local workflowCommand = require("@workflow/command")
+local work = require("@work")
+local workspace = require("@workspace")
+
+local TARGETS = "targets"
+
+local function usage(): never
+	runtime.eprint("usage: lune run jig validate <pack directory | target file> [--files <list>]")
+	runtime.eprint("       lune run jig scope check [target] [--files <list>] [--pack <dir>]")
+	runtime.eprint("       lune run jig brief validate <brief>")
+	runtime.eprint("       lune run jig brief check <brief> --target <id>")
+	runtime.eprint("       lune run jig gates <target> --checkout <dir>")
+	runtime.eprint("       lune run jig commits check <range> --target <id>")
+	runtime.eprint("       lune run jig init <repo> [--id <id>] [--out <dir>]")
+	runtime.eprint("       lune run jig notes for <target> <path> [--notes <dir>]")
+	runtime.eprint("       lune run jig notes check <target> [--notes <dir>]")
+	runtime.eprint("       lune run jig notes baseline <target>")
+	for _, line in workflowCommand.USAGE do
+		runtime.eprint(`       {line}`)
+	end
+	for _, line in workflowCommand.WORK_USAGE do
+		runtime.eprint(`       {line}`)
+	end
+	for _, line in queue.USAGE do
+		runtime.eprint(`       {line}`)
+	end
+	return runtime.exit(2)
+end
+
+local OPTIONS = {
+	notes = true,
+	files = true,
+	pack = true,
+	target = true,
+	id = true,
+	checkout = true,
+	-- Where `jig init` writes its targets/ and packs/, in place of this repository.
+	out = true,
+}
+
+-- Positional arguments and the value of each `--name value` option.
+local positional: { string }, options: { [string]: string } = {}, {}
+do
+	local index = 1
+	-- `jig run`, `jig work` and `jig queue` read their own arguments.
+	while index <= #runtime.args and runtime.args[1] ~= "run" and runtime.args[1] ~= "work" and runtime.args[1] ~= "queue" do
+		local arg = runtime.args[index]
+		local name = string.match(arg, "^%-%-(.+)$")
+		if name then
+			if not OPTIONS[name] or runtime.args[index + 1] == nil then
+				usage()
+			end
+			options[name] = runtime.args[index + 1]
+			index += 2
+		else
+			table.insert(positional, arg)
+			index += 1
+		end
+	end
+end
+
+local function fail(issues: { string }, subject: string): never
+	for _, issue in issues do
+		runtime.print(issue)
+	end
+	runtime.print(`{subject}: {#issues} issue(s)`)
+	return runtime.exit(1)
+end
+
+-- A target's files: the `--files` list when given, else what git tracks.
+local function filesOf(target: schema.Target): ({ string }?, string?)
+	if options.files then
+		return scope.listed(options.files)
+	end
+	return scope.tracked(target.path)
+end
+
+-- Boundary issues for `roles` in each of `targets`, and a line per target checked.
+local function boundaries(roles: { schema.Role }, targets: { schema.Target }): ({ string }, { string })
+	if #targets == 0 then
+		return {}, {}
+	end
+	local ids = {}
+	for _, target in targets do
+		table.insert(ids, target.id)
+	end
+	local issues, lines = scope.targetsNamed(roles, ids), {}
+	for _, target in targets do
+		local files, problem = filesOf(target)
+		if not files then
+			table.insert(issues, `target {target.id}: {problem}`)
+		else
+			local found = scope.boundaries(roles, target.id, files)
+			table.move(found, 1, #found, #issues + 1, issues)
+			table.insert(lines, `boundaries hold in {target.id} across {#files} file(s)`)
+		end
+	end
+	return issues, lines
+end
+
+-- Every workflow's nodes, registered by the modules that hold them.
+local function implementations(): workflow.Implementations
+	local registry = workflow.implementations()
+	work.register(registry)
+	return registry
+end
+
+-- This repository's root, from where this script is: target files and the
+-- paths in them resolve against it, so a server started from any directory
+-- finds its targets.
+local function root(): string
+	local source = string.gsub(debug.info(1, "s"), "\\", "/")
+	return string.match(source, "^(.*)/[^/]*$") or "."
+end
+
+-- What a composed pack is made of, a line each, and what a person is to check.
+local function describeLayers(loaded: schema.LoadedPack): { string }
+	local lines = {}
+	local names = {}
+	for _, layer in loaded.layers do
+		table.insert(names, (if layer.person then "the person's layer " else "") .. `{layer.id}@{layer.version}`)
+	end
+	if #names > 1 then
+		table.insert(lines, `composed from {table.concat(names, ", then ")}`)
+	end
+	if loaded.person then
+		table.insert(lines, `the person's layer is {loaded.person.dir}`)
+	else
+		table.insert(lines, `no person's layer: set {schema.person.VARIABLE} to a pack directory, or keep one at ~/.config/jig/person`)
+	end
+	for _, role in loaded.roles do
+		local binds = false
+		for _, globs in role.owns do
+			binds = binds or #globs > 0
+		end
+		if not binds then
+			table.insert(lines, `role {role.id} owns nothing in any target: a later layer binds it, or no run uses it`)
+		end
+	end
+	local kinds = {}
+	for kind in loaded.policies do
+		table.insert(kinds, kind)
+	end
+	table.sort(kinds)
+	for _, kind in kinds do
+		local policy = loaded.policies[kind]
+		local ids = {}
+		for _, rule in policy.rules do
+			table.insert(ids, rule.id)
+		end
+		table.insert(lines, `policy {kind}: {#policy.rules} rule(s), {table.concat(ids, ", ")}`)
+	end
+	for _, item in loaded.pack.review or {} do
+		table.insert(lines, `to review: {item}`)
+	end
+	return lines
+end
+
+local function validatePack(dir: string)
+	local loaded, issues = schema.load.pack(dir)
+	if not loaded then
+		fail(issues, dir)
+		return
+	end
+	local pack = loaded.pack
+	if loaded.policies.commits then
+		local problems = commitRules.validate(loaded.policies.commits)
+		table.move(problems, 1, #problems, #issues + 1, issues)
+	end
+	if loaded.policies.comments then
+		local problems = commentRules.validate(loaded.policies.comments)
+		table.move(problems, 1, #problems, #issues + 1, issues)
+	end
+	local registry = implementations()
+	local overridden = {}
+	for id in loaded.workflows do
+		table.insert(overridden, id)
+	end
+	table.sort(overridden)
+	for _, id in overridden do
+		local _, problems = workflow.load(loaded.workflows[id], registry, root())
+		for _, problem in problems do
+			table.insert(issues, `pack.workflows.{id}: {problem}`)
+		end
+	end
+	local all, targetIssues = scope.targets(TARGETS)
+	if #targetIssues > 0 then
+		fail(targetIssues, TARGETS)
+		return
+	end
+	local pinned = {}
+	for _, target in all do
+		if string.match(target.pack, "^([^@]+)@") == pack.id then
+			if target.pack ~= `{pack.id}@{pack.version}` then
+				table.insert(issues, `target {target.id}: target.pack: pinned to {target.pack}, but {dir} is {pack.id}@{pack.version}`)
+			end
+			table.insert(pinned, target)
+		end
+	end
+	local found, lines = boundaries(loaded.roles, pinned)
+	table.move(found, 1, #found, #issues + 1, issues)
+	if #issues > 0 then
+		fail(issues, dir)
+		return
+	end
+	runtime.print(`pack {pack.id}@{pack.version} is valid: {#loaded.roles} role(s)`)
+	if #pinned == 0 then
+		runtime.print("no target pins this pack, so no boundaries were checked")
+	end
+	for _, line in lines do
+		runtime.print(line)
+	end
+	for _, line in describeLayers(loaded) do
+		runtime.print(line)
+	end
+end
+
+local function validateTarget(file: string)
+	local target, issues = schema.load.target(file)
+	if not target then
+		fail(issues, file)
+		return
+	end
+	local loaded, packIssues = scope.packFor(target)
+	if not loaded then
+		fail(packIssues, file)
+		return
+	end
+	local found, lines = boundaries(loaded.roles, { target })
+	if #found > 0 then
+		fail(found, file)
+		return
+	end
+	runtime.print(`target {target.id} is valid: {target.path}, pinned to {target.pack}, integrating by {target.integrate or "branch"}`)
+	if target.integrate == "pull-request" then
+		runtime.print("integrating by pull request is declared and not built, so a run of this target is refused")
+	end
+	for _, line in lines do
+		runtime.print(line)
+	end
+	for _, item in target.review or {} do
+		runtime.print(`to review: {item}`)
+	end
+	for _, item in schema.target.deprecations(target) do
+		runtime.print(`warning: {item}`)
+	end
+end
+
+-- Prints one target's ownership and returns whether it has no gap and no overlap.
+local function check(target: schema.Target): boolean
+	local loaded, issues = scope.packFor(target, options.pack)
+	if not loaded then
+		for _, issue in issues do
+			runtime.print(`{target.id}: {issue}`)
+		end
+		return false
+	end
+	local files, problem = filesOf(target)
+	if not files then
+		runtime.print(`{target.id}: {problem}`)
+		return false
+	end
+	local result = scope.ownership(loaded.roles, target.id, files)
+	for _, path in result.unmapped do
+		runtime.print(`{target.id}: unmapped: {path}: no role owns it`)
+	end
+	for _, shared in result.shared do
+		runtime.print(`{target.id}: owned by more than one role: {shared.path}: {table.concat(shared.roles, ", ")}`)
+	end
+	runtime.print(
+		`{target.id}: {result.tracked} tracked, {result.mapped} mapped, {#result.unmapped} unmapped, {#result.shared} owned by more than one role`
+	)
+	return #result.unmapped == 0 and #result.shared == 0
+end
+
+local function scopeCheck(subject: string?)
+	local targets: { schema.Target } = {}
+	if subject then
+		local file = if runtime.isFile(subject) then subject else `{TARGETS}/{subject}.json`
+		local target, issues = schema.load.target(file)
+		if not target then
+			fail(issues, file)
+			return
+		end
+		table.insert(targets, target)
+	else
+		if options.files or options.pack then
+			-- One file list or pack cannot stand in for every target at once.
+			usage()
+			return
+		end
+		local all, issues = scope.targets(TARGETS)
+		if #issues > 0 then
+			fail(issues, TARGETS)
+			return
+		end
+		targets = all
+	end
+	local ok = true
+	for _, target in targets do
+		ok = check(target) and ok
+	end
+	if not ok then
+		runtime.print("every tracked file must have exactly one owning role")
+		runtime.exit(1)
+	end
+end
+
+-- This repository's root as an absolute path.
+local function absoluteRoot(): string
+	local here = root()
+	if not string.match(here, "^%a:") and not string.match(here, "^/") then
+		here = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{here}`
+	end
+	here = string.gsub(here, "/%./", "/") :: string
+	here = string.gsub(here, "/%.$", "") :: string
+	return here
+end
+
+-- A target by id or file, its checkout, and its notes: the --notes folder,
+-- else the target's own. A target file's path is relative to the root it
+-- belongs to, the folder above its targets/.
+local function notesOf(subject: string): (schema.Target, string, { notes.Note })
+	local given = runtime.isFile(subject)
+	local file = if given then subject else `{TARGETS}/{subject}.json`
+	local loaded, issues = schema.load.target(file)
+	if not loaded then
+		fail(issues, file)
+	end
+	local target = loaded :: schema.Target
+	local base = if given then string.match(string.gsub(file, "\\", "/"), "^(.*)/[^/]+/[^/]+$") or "." else root()
+	local checkout = if string.match(target.path, "^%a:") or string.match(target.path, "^/") then target.path else `{base}/{target.path}`
+	local dir = options.notes or notes.dir(checkout, target)
+	local found, problems = notes.load(runtime, dir)
+	if #problems > 0 then
+		fail(problems, dir)
+	end
+	return target, checkout, found
+end
+
+local function notesFor(subject: string, path: string)
+	local _, checkout, all = notesOf(subject)
+	-- A run's worktree or workspace, when the file is read there.
+	local full = `{options.checkout or checkout}/{path}`
+	local text = if runtime.isFile(full) then runtime.readFile(full) else nil
+	local found = notes.forFile(all, path, text)
+	-- Nothing at all when no note applies: a harness hands whatever this
+	-- prints to the session, and Lute has no stderr to say it on.
+	if #found == 0 then
+		return
+	end
+	for _, match in found do
+		runtime.print(notes.render(match))
+	end
+end
+
+local function notesCheck(subject: string)
+	local target, checkout, all = notesOf(subject)
+	local tracked, problem = scope.tracked(checkout)
+	if not tracked then
+		fail({ problem :: string }, target.id)
+		return
+	end
+	local issues = notes.check(all, tracked, function(path: string): string
+		return runtime.readFile(`{checkout}/{path}`)
+	end)
+	if #issues > 0 then
+		fail(issues, `notes for {target.id}`)
+		return
+	end
+	local anchors = 0
+	for _, note in all do
+		anchors += #note.anchors
+	end
+	runtime.print(`{#all} note(s) for {target.id}, {anchors} anchor(s), each naming something`)
+end
+
+local function notesBaseline(subject: string)
+	local target, checkout = notesOf(subject)
+	local tracked, problem = scope.tracked(checkout)
+	if not tracked then
+		fail({ problem :: string }, target.id)
+		return
+	end
+	local byTop: { [string]: number } = {}
+	local tops: { string } = {}
+	local files = 0
+	-- Per kind: lines holding a reference, references, blocks, and block sizes.
+	local kinds: { [string]: { lines: number, references: number, blocks: number, sizes: { [number]: number } } } = {
+		doc = { lines = 0, references = 0, blocks = 0, sizes = {} },
+		module = { lines = 0, references = 0, blocks = 0, sizes = {} },
+		implementation = { lines = 0, references = 0, blocks = 0, sizes = {} },
+	}
+	for _, path in tracked do
+		if sourceComments.language(path) then
+			files += 1
+			local found = sourceComments.lines(path, runtime.readFile(`{checkout}/{path}`))
+			local kindOf: { [number]: string } = {}
+			for _, entry in found do
+				kindOf[entry.block] = entry.kind
+				local refs = sourceComments.references(entry.text)
+				if #refs > 0 then
+					local tally = kinds[entry.kind]
+					tally.lines += 1
+					tally.references += #refs
+					local top = string.match(path, "^([^/]+)/") or "."
+					if not byTop[top] then
+						table.insert(tops, top)
+					end
+					byTop[top] = (byTop[top] or 0) + 1
+				end
+			end
+			for block, size in sourceComments.blocks(found) do
+				local tally = kinds[kindOf[block]]
+				tally.blocks += 1
+				tally.sizes[size] = (tally.sizes[size] or 0) + 1
+			end
+		end
+	end
+	table.sort(tops)
+	local doc, module, implementation = kinds.doc, kinds.module, kinds.implementation
+	runtime.print(
+		`{target.id}: {doc.lines + module.lines + implementation.lines} comment line(s) hold {doc.references + module.references + implementation.references} planning reference(s), in {files} Rust and Luau file(s): {doc.lines} in doc comments, {module.lines} in module documentation, {implementation.lines} in implementation comments`
+	)
+	for _, top in tops do
+		runtime.print(`  {top}/  {byTop[top]} line(s)`)
+	end
+	-- The pack beside the target file, as notesOf finds the checkout.
+	local given = runtime.isFile(subject)
+	local base = if given then string.match(string.gsub(subject, "\\", "/"), "^(.*)/[^/]+/[^/]+$") or "." else root()
+	local loaded = scope.packFor(target, `{base}/packs/{string.match(target.pack, "^([^@]+)@")}`)
+	local limit: number? = if loaded then commentRules.limit(loaded) else nil
+	local bands = { { 1, 1 }, { 2, 3 }, { 4, 6 }, { 7, 10 }, { 11, 20 }, { 21, math.huge } }
+	for _, kind in { "doc", "module", "implementation" } do
+		local tally = kinds[kind]
+		local shown = {}
+		for _, band in bands do
+			local count = 0
+			for size, n in tally.sizes do
+				if size >= band[1] and size <= band[2] then
+					count += n
+				end
+			end
+			table.insert(shown, `{band[1]}{if band[2] == math.huge then "+" elseif band[2] ~= band[1] then "-" .. band[2] else ""}: {count}`)
+		end
+		local over = 0
+		for size, n in tally.sizes do
+			if limit and size > limit then
+				over += n
+			end
+		end
+		local limited = if not limit then "no limit"
+			elseif kind == "implementation" then `longer than the limit of {limit} line(s): {over}`
+			else `no limit; longer than {limit} line(s): {over}`
+		local label = if kind == "module" then "module documentation" else `{kind} comments`
+		runtime.print(`{label}: {tally.blocks} block(s); {limited}; lines per block: {table.concat(shown, ", ")}`)
+	end
+end
+
+-- A brief, checked: every field and section it must have, named when missing.
+local function validateBrief(file: string)
+	if not runtime.isFile(file) then
+		fail({ `{file} does not exist` }, file)
+		return
+	end
+	local parsed, issues = brief.parse(runtime.readFile(file))
+	if not parsed then
+		fail(issues, file)
+		return
+	end
+	runtime.print(`brief {parsed.id} is valid: {parsed.role} in {parsed.target} from {parsed.base}, {#parsed.commands} Done when command(s), {#parsed.allow} allowed command(s)`)
+end
+
+-- Every commit in `range` of a target's checkout, against the commit policy
+-- its pack composes: the same evaluator the commit-rules gate and the commit
+-- plan call, so a hook can call it too.
+local function commitsCheck(range: string)
+	local id = options.target
+	if not id then
+		usage()
+		return
+	end
+	local file = if runtime.isFile(id) then id else `{TARGETS}/{id}.json`
+	local target, issues = schema.load.target(file)
+	if not target then
+		fail(issues, file)
+		return
+	end
+	local loaded, packIssues = scope.packFor(target, options.pack)
+	if not loaded then
+		fail(packIssues, file)
+		return
+	end
+	local policy, problem = gates.policyIn(loaded)
+	if not policy then
+		fail({ problem :: string }, target.id)
+		return
+	end
+	local args = { "-C", target.path }
+	local logArgs = commitRules.logArgs(range)
+	table.move(logArgs, 1, #logArgs, 3, args)
+	local log = runtime.run("git", args)
+	if not log.ok then
+		fail({ `git log {range} in {target.path}: {(string.gsub(log.stderr, "%s+$", ""))}` }, target.id)
+		return
+	end
+	local checked, broken = commitRules.log(policy, log.stdout)
+	local layers = {}
+	for _, layer in policy.layers do
+		table.insert(layers, layer.pack)
+	end
+	for _, commit in broken do
+		runtime.print(`{string.sub(commit.sha, 1, 7)} {commit.subject}`)
+		for _, line in commit.problems do
+			runtime.print(`    {line}`)
+		end
+	end
+	runtime.print(`{checked} commit(s) in {range}, {#broken} breaking the commit policy of {table.concat(layers, " and ")}`)
+	if #broken > 0 then
+		runtime.exit(1)
+	end
+end
+
+-- `path` relative to `from`, both absolute and /-separated.
+local function relativeTo(path: string, from: string): string
+	local a, b = string.split(path, "/"), string.split(from, "/")
+	local same = 0
+	while same < #a and same < #b and string.lower(a[same + 1]) == string.lower(b[same + 1]) do
+		same += 1
+	end
+	local parts = {}
+	for _ = same + 1, #b do
+		table.insert(parts, "..")
+	end
+	for index = same + 1, #a do
+		table.insert(parts, a[index])
+	end
+	return if #parts == 0 then "." else table.concat(parts, "/")
+end
+
+local function absolute(path: string): string
+	local normalized = string.gsub(path, "\\", "/") :: string
+	if not string.match(normalized, "^%a:") and not string.match(normalized, "^/") then
+		normalized = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{normalized}`
+	end
+	local parts = {}
+	for part in string.gmatch(normalized, "[^/]+") do
+		if part == ".." then
+			table.remove(parts)
+		elseif part ~= "." then
+			table.insert(parts, part)
+		end
+	end
+	return (if string.match(normalized, "^/") then "/" else "") .. table.concat(parts, "/")
+end
+
+-- Compact JSON laid out a value to a line, tab-indented, for a person to edit.
+local function pretty(compact: string): string
+	local out, depth, quoted, index = {}, 0, false, 1
+	local function newline()
+		table.insert(out, "\n" .. string.rep("\t", depth))
+	end
+	while index <= #compact do
+		local char = string.sub(compact, index, index)
+		if quoted then
+			table.insert(out, char)
+			if char == "\\" then
+				index += 1
+				table.insert(out, string.sub(compact, index, index))
+			elseif char == '"' then
+				quoted = false
+			end
+		elseif char == '"' then
+			quoted = true
+			table.insert(out, char)
+		elseif char == "{" or char == "[" then
+			local close = if char == "{" then "}" else "]"
+			if string.sub(compact, index + 1, index + 1) == close then
+				table.insert(out, char .. close)
+				index += 1
+			else
+				table.insert(out, char)
+				depth += 1
+				newline()
+			end
+		elseif char == "}" or char == "]" then
+			depth -= 1
+			newline()
+			table.insert(out, char)
+		elseif char == "," then
+			table.insert(out, char)
+			newline()
+		elseif char == ":" then
+			table.insert(out, ": ")
+		else
+			table.insert(out, char)
+		end
+		index += 1
+	end
+	return table.concat(out) .. "\n"
+end
+
+-- A drafted target and pack for a repository: a target file naming its
+-- checkout, the oracles its manifests imply and the default integration;
+-- and a pack extending base whose engineer owns the tracked tree and whose
+-- technical writer owns its documentation. Everything is listed for review.
+local function init(repo: string)
+	local out = absolute(options.out or root())
+	local checkout = absolute(repo)
+	local tracked, problem = scope.tracked(checkout)
+	if not tracked then
+		fail({ problem :: string }, repo)
+		return
+	end
+	local name = string.match(checkout, "([^/]+)$") or "target"
+	local slug = string.gsub(string.lower(name), "[^%w]+", "-") :: string
+	slug = string.gsub(string.gsub(slug, "^%-+", ""), "%-+$", "") :: string
+	local id = options.id or slug
+	local targetFile, packDir = `{out}/targets/{id}.json`, `{out}/packs/{id}`
+	if runtime.isFile(targetFile) or runtime.isDir(packDir) then
+		fail({ `{targetFile} or {packDir} exists already; jig init drafts a new target only` }, id)
+		return
+	end
+	local baseFile = `{out}/packs/base/pack.json`
+	if not runtime.isFile(baseFile) then
+		fail({ `{baseFile} does not exist: a drafted pack extends base` }, id)
+		return
+	end
+	local base = runtime.jsonDecode(runtime.readFile(baseFile)) :: any
+
+	-- Documentation is the writer's: docs/ and the Markdown at the top. The
+	-- rest of the tree, each top-level folder and file, is the engineer's.
+	local docs, code = {}, {}
+	local seenTop: { [string]: boolean } = {}
+	for _, path in tracked do
+		local top = string.match(path, "^([^/]+)/")
+		local entry = if top then `{top}/**` else path
+		if not seenTop[entry] then
+			seenTop[entry] = true
+			local isDocs = (top == "docs") or (not top and string.match(path, "%.md$") ~= nil)
+			table.insert(if isDocs then docs else code, entry)
+		end
+	end
+	table.sort(docs)
+	table.sort(code)
+
+	-- Oracles from the manifests at the top and one folder down.
+	local setup, oracleGates = {}, {}
+	local has: { [string]: boolean } = {}
+	for _, path in tracked do
+		has[path] = true
+	end
+	if has["rokit.toml"] then
+		table.insert(setup, { cwd = ".", run = { "rokit", "install" } })
+	end
+	if has["Cargo.toml"] then
+		table.insert(oracleGates, { id = "cargo-test", cwd = ".", run = { "cargo", "test" } })
+	end
+	for _, path in tracked do
+		local dir = if path == "package.json" then "." else string.match(path, "^([^/]+)/package%.json$")
+		if dir then
+			local manager = if has[if dir == "." then "pnpm-lock.yaml" else `{dir}/pnpm-lock.yaml`] then "pnpm" else "npm"
+			table.insert(setup, { cwd = dir, run = { manager, "install" } })
+			local ok, manifest = pcall(runtime.jsonDecode, runtime.readFile(`{checkout}/{path}`))
+			local scripts = if ok and typeof(manifest) == "table" then (manifest :: any).scripts else nil
+			for _, script in { "test", "build", "lint" } do
+				if typeof(scripts) == "table" and scripts[script] then
+					local gateId = if dir == "." then script else `{string.gsub(dir, "[^%w]+", "-")}-{script}`
+					table.insert(oracleGates, { id = gateId, cwd = dir, run = { manager, "run", script } })
+				end
+			end
+		end
+	end
+
+	local found: { string } = {}
+	for _, manifest in { "Cargo.toml", "rokit.toml" } do
+		if has[manifest] then
+			table.insert(found, manifest)
+		end
+	end
+	for _, step in setup do
+		if step.run[1] ~= "rokit" then
+			table.insert(found, if step.cwd == "." then "package.json" else `{step.cwd}/package.json`)
+		end
+	end
+	local target: { [string]: any } = {
+		id = id,
+		path = relativeTo(checkout, out),
+		pack = `{id}@0.1.0`,
+		integrate = "branch",
+		review = {
+			"path: the checkout, relative to this repository",
+			if #oracleGates > 0
+				then `oracles: drafted from {table.concat(found, ", ")}; check each command against how the project builds and tests`
+				else `oracles: none drafted, since no test or build command was found{if #found > 0 then " in " .. table.concat(found, ", ") else ""}; name the project's checks in oracles.gates`,
+			"integrate: branch leaves each run's branch for a person to merge",
+			"planning: the defaults, .artifacts with briefs and records inside it, which the project should ignore in git",
+		},
+	}
+	if #setup > 0 then
+		target.setup = setup
+	end
+	if #oracleGates > 0 then
+		target.oracles = { gates = oracleGates }
+	end
+	local function role(roleId: string, owns: { string }): { [string]: any }
+		local bound: { [string]: any } = { id = roleId }
+		if #owns > 0 then
+			bound.owns = { [id] = owns }
+			bound.reads = { targets = { [id] = owns }, pack = runtime.jsonArray({}) }
+		end
+		return bound
+	end
+	local pack = {
+		id = id,
+		version = "0.1.0",
+		extends = { `base@{base.version}` },
+		roles = { "roles/engineer.json", "roles/technical-writer.json" },
+		review = {
+			"roles/engineer.json: owns every top-level folder and file that is not documentation, drafted from the tracked tree",
+			"roles/technical-writer.json: owns docs/ and the Markdown at the top, and reads only that; what it may not read is for a person to set in forbids",
+			"roles: each takes its label, audience and everything else unset from base",
+		},
+	}
+	workspace.makeDirs(runtime :: any, `{packDir}/roles`)
+	workspace.makeDirs(runtime :: any, `{out}/targets`)
+	runtime.writeFile(targetFile, pretty(runtime.jsonEncode(target)))
+	runtime.writeFile(`{packDir}/pack.json`, pretty(runtime.jsonEncode(pack)))
+	runtime.writeFile(`{packDir}/roles/engineer.json`, pretty(runtime.jsonEncode(role("engineer", code))))
+	runtime.writeFile(`{packDir}/roles/technical-writer.json`, pretty(runtime.jsonEncode(role("technical-writer", docs))))
+	runtime.print(`drafted {targetFile} and {packDir}, from {#tracked} tracked file(s): {#code} entr(ies) for engineer, {#docs} for technical-writer, {#oracleGates} oracle gate(s)`)
+	for _, item in target.review do
+		runtime.print(`to review: target: {item}`)
+	end
+	for _, item in pack.review do
+		runtime.print(`to review: pack: {item}`)
+	end
+end
+
+-- A workflow named by id, run on a brief whose target's pack overrides it:
+-- that override's file.
+local function overrideFor(name: string, inputs: { [string]: string }): string?
+	return lookup.override(absoluteRoot(), name, inputs)
+end
+
+-- A launcher by id, from the layers of the pack of the target a run's brief
+-- is for, the person's layer among them.
+local function launcherFor(id: string, inputs: { [string]: any }): (schema.Launcher?, string?)
+	return lookup.launcher(absoluteRoot(), id, inputs)
+end
+
+-- The workflow a brief names.
+local function workflowOf(file: string): string?
+	local parsed = brief.parse(runtime.readFile(file))
+	return if parsed then parsed.workflow else nil
+end
+
+local COMMANDS: workflowCommand.Options = { resolve = overrideFor, launcher = launcherFor, workflowOf = workflowOf, held = queue.held }
+
+-- A target's setup and gates, run in a checkout of it such as a run's
+-- worktree, with the target's environment. Never in the target's own
+-- checkout, where someone works.
+local function gatesRun(subject: string)
+	local dir = options.checkout
+	if not dir then
+		usage()
+	end
+	local file = if runtime.isFile(subject) then subject else `{TARGETS}/{subject}.json`
+	local target, issues = schema.load.target(file)
+	if not target then
+		fail(issues, file)
+	end
+	local t = target :: schema.Target
+	local setup = schema.target.setupOf(t)
+	if not t.oracles and #setup == 0 then
+		fail({ `target {t.id} declares no setup or gates` }, t.id)
+	end
+	local oracles: schema.Oracles = { setup = setup, gates = if t.oracles then t.oracles.gates else {} }
+	local at = workspace.normalize(if string.match(dir, "^%a:") or string.match(dir, "^/") then dir else `{runtime.cwd()}/{dir}`)
+	if not runtime.isDir(at) then
+		fail({ `{at} is not a directory` }, t.id)
+	end
+	local here = if runtime.isFile(subject) then (string.match(workspace.normalize(file), "^(.*)/targets/[^/]+$") or absoluteRoot()) else absoluteRoot()
+	local own = workspace.normalize(if string.match(t.path, "^%a:") or string.match(t.path, "^/") then t.path else `{here}/{t.path}`)
+	if string.lower(at) == string.lower(own) then
+		fail({ `{at} is {t.id}'s own checkout: run the gates in a worktree of it, such as a run's` }, t.id)
+	end
+	local outcome = oracle.run(runtime :: any, at, oracles, false, { env = workspace.envFor(t.env, at) })
+	for _, step in outcome.setup do
+		runtime.print(`setup {step.status}: {step.command}`)
+		if step.output then
+			runtime.print(step.output)
+		end
+	end
+	for _, gate in outcome.gates do
+		runtime.print(`{gate.id} {gate.status}: {gate.command}`)
+		if gate.output then
+			runtime.print(gate.output)
+		end
+	end
+	if not outcome.ok then
+		fail({ `{outcome.failed} failed in {at}` }, t.id)
+	end
+	runtime.print(`{t.id}: every gate that ran passed in {at}`)
+end
+
+-- A brief checked against the target it is for, without starting a run: what
+-- it pins, that its role can work there, that its base and workflow resolve,
+-- and that each Done when command only judges the work. What a run would
+-- also need, or would meet, is listed apart and does not fail the check.
+local function briefCheck(file: string)
+	local id = options.target
+	if not id then
+		usage()
+	end
+	if not runtime.isFile(file) then
+		fail({ `{file} does not exist` }, file)
+	end
+	-- A relative path names a file below the working directory.
+	file = absolute(file)
+	local parsed, parseIssues = brief.parse(runtime.readFile(file))
+	if not parsed then
+		fail(parseIssues, file)
+	end
+	local b = parsed :: brief.Brief
+	-- A target named by its file resolves against the root that holds it, as
+	-- its path, pack and workflows do; one named by id, against this repository.
+	local own = absoluteRoot()
+	local named = runtime.isFile(id)
+	local targetFile = if named then workspace.normalize(id) else `{own}/{TARGETS}/{id}.json`
+	if named and not string.match(targetFile, "^%a:") and not string.match(targetFile, "^/") then
+		targetFile = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{targetFile}`
+	end
+	local here = if named then (string.match(targetFile, "^(.*)/targets/[^/]+$") or own) else own
+	local target, targetIssues = schema.load.target(targetFile)
+	if not target then
+		fail(targetIssues, targetFile)
+	end
+	local t = target :: schema.Target
+	local issues: { string } = {}
+	local lines: { string } = {}
+	local ahead: { string } = {}
+	if b.target ~= t.id then
+		table.insert(issues, `brief.target: names {b.target}, not {t.id}`)
+	end
+	if t.integrate == "pull-request" then
+		table.insert(issues, `{t.id} integrates by pull request, which no run does: publishing is the user's to allow`)
+	end
+	local checkout = workspace.normalize(if string.match(t.path, "^%a:") or string.match(t.path, "^/") then t.path else `{here}/{t.path}`)
+	lines[1] = `front matter: {b.id}, as {b.role} in {t.id} from {b.base}, by the {b.workflow} workflow, within ${b.budget.usd}`
+		.. (if b.budget.turns then ` and {b.budget.turns} turn(s)` else "")
+	table.insert(lines, `title: {b.title}`)
+
+	local loaded, packIssues = scope.packFor(t, `{here}/packs/{string.match(t.pack, "^([^@]+)@")}`)
+	if not loaded then
+		table.move(packIssues, 1, #packIssues, #issues + 1, issues)
+	else
+		local role: schema.Role? = nil
+		for _, candidate in loaded.roles do
+			if candidate.id == b.role then
+				role = candidate
+			end
+		end
+		if not role then
+			table.insert(issues, `brief.role: {b.role} is not a role of {loaded.pack.id}`)
+		elseif #(role.owns[t.id] or {}) == 0 then
+			table.insert(issues, `brief.role: {b.role} owns nothing in {t.id}, so its work could change nothing`)
+		else
+			table.insert(lines, `role: {b.role} owns {#role.owns[t.id]} path pattern(s) in {t.id}`)
+		end
+	end
+
+	local base = runtime.run("git", { "-C", checkout, "rev-parse", "--verify", "--quiet", `{b.base}^\{commit}` })
+	if not base.ok then
+		table.insert(issues, `brief.base: {b.base} is no commit in {t.id}'s checkout, {checkout}`)
+	else
+		table.insert(lines, `base: {b.base} is {string.sub(base.stdout, 1, 7)} in {checkout}`)
+	end
+	if t.fetch then
+		table.insert(ahead, `a run fetches {b.base} from {t.fetch} and branches from that commit, not from the checkout's`)
+	end
+
+	local workflowFile = (loaded and loaded.workflows[b.workflow])
+		or (if runtime.isFile(`{here}/workflows/{b.workflow}.json`) then `{here}/workflows/{b.workflow}.json` else `{own}/workflows/{b.workflow}.json`)
+	if not runtime.isFile(workflowFile) then
+		table.insert(issues, `brief.workflow: there is no workflow {b.workflow} in workflows/, and {t.pack} overrides none`)
+	else
+		local wf, wfIssues = workflow.load(workflowFile, implementations(), own)
+		if not wf then
+			for _, problem in wfIssues do
+				table.insert(issues, `brief.workflow: {b.workflow}: {problem}`)
+			end
+		else
+			table.insert(lines, `workflow: {wf.id}@{wf.version} validates`)
+			local limit = wf.limits and wf.limits.usd
+			if limit and b.budget.usd >= limit then
+				table.insert(
+					ahead,
+					`the brief's budget, ${b.budget.usd}, is all of {wf.id}'s limit of ${limit} for the whole run, so a node after the one it budgets may be refused for want of budget`
+				)
+			end
+		end
+	end
+
+	table.insert(lines, `allow: {#b.allow} command(s), none of which writes to git`)
+	for index, command in b.commands do
+		local trimmed = string.match(command, "^%s*(.-)%s*$") :: string
+		if trimmed == "" then
+			table.insert(issues, `Done when block {index} is empty, so it judges nothing`)
+			continue
+		end
+		if brief.refuse(trimmed) then
+			table.insert(issues, `Done when block {index} writes to git, and a Done when command only judges the work: {trimmed}`)
+			continue
+		end
+		local before = if table.find(b.failToPass, index)
+			then "fails before the change, passes after"
+			elseif table.find(b.noWorse, index) then "no worse than the base, by the count its last line prints"
+			else "passes before and after the change"
+		table.insert(lines, `done when {index}, {before}: {trimmed}`)
+		if not table.find(b.allow, trimmed) then
+			table.insert(
+				ahead,
+				`Done when {index} is not in the brief's allow list, which the harness matches a command against exactly, so the session cannot run it to check its own work: {trimmed}`
+			)
+		end
+	end
+
+	local layout = planning.layout(t)
+	local dirs = planning.briefs(checkout, layout)
+	local at = string.lower(workspace.normalize(file))
+	if at ~= string.lower(`{dirs.queued}/{b.id}.md`) and at ~= string.lower(`{dirs.active}/{b.id}.md`) then
+		table.insert(ahead, `a run takes a brief from {dirs.queued}/ or {dirs.active}/, so move it to {dirs.queued}/{b.id}.md first`)
+	end
+	local recorded = planning.record(checkout, layout, b)
+	if runtime.isFile(recorded) then
+		table.insert(issues, `brief.id: {b.id} has a record already, at {recorded}; an id names one unit of work`)
+	end
+
+	if #issues > 0 then
+		fail(issues, file)
+	end
+	runtime.print(`brief {b.id} checks against target {t.id}:`)
+	for _, line in lines do
+		runtime.print(`  {line}`)
+	end
+	for _, line in ahead do
+		runtime.print(`before a run: {line}`)
+	end
+end
+
+-- The person's layer, found once, for every pack this process composes.
+schema.person.use(schema.person.locate())
+
+local command = positional[1]
+if runtime.args[1] == "run" then
+	-- A harness session's child processes can keep the runtime from exiting
+	-- by itself, so the run exits here either way.
+	runtime.exit(workflowCommand.run(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), implementations(), COMMANDS))
+elseif runtime.args[1] == "work" then
+	runtime.exit(workflowCommand.work(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), implementations(), COMMANDS))
+elseif runtime.args[1] == "queue" then
+	-- Each run is `jig run` in a process of its own, from this script.
+	local script = `{absoluteRoot()}/jig.luau`
+	runtime.exit(queue.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), {
+		child = function(args: { string }): (string, { string })
+			local argv = { "run", script, "run" }
+			table.move(args, 1, #args, #argv + 1, argv)
+			return runtime.executable, argv
+		end,
+		workflowOf = workflowOf,
+	}))
+elseif command == "commits" and positional[2] == "check" and #positional == 3 then
+	commitsCheck(positional[3])
+elseif command == "init" and #positional == 2 then
+	init(positional[2])
+elseif command == "validate" and #positional == 2 and options.pack == nil then
+	if runtime.isDir(positional[2]) then
+		validatePack(positional[2])
+	else
+		validateTarget(positional[2])
+	end
+elseif command == "notes" and positional[2] == "for" and #positional == 4 then
+	notesFor(positional[3], positional[4])
+elseif command == "notes" and positional[2] == "check" and #positional == 3 then
+	notesCheck(positional[3])
+elseif command == "notes" and positional[2] == "baseline" and #positional == 3 then
+	notesBaseline(positional[3])
+elseif command == "brief" and positional[2] == "validate" and #positional == 3 then
+	validateBrief(positional[3])
+elseif command == "brief" and positional[2] == "check" and #positional == 3 then
+	briefCheck(positional[3])
+elseif command == "gates" and #positional == 2 then
+	gatesRun(positional[2])
+elseif command == "scope" and positional[2] == "check" and #positional <= 3 then
+	scopeCheck(positional[3])
+else
+	usage()
+end

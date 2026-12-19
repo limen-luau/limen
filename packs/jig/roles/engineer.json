@@ -1,0 +1,41 @@
+{
+	"id": "engineer",
+	"audience": "jig's maintainers, and every project that runs its workflows",
+	"owns": {
+		"jig": [
+			".gitignore",
+			".luaurc",
+			"examples/**",
+			"jig.luau",
+			"packs/**",
+			"rokit.toml",
+			"schemas/**",
+			"scripts/**",
+			"src/**",
+			"targets/**",
+			"tests/**",
+			"workflows/**"
+		]
+	},
+	"reads": {
+		"targets": {
+			"jig": [
+				".gitignore",
+				".luaurc",
+				"README.md",
+				"docs/**",
+				"examples/**",
+				"jig.luau",
+				"packs/**",
+				"rokit.toml",
+				"schemas/**",
+				"scripts/**",
+				"src/**",
+				"targets/**",
+				"tests/**",
+				"workflows/**"
+			]
+		},
+		"pack": ["roles/engineer.json"]
+	}
+}

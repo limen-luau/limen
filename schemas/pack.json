@@ -1,0 +1,69 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "schema:/pack.json",
+	"version": "0.1.0",
+	"layer": "socket",
+	"title": "Pack manifest",
+	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides and launchers, plus entries removed from lower layers.",
+	"type": "object",
+	"required": ["id", "version", "extends", "roles"],
+	"additionalProperties": false,
+	"properties": {
+		"id": {
+			"$ref": "schema:/common.json#/$defs/id",
+			"description": "Unique identifier for this pack."
+		},
+		"version": {
+			"$ref": "schema:/common.json#/$defs/version",
+			"description": "Pack version in major.minor.patch form."
+		},
+		"extends": {
+			"type": "array",
+			"description": "Pinned lower pack layers composed beneath this one, lowest first.",
+			"items": { "$ref": "schema:/common.json#/$defs/packRef" }
+		},
+		"roles": {
+			"type": "array",
+			"description": "Relative paths inside the pack to role JSON files.",
+			"items": { "$ref": "schema:/common.json#/$defs/jsonFile" }
+		},
+		"policies": {
+			"type": "object",
+			"description": "Policy JSON files inside the pack, keyed by policy kind id.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "schema:/common.json#/$defs/jsonFile" }
+		},
+		"templates": {
+			"type": "object",
+			"description": "Template files inside the pack, keyed by template name id.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "schema:/common.json#/$defs/relativeFile" }
+		},
+		"workflows": {
+			"type": "object",
+			"description": "Workflow override JSON files inside the pack, keyed by workflow id.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "schema:/common.json#/$defs/jsonFile" }
+		},
+		"launchers": {
+			"type": "object",
+			"description": "Launcher JSON files inside the pack, keyed by launcher id.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "schema:/common.json#/$defs/jsonFile" }
+		},
+		"review": {
+			"type": "array",
+			"description": "Items a person should check before trusting a drafted pack.",
+			"minItems": 1,
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+		},
+		"remove": {
+			"type": "object",
+			"description": "Entries from lower layers removed by id.",
+			"additionalProperties": false,
+			"properties": {
+				"roles": { "$ref": "schema:/common.json#/$defs/idList" }
+			}
+		}
+	}
+}

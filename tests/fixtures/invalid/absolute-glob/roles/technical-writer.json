@@ -1,0 +1,36 @@
+{
+	"id": "technical-writer",
+	"label": "Technical writer",
+	"audience": "People learning the product",
+	"owns": {
+		"example": [
+			"docs/**"
+		]
+	},
+	"reads": {
+		"targets": {
+			"example": [
+				"docs/**",
+				"/internal/**"
+			]
+		},
+		"pack": [
+			"roles/technical-writer.json"
+		]
+	},
+	"forbids": {
+		"paths": {
+			"example": [
+				"internal/**"
+			]
+		},
+		"vocabulary": [
+			"internal"
+		]
+	},
+	"exposes": {
+		"example": [
+			"docs/**"
+		]
+	}
+}

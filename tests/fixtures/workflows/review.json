@@ -1,0 +1,21 @@
+{
+	"id": "review-test",
+	"version": "0.1.0",
+	"description": "A draft, a gate on it, and a person or a policy deciding whether to publish, revise or stop.",
+	"start": "draft",
+	"nodes": [
+		{ "id": "draft", "kind": "agent", "run": "draft", "retries": 1, "checks": ["judge"], "next": "judge" },
+		{ "id": "judge", "kind": "gate", "run": "judge", "next": "review" },
+		{
+			"id": "review",
+			"kind": "human",
+			"question": "Publish the draft?",
+			"options": ["accept", "revise", "stop"],
+			"on": { "accept": "publish", "revise": "draft", "stop": "close" },
+			"policy": { "chained": { "when": "all-gates-passed", "choose": "accept", "else": "stop" } }
+		},
+		{ "id": "publish", "kind": "deterministic", "run": "count", "next": "close" },
+		{ "id": "close", "kind": "deterministic", "run": "count" }
+	],
+	"limits": { "visits": 3 }
+}

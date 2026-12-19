@@ -1,0 +1,9 @@
+{
+	"id": "technical-writer",
+	"label": "Technical writer",
+	"audience": "People learning the example",
+	"owns": { "example": ["docs/**", "README.md"] },
+	"reads": { "targets": { "example": ["docs/**", "README.md"] }, "pack": ["roles/technical-writer.json"] },
+	"forbids": { "paths": { "example": ["src/**"] }, "vocabulary": ["internal"] },
+	"exposes": { "example": ["docs/**", "README.md"] }
+}

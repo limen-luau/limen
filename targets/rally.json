@@ -1,0 +1,24 @@
+{
+	"id": "rally",
+	"path": "../../Roblox/Projects/Rally/game",
+	"pack": "rally@0.1.0",
+	"setup": [
+		{ "cwd": ".", "run": ["rokit", "install"] },
+		{ "cwd": ".", "run": ["pesde", "install", "--locked"] },
+		{ "cwd": ".", "run": ["git", "checkout", "--", "pesde.lock"] },
+		{ "cwd": ".", "run": ["rojo", "sourcemap", "dev.project.json", "-o", "sourcemap.json"] },
+		{
+			"cwd": ".",
+			"run": [
+				"curl",
+				"-fsSL",
+				"--create-dirs",
+				"-o",
+				"dist/globalTypes.d.luau",
+				"https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.68.0/scripts/globalTypes.d.luau"
+			]
+		}
+	],
+	"planning": { "root": ".artifacts" },
+	"integrate": "branch"
+}

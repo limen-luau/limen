@@ -1,0 +1,23 @@
+{
+	"id": "independent-applet-developer",
+	"label": "Independent applet developer",
+	"audience": "People building their own applets, who have only the public contract and the docs",
+	"owns": {
+		"dew": ["examples/**"]
+	},
+	"reads": {
+		"targets": {
+			"dew": ["examples/**", "types/**", "docs/applets/**", "docs/get-started/**", "docs/interface/**"]
+		},
+		"pack": ["roles/independent-applet-developer.json"]
+	},
+	"forbids": {
+		"paths": {
+			"dew": ["host/**", "crates/**"]
+		},
+		"vocabulary": []
+	},
+	"exposes": {
+		"dew": ["examples/**"]
+	}
+}

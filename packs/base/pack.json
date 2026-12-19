@@ -1,0 +1,9 @@
+{
+	"id": "base",
+	"version": "0.2.0",
+	"extends": [],
+	"roles": ["roles/engineer.json", "roles/technical-writer.json"],
+	"policies": { "commits": "policies/commits.json" },
+	"templates": { "record": "templates/record.md" },
+	"launchers": { "claude-code": "launchers/claude-code.json", "codex": "launchers/codex.json", "gemini": "launchers/gemini.json", "antigravity": "launchers/antigravity.json" }
+}

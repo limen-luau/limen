@@ -1,0 +1,14 @@
+{
+	"id": "jig",
+	"path": ".",
+	"pack": "jig@0.2.0",
+	"setup": [{ "cwd": ".", "run": ["rokit", "install"] }],
+	"oracles": {
+		"gates": [
+			{ "id": "analyze", "cwd": ".", "run": ["lune", "run", "scripts/analyze"] },
+			{ "id": "check-imports", "cwd": ".", "run": ["lune", "run", "scripts/check-imports"] },
+			{ "id": "tests", "cwd": ".", "run": ["lune", "run", "tests/run"] }
+		]
+	},
+	"integrate": "branch"
+}

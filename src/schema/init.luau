@@ -1,0 +1,42 @@
+--!strict
+-- Schema v0: types, validators, and a loader for packs and targets on disk.
+
+local checker = require("@self/checker")
+local load = require("@self/load")
+local regex = require("@self/regex")
+local types = require("@self/types")
+local validate = require("@self/validate")
+
+export type Glob = types.Glob
+export type TargetGlobs = types.TargetGlobs
+export type PackRef = types.PackRef
+export type Role = types.Role
+export type Pack = types.Pack
+export type Target = types.Target
+export type Planning = types.Planning
+export type Oracles = types.Oracles
+export type Command = types.Command
+export type Policy = types.Policy
+export type PolicyRule = types.PolicyRule
+export type ComposedPolicy = types.ComposedPolicy
+export type Integration = types.Integration
+export type Launcher = types.Launcher
+export type LauncherArg = types.LauncherArg
+export type LoadedPack = load.LoadedPack
+export type Layer = load.Layer
+export type Issues = validate.Issues
+export type CheckerOptions = checker.Options
+
+local merge = require("@self/merge")
+local person = require("@self/person")
+local target = require("@self/target")
+
+return table.freeze({
+	checker = checker,
+	regex = regex,
+	validate = validate,
+	load = load,
+	merge = merge,
+	person = person,
+	target = target,
+})

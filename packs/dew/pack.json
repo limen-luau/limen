@@ -1,0 +1,16 @@
+{
+	"id": "dew",
+	"version": "0.4.0",
+	"extends": ["base@0.2.0"],
+	"remove": { "roles": ["engineer"] },
+	"roles": [
+		"roles/engine-engineer.json",
+		"roles/spec-steward.json",
+		"roles/technical-writer.json",
+		"roles/docs-site-engineer.json",
+		"roles/internal-applet-developer.json",
+		"roles/independent-applet-developer.json",
+		"roles/release-and-infrastructure.json"
+	],
+	"policies": { "commits": "policies/commits.json" }
+}

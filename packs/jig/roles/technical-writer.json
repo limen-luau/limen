@@ -1,0 +1,22 @@
+{
+	"id": "technical-writer",
+	"audience": "People running jig on a project of their own for the first time",
+	"owns": {
+		"jig": ["README.md", "docs/**"]
+	},
+	"reads": {
+		"targets": {
+			"jig": ["README.md", "docs/**"]
+		},
+		"pack": ["roles/technical-writer.json"]
+	},
+	"forbids": {
+		"paths": {
+			"jig": ["src/**", "scripts/**", "tests/**"]
+		},
+		"vocabulary": []
+	},
+	"exposes": {
+		"jig": ["README.md", "docs/**"]
+	}
+}

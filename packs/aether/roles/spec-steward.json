@@ -1,0 +1,21 @@
+{
+	"id": "spec-steward",
+	"label": "Spec steward",
+	"audience": "Anyone implementing the DataModel Standard, who needs to know what correct means and how it is shown",
+	"owns": {
+		"aether": ["conformance/**"]
+	},
+	"reads": {
+		"targets": {
+			"aether": ["conformance/**", "src/api.luau", "src/init.luau"]
+		},
+		"pack": ["roles/spec-steward.json"]
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {
+		"aether": ["conformance/**"]
+	}
+}

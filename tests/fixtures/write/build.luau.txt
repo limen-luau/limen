@@ -1,0 +1,3 @@
+-- The fixture's build: it says it ran, and which environment it ran in.
+local process = require("@lune/process")
+print(`BUILD-OK {process.env.CANARY_BUILD or "unset"}`)

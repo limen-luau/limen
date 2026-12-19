@@ -1,0 +1,14 @@
+{
+	"id": "handoff-test",
+	"version": "0.1.0",
+	"description": "A change condensed into a handoff for a receiver that is given that and nothing else, beside another handoff meant for a different node.",
+	"inputs": { "malformed": "string?" },
+	"start": "condense",
+	"nodes": [
+		{ "id": "condense", "kind": "deterministic", "run": "condense", "handoff": { "to": "document", "schema": "change-facts" }, "next": "aside" },
+		{ "id": "aside", "kind": "deterministic", "run": "aside", "handoff": { "to": "other", "schema": "change-facts" }, "next": "noise" },
+		{ "id": "noise", "kind": "deterministic", "run": "noise", "next": "document" },
+		{ "id": "document", "kind": "agent", "run": "document", "receives": ["condense"], "history": "none", "next": "other" },
+		{ "id": "other", "kind": "deterministic", "run": "count", "receives": ["aside"] }
+	]
+}

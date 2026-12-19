@@ -1,0 +1,12 @@
+{
+	"id": "budget-test",
+	"version": "0.1.0",
+	"description": "Three agent nodes that each spend their budget of $0.40, under a ceiling of $1.",
+	"start": "first",
+	"nodes": [
+		{ "id": "first", "kind": "agent", "run": "spend", "budget": { "usd": 0.4, "turns": 1 }, "next": "second" },
+		{ "id": "second", "kind": "agent", "run": "spend", "budget": { "usd": 0.4, "turns": 1 }, "next": "third" },
+		{ "id": "third", "kind": "agent", "run": "spend", "budget": { "usd": 0.4, "turns": 1 } }
+	],
+	"limits": { "usd": 1 }
+}

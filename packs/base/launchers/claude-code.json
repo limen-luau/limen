@@ -1,0 +1,39 @@
+{
+	"id": "claude-code",
+	"description": "Claude Code, headless, printing stream-json so its spend, turns, tool calls and MCP servers are read. Its hardening keeps it to its workspace: no user or project settings, no MCP servers, no skills, only the tools a node needs, and nothing it was not allowed to run.",
+	"command": [
+		"claude",
+		"-p",
+		"{prompt}",
+		["--model", "{model}"],
+		"--output-format",
+		"stream-json",
+		"--verbose",
+		["--max-budget-usd", "{usd}"],
+		["--max-turns", "{turns}"],
+		"--no-session-persistence",
+		"--allowedTools",
+		"Edit",
+		"Write",
+		"{allow}"
+	],
+	"allow": ["Bash({command})", "PowerShell({command})"],
+	"hardening": [
+		"--restricted",
+		"--strict-mcp-config",
+		"--disable-slash-commands",
+		"--tools",
+		"Read,Glob,Grep,Edit,Write,Bash",
+		"--permission-mode",
+		"dontAsk"
+	],
+	"spend": true,
+	"reports": "claude-code",
+	"upward": [
+		{ "name": "CLAUDE.md", "what": "an instruction file Claude Code reads from every parent" },
+		{ "name": "CLAUDE.local.md", "what": "an instruction file Claude Code reads from every parent" },
+		{ "name": "AGENTS.md", "what": "an instruction file the built-in agents-md plugin reads from every parent" },
+		{ "name": ".claude", "what": "a Claude Code project folder: settings, skills, agents and commands" }
+	],
+	"config": "~/.claude"
+}

@@ -1,0 +1,509 @@
+--!strict
+-- Reads a pack directory, or a target file, from disk and validates it whole.
+-- Issues name the file and then the field, like
+-- `roles/technical-writer.json: role.reads.targets.example[2]: ...`; an issue in a
+-- layer below the pack begins with that layer's id.
+--
+-- A pack is composed from the packs it extends, lowest first: each `extends`
+-- entry is found beside the pack, as `../<id>`, at the version it names, and
+-- is composed with whatever it extends in turn. Then each layer is laid over
+-- the ones below it, by id:
+--
+--   roles          a role of an id a lower layer has is laid over that role
+--                  as a JSON merge patch; the composed role must be whole
+--   policies       rule by rule: a rule naming a `check` adds or replaces the
+--                  rule of its id, one without patches it, and patching an id
+--                  no lower layer has is an error
+--   templates, workflows
+--                  a later layer's of the same name wins
+--
+-- A layer may also take out what a lower layer has, by id, as Kustomize's
+-- `$patch: delete` does and as JSON Patch's `remove` refuses a path that is
+-- not there: pack.json's `remove` names roles, and a policy's `remove` names
+-- rules. An id no lower layer has is an issue, and so is one the same layer
+-- both removes and gives.
+--
+-- A person's layer, when there is one (see person.luau), is laid directly
+-- over `base`, the framework's defaults, or lowest when the pack does not
+-- extend base. It extends nothing itself: it is one layer, the same under
+-- every product.
+--
+-- A layer that cannot be found is an issue, and the rest is composed without
+-- it, so whatever depended on it is named too.
+
+local checker = require("./checker")
+local merge = require("./merge")
+local person = require("./person")
+local runtime = require("@runtime")
+local types = require("./types")
+local validate = require("./validate")
+
+export type Issues = validate.Issues
+
+-- One pack of a composition: its id, version and directory, and whether it
+-- is the person's layer.
+export type Layer = { id: string, version: string, dir: string, person: boolean? }
+
+export type LoadedPack = {
+	-- The pack itself, the top layer, as its pack.json says.
+	pack: types.Pack,
+	-- Every layer, lowest first, the pack itself last.
+	layers: { Layer },
+	-- The person's layer, when one was composed in.
+	person: Layer?,
+	roles: { types.Role },
+	-- Each policy, by kind, composed.
+	policies: { [string]: types.ComposedPolicy },
+	-- Each template's file, by name.
+	templates: { [string]: string },
+	-- Each workflow override's file, by the id of the workflow it overrides.
+	workflows: { [string]: string },
+	-- Each launcher, by id, validated.
+	launchers: { [string]: types.Launcher },
+}
+
+local load = {}
+
+-- `label` begins every issue about the file: where it is named, and as what.
+local function readJson(file: string, label: string, issues: Issues): (boolean, unknown)
+	if not runtime.isFile(file) then
+		table.insert(issues, `{label} does not exist`)
+		return false, nil
+	end
+	local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(file))
+	if not ok then
+		table.insert(issues, `{label} is not valid JSON: {decoded}`)
+		return false, nil
+	end
+	return true, decoded
+end
+
+-- A layer read: its pack.json, validated, and where issues about it begin.
+type Read = { layer: Layer, pack: types.Pack, prefix: string }
+
+local function parentOf(dir: string): string
+	local normalized = string.gsub(dir, "\\", "/")
+	return string.match(normalized, "^(.*)/[^/]+/?$") or "."
+end
+
+-- Every layer of the pack at `dir`, lowest first, each once. `chain` holds
+-- the packs being read, so a pack that extends itself is caught.
+local function layersOf(dir: string, prefix: string, chain: { [string]: boolean }, out: { Read }, seen: { [string]: boolean }, issues: Issues): boolean
+	local ok, decoded = readJson(dir .. "/pack.json", `{prefix}{dir}/pack.json`, issues)
+	if not ok then
+		return false
+	end
+	local pack, packIssues = validate.pack(decoded)
+	for _, problem in packIssues do
+		table.insert(issues, `{prefix}pack.json: {problem}`)
+	end
+	if not pack then
+		return false
+	end
+	chain[pack.id] = true
+	for index, ref in pack.extends do
+		local id, version = string.match(ref, "^([^@]+)@(.+)$")
+		local below = `{parentOf(dir)}/{id}`
+		local where = `{prefix}pack.json: pack.extends[{index}]: {ref}`
+		if chain[id :: string] then
+			table.insert(issues, `{where}: extends a pack that extends it, so the layers have no order`)
+		elseif not seen[id :: string] then
+			if not runtime.isFile(`{below}/pack.json`) then
+				table.insert(issues, `{where}: no pack at {below}`)
+			else
+				local count = #out
+				if layersOf(below, `{id}: `, chain, out, seen, issues) then
+					local found = out[#out]
+					if #out > count and found.layer.version ~= version then
+						table.insert(issues, `{where}: {below} is {found.layer.id}@{found.layer.version}`)
+					end
+				end
+			end
+		end
+	end
+	chain[pack.id] = nil
+	if not seen[pack.id] then
+		seen[pack.id] = true
+		table.insert(out, { layer = { id = pack.id, version = pack.version, dir = dir }, pack = pack, prefix = prefix })
+	end
+	return true
+end
+
+local function each<T>(
+	read: Read,
+	paths: { string },
+	field: string,
+	validator: (unknown, string?) -> (T?, Issues),
+	name: string,
+	issues: Issues
+): { { value: T, label: string } }
+	local found = {}
+	for index, path in paths do
+		local label = `{read.prefix}{path}`
+		local ok, decoded = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.{field}[{index}]: {path}`, issues)
+		if ok then
+			local value, problems = validator(decoded, name)
+			for _, problem in problems do
+				table.insert(issues, `{label}: {problem}`)
+			end
+			if value then
+				table.insert(found, { value = value, label = label })
+			end
+		end
+	end
+	return found
+end
+
+-- Two entries of one layer with one id are a mistake; across layers, the later wins.
+local function unique(read: Read, items: { { value: any, label: string } }, what: string, issues: Issues)
+	local seen = {}
+	for _, item in items do
+		if seen[item.value.id] then
+			table.insert(issues, `{read.prefix}pack.json: two {what} have the id {item.value.id}`)
+		end
+		seen[item.value.id] = true
+	end
+end
+
+-- Entries by id across layers, a later one replacing an earlier, in the order
+-- each id first appeared.
+type ById<T> = { order: { string }, byId: { [string]: T } }
+
+local function put<T>(into: ById<T>, id: string, value: T)
+	if into.byId[id] == nil then
+		table.insert(into.order, id)
+	end
+	into.byId[id] = value
+end
+
+local function drop<T>(from: ById<T>, id: string)
+	from.byId[id] = nil
+	local index = table.find(from.order, id)
+	if index then
+		table.remove(from.order, index)
+	end
+end
+
+-- Takes out of `from` each id a layer removes, before the layer's own entries
+-- are laid; `own` holds the ids the layer gives.
+local function removeFrom<T>(from: ById<T>, ids: { string }?, own: { [string]: boolean }, where: string, what: string, issues: Issues)
+	for index, id in ids or {} do
+		if own[id] then
+			table.insert(issues, `{where}[{index}]: this layer both removes and gives {what} {id}`)
+		elseif from.byId[id] == nil then
+			table.insert(issues, `{where}[{index}]: no lower layer has {what} {id}`)
+		else
+			drop(from, id)
+		end
+	end
+end
+
+local function idsOf(items: { { value: any, label: string } }): { [string]: boolean }
+	local out = {}
+	for _, item in items do
+		out[item.value.id] = true
+	end
+	return out
+end
+
+-- One layer's policy laid over the composition below it.
+local function layPolicy(composed: types.ComposedPolicy, policy: types.Policy, read: Read, label: string, issues: Issues)
+	table.insert(composed.layers, { pack = read.layer.id, source = policy.source })
+	local own: { [string]: boolean } = {}
+	for _, rule in policy.rules do
+		own[rule.id] = true
+	end
+	for index, id in policy.remove or {} do
+		local where = `{label}: policy.remove[{index}]`
+		local at = nil
+		for position, rule in composed.rules do
+			if rule.id == id then
+				at = position
+			end
+		end
+		if own[id] then
+			table.insert(issues, `{where}: this layer both removes and gives the rule {id}`)
+		elseif not at then
+			table.insert(issues, `{where}: no lower layer has the rule {id}`)
+		else
+			table.remove(composed.rules, at)
+		end
+	end
+	local byId: { [string]: number } = {}
+	for index, rule in composed.rules do
+		byId[rule.id] = index
+	end
+	local seen: { [string]: boolean } = {}
+	for index, rule in policy.rules do
+		local where = `{label}: policy.rules[{index}]`
+		if seen[rule.id] then
+			table.insert(issues, `{where}: two rules of this layer have the id {rule.id}`)
+			continue
+		end
+		seen[rule.id] = true
+		local at = byId[rule.id]
+		if rule.check then
+			-- A rule that names its check is the whole rule: added, or put in place of the one below.
+			if at then
+				composed.rules[at] = merge.copy(rule)
+			else
+				table.insert(composed.rules, merge.copy(rule))
+				byId[rule.id] = #composed.rules
+			end
+		elseif at then
+			composed.rules[at] = merge.patch(composed.rules[at], rule) :: types.PolicyRule
+		else
+			table.insert(issues, `{where}: {rule.id} patches no rule of a lower layer; give it a check to add it`)
+		end
+	end
+end
+
+-- The person's layer read from `dir`, and placed among `reads`: directly
+-- over base, or lowest.
+local function layPerson(dir: string, reads: { Read }, issues: Issues): Layer?
+	local ok, decoded = readJson(`{dir}/pack.json`, `the person's layer: {dir}/pack.json`, issues)
+	if not ok then
+		return nil
+	end
+	local pack, packIssues = validate.pack(decoded)
+	local prefix = `person {if pack then pack.id else dir}: `
+	for _, problem in packIssues do
+		table.insert(issues, `{prefix}pack.json: {problem}`)
+	end
+	if not pack then
+		return nil
+	end
+	if #pack.extends > 0 then
+		table.insert(issues, `{prefix}pack.json: pack.extends: a person's layer extends nothing; it is laid over base wherever base is`)
+		return nil
+	end
+	local at = 1
+	for index, read in reads do
+		if read.layer.id == pack.id then
+			table.insert(issues, `{prefix}pack.json: pack.id: {pack.id} is a layer of the pack already`)
+			return nil
+		end
+		if read.layer.id == "base" then
+			at = index + 1
+		end
+	end
+	local layer: Layer = { id = pack.id, version = pack.version, dir = dir, person = true }
+	table.insert(reads, at, { layer = layer, pack = pack, prefix = prefix })
+	return layer
+end
+
+export type Options = {
+	-- The person's layer: a pack directory, or false for none. Left out, the
+	-- one this process chose with person.use.
+	person: (string | false)?,
+}
+
+function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
+	local issues: Issues = {}
+	local reads: { Read } = {}
+	if not layersOf(dir, "", {}, reads, {}, issues) then
+		return nil, issues
+	end
+	local top = reads[#reads]
+	local personDir: string? = nil
+	if options and options.person ~= nil then
+		personDir = if options.person == false then nil else options.person :: string
+	else
+		personDir = person.chosen()
+	end
+	local personLayer = if personDir then layPerson(personDir, reads, issues) else nil
+
+	local roles: ById<{ value: { [string]: any }, label: string }> = { order = {}, byId = {} }
+	local policies: { [string]: types.ComposedPolicy } = {}
+	local policyOrder: { string } = {}
+	local templates: { [string]: string } = {}
+	local workflows: { [string]: string } = {}
+	local launchers: { [string]: types.Launcher } = {}
+
+	for _, read in reads do
+		local pack = read.pack
+		local roleParts = each(read, pack.roles, "roles", validate.rolePart, "role", issues)
+		unique(read, roleParts, "roles", issues)
+		local removal: types.PackRemoval = pack.remove or {}
+		local where = `{read.prefix}pack.json: pack.remove`
+		removeFrom(roles, removal.roles, idsOf(roleParts), `{where}.roles`, "a role", issues)
+		for _, part in roleParts do
+			local below = roles.byId[part.value.id]
+			put(roles, part.value.id, { value = merge.patch(if below then below.value else nil, part.value) :: any, label = part.label })
+		end
+
+		local kinds = {}
+		for kind in pack.policies or {} do
+			table.insert(kinds, kind)
+		end
+		table.sort(kinds)
+		for _, kind in kinds do
+			local path = (pack.policies :: { [string]: string })[kind]
+			local label = `{read.prefix}{path}`
+			local ok, decoded = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.policies.{kind}: {path}`, issues)
+			if ok then
+				local policy, problems = validate.policy(decoded)
+				for _, problem in problems do
+					table.insert(issues, `{label}: {problem}`)
+				end
+				if policy then
+					if not policies[kind] then
+						policies[kind] = { kind = kind, layers = {}, rules = {} }
+						table.insert(policyOrder, kind)
+					end
+					layPolicy(policies[kind], policy, read, label, issues)
+				end
+			end
+		end
+		for _, named in { { field = "templates", into = templates }, { field = "workflows", into = workflows } } do
+			local field, into = named.field, named.into
+			for name, path in ((pack :: any)[field] or {}) :: { [string]: string } do
+				local file = `{read.layer.dir}/{path}`
+				if not runtime.isFile(file) then
+					table.insert(issues, `{read.prefix}pack.json: pack.{field}.{name}: {path} does not exist`)
+				end
+				into[name] = file
+			end
+		end
+		local ids = {}
+		for id in pack.launchers or {} do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		for _, id in ids do
+			local path = (pack.launchers :: { [string]: string })[id]
+			local label = `{read.prefix}{path}`
+			local ok, decoded = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.launchers.{id}: {path}`, issues)
+			if ok then
+				local launcher, problems = validate.launcher(decoded)
+				for _, problem in problems do
+					table.insert(issues, `{label}: {problem}`)
+				end
+				if launcher and launcher.id ~= id then
+					table.insert(issues, `{label}: launcher.id: is {launcher.id}, and pack.json names it {id}`)
+				elseif launcher then
+					launchers[id] = launcher
+				end
+			end
+		end
+	end
+
+	-- Each role whole once every layer has been laid over it.
+	local composed: { types.Role } = {}
+	for _, id in roles.order do
+		local entry = roles.byId[id]
+		local role, problems = validate.role(entry.value)
+		for _, problem in problems do
+			table.insert(issues, `{entry.label}: {problem}`)
+		end
+		if role then
+			table.insert(composed, role)
+		end
+	end
+	for _, kind in policyOrder do
+		local on = {}
+		for _, rule in policies[kind].rules do
+			if not rule.off then
+				table.insert(on, rule)
+			end
+		end
+		policies[kind].rules = on
+	end
+
+	if #issues > 0 then
+		return nil, issues
+	end
+	local layers = {}
+	for _, read in reads do
+		table.insert(layers, read.layer)
+	end
+	return {
+		pack = top.pack,
+		layers = layers,
+		person = personLayer,
+		roles = composed,
+		policies = policies,
+		templates = templates,
+		workflows = workflows,
+		launchers = launchers,
+	},
+		issues
+end
+
+function load.target(file: string): (types.Target?, Issues)
+	local issues: Issues = {}
+	local ok, decoded = readJson(file, `{file}:`, issues)
+	if not ok then
+		return nil, issues
+	end
+	local target, problems = validate.target(decoded)
+	for _, problem in problems do
+		table.insert(issues, `{file}: {problem}`)
+	end
+	return target, issues
+end
+
+-- Reads and validates schemas/glossary.json under `dir` (the schemas directory).
+function load.glossary(dir: string): ({ [string]: any }?, Issues)
+	local issues: Issues = {}
+	local file = `{dir}/glossary.json`
+	local ok, decoded = readJson(file, "schemas/glossary.json", issues)
+	if not ok then
+		return nil, issues
+	end
+	local errors = checker.validateGlossary(decoded)
+	if #errors > 0 then
+		return nil, errors
+	end
+	return decoded :: { [string]: any }, issues
+end
+
+-- Reads and validates every published schema under `dir` against the glossary
+-- and schema conventions. Returns a map of relative path -> decoded schema.
+function load.schemas(dir: string): ({ [string]: { [string]: any } }?, Issues)
+	local glossary, issues = load.glossary(dir)
+	if not glossary then
+		return nil, issues
+	end
+	local found: { [string]: { [string]: any } } = { ["glossary.json"] = glossary }
+	local files: { string } = {}
+	local function walk(prefix: string)
+		local at = if prefix == "" then dir else `{dir}/{prefix}`
+		for _, name in runtime.listDir(at) do
+			local rel = if prefix == "" then name else `{prefix}/{name}`
+			if runtime.isDir(`{dir}/{rel}`) then
+				walk(rel)
+			elseif string.match(name, "%.json$") and rel ~= "glossary.json" then
+				table.insert(files, rel)
+			end
+		end
+	end
+	walk("")
+	table.sort(files)
+	local decoded: { { rel: string, value: unknown } } = {}
+	local allSchemas: { [string]: { [string]: any } } = { ["glossary.json"] = glossary }
+	for _, rel in files do
+		local ok, value = readJson(`{dir}/{rel}`, `schemas/{rel}`, issues)
+		if ok then
+			table.insert(decoded, { rel = rel, value = value })
+			if typeof(value) == "table" then
+				allSchemas[rel] = value :: { [string]: any }
+			end
+		end
+	end
+	for _, entry in decoded do
+		local errors = checker.validatePublished(entry.value, glossary, entry.rel, allSchemas)
+		for _, problem in errors do
+			table.insert(issues, problem)
+		end
+		if #errors == 0 then
+			found[entry.rel] = entry.value :: { [string]: any }
+		end
+	end
+	if #issues > 0 then
+		return nil, issues
+	end
+	return found, issues
+end
+
+return table.freeze(load)

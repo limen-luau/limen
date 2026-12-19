@@ -1,0 +1,223 @@
+--!strict
+-- Schema v0: the shape of a context pack and everything it names.
+-- ./validate.luau checks data against these at runtime, field for field.
+
+-- A path pattern relative to a target's root: `/`-separated, with `*` for part
+-- of one segment, `?` for one character and `**` for any number of segments.
+export type Glob = string
+
+-- Globs per target, keyed by target id.
+export type TargetGlobs = { [string]: { Glob } }
+
+-- "id@1.2.3": one pack at one version.
+export type PackRef = string
+
+export type Role = {
+	id: string,
+	label: string,
+	-- Who the role's output is for.
+	audience: string,
+	-- The paths this role is responsible for, per target.
+	owns: TargetGlobs,
+	-- The only things this role may read: target paths, and paths inside its pack.
+	reads: {
+		targets: TargetGlobs,
+		pack: { string },
+	},
+	-- What must never reach this role or appear in its output. Forbids win over reads.
+	forbids: {
+		paths: TargetGlobs,
+		vocabulary: { string },
+	},
+	-- The paths other roles may read as this role's contract, per target.
+	exposes: TargetGlobs,
+}
+
+export type Pack = {
+	id: string,
+	version: string,
+	-- Packs layered beneath this one, lowest first. Each is composed with
+	-- whatever it extends before this pack is laid over it.
+	extends: { PackRef },
+	-- Paths inside the pack to role files.
+	-- A role whose id a lower layer has is laid over that role, field by field.
+	roles: { string },
+	-- Policies by kind, each a path inside the pack: `commits` is the commit
+	-- policy. A lower layer's policy of the same kind is patched rule by rule.
+	policies: { [string]: string }?,
+	-- Templates by name, each a path inside the pack: `record` renders a
+	-- run's record. A later layer's template of the same name wins.
+	templates: { [string]: string }?,
+	-- Overrides of workflows, by the id of the workflow each overrides, each a
+	-- path inside the pack. A later layer's override of the same id wins.
+	workflows: { [string]: string }?,
+	-- Launchers by id, each a path inside the pack. A later layer's launcher
+	-- of the same id wins.
+	launchers: { [string]: string }?,
+	-- What a person should check before the pack is trusted, when it was drafted.
+	review: { string }?,
+	-- Entries of lower layers this layer takes out, by id. An id no lower
+	-- layer has is an error.
+	remove: PackRemoval?,
+}
+
+-- One word of a launcher's command, or a group of words left out whole when
+-- a placeholder in it has no value, such as `["--max-turns", "{turns}"]`.
+export type LauncherArg = string | { string }
+
+-- How to start one agent client in a node's workspace: a command template
+-- and what of the client's reports jig reads. Placeholders: {prompt},
+-- {workspace}, {run} (the run's directory), {model}, {usd} and {turns} (the
+-- node's budget), and {allow}, a word by itself that becomes one word per
+-- command the packet allows in each form `allow` gives.
+export type Launcher = {
+	id: string,
+	description: string?,
+	command: { LauncherArg },
+	-- Arguments that confine the client, after the command. A client works
+	-- without them; they only narrow what it can reach.
+	hardening: { LauncherArg }?,
+	-- Arguments in the hardening's place when it is left off, for a client
+	-- whose hardening is also what lets it work unattended: without them it
+	-- would wait on a question nobody answers.
+	unhardened: { LauncherArg }?,
+	-- What the client reads on its standard input, as a template.
+	stdin: string?,
+	-- The forms each allowed command is written in for {allow}, each holding
+	-- {command}: one word per command in each form, such as one rule for each
+	-- shell a client may run it in.
+	allow: { string }?,
+	-- How the client matches a command against an allowed one: "glob", the
+	-- default, where `*` matches anything; or "regex", where each allowed
+	-- command is written as a regular expression for {command}, its text
+	-- literal and each `*` any run of characters that cannot chain or
+	-- substitute another command.
+	matches: ("glob" | "regex")?,
+	-- "either" for a client that may write a path's separators either way, as
+	-- one that rewrites them for its platform does: each "/" in an allowed
+	-- command stands for either separator.
+	slashes: "either"?,
+	-- Whether the client reports what it spent, in US dollars.
+	spend: boolean,
+	-- The format of the client's output, when jig reads it: its
+	-- spend, turns, tool calls and the MCP servers it had.
+	reports: string?,
+	-- What the client reads as instructions from its directory and every one above.
+	upward: { { name: string, what: string } }?,
+	-- The client's own configuration folder, `~` for the home directory.
+	config: string?,
+}
+
+export type PackRemoval = {
+	roles: { string }?,
+}
+
+-- One rule of a policy. `check` names the evaluator that judges it; a rule
+-- without one patches the rule of the same id in a lower layer. Every other
+-- field is the evaluator's.
+export type PolicyRule = {
+	id: string,
+	check: string?,
+	-- A later layer turns a rule off without removing it.
+	off: boolean?,
+	[string]: any,
+}
+
+export type Policy = {
+	id: string,
+	version: string,
+	-- Where the rules come from, for a person reading a finding.
+	source: string,
+	rules: { PolicyRule },
+	-- Rules of lower layers this layer takes out, by id. An id no lower layer
+	-- has is an error.
+	remove: { string }?,
+}
+
+-- A policy once every layer has been laid over the ones below it.
+export type ComposedPolicy = {
+	kind: string,
+	-- Each layer that holds the policy, lowest first, and its source.
+	layers: { { pack: string, source: string } },
+	-- The rules that are on, in the order they were first declared.
+	rules: { PolicyRule },
+}
+
+-- How a run's accepted work reaches the target's base branch.
+--   branch         the run's branch is left, with how to merge it
+--   fast-forward   the base branch moves to the run's, only when no checkout
+--                  of it has uncommitted changes
+--   pull-request   declared, and refused: publishing is the user's say
+export type Integration = "branch" | "fast-forward" | "pull-request"
+
+export type Target = {
+	id: string,
+	-- The target's checkout, relative to this repository's root.
+	path: string,
+	pack: PackRef,
+	-- What a checkout of the target needs before its commands run, such as
+	-- installing dependencies: run in order wherever work happens, in a run's
+	-- worktree before its first agent node and in a copy before its oracles.
+	setup: { Command }?,
+	-- Files a workspace needs for its commands to run, apart from what a
+	-- role may read, such as a toolchain file: every workspace gets them, no
+	-- role may change them, and they are never part of a role's context.
+	environment: { Glob }?,
+	-- The target's own checks, run on a copy of it holding a produced page
+	-- before anything compares that page.
+	oracles: Oracles?,
+	-- Where a run's worktrees of the target go, relative to its checkout;
+	-- `{id}` is the target's id. "../{id}-runs" when absent.
+	worktrees: string?,
+	-- The remote a run fetches its base from before it branches, such as
+	-- "origin": its worktree starts at the remote's commit for the base, not
+	-- the checkout's own. A run branches from the local base when absent.
+	fetch: string?,
+	-- Environment variables for every command and session in a worktree;
+	-- `{worktree}` in a value is the worktree's absolute path.
+	env: { [string]: string }?,
+	-- Where the target keeps its own planning, relative to its checkout.
+	planning: Planning?,
+	-- How accepted work reaches the base branch; "branch" when absent.
+	integrate: Integration?,
+	-- The template a record is rendered with, by its name in the pack; "record"
+	-- when absent.
+	record: string?,
+	-- What a person should check before the target is trusted, when it was drafted.
+	review: { string }?,
+}
+
+-- A target's planning layout. `briefs` holds `queued/` and `active/`; a
+-- record goes in `records`, in a folder named for its brief's milestone when
+-- the brief has one.
+export type Planning = {
+	-- ".artifacts" when absent.
+	root: string?,
+	-- "briefs" when absent, inside `root`.
+	briefs: string?,
+	-- "records" when absent, inside `root`.
+	records: string?,
+	-- Where notes are, inside `root`; "notes" when absent.
+	notes: string?,
+}
+
+-- A command run in a directory of the target's copy.
+export type Command = {
+	-- Relative to the copy's root; "." for the root itself.
+	cwd: string,
+	run: { string },
+	-- Globs of the target's paths: when given, the step runs only when the
+	-- work changed a file one of them matches, as a CI job's path filter does.
+	paths: { Glob }?,
+}
+
+export type Oracles = {
+	-- Deprecated: the target's `setup`, which this still stands for when the
+	-- target declares none.
+	setup: { Command }?,
+	-- Each gate passes when its command exits 0. They run in order, and the
+	-- first that fails stops the run.
+	gates: { { id: string, cwd: string, run: { string }, paths: { Glob }? } },
+}
+
+return nil

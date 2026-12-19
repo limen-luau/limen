@@ -1,0 +1,9 @@
+{
+	"id": "engineer",
+	"label": "Engineer",
+	"audience": "The people who build the example",
+	"owns": { "example": ["src/**", "build.luau"] },
+	"reads": { "targets": { "example": ["src/**", "build.luau", "docs/**", "README.md"] }, "pack": ["roles/engineer.json"] },
+	"forbids": { "paths": { "example": ["secrets/**"] }, "vocabulary": [] },
+	"exposes": { "example": ["build.luau"] }
+}

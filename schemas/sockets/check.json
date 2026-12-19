@@ -1,0 +1,110 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "schema:/sockets/check.json",
+	"version": "0.1.0",
+	"layer": "socket",
+	"title": "Check",
+	"description": "A named check: what it claims in one sentence, how it runs (a built-in by name with optional parameters, an argv with a cwd, or a shell string), when it runs via optional path globs, and how its result is judged.",
+	"type": "object",
+	"required": ["id", "claim", "run", "judge"],
+	"additionalProperties": false,
+	"properties": {
+		"id": {
+			"$ref": "#/$defs/id",
+			"description": "Unique lowercase hyphen-separated identifier for this check."
+		},
+		"claim": {
+			"type": "string",
+			"description": "One single-line sentence stating what this check claims holds when it passes.",
+			"pattern": "^\\S[^\\r\\n]*$",
+			"maxLength": 300
+		},
+		"run": {
+			"$ref": "#/$defs/run",
+			"description": "How the check runs. Discriminated by kind: builtin uses name and optional params; argv uses argv and cwd; shell uses command."
+		},
+		"paths": {
+			"type": "array",
+			"description": "Optional relative path globs. When present, the check runs only when a changed file matches at least one glob.",
+			"minItems": 1,
+			"items": { "$ref": "#/$defs/glob" }
+		},
+		"judge": {
+			"type": "string",
+			"description": "How the check's result is judged: exit-zero passes on exit 0 (or a passing built-in), fail-to-pass must fail before the change and pass after, and no-worse compares the count printed on the last line of stdout against the base.",
+			"enum": ["exit-zero", "fail-to-pass", "no-worse"]
+		}
+	},
+	"$defs": {
+		"id": {
+			"type": "string",
+			"pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+			"maxLength": 120
+		},
+		"relativePath": {
+			"type": "string",
+			"pattern": "^(?:[^.:/\\\\][^:/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*$",
+			"maxLength": 400
+		},
+		"directory": {
+			"type": "string",
+			"pattern": "^(?:\\.|(?:[^.:/\\\\][^:/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*)$",
+			"maxLength": 400
+		},
+		"glob": {
+			"type": "string",
+			"pattern": "^(?:[^.:/\\\\\\[\\]{}][^:/\\\\\\[\\]{}]*|\\.[^./\\\\\\[\\]{}][^/\\\\\\[\\]{}]*|\\.\\.[^/\\\\\\[\\]{}]+)(?:/(?:[^./\\\\\\[\\]{}][^/\\\\\\[\\]{}]*|\\.[^./\\\\\\[\\]{}][^/\\\\\\[\\]{}]*|\\.\\.[^/\\\\\\[\\]{}]+))*$",
+			"maxLength": 400
+		},
+		"params": {
+			"type": "object",
+			"description": "Optional parameters for a built-in check.",
+			"additionalProperties": false,
+			"properties": {
+				"policy": {
+					"$ref": "#/$defs/relativePath",
+					"description": "Relative path to a policy file evaluated by the built-in."
+				},
+				"role": {
+					"type": "string",
+					"description": "Role identifier or workflow placeholder scoping the built-in.",
+					"pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\{[a-zA-Z0-9_.]+\\})$",
+					"maxLength": 120
+				}
+			}
+		},
+		"run": {
+			"type": "object",
+			"required": ["kind"],
+			"additionalProperties": false,
+			"properties": {
+				"kind": {
+					"type": "string",
+					"enum": ["builtin", "argv", "shell"]
+				},
+				"name": {
+					"$ref": "#/$defs/id",
+					"description": "Built-in check name, used when kind is builtin."
+				},
+				"params": {
+					"$ref": "#/$defs/params"
+				},
+				"argv": {
+					"type": "array",
+					"description": "Program and argument vector, used when kind is argv.",
+					"minItems": 1,
+					"items": { "type": "string" }
+				},
+				"cwd": {
+					"$ref": "#/$defs/directory",
+					"description": "Working directory relative to the repository root (or .), used when kind is argv."
+				},
+				"command": {
+					"type": "string",
+					"description": "Shell command string executed verbatim by a shell, used when kind is shell.",
+					"pattern": "\\S"
+				}
+			}
+		}
+	}
+}

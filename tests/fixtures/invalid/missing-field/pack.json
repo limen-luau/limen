@@ -1,0 +1,7 @@
+{
+	"id": "example",
+	"extends": [],
+	"roles": [
+		"roles/technical-writer.json"
+	]
+}

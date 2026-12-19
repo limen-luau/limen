@@ -1,0 +1,41 @@
+{
+	"id": "release-and-infrastructure",
+	"label": "Release and infrastructure",
+	"audience": "Contributors, through how the service is built, checked, licensed and deployed",
+	"owns": {
+		"dew-platform": [
+			".github/workflows/**",
+			".gitignore",
+			".gitattributes",
+			".dockerignore",
+			"Dockerfile",
+			"fly.toml",
+			"rust-toolchain.toml",
+			"scripts/commitlint_check.sh",
+			"LICENSE",
+			"CLA.md"
+		]
+	},
+	"reads": {
+		"targets": {
+			"dew-platform": [
+				".github/workflows/**",
+				".gitignore",
+				".gitattributes",
+				".dockerignore",
+				"Dockerfile",
+				"fly.toml",
+				"rust-toolchain.toml",
+				"scripts/commitlint_check.sh",
+				"LICENSE",
+				"CLA.md"
+			]
+		},
+		"pack": ["roles/release-and-infrastructure.json"]
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {}
+}

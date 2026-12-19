@@ -1,0 +1,310 @@
+--!strict
+-- Runtime validators for schema v0. Each takes decoded data and returns it as
+-- its type when it is valid, or nil and the issues found. Every issue starts
+-- with the path of the field it is about.
+
+local check = require("./check")
+local types = require("./types")
+
+export type Issues = check.Issues
+
+local function id(value: string): string?
+	if not string.match(value, "^[a-z][a-z0-9%-]*$") or string.find(value, "--", 1, true) or string.sub(value, -1) == "-" then
+		return "is not an id: use lowercase words joined by single hyphens, like technical-writer"
+	end
+	return nil
+end
+
+local function version(value: string): string?
+	if not string.match(value, "^%d+%.%d+%.%d+$") then
+		return "is not a version: use major.minor.patch, like 0.1.0"
+	end
+	return nil
+end
+
+local function packRef(value: string): string?
+	local name, at = string.match(value, "^([^@]+)@(.+)$")
+	if not name or not at or id(name) or version(at) then
+		return "is not a pack reference: use id@version, like base@0.2.0"
+	end
+	return nil
+end
+
+-- Shared by globs and plain paths: relative, `/`-separated, no step outside.
+local function relative(value: string): string?
+	if string.find(value, "\\", 1, true) then
+		return "uses a backslash: separate segments with /"
+	end
+	if string.sub(value, 1, 1) == "/" or string.match(value, "^%a:") then
+		return "is absolute: paths are relative to their root"
+	end
+	for segment in string.gmatch(value .. "/", "([^/]*)/") do
+		if segment == "" then
+			return "has an empty segment"
+		end
+		if segment == "." or segment == ".." then
+			return "has a . or .. segment: a path may not step outside its root"
+		end
+	end
+	return nil
+end
+
+local function glob(value: string): string?
+	local reason = relative(value)
+	if reason then
+		return reason
+	end
+	if string.find(value, "[%[%]{}]") then
+		return "uses [ ] or { }: v0 globs have only *, ? and **"
+	end
+	for segment in string.gmatch(value, "[^/]+") do
+		if string.find(segment, "**", 1, true) and segment ~= "**" then
+			return "puts ** inside a segment: ** must be a whole segment"
+		end
+	end
+	return nil
+end
+
+local function fileIn(extension: string): (string) -> string?
+	return function(value: string): string?
+		local reason = relative(value)
+		if reason then
+			return reason
+		end
+		if string.find(value, "[%*%?%[%]{}]") then
+			return "is a pattern: name one file"
+		end
+		if extension ~= "" and string.sub(value, -#extension) ~= extension then
+			return `does not end in {extension}`
+		end
+		return nil
+	end
+end
+
+local Id = check.stringWhere(id)
+local Text = check.string()
+local Glob = check.stringWhere(glob)
+local TargetGlobs = check.map(Id, check.array(Glob, true))
+local PackRef = check.stringWhere(packRef)
+
+-- A role's fields. A layer's role file may leave out anything a lower layer's
+-- role of the same id gives (`partial`); once composed, nothing may be missing.
+local function roleShape(partial: boolean): check.Check
+	return check.record({
+		id = { check = Id },
+		label = { check = Text, optional = partial },
+		audience = { check = Text, optional = partial },
+		owns = { check = TargetGlobs, optional = partial },
+		reads = {
+			optional = partial,
+			check = check.record({
+				targets = { check = check.map(Id, check.array(Glob, true)), optional = partial },
+				pack = { check = check.array(Glob), optional = partial },
+			}),
+		},
+		forbids = {
+			optional = partial,
+			check = check.record({
+				paths = { check = TargetGlobs, optional = partial },
+				vocabulary = { check = check.array(Text), optional = partial },
+			}),
+		},
+		exposes = { check = TargetGlobs, optional = partial },
+	})
+end
+
+local RolePart = roleShape(true)
+local RoleWhole = roleShape(false)
+
+-- A whole role, and one that owns files in a target reads there too. A role
+-- that owns nothing anywhere, as a base layer's does until a later layer
+-- binds it, reads nothing either.
+local function Role(value: unknown, path: string, issues: check.Issues)
+	local before = #issues
+	RoleWhole(value, path, issues)
+	if #issues > before then
+		return
+	end
+	local role = value :: types.Role
+	local owned = {}
+	for target, globs in role.owns do
+		if #globs > 0 and not role.reads.targets[target] then
+			table.insert(owned, target)
+		end
+	end
+	table.sort(owned)
+	for _, target in owned do
+		check.issue(issues, `{path}.reads.targets`, `owns files in {target} but reads none there`)
+	end
+end
+
+local Pack = check.record({
+	id = { check = Id },
+	version = { check = check.stringWhere(version) },
+	extends = { check = check.array(PackRef) },
+	roles = { check = check.array(check.stringWhere(fileIn(".json"))) },
+	policies = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
+	templates = { check = check.map(Id, check.stringWhere(fileIn(""))), optional = true },
+	workflows = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
+	launchers = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
+	review ={ check = check.array(Text, true), optional = true },
+	remove = {
+		optional = true,
+		check = check.record({
+			roles = { check = check.array(Id, true), optional = true },
+		}),
+	},
+})
+
+-- A policy rule: its id, the evaluator that judges it unless it patches a
+-- lower layer's rule, whether it is off, and the evaluator's own fields,
+-- which the evaluator checks.
+local function PolicyRule(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" or (value :: any)[1] ~= nil then
+		check.issue(issues, path, "expected a table of fields")
+		return
+	end
+	local rule = value :: { [string]: unknown }
+	Id(rule.id, `{path}.id`, issues)
+	if rule.check ~= nil then
+		Id(rule.check, `{path}.check`, issues)
+	end
+	if rule.off ~= nil then
+		check.boolean()(rule.off, `{path}.off`, issues)
+	end
+end
+
+local Policy = check.record({
+	id = { check = Id },
+	version = { check = check.stringWhere(version) },
+	source = { check = Text },
+	-- Empty when the layer only removes.
+	rules = { check = check.array(PolicyRule) },
+	remove = { check = check.array(Id, true), optional = true },
+})
+
+-- A directory inside a target, or "." for its root.
+local Directory = check.stringWhere(function(value: string): string?
+	if value == "." then
+		return nil
+	end
+	return relative(value)
+end)
+
+-- A path relative to somewhere outside this repository, so .. is allowed; an
+-- absolute path is not.
+local Sibling = check.stringWhere(function(value: string): string?
+	if string.sub(value, 1, 1) == "/" or string.match(value, "^%a:") or string.find(value, "\\", 1, true) then
+		return "is not a relative /-separated path"
+	end
+	return nil
+end)
+
+local SetupStep = check.record({
+	cwd = { check = Directory },
+	run = { check = check.array(Text, true) },
+	paths = { check = check.array(check.stringWhere(glob), true), optional = true },
+})
+
+local TargetFields = check.record({
+	id = { check = Id },
+	path = { check = Sibling },
+	pack = { check = PackRef },
+	setup = { check = check.array(SetupStep), optional = true },
+	environment = { check = check.array(check.stringWhere(glob), true), optional = true },
+	worktrees = { check = Sibling, optional = true },
+	fetch = { check = check.string("^[%w][%w%._%-]*$", "is not a remote's name"), optional = true },
+	env = {
+		optional = true,
+		check = check.map(check.string("^[%a_][%w_]*$", "is not an environment variable name"), check.string()),
+	},
+	planning = {
+		optional = true,
+		check = check.record({
+			root = { check = check.stringWhere(relative), optional = true },
+			briefs = { check = check.stringWhere(relative), optional = true },
+			records = { check = check.stringWhere(relative), optional = true },
+			notes = { check = check.stringWhere(relative), optional = true },
+		}),
+	},
+	integrate = { check = check.oneOf({ "branch", "fast-forward", "pull-request" }), optional = true },
+	record = { check = Id, optional = true },
+	review = { check = check.array(Text, true), optional = true },
+	oracles = {
+		optional = true,
+		check = check.record({
+			setup = { check = check.array(SetupStep), optional = true },
+			gates = {
+				check = check.array(
+					check.record({
+						id = { check = Id },
+						cwd = { check = Directory },
+						run = { check = check.array(Text, true) },
+						paths = { check = check.array(check.stringWhere(glob), true), optional = true },
+					}),
+					true
+				),
+			},
+		}),
+	},
+})
+
+-- A target's setup is declared once: at its top level, or, deprecated, as
+-- its oracles' setup.
+local function Target(value: unknown, path: string, issues: Issues)
+	TargetFields(value, path, issues)
+	local given = value :: any
+	if typeof(given) == "table" and given.setup ~= nil and typeof(given.oracles) == "table" and given.oracles.setup ~= nil then
+		table.insert(issues, `{path}.oracles.setup: the setup is given twice; keep {path}.setup alone`)
+	end
+end
+
+-- One argument of a launcher's command: a word, or a group of words dropped
+-- whole when a placeholder in it has no value.
+local function LauncherArg(value: unknown, path: string, issues: Issues)
+	if typeof(value) == "table" then
+		check.array(Text, true)(value, path, issues)
+	else
+		Text(value, path, issues)
+	end
+end
+
+local Launcher = check.record({
+	id = { check = Id },
+	description = { check = Text, optional = true },
+	command = { check = check.array(LauncherArg, true) },
+	hardening = { check = check.array(LauncherArg), optional = true },
+	unhardened = { check = check.array(LauncherArg), optional = true },
+	stdin = { check = Text, optional = true },
+	allow = { check = check.array(check.string("{command}", "names no {command}: it is a form each allowed command is written in"), true), optional = true },
+	matches = { check = check.oneOf({ "glob", "regex" }), optional = true },
+	slashes = { check = check.oneOf({ "either" }), optional = true },
+	spend = { check = check.boolean() },
+	reports = { check = Id, optional = true },
+	upward = {
+		check = check.array(check.record({ name = { check = Text }, what = { check = Text } })),
+		optional = true,
+	},
+	config = { check = Text, optional = true },
+})
+
+local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
+	return function(value: unknown, path: string?): (T?, Issues)
+		local issues = {}
+		validator(value, path or name, issues)
+		if #issues > 0 then
+			return nil, issues
+		end
+		return value :: T, issues
+	end
+end
+
+return table.freeze({
+	role = run(Role, "role") :: (value: unknown, path: string?) -> (types.Role?, Issues),
+	-- A layer's role file, which may leave out what a lower layer's role gives.
+	rolePart = run(RolePart, "role") :: (value: unknown, path: string?) -> ({ [string]: any }?, Issues),
+	policy = run(Policy, "policy") :: (value: unknown, path: string?) -> (types.Policy?, Issues),
+	pack = run(Pack, "pack") :: (value: unknown, path: string?) -> (types.Pack?, Issues),
+	target = run(Target, "target") :: (value: unknown, path: string?) -> (types.Target?, Issues),
+	launcher = run(Launcher, "launcher") :: (value: unknown, path: string?) -> (types.Launcher?, Issues),
+})

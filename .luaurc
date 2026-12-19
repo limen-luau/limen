@@ -1,0 +1,25 @@
+{
+	"languageMode": "strict",
+	"aliases": {
+		"lune": "~/.lune/.typedefs/0.11.0/",
+		"lute": "~/.lute/typedefs/1.0.0/lute",
+		"std": "~/.lute/typedefs/1.0.0/std",
+		"runtime": "./src/runtime",
+		"schema": "./src/schema",
+		"scope": "./src/scope",
+		"markdown": "./src/markdown",
+		"harness": "./src/harness",
+		"workflow": "./src/workflow",
+		"work": "./src/work",
+		"brief": "./src/brief",
+		"checks": "./src/checks",
+		"notes": "./src/notes",
+		"planning": "./src/planning",
+		"queue": "./src/queue",
+		"gates": "./src/gates",
+		"workspace": "./src/workspace",
+		"oracle": "./src/oracle",
+		"imports": "./src/imports",
+		"template": "./src/template"
+	}
+}

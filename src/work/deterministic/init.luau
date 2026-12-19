@@ -1,0 +1,503 @@
+--!strict
+-- The deterministic nodes around a session's work in a target: code over the
+-- run's state and the tools the runner hands it, reaching no harness.
+--
+--   worktree    a worktree of the target at the base, on a branch for the run
+--   setup       the target's setup, run in the worktree
+--   preflight   the brief's Done when commands on the unchanged base, in the
+--               workspace the node's role will work in, before any session
+--   commit      the session's commit plan, checked and then committed
+--   integrate   the run's work brought to the target's branch, once accepted,
+--               by the target's strategy
+--
+-- The target and base are the brief's, else the run's inputs `target` and
+-- `base` (HEAD when absent). The worktree is `state.worktree`.
+
+local briefs = require("@brief")
+local gates = require("@gates")
+local planCheck = require("@gates/plan")
+local oracle = require("@oracle")
+local schema = require("@schema")
+local scope = require("@scope")
+local silo = require("@work/silo")
+local workflow = require("@workflow/types")
+local workspace = require("@workspace")
+
+type Ctx = workflow.DeterministicContext
+type Result = workflow.Result
+
+-- Where a session leaves its commit plan, inside its worktree. It is never
+-- committed itself.
+local PLAN = planCheck.PLAN
+
+-- jig's own folder in a worktree, which no status of it counts.
+local OWN = ".jig/"
+
+local nodes = {}
+
+nodes.PLAN = PLAN
+
+local function join(dir: string, path: string): string
+	if string.match(path, "^%a:") or string.match(path, "^/") then
+		return path
+	end
+	return `{dir}/{path}`
+end
+
+local function fail(summary: string, details: { [string]: unknown }?, feedback: { string }?): Result
+	return { ok = false, summary = summary, details = details, feedback = feedback }
+end
+
+local function git(ctx: Ctx, dir: string, args: { string }): (string?, string?)
+	local full = { "-C", dir }
+	table.move(args, 1, #args, 3, full)
+	local result = ctx.tools.run("git", full)
+	if not result.ok then
+		return nil, (string.gsub(result.stderr .. result.stdout, "%s+$", ""))
+	end
+	return (string.gsub(result.stdout, "%s+$", "")), nil
+end
+
+local function targetOf(ctx: Ctx): (schema.Target?, string)
+	local id = (ctx.state.brief and ctx.state.brief.target) or ctx.inputs.target
+	local target, issues = schema.load.target(`{ctx.run.root}/targets/{id}.json`)
+	return target, `target {id}: {table.concat(issues, "; ")}`
+end
+
+-- A worktree of the target at the base, under the target's worktrees path,
+-- on a branch named for the run, with nothing above it a harness would read
+-- as instructions. A worktree that fails that check is removed again.
+function nodes.worktree(ctx: Ctx): Result
+	local run, tools = ctx.run, ctx.tools
+	local target, problem = targetOf(ctx)
+	if not target then
+		return fail(problem)
+	end
+	local checkout = workspace.normalize(join(run.root, target.path))
+	local dir = `{workspace.worktreesOf(checkout, target)}/{run.id}`
+	local base = (ctx.state.brief and ctx.state.brief.base) or ctx.inputs.base or "HEAD"
+	-- A target that fetches branches from its remote's commit for the base,
+	-- so a checkout that is behind its remote does not decide where work starts.
+	local fetched: string? = nil
+	if target.fetch then
+		local got = tools.run("git", { "-C", checkout, "fetch", "--quiet", target.fetch, base })
+		if not got.ok then
+			return fail(`git fetch {target.fetch} {base} failed: {(string.gsub(got.stderr .. got.stdout, "%s+$", ""))}`)
+		end
+		fetched = `{target.fetch}/{base}`
+		local known = tools.run("git", { "-C", checkout, "rev-parse", "--verify", "--quiet", `refs/remotes/{fetched}` })
+		if not known.ok then
+			return fail(`{target.fetch} has no branch {base} to branch from; a target that fetches takes its base from the remote's branches`)
+		end
+		base = `refs/remotes/{fetched}`
+	end
+	local worktree, added = workspace.addWorktree(tools, {
+		checkout = checkout,
+		base = base,
+		dir = dir,
+		branch = `jig/{run.id}`,
+		env = target.env,
+	})
+	if not worktree then
+		return fail(added :: string)
+	end
+	-- What the run's client reads from above its directory: the pinned
+	-- harness's, else whatever any launcher of the target's pack names, since
+	-- any client may come.
+	local pins = run.harness
+	local upward, configs = {}, {}
+	if pins then
+		upward, configs = pins.upward, if pins.userConfig then { pins.userConfig } else {}
+	else
+		local id = string.match(target.pack, "^([^@]+)@") :: string
+		local loaded = scope.packFor(target, `{run.root}/packs/{id}`)
+		if loaded then
+			upward, configs = workspace.upwardOf(loaded.launchers, tools.env)
+		end
+	end
+	local hazards = workspace.instructions(tools, dir, upward, configs)
+	if #hazards > 0 then
+		workspace.removeWorktree(tools, worktree, true)
+		local named = {}
+		for _, hazard in hazards do
+			table.insert(named, `{hazard.path} ({hazard.what})`)
+		end
+		return fail(`the worktree is not clean: {table.concat(named, "; ")}`, { hazards = hazards })
+	end
+	ctx.state.worktree = worktree
+	local from = if fetched then `, {fetched} as fetched` else ""
+	return {
+		ok = true,
+		summary = `{worktree.branch} at {string.sub(worktree.commit, 1, 7)}{from}, in {dir}`,
+		details = { worktree = worktree :: any },
+		pins = { branch = worktree.branch, base = worktree.commit, fetched = fetched },
+	}
+end
+
+local function lines(text: string): { string }
+	local out = {}
+	for line in string.gmatch(text, "[^\r\n]+") do
+		table.insert(out, line)
+	end
+	return out
+end
+
+-- The last `count` lines of `text`.
+local function tail(text: string, count: number): string
+	local all = lines(text)
+	return table.concat(all, "\n", math.max(1, #all - count + 1))
+end
+
+-- What git ignores in the worktree, each path as git shows it, a folder
+-- ending in "/"; and what it shows as changed or untracked.
+local function statusOf(ctx: Ctx, dir: string): ({ string }, { string })
+	local ignored, changed = {}, {}
+	for _, entry in planCheck.status(ctx, dir, { "--ignored", "--untracked-files=normal" }) or {} do
+		if string.sub(entry.path, 1, #OWN) ~= OWN then
+			table.insert(if entry.code == "!!" then ignored else changed, entry.path)
+		end
+	end
+	return ignored, changed
+end
+
+-- The node's role, in the target's composed pack, or nil and why.
+local function roleOf(ctx: Ctx, target: schema.Target): (schema.Role?, { schema.Role }, string?)
+	local id = string.match(target.pack, "^([^@]+)@") :: string
+	local loaded, issues = scope.packFor(target, `{ctx.run.root}/packs/{id}`)
+	if not loaded then
+		return nil, {}, `pack for {target.id}: {table.concat(issues, "; ")}`
+	end
+	for _, role in loaded.roles do
+		if role.id == ctx.node.role then
+			return role, loaded.roles, nil
+		end
+	end
+	return nil, loaded.roles, `pack {loaded.pack.id} has no role {tostring(ctx.node.role)}`
+end
+
+-- The target's setup, in the run's worktree with its environment, before
+-- any agent node: what the target's commands need, such as installed
+-- packages. A step with `paths` runs only when they match a file the node's
+-- role may change, a tracked file it owns, since nothing else of the target
+-- can change in the run; without a role every step runs. What setup made,
+-- each path git ignores after it and did not before, is pinned, so every
+-- workspace of the run is given it. A setup that leaves a change git shows
+-- is refused: every gate would count it as the work's.
+function nodes.setup(ctx: Ctx): Result
+	local worktree = ctx.state.worktree
+	if typeof(worktree) ~= "table" then
+		return fail("no worktree: a worktree node runs before setup")
+	end
+	local target, problem = targetOf(ctx)
+	if not target then
+		return fail(problem)
+	end
+	local steps = schema.target.setupOf(target)
+	if #steps == 0 then
+		return { ok = true, summary = `{target.id} declares no setup`, details = { steps = {} }, pins = { setup = { outputs = {} } } }
+	end
+	local changeable: { string }? = nil
+	if ctx.node.role then
+		local role, _, why = roleOf(ctx, target)
+		if not role then
+			return fail(why :: string)
+		end
+		local owns = role.owns[target.id] or {}
+		changeable = {}
+		for _, path in silo.tracked(ctx.tools :: any, worktree.dir) do
+			for _, glob in owns do
+				if scope.glob.match(glob, path) then
+					table.insert(changeable :: { string }, path)
+					break
+				end
+			end
+		end
+	end
+	local before = statusOf(ctx, worktree.dir)
+	local had: { [string]: boolean } = {}
+	for _, path in before do
+		had[path] = true
+	end
+	local results, failed = oracle.setup(ctx.tools :: any, worktree.dir, steps, { env = worktree.env, changed = changeable })
+	local ran, skipped = 0, 0
+	for _, step in results do
+		if step.status == "skipped" then
+			skipped += 1
+		else
+			ran += 1
+		end
+	end
+	local details: { [string]: any } = { steps = results }
+	if failed then
+		local last = results[#results]
+		return fail(`setup failed in the worktree: {failed}\n{last.output or ""}`, details)
+	end
+	local after, changed = statusOf(ctx, worktree.dir)
+	if #changed > 0 then
+		details.changed = changed
+		return fail(`setup left {#changed} change(s) git shows in the worktree, which every gate would count as the work's: {table.concat(changed, ", ")}`, details)
+	end
+	local outputs = {}
+	for _, path in after do
+		if not had[path] then
+			table.insert(outputs, path)
+		end
+	end
+	details.outputs = outputs
+	return {
+		ok = true,
+		summary = `{ran} setup step(s) ran in the worktree{if skipped > 0 then `, {skipped} skipped by their paths` else ""}; {#outputs} output(s) for every workspace`,
+		details = details,
+		pins = { setup = { outputs = outputs } },
+	}
+end
+
+-- The brief's Done when commands, run before any session on the unchanged
+-- base, in the workspace the node's role will work in, with the run's
+-- environment, so a run that could not judge its work stops before it pays
+-- for any. Each command must pass, unless the brief marks it fail-to-pass,
+-- when it must fail: one that passes before the change witnesses nothing.
+-- One marked no-worse must print a count, whatever it exits, and the count is
+-- kept in the run's state as the base's, `state.baseCounts`, by the
+-- command's index, for the commands gate to hold the work to.
+-- In the worktree, a command may change nothing git shows. A silo is built
+-- for the preflight as the session's would be, and removed after it.
+function nodes.preflight(ctx: Ctx): Result
+	local worktree, brief = ctx.state.worktree, ctx.state.brief
+	if typeof(worktree) ~= "table" or typeof(brief) ~= "table" then
+		return fail("no worktree or brief: preflight runs a brief's Done when commands in a run's worktree")
+	end
+	local commands: { string } = brief.commands or {}
+	if #commands == 0 then
+		return fail("the brief names no Done when command, so nothing would judge the work")
+	end
+	local target, problem = targetOf(ctx)
+	if not target then
+		return fail(problem)
+	end
+	local role, roles, why = roleOf(ctx, target)
+	if not role then
+		return fail(why :: string)
+	end
+	local tools = ctx.tools :: any
+	local plan, planProblem = silo.plan(tools, target, role, roles, worktree.dir)
+	if not plan then
+		return fail(planProblem :: string)
+	end
+	local at = worktree.dir
+	if plan.siloed then
+		at = `{ctx.tools.tempDir()}/jig/{ctx.run.id}/preflight/{ctx.node.id}`
+		if ctx.tools.isDir(at) then
+			ctx.tools.removeDir(at)
+		end
+		local pins: { [string]: any } = ctx.run.pins or {}
+		local outputs = (pins.setup and pins.setup.outputs) or {}
+		local given, buildProblem = silo.build(tools, plan, worktree.dir, at, outputs)
+		if not given then
+			pcall(ctx.tools.removeDir, at)
+			return fail(`preflight could not build a silo of what {role.id} may read: {buildProblem}`)
+		end
+	end
+	local _, before = statusOf(ctx, worktree.dir)
+	local marked: { [number]: string } = {}
+	for _, index in brief.failToPass or {} do
+		marked[index] = "fail"
+	end
+	for _, index in brief.noWorse or {} do
+		marked[index] = "count"
+	end
+	local ran, problems = {}, {}
+	local counts: { [string]: number } = {}
+	for index, command in commands do
+		local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
+		local output = tail(result.stdout .. "\n" .. result.stderr, 40)
+		local expected = marked[index] or "pass"
+		local count = if expected == "count" then briefs.count(result.stdout) else nil
+		table.insert(ran, { command = command, expected = expected, code = result.code, ok = result.ok, count = count, output = output })
+		if expected == "count" then
+			if count then
+				counts[tostring(index)] = count
+			else
+				table.insert(problems, `Done when command {index} is marked no-worse and its output's last line is no count, so nothing could hold the work to the base: {command}\n{tail(output, 15)}`)
+			end
+		elseif expected == "pass" and not result.ok then
+			table.insert(problems, `Done when command {index} exited {result.code} on the unchanged base: {command}\n{tail(output, 15)}`)
+		elseif expected == "fail" and result.ok then
+			table.insert(problems, `Done when command {index} is marked fail-to-pass and passed on the unchanged base, so it witnesses nothing: {command}`)
+		end
+	end
+	local _, after = statusOf(ctx, worktree.dir)
+	if table.concat(after, "\n") ~= table.concat(before, "\n") then
+		table.insert(problems, `the Done when commands changed what git shows in the worktree, and a Done when command only judges: {table.concat(after, ", ")}`)
+	end
+	if plan.siloed then
+		pcall(ctx.tools.removeDir, at)
+	end
+	local where = if plan.siloed then `a silo of what {role.id} may read` else "the worktree"
+	local details = { workspace = if plan.siloed then "silo" else "worktree", commands = ran }
+	if #problems > 0 then
+		return fail(`preflight stopped the run before any session, in {where}: {problems[1]}`, details :: any)
+	end
+	ctx.state.baseCounts = counts
+	return { ok = true, summary = `{#commands} Done when command(s) as the brief expects on the unchanged base, in {where}`, details = details :: any }
+end
+
+-- The session's commit plan, checked whole before anything is committed, as
+-- the `plan` gate checks it: every message against the commit policy, every
+-- changed file in exactly one commit, and no file named that did not change.
+-- Then each commit is made, in order, from its files alone.
+function nodes.commit(ctx: Ctx): Result
+	local worktree = ctx.state.worktree
+	if typeof(worktree) ~= "table" then
+		return fail("no worktree: a worktree node runs before the commit node")
+	end
+	local planFile = `{worktree.dir}/{PLAN}`
+	local found, issues, nothing = planCheck.check(ctx, gates.policyOf(ctx))
+	if #issues > 0 then
+		return fail(`the commit plan is refused, nothing committed: {issues[1]}`, { issues = issues }, issues)
+	end
+	if nothing then
+		-- Spent, so a later commit node reads only the plan of the session before it.
+		ctx.tools.removeFile(planFile)
+		return {
+			ok = true,
+			summary = `nothing committed: "{nothing}"`,
+			details = { commits = ctx.tools.jsonArray({}), nothing = nothing },
+		}
+	end
+	local plan = found :: { any }
+
+	local made = {}
+	for index, entry in plan do
+		local message = `{ctx.tools.tempDir()}/jig/{ctx.run.id}-commit-{index}.txt`
+		workspace.makeDirs(ctx.tools, string.match(message, "^(.*)/[^/]+$") :: string)
+		ctx.tools.writeFile(message, entry.message)
+		local args = { "add", "-A", "--" }
+		table.move(entry.files, 1, #entry.files, #args + 1, args)
+		local _, staged = git(ctx, worktree.dir, args)
+		local committed: string? = nil
+		if not staged then
+			_, committed = git(ctx, worktree.dir, { "commit", "--quiet", "-F", message })
+		end
+		if staged or committed then
+			return fail(`commit {index} could not be made: {staged or committed}`, { made = made })
+		end
+		local sha = git(ctx, worktree.dir, { "rev-parse", "HEAD" }) :: string
+		table.insert(made, { sha = sha, subject = string.match(entry.message, "^[^\n]*") })
+	end
+	-- The commits the run made, each from work its node's checks judged, so
+	-- a later attempt's ownership judges only what it changed itself.
+	local committed: { string } = ctx.state.committed or {}
+	for _, commit in made do
+		table.insert(committed, commit.sha)
+	end
+	ctx.state.committed = committed
+	-- Committed, the plan is spent: a later commit node reads only the plan of
+	-- the session before it.
+	ctx.tools.removeFile(planFile)
+	local shown = {}
+	for _, commit in made do
+		table.insert(shown, `{string.sub(commit.sha, 1, 7)} {commit.subject}`)
+	end
+	return { ok = true, summary = `{#made} commit(s): {table.concat(shown, "; ")}`, details = { commits = made }, pins = { commits = made } }
+end
+
+-- Every worktree of the checkout's repository, the main one included, that
+-- has `branch` checked out.
+local function checkoutsOf(ctx: Ctx, checkout: string, branch: string): { string }
+	local out = {}
+	local path: string? = nil
+	for line in string.gmatch(git(ctx, checkout, { "worktree", "list", "--porcelain" }) or "", "[^\r\n]+") do
+		local at = string.match(line, "^worktree (.+)$")
+		if at then
+			path = at
+		elseif line == `branch refs/heads/{branch}` and path then
+			table.insert(out, path)
+		end
+	end
+	return out
+end
+
+-- The run's work brought to the target's base branch, only when the run's
+-- last answer was to accept, by the strategy the target declares:
+--
+--   branch         the run's branch is left as it is, with the command that
+--                  merges it; nothing of the target moves
+--   fast-forward   the base branch moves to the run's head, only as a
+--                  fast-forward and only when no worktree that has it
+--                  checked out holds an uncommitted change; otherwise the
+--                  branch is left, and the record says why
+--   pull-request   refused: publishing is an outward action, and the user's
+--                  to allow
+function nodes.integrate(ctx: Ctx): Result
+	local answer = ctx.state.lastAnswer
+	if typeof(answer) ~= "table" or answer.option ~= "accept" then
+		return fail("the run was not accepted, so nothing is integrated")
+	end
+	local worktree = ctx.state.worktree
+	if typeof(worktree) ~= "table" then
+		return fail("no worktree: there is nothing to integrate")
+	end
+	local target, problem = targetOf(ctx)
+	if not target then
+		return fail(problem)
+	end
+	local strategy = target.integrate or "branch"
+	if strategy == "pull-request" then
+		return fail(`{target.id} integrates by pull request, which is not built: publishing is an outward action, behind a human node, and the user's to allow`)
+	end
+	local branch = (ctx.state.brief and ctx.state.brief.base) or ctx.inputs.base or "HEAD"
+	local checkout = worktree.checkout
+	local new = git(ctx, worktree.dir, { "rev-parse", "HEAD" }) :: string
+	local how = `git -C {checkout} merge --ff-only {worktree.branch}`
+
+	-- The branch left for a person to merge, with why it was not moved, if it was to be.
+	local function leave(reason: string?): Result
+		return {
+			ok = true,
+			summary = `{worktree.branch} left for {branch}; merge it with: {how}{if reason then ". " .. reason else ""}`,
+			pins = { integrated = { strategy = "branch", branch = worktree.branch, base = branch, head = new, how = how, reason = reason } },
+		}
+	end
+	if strategy == "branch" then
+		return leave(nil)
+	end
+
+	if not git(ctx, checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }) then
+		return leave(`Not fast-forwarded: the base {branch} is not a branch of the target.`)
+	end
+	local old = git(ctx, checkout, { "rev-parse", `refs/heads/{branch}` }) :: string
+	if not git(ctx, checkout, { "merge-base", "--is-ancestor", old, new }) then
+		return leave(`Not fast-forwarded: {branch} has moved past the run's base.`)
+	end
+	local holders = checkoutsOf(ctx, checkout, branch)
+	local dirty = {}
+	for _, dir in holders do
+		-- A change to a tracked file would ride along; git itself refuses to
+		-- overwrite an untracked one.
+		local status = git(ctx, dir, { "status", "--porcelain", "--untracked-files=no" })
+		if status == nil or status ~= "" then
+			table.insert(dirty, dir)
+		end
+	end
+	if #dirty > 0 then
+		return leave(`Not fast-forwarded: {branch} is checked out with uncommitted changes in {table.concat(dirty, ", ")}, and moving it would move that working tree.`)
+	end
+	local moved: string?
+	if #holders > 0 then
+		-- A clean working tree on the branch moves with it.
+		moved = select(2, git(ctx, holders[1], { "merge", "--ff-only", "--quiet", new }))
+	else
+		moved = select(2, git(ctx, checkout, { "update-ref", `refs/heads/{branch}`, new, old }))
+	end
+	if moved then
+		return fail(`{branch} could not be moved forward: {moved}`)
+	end
+	return {
+		ok = true,
+		summary = `{branch} fast-forwarded from {string.sub(old, 1, 7)} to {string.sub(new, 1, 7)}`,
+		pins = { integrated = { strategy = "fast-forward", branch = branch, from = old, to = new } },
+	}
+end
+
+return table.freeze(nodes)

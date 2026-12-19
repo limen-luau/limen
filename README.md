@@ -1,0 +1,1516 @@
+# jig
+
+An agent working as one role sees only that role's context, injected from this
+repository, for any target, without changing the orchestrator. This repository
+holds that context: packs of role charters, authoring guides, policies,
+templates, workflows and launchers, validated against schemas, and the sprint
+workflow tools that run them. Target repositories stay clean and declare at
+most which pack version they use.
+
+## Layout
+
+| Path | Holds |
+| :--- | :--- |
+| `src/runtime/` | The one interface to the Luau runtime, with an implementation for Lune and one for Lute. Nothing else may require a runtime's own modules. |
+| `src/schema/` | Schema v0 types, runtime validators, and a loader for packs and targets that composes a pack over the packs it extends; plus the standalone JSON Schema Draft 2020-12 validator, ECMA-262 regex matcher, and published-schema loader. |
+| `src/scope/` | Ownership and boundaries: a glob matcher, the owner of every tracked file, and `reads`, which resolves what a role may read in a target. |
+| `src/markdown/` | A Markdown block parser used for brief processing; exports only `parse(source)`, returning the title, frontmatter map, ordered blocks with line numbers, and code fences with language tags (prose-stripping, tokenization, sentence-splitting, and prose-block helpers are not exported). |
+| `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
+| `src/harness/` | The harness interface, its Claude Code implementation, and the readers of a client's reports that a launcher names, Claude Code's, Gemini CLI's and Antigravity CLI's. |
+| `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file. |
+| `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, which a client works in it, `handoff`, which a client condenses a change into for a receiver, `commit`, which commits from a client's plan, and `integrate`; the packet a client reads; the workspace a role works in, `silo.luau`; and `register`, which adds every node a sprint uses. |
+| `src/notes/` | Notes: the reasons behind code, kept in the target's planning and anchored to a path, a glob or a symbol; and the comments of Rust and Luau files, read line by line. |
+| `src/brief/` | A brief: one unit of work as a Markdown file, parsed and checked. |
+| `src/planning/` | A target's planning layout, a brief's way from `queued/` to `active/` to its record, and the record: data built from a run directory, rendered through a template. |
+| `src/template/` | Templates in a subset of Mustache, which a pack's record template is written in. |
+| `src/gates/` | The gate library: commands, commits, a clean tree, ownership, the commit policy and its evaluator, paths outside the worktree, handoff clearance and comments. None reaches a harness. |
+| `src/oracle/` | A target's own checks, run on a disposable copy of it via `clone` and `run`. |
+| `src/imports/` | What a Luau file's requires reach, so a deterministic or gate node can be shown to reach no harness. |
+| `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
+| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the Check socket, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
+| `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target. |
+| `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with Dew's pack. |
+| `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, the oracles that gate changes in it, and how its accepted work is integrated. |
+| `tests/` | Schema, schema-validator agreement, markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, the standalone oracle test, and their fixtures, among them a scripted client in `fixtures/pull/`. |
+| `docs/` | `runtimes.md` (the measured runtime matrix), `probes.md` (historical transport, confinement, and delivery measurements), `decisions.md` (who owns what, and why), and `conformance.md` (each frontier standard, with its evidence). |
+
+## Commands
+
+Run from the repository root. Lune is the primary runtime; see
+[docs/runtimes.md](docs/runtimes.md).
+
+```sh
+rokit install                         # Lune, Lute and luau-lsp, at the pinned versions
+lune run jig validate packs/dew       # validate a pack, every file it names, and its roles' boundaries
+lune run jig validate targets/dew.json
+lune run jig scope check              # every tracked file in every target has exactly one owner
+lune run jig scope check dew          # the same, for one target
+lune run jig run <workflow> --input <name>=<value>
+                                      # run a workflow into runs/<id>/; see Workflows below
+lune run jig run --resume <id> [--answer <option> [--to <node>] [--note <text>]] [--launcher <id> | none] [--input model=<name>]
+                                      # with no launcher named, on the one the run last ran
+lune run jig run --resume <id> --stop [--note <why>]
+                                      # end a run where it waits, through its record
+lune run jig run --resume <id> --recheck <node> --note <why> # judge a failed agent node again
+lune run jig run --resume <id> --retry <node> --note <why> [--launcher <id> | none]
+                                      # try a failed agent node again, from the question it led to
+lune run jig run <workflow> --input <name>=<value> --launcher claude-code
+                                      # and start a client for each agent node; --bare leaves
+                                      # the launcher's hardening off
+lune run jig run show <id>
+lune run jig run diff <id> <id>
+lune run jig queue run --target dew --parallel 2 --launcher claude-code --policy chained
+                                      # work every brief queued on the targets, n runs at a time;
+                                      # see Running a queue below
+lune run jig queue summary [<queue>]  # what a queue did: counts, cost, flags left unanswered
+lune run jig work start <brief>       # a run from a brief, and its first packet; see Clients below
+lune run jig work show [<run>]        # the packet the run waits on, again
+lune run jig work done [<run>] [--note <text>]
+                                      # close that node, judge it, and say what comes next
+lune run jig work files <run> [<folder>]
+                                      # the files that node's role may read, in its workspace
+lune run jig work remove <run> <path>...
+                                      # delete files or folders in that node's workspace
+lune run jig work resume <run> [--answer <option>]
+lune run jig brief validate <brief>   # every field and section a brief needs, named when missing
+lune run jig brief check <brief> --target dew
+                                      # the brief against its target, without a run
+lune run jig gates dew --checkout <worktree>
+                                      # the target's setup and gates in a worktree of it
+lune run jig commits check <range> --target dew
+                                      # each commit in the range against the target's commit policy
+lune run jig init ../project          # draft a target and a pack for a repository, to review
+lune run jig notes for dew <path>     # the notes anchored to a file, each naming its anchor
+lune run jig notes check dew          # every note's anchors name something
+lune run jig notes baseline dew       # planning references in the target's comments, and block lengths,
+                                      # doc comments, module documentation and implementation comments apart
+lune run tests/run                    # every fixture fails, naming its field or file
+lune run tests/run --live             # and the confinement canary, which starts a session
+lune run tests/canary                 # minimal read confinement with zero MCP servers; fails if any MCP server or extra tool is exposed
+lune run tests/canary --ablate        # each confinement flag left off in turn
+lune run tests/canary --write         # a write session in a worktree builds, leaves a commit plan, and tries each escape
+lune run tests/canary --write --ablate # each write switch left off in turn (or --with <switch>)
+lune run tests/canary --handoff       # the sprint workflow live: the writer gets the handoff alone
+lune run tests/pull-live              # the sprint worked by the scripted client and by Claude Code
+                                      # without its hardening: the records differ only by client
+lune run tests/oracle                 # six isolated oracle checks against temporary local Git fixtures
+lune run scripts/check-imports        # no runtime modules outside src/runtime/; no deterministic or
+                                      # gate node reaches a harness; the engine reaches no workflow
+lune run scripts/analyze              # luau-lsp analyze, strict, on every file
+lune run scripts/check-neutrality     # no project, language or toolchain named in src/, workflows/,
+                                      # schemas/ or packs/base/ beyond a baseline that only shrinks
+```
+
+The CLI is invoked as `lune run jig`. Top-level CLI commands accept only seven single-value
+named options (`--checkout`, `--files`, `--id`, `--notes`, `--out`, `--pack`,
+`--target`); switch flags without values and repeated option keys are handled
+only inside `run`, `work`, and `queue`. Unknown or removed commands and options
+exit with usage guidance.
+
+`scripts/check-neutrality` strips only the standalone word `jig` before
+scanning for project names, so standalone occurrences of `dew` in source code
+or unmarked comments are reported as violations.
+
+`lune setup` and `lute setup` write the type definitions the analyzer reads.
+
+`jig validate <pack-directory-or-target>` and `jig scope check` read each
+target's checkout at the path in its target file, so Dew, Aether and
+dew-platform are expected as sibling checkouts. Both commands also take
+`--files <list>`, a file of paths standing in for `git ls-files`, and
+`scope check` takes `--pack <dir>` in place of the pinned pack; the tests use
+both to run on fixtures.
+
+## Workflows
+
+A workflow is a graph of nodes in a JSON file, such as `workflows/sprint.json`.
+`jig run` drives one and writes everything about the run into its own
+directory, so a run can stop at any node and continue later from that
+directory alone, in a new process.
+
+Every node has one kind:
+
+| Kind | What it is | What it is given |
+| :--- | :--- | :--- |
+| `deterministic` | Code. | The run's shared state, its inputs, and tools that refuse to start any program a harness drives. |
+| `gate` | Code that passes or fails with findings and changes nothing. | The same as a deterministic node. |
+| `agent` | Work by an agent: the run pauses at it for a client, as it pauses at a `human` node for a person. | A workspace and a packet per attempt, its `budget`, and the feedback of whatever failed its last attempt. |
+| `human` | A question with named answers. | Nothing: the run waits for a person, or for its policy. |
+
+A node goes on to its `next` node; a node without one ends the run. A human
+node goes on through `on`, which names the next node for each answer. An agent
+node's `checks` name gate or deterministic nodes that judge each attempt, in
+order. The first to fail sends its findings to another attempt, at most
+`retries` more times, and never more than twice. A check that is also on the
+path is recorded there with its last outcome, and a check still failing when
+the attempts run out counts as that check failing: the node is recorded as
+failed, and the run goes where that check fails to. A node that fails for good
+goes to its `onFail` node, when it names one; otherwise the run stops. An
+agent node's attempts are numbered across every visit of the run to it, so a
+second visit, after a person answers `revise`, goes on from the first's last
+attempt, and no attempt's packet, transcript, inputs or workspace replaces
+another's: a file already where an attempt would write stops the node, naming
+it. A run from before this numbering goes on past the highest attempt its
+records name. A run
+that stops goes through the workflow's `finally` node first, when it names
+one, whatever stopped it.
+
+Two limits keep a run finite. `limits.visits` caps how often any one node is
+visited, and a workflow whose edges form a cycle must set it. `limits.usd`
+stops the run before a node, or an agent's next attempt, whose budget would
+take its spending past the ceiling. An attempt worked by a client whose
+launcher says it reports no spend (`"spend": false`) counts as nothing against
+the ceiling, since nobody can count its dollars, and the record says they were
+not reported; its node's `turns` or `seconds` bound it instead, and an attempt
+whose node names neither is refused, naming the missing bound. A client nobody
+launched is unknown, so its attempt counts at its budget's dollars.
+
+A node's `role` and `budget` can name the run's state, as `"{brief.role}"` and
+`"{brief.budget}"`, filled in when the node runs. A budget that names nothing
+in the state fails its node before any session starts. A node can also return
+pins, facts the run is now pinned to such as the base commit, the person layer,
+or the commits it made, and they are merged into `run.json`.
+
+A node can hand one later node a typed value. The sender declares
+`"handoff": { "to": "<node>", "schema": "<id>" }` and returns the value, which
+must match `schemas/handoffs/<id>.json`, checked by the shared JSON Schema
+validator (see [Schemas](#schemas)). Handoff workflows audit the handoff schema
+before opening work, so an invalid schema fails before any client starts. The
+receiver lists the sender in `receives` and is given that value and nothing
+else of earlier nodes: not the shared state, and with `"history": "none"`, not
+their records either.
+
+An agent node declares what its sessions read in `inputs`: `"brief"`,
+`"diff"`, `"transcripts"` of earlier sessions, or a glob of the target's
+files. The node that condenses a handoff is given exactly those, and the run
+keeps a copy of them in `inputs/`, so a gate can check what it hands on
+against what it saw.
+
+`jig run` validates a workflow before any node runs: ids are unique, every
+`start`, `next`, `onFail`, `on`, check and `finally` names a node, every node can be reached, a
+cycle has a visit limit, agents retry at most twice, every answer of a human
+node leads somewhere and every mode but interactive has a policy for it, and
+every handoff names a later node that receives it, with a schema that exists.
+
+### Overrides
+
+A project refines a workflow without copying it. An override names the
+workflow it extends, patches nodes by id and adds nodes of its own:
+
+```json
+{
+  "extends": "sprint",
+  "patch": { "implement": { "retries": 1 }, "tree-clean": { "next": "lint" } },
+  "add": [{ "id": "lint", "kind": "gate", "run": "commands", "next": "review", "onFail": "review" }]
+}
+```
+
+Each entry of `patch` is laid over the node of that id as a JSON merge patch:
+the fields it names are replaced, rewired (`next`, `on`, `onFail`) or added,
+and every other field stays. `id`, `version`, `description`, `inputs`,
+`start`, `finally`, `limits` and `report` can be patched the same way.
+`"remove": ["paths"]` takes nodes out by id, as Kustomize's `$patch: delete`
+does; anything that still names a removed node, such as an `implement` whose
+`checks` lists it, must be patched to name another. Patching or removing an id
+the base has no node for, adding one it has, or both patching and removing one,
+is an error. The result is validated as any workflow is.
+
+`extends` names a workflow in `workflows/`, or a path beside the override. A
+pack names its overrides in `workflows`, by the id of the workflow each one
+overrides, and `jig run sprint` with a brief for that pack's target runs the
+override in place of `workflows/sprint.json`.
+
+### The run directory
+
+| File | Holds |
+| :--- | :--- |
+| `run.json` | The workflow as it was validated, the inputs, the policy, the harness or the launcher it was started with, and the pins nodes returned. Rewritten, through a temporary file and a rename, when a node returns pins. |
+| `state.json` | The checkpoint: the next node, how often each node was visited, what has been spent, the shared state and every handoff. Rewritten after every visit, through a temporary file and a rename, so a crash never leaves half of one. |
+| `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. |
+| `handoffs/<node>.json` | Each value a node handed on. |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, and beside it, as `.json`, the data it renders from. Attempts are numbered across the run's visits to the node. |
+| `sessions/<node>-<attempt>-<n>.txt` | The output of each client a launcher started, and how it was started. |
+| `awaiting.json` | What the run waits on, while it waits: a human node's question, or an agent node's packet, its hash and where its client works. |
+| `inputs/<node>-<attempt>/` | What a node that declares `inputs` was given to read. |
+| `record.json` | The run's record, as data, once a `record` node has written it. |
+| `report.md` | What ran, in order, and how the run ended, rendered from the files above. |
+
+Run directories go in `runs/`, which git ignores.
+
+### Running one
+
+```sh
+lune run jig run sprint --input brief=<brief> --launcher claude-code
+lune run jig run <workflow> --policy chained
+lune run jig run --resume <id>
+lune run jig run --resume <id> --answer accept
+lune run jig run show <id>
+lune run jig run diff <id> <id>
+```
+
+A workflow is named by its file in `workflows/`, or by a path. Each
+`--input name=value` sets one of the inputs the workflow declares; an input of
+type `list` takes `--input` once per item.
+
+By default a run is interactive. When it reaches a human node, it writes
+`awaiting.json`, prints the question, its answers and the command to resume,
+and exits with 0. It never waits on its input. An agent node pauses the run
+the same way: the run writes its packet, prints where its client works and the
+prompt that starts one, and exits with 0, unless `--launcher` names a launcher
+to start the client with. `--resume <id> --answer <option>`
+continues from there; an answer the node does not offer is refused, and the
+run keeps waiting. `--note "<text>"` beside the answer keeps what the person
+says with it, and the run's record shows the note beside the answer, with who
+gave it. When the answer sends the run to an agent node, as `revise` does, the
+note is in every packet of that visit, under any feedback, saying who gave it.
+With `--policy chained`, each human node is answered by its
+policy instead, `{ "when": <condition>, "choose": <answer>, "else": <answer> }`,
+and the visit records the mode, the condition and whether it held. The
+conditions are `always` and `all-gates-passed`, which holds when every node
+and every check passed as the record last says of it: a node by its latest
+visit, so one that failed and was then retried counts as its retry went.
+
+`--resume <id>` on a run whose process ended mid-run continues at the first
+node it did not finish. Nodes it finished are not run again, and what they put
+in the shared state, such as the worktree path and pins, is kept.
+
+A resume that names no launcher drives the run on the launcher it last ran,
+and says which. That is the launcher of the last client session the run
+recorded, whatever command started the run, so a run started with no launcher
+and later resumed with one keeps the one it was resumed with. `--launcher none`
+waits for a client instead, and so does a resume of a run no launcher ever
+worked. The same holds with `--answer`, `--to` and `--retry`. While a process
+a queue started still works the run, a resume that would take the launcher it
+last ran is refused, so no second client works the same attempt.
+
+`show` prints a run from its directory. `diff` sets two runs' visits side by
+side, marks each visit that differs, and names the nodes they differ at.
+
+`--resume <id> --stop` ends a run where it waits and runs its `finally` node,
+so the run gets its record. The record says the run was stopped by a person,
+or gives the reason in `--note "<why>"`.
+
+`jig run` exits with 0 when a run finishes or waits on a person, 1 when it
+stops at a failure or a limit, and 2 when the command is refused.
+
+### Running a queue
+
+```sh
+lune run jig queue run --target dew --target jig --parallel 2 --launcher claude-code --policy chained
+lune run jig queue run --target dew jig --parallel 2 --launcher claude-code \
+    --retries 3 --min-free 10 --queue night
+```
+
+`jig queue run` works the briefs waiting in each target's `queued/` folder,
+oldest first, and keeps up to `--parallel` runs going. Each run is a
+`jig run` process of its own, started with the launcher `--launcher` names, so
+one run that crashes takes down only itself. `--policy` is passed to each run
+it starts; leave it out and each run is interactive. `--target` takes target
+ids or target files, one after another or repeated.
+
+The queue ends when no brief is queued and none of its runs can go on. It
+prints a line for each brief, with where its record is, then how many were
+accepted, stopped and waiting. A run that waits on a person's answer is left
+waiting and counted. Answer it with `jig run --resume`, as for any run.
+
+```sh
+lune run jig queue summary
+lune run jig queue summary night
+```
+
+`jig queue summary` says what a queue did, the queue started last unless one
+is named. It lists each brief under accepted, stopped, waiting or otherwise
+(waiting on a client, not ended, or not started), with what its runs cost,
+then the total. An attempt a client worked with no cost recorded is named, so
+the total is not read as more than it is; a client whose launcher says it
+spends nothing costs $0 and is not named. Last come the flags the work left
+unanswered, by brief. Every number is read from the run records the queue's
+file names, so a summary taken again after a run changes says what changed.
+
+Run the same command again after the runner is killed, or the machine
+restarts, and it goes on where it was. A brief's move from `queued/` to
+`active/` is its claim, and the run's checkpoint is its state, so nothing else
+needs to be saved:
+
+- each brief in `active/` is matched to the latest run that names it. That
+  run is resumed with the same launcher, unless it finished or waits on a
+  person;
+- a brief is never started twice. A run that ends without integrating returns
+  its brief to `queued/`, and the same queue does not start it again.
+
+Two files in the runs folder hold the rest:
+
+| File | Holds |
+| :--- | :--- |
+| `runs/queue.lock` | The runner's process id, and each run process it started. A second runner is refused while the first is alive; a lock whose runner is gone is taken over. A run whose process is still alive is left to that process. |
+| `runs/queues/<name>.json` | Each brief the queue took, and the run ids it got. `--queue` names it; by default it is the time the queue began, and a runner that takes over a lock keeps the name. The run records stay the source of truth. |
+
+A run whose client never started, as one given a model it does not know, is
+resumed after 30 seconds, then 60, then 120, up to `--retries` times (3 by
+default). After that it is stopped, with the reason in its record, and the
+queue moves on. A run that fails any other way is the workflow's to judge,
+through its own retries and `onFail`; the runner does not retry it.
+
+Before each start or resume, the runner checks the free space on the drive of
+the target's checkout and of the runs folder. Under `--min-free` gigabytes (10
+by default) it starts nothing, prints why once, and checks again later. Runs
+already going are left alone. Where free space cannot be measured, nothing
+starts unless `--min-free 0`.
+
+Each run process writes its id to the file its `--pid-file <path>` names, so
+the runner can tell whether it is still alive. A queue runs on Lune only, as a
+launcher does.
+
+The engine in `src/workflow/` names no workflow. Each module with nodes
+registers them by name, as `src/work/` does with `work.register`, and
+`jig` hands the registry to the engine. A workflow may name a registered
+report renderer in `report`; otherwise the engine writes its own report.
+
+## Schemas
+
+`src/schema/` holds a standalone JSON Schema Draft 2020-12 validator, a matching
+ECMA-262 regular expression engine, and loaders for published schemas in
+`schemas/`. Neither the validator nor the regex matcher uses external packages,
+and both run identically on Lune and Lute.
+
+The validator is fail-closed. Before checking any value, it compiles and audits
+the entire schema graph, including unreferenced `$defs` entries, so a schema
+cannot silently carry unenforced rules. Schema defects and data failures never
+mix: when a schema fails audit, `schema.checker.check` skips data validation and
+returns `nil` for value issues alongside explicit schema errors. Any keyword
+outside the supported Draft 2020-12 set is refused anywhere in the schema, and
+root metadata (`$id`, `$schema`, `layer`, `version`) is refused inside
+subschemas, naming both location and keyword.
+
+### Supported keywords and Luau values
+
+| Keyword | Behavior |
+| :--- | :--- |
+| `type` | Accepts `object`, `array`, `string`, `number`, `integer`, `boolean`, `null`, or a list of types. `number` and `integer` reject `NaN` and infinite values |
+| `const`, `enum` | Structural JSON value equality |
+| `minLength`, `maxLength` | Non-negative integer UTF-8 code-point bounds for strings; malformed UTF-8 input is rejected |
+| `pattern` | Unanchored match using the ECMA-262 regex subset below |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | Finite numeric bounds for numbers and integers (inclusive or strict); reject `NaN` and positive or negative infinity even when `type` is omitted |
+| `minItems`, `maxItems`, `items`, `uniqueItems` | Array length bounds, item validation, and boolean uniqueness check using structural JSON value equality (matching `const` and `enum`, so equivalent numbers such as `1` and `1.0`, nested structures, and objects with differently ordered keys count as duplicates) |
+| `properties`, `required`, `additionalProperties`, `minProperties`, `maxProperties`, `propertyNames`, `patternProperties` | Object key-count bounds (non-negative integers), key validation (`propertyNames`), regex-keyed value rules (`patternProperties`, compiled with the same engine as `pattern`), and member validation. Pattern-matched keys also satisfy `additionalProperties`, and extra disallowed properties report a uniform not-allowed message |
+| `allOf`, `anyOf`, `oneOf`, `not` | Logical composition over booleans or subschemas (`allOf`, `anyOf`, and `oneOf` require non-empty arrays: every branch, at least one branch, or exactly one branch must pass; `not` passes when its subschema fails) |
+| `if`, `then`, `else` | Conditional branching over booleans or subschemas (`then` runs when `if` passes, `else` when `if` fails). A bare `if` without `then` or `else`, or a standalone `then` or `else` without `if`, is refused as a schema error |
+| `$ref` | Non-empty URI or fragment reference resolving local JSON Pointers, glossary references, and cross-document schemas by full URI or relative URI (relative references require a base `$id` on the referring document). Never performs network requests; sibling keywords and structural recursion work |
+| `$defs`, `title`, `description` | Local definitions (all audited, used or not) and annotations |
+| `$id`, `$schema`, `layer`, `version` | Root-only metadata; rejected inside any subschema |
+
+Boolean subschemas (`true` to allow unconditionally, `false` to forbid) are
+accepted in every subschema position: `items`, `additionalProperties`,
+`propertyNames`, `patternProperties` values, logical combinators, and
+conditional branches. Keyword arguments are validated upfront during audit
+(non-negative integers for `minLength`, `minProperties`, and `maxProperties`;
+finite numbers for numeric bounds; booleans for `uniqueItems`; non-empty arrays
+of booleans or schema objects for `allOf`, `anyOf`, and `oneOf`). Refusing
+standalone `if` and orphan `then`/`else` clauses is stricter than the JSON
+Schema specification so authoring mistakes fail early rather than turning into
+silent no-ops; this strictness may be revisited if third-party schemas relying
+on ignored clauses are ever checked.
+
+Cross-document `$ref` targets resolve strictly from the active document, the
+glossary, and the schema map supplied by the caller or directory loader, indexed
+by full schema URI or relative key. Missing targets, missing base `$id` values
+for relative references, dangling pointers, and non-object targets fail audit.
+Unguarded reference loops that return to the same schema node directly or solely
+through logical or conditional combinators without stepping into an object
+property or array element are rejected statically during compilation, while
+valid structural recursion is guarded at runtime by tracking active value-schema
+pairs so mutually recursive schemas terminate safely even on cyclic tables.
+
+Diagnostics are deterministic: reported array indices and composition branch
+positions are 1-based, and object `properties` and `patternProperties` keys are
+checked in sorted alphabetical order. Nested composition failures tag issues
+with branch identifiers (joined with `/` across nested compositions), and
+`oneOf` failures report the exact match count and matching branch names.
+
+Deferred Draft 2020-12 keywords remain refused as schema errors naming both
+keyword and location unless a future validator requires them: anchors
+(`$anchor`, `$dynamicRef`), defaults and formats (`default`, `format`),
+dependencies (`dependentSchemas`, `dependentRequired`), array containment and
+positional checks (`contains`, `prefixItems`), and unevaluated-member guards
+(`unevaluatedItems`, `unevaluatedProperties`).
+
+After JSON decoding in Luau, an empty array and an empty object share the same
+empty table. The validator accepts an empty table for both array and object
+schemas (and rejects it for primitives), while non-empty arrays, string-keyed
+objects, and mixed or sparse tables never cross-match. Declaring `type`
+disambiguates whether array rules (such as `minItems`) or object rules (such as
+`required`) run on an empty table. In `oneOf`, an empty table matches both
+unconstrained array and object branches unless an enclosing `type` settles its
+kind or branch rules distinguish them; the validator propagates an inferred
+array-or-object kind from enclosing `type` declarations (direct, via `$ref`,
+`allOf`, or a passing `if`) into nested composition checks so settled empty
+tables are not double-counted while genuinely ambiguous schemas stay flagged.
+
+### Regular expressions
+
+`pattern` and `patternProperties` keys use a pure-Luau unanchored Unicode
+ECMA-262 subset rather than Lua patterns, refusing unsupported syntax instead of
+falling back to loose matching. Supported syntax covers literals, non-newline
+`.`, `^` and `$` anchors, positive and negated character classes with ranges,
+digit/word/space shorthands, escapes, capturing and non-capturing groups,
+alternation, and greedy or lazy quantifiers. Single-character repetitions run
+iteratively, and zero-width group repeats stop once the minimum count is met,
+avoiding stack overflow on long strings and infinite recursion on nullable
+repeated groups.
+
+Unsupported or malformed syntax (lookarounds, named captures, backreferences,
+octal escapes, word boundaries, Unicode properties, `\x`/`\u`/`\c` escapes,
+quantified anchors, reversed ranges, and unclosed tokens) fails during schema
+audit as a schema error naming the pattern.
+
+### Published schemas and the glossary
+
+Published schemas under `schemas/` follow four root metadata conventions:
+
+- `$schema`: the official JSON Schema Draft 2020-12 meta-schema URI
+  (`schema.checker.DRAFT`).
+- `$id`: a lowercase ASCII `schema:/` URI (`schema.checker.ID_PREFIX`) matching
+  the schema's relative path, with no `..`, `//`, `#`, or standalone word
+  `jig`. Using `schema:/` keeps identifiers decoupled from the framework name
+  while giving nested schemas a valid base URI for relative glossary
+  references.
+- `version`: a three-part numeric version (`major.minor.patch`).
+- `layer`: a glossary layer (`socket`, `plug`, or `seat`, never `pack`).
+
+The canonical glossary (published at `schema.checker.GLOSSARY_ID`, version
+`0.1.0`, layer `socket`) exclusively defines the `layer` enum (`plug`, `seat`,
+`socket`) and the four core architectural term constants (`pack`, `plug`,
+`seat`, `socket`) in its `$defs`. Other published schemas reference it for layer
+validation and are refused if they redefine any of those five terms, including
+when validated with a caller-supplied schema map.
+
+`schema.load.schemas` reads all published schemas in a directory in a first pass
+before validating each schema against the full collection in a second pass, so
+sibling references and mutually recursive published schemas resolve regardless
+of load order.
+
+Published under these rules (version `0.1.0`, layer `socket`) are the canonical
+glossary, `schemas/handoffs/change-facts.json`, the Check socket, a shared
+common primitives schema, and six authoring and configuration format schemas
+covering targets, pack manifests, roles (complete charters and partial layer
+overlays), client launchers, policies, and workflows (standalone graphs and
+override documents) (see [Authoring and configuration format
+schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
+plugs, seats, and packs, along with run-side formats (briefs, plans, and run
+records), remain deferred. Runtime execution still relies
+exclusively on the hand-written Luau validators in `src/schema/`; the published
+schemas are not read or evaluated at runtime, and an agreement test suite wired
+into `tests/run` (and invocable alone as `agreement`) verifies parity between
+the published format schemas and their Luau validators.
+
+### The Check socket
+
+The published Check socket (version `0.1.0`, layer `socket`) defines one shared
+JSON object unifying all four existing check declarations: workflow gates,
+target oracles, brief `Done when` commands, and commit policies. Both the Check
+socket and its pure conversion module stay neutral, naming no project or
+product, and the socket references the glossary's `socket` layer without
+redefining glossary terms. Workflow control-flow edges such as `next` and
+`onFail` stay in the workflow definition rather than in check records.
+
+Nothing that currently runs uses the socket yet: workflows, target oracles,
+brief runners, and gates do not invoke the converters, so runtime behavior is
+unchanged until wiring is implemented.
+
+Unknown properties are refused at all three object layers: the root check
+record, `run`, and `run.params`.
+
+| Field | Required | Shape and constraints |
+| :--- | :--- | :--- |
+| `id` | Yes | Starts with a lowercase ASCII letter; contains only lowercase alphanumerics joined by single hyphens; at most 120 characters |
+| `claim` | Yes | Single-line summary stating what passing guarantees; starts with a visible non-whitespace character, excludes all line-break characters, and is at most 300 characters |
+| `run` | Yes | Execution block discriminated by `kind` (`shell`, `argv`, or `builtin`), with mode-specific keys below |
+| `judge` | Yes | Evaluation mode: `exit-zero` (zero exit status or passing internal check), `no-worse` (trailing stdout count does not exceed baseline), or `fail-to-pass` (fails before the change and passes after) |
+| `paths` | No | Non-empty array of relative glob strings; omitted when the check applies unconditionally |
+
+Relative paths, working folders (`cwd`), and globs (`paths`) are capped at 400
+characters and forbid backslashes, Windows drive colons, empty segments, and
+bare `.` or `..` segments; globs also forbid square brackets and curly braces,
+while `cwd` permits a single `.` for the repository root.
+
+`run` is a flat object keyed by `kind`:
+
+| `run.kind` | Mode-specific keys | Notes |
+| :--- | :--- | :--- |
+| `shell` | `command` | Command string containing at least one non-whitespace character, kept verbatim without word splitting so shell parsing semantics are preserved for brief `Done when` commands |
+| `argv` | `argv`, `cwd` | Non-empty string list (kept unjoined so exact executable arguments are preserved for target oracle gates) and relative working folder or `.` |
+| `builtin` | `name`, optional `params` | `name` follows the check identifier rule. `params` is omitted when unneeded and allows only `role` (lowercase hyphenated role name or braced workflow placeholder such as `{brief.role}`, up to 120 characters, so dynamic placeholders pass validation untouched before runtime substitution) and `policy` (relative policy reference) |
+
+Commit policies convert to the `commit-rules` built-in with `params.policy`
+rather than embedding rule patterns in the schema, because commit policy rules
+use Lua patterns rather than ECMA-262 regular expressions.
+
+The published Check socket (`0.1.0`) does not enforce mutually exclusive keys
+per `run.kind` at the schema level; callers and converters must populate only
+the keys valid for the chosen kind, verified by witness tests. Whether to
+tighten the Check socket schema using the validator's composition or conditional
+keywords or keep relying on caller discipline and witness tests remains open,
+as does whether additional built-in gates beyond role-scoped checks and
+`commit-rules` will need further typed fields in `run.params` during runtime
+integration.
+
+A pure conversion module (`checks`) translates all four legacy declaration types
+into socket-conformant Check values with generated default single-line claims
+and strict per-kind fields. Its canonical built-in gate descriptions live in one
+frozen `BUILTIN_CLAIMS` table shared directly with planning records as
+`record.CLAIMS`, keeping gate descriptions identical across converted checks and
+planning records. Witness tests verify schema validity, per-kind field hygiene,
+rejection of unknown properties, and all execution and evaluation modes (with
+`no-worse` covered by a synthetic witness case because existing fixture briefs
+only use unmarked and `fail-to-pass` commands).
+
+### Authoring and configuration format schemas
+
+External JSON Schema Draft 2020-12 validators can check six authoring and
+configuration formats without running `jig`: targets, pack manifests,
+roles (both complete charters and partial layer overlays), client launchers,
+policies, and workflows (both standalone graphs and override documents as
+written on disk before inheritance composition). All six format schemas and one
+shared common primitives library are published at version `0.1.0` in the
+`socket` layer. They stay vendor-neutral and project-neutral (omitting checkout,
+product, and project names), declare no schema-level defaults, and stay inside
+the lookaround-free ECMA-262 regular expression subset supported internally. Most
+format schemas reject undeclared properties at both top and nested levels, while
+policy rule objects stay open to arbitrary extra properties so each policy
+kind's runtime evaluator can define its own rule parameters and Lua pattern
+strings (the top-level policy object remains closed). Disallowed path prefixes,
+forbidden wildcard characters, invalid double-star placement, and mutually
+exclusive target setup locations are expressed with negation subschemas (`not`)
+rather than regex lookarounds so third-party Draft 2020-12 validators and the
+internal checker evaluate them identically.
+
+Runtime validation behavior is unchanged. Runtime execution still relies
+exclusively on the hand-written Luau validators in `src/schema/`; the published
+JSON Schemas are not read by runtime code and do not replace the existing
+runtime validators, which remain authoritative during execution.
+
+#### Common primitives
+
+The published format schemas reference one shared primitives definition library
+(version `0.1.0`, layer `socket`) via cross-schema `$ref` so shared value rules
+are defined once and stay aligned across formats (`idList` and
+`nonNegativeNumber` are reused across the pack, policy, and workflow schemas).
+Its thirteen reusable shapes carry no default values:
+
+- **`nonEmptyString`:** any string with at least one character.
+- **`id`:** lowercase ASCII segments starting with a letter and joined by
+  single hyphens.
+- **`idList`:** non-empty array whose entries are lowercase hyphenated common
+  identifiers (`id`); requires at least one entry.
+- **`nonNegativeNumber`:** any finite numeric value zero or above.
+- **`version`:** three dot-separated unsigned integers.
+- **`packRef`:** an identifier and a version joined with `@`.
+- **`relativePath`:** forbids leading or trailing slashes, empty segments,
+  drive-letter prefixes, backslashes, and bare `.` or `..` components, while
+  allowing dotfiles.
+- **`relativeFile`:** follows `relativePath` rules and excludes wildcards.
+- **`jsonFile`:** follows `relativeFile` rules and must end with `.json`.
+- **`directory`:** accepts either a single `.` for the root or a valid
+  `relativePath`.
+- **`siblingPath`:** permits upward `..` traversal while still refusing
+  backslashes, drive prefixes, and leading separators.
+- **`glob`:** follows `relativePath` rules while forbidding brace expansions,
+  character-class brackets, and `**` wildcards attached to other characters in
+  a segment (`**` is valid only as a full segment).
+- **`targetGlobs`:** maps valid target identifiers (`id`) to non-empty `glob`
+  arrays.
+
+The workflow schema defines its own dedicated workflow identifier primitive
+instead of reusing the stricter common `id`, permitting consecutive or trailing
+hyphens to preserve exact verdict parity with the runtime workflow validator
+without altering runtime rules.
+
+#### Format contracts
+
+None of the object contracts declare schema-level defaults; omitted fields in
+the partial role overlay and workflow override definitions defer to lower
+layers or base graphs during composition.
+
+| Format | Required fields | Optional fields and notable constraints |
+| :--- | :--- | :--- |
+| Target | `id`, `pack`, `path` | `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `oracles` (requiring `gates`, with optional deprecated nested `setup`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. Top-level `setup` cannot coexist with deprecated `oracles.setup`. `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; oracle gates require `cwd`, `id`, and `run` with optional `paths`. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `oracles.gates`, step or gate `run` command arrays, step or gate `paths` filters, and `review` lists must be non-empty when set; top-level `setup`, `env` maps, and `planning` objects may be empty |
+| Pack manifest | `id`, `version`, `extends`, `roles` | `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `review` lists and `remove.roles` (`idList`) must be non-empty when set. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
+| Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists remain valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
+| Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
+| Client launcher | `id`, `command`, `spend` | `allow`, `config`, `description`, `hardening`, `matches` (`glob` or `regex`), `reports` (valid identifier), `slashes` (`either`), `stdin`, `unhardened`, `upward` (`name`, `what`). `spend` must be boolean. `command` arrays must be non-empty; each item in `command`, `hardening`, or `unhardened` is a non-empty string or a non-empty string list; `hardening`, `unhardened`, and `upward` arrays may be empty. `allow` lists must be non-empty with every entry containing `{command}` |
+| Policy | `id`, `version`, `source`, `rules` | Closed top-level object with semantic `version` and optional `remove` (`idList`, omitted when unset). `rules` may be empty; each rule requires `id`, accepts optional `check` and boolean `off` (both omitted when unset), and stays open to arbitrary extra properties so each policy kind's evaluator can define kind-specific fields and Lua patterns |
+| Workflow (standalone) | `id`, `version`, `start`, `nodes` | Standalone branch of a top-level exclusive union separating standalone graphs from override documents before composition. Optional `description`, `inputs`, `limits`, `report`, and `finally` are omitted when unset. `nodes` is a non-empty array of typed nodes (`deterministic`, `gate`, `agent` with `retries` `0` through `2` and safe relative `inputs`, or `human` with chained policy); `history` accepts only literal `none`. Workflow identifiers allow consecutive or trailing hyphens, and `limits.visits` allows fractional numbers of at least `1`, matching runtime validator verdicts |
+| Workflow (override) | `extends` | Override branch of the top-level exclusive union; disallows `nodes` so `extends` cannot mix with a standalone node array. Optional `id`, `version`, `description`, `inputs`, `start`, `finally`, `limits`, `report`, `patch` (map of partial node updates with dedicated partial patch definitions for nested `budget`, `handoff`, and chained policy updates), `add` (node array), and `remove` (id array) are omitted when unset; `patch`, `add`, and `remove` may be empty |
+
+#### Validator agreement and Luau-only rules
+
+An extensible, format-driven parity test suite is wired into the main test
+runner (`tests/run`, included automatically whenever the full test suite runs)
+and is invocable alone as `agreement`. Driven by a declarative table of format
+descriptors covering all six published authoring and configuration formats
+(targets, pack manifests, complete and partial roles, client launchers,
+policies, and standalone or override workflows), it runs glossary, parity,
+witness, all-field, extra-key,
+and recursive field-omission checks; subsequent format descriptors can be
+appended without changing runner logic.
+
+- **Parity checks** hold every published schema and its runtime Luau validator
+  to identical accept or refuse verdicts across repository documents, invalid
+  fixtures, composed pack roles, and edge cases.
+- **Drift and omission checks** run typed all-field fixtures (two target
+  fixtures to cover the mutually exclusive `setup` locations, two partial-role
+  fixtures for full and sparse overlays, and complete fixtures covering every
+  field of the authoring formats), injected extra-key checks, and recursive
+  removals of required and optional properties so both checkers agree on every
+  declared property, unknown key, and field omission. The omission walker
+  traverses matching exclusive union (`oneOf`) branches and honors declared
+  optional omissions that deliberately exercise registered validator-only
+  rules, enabling exhaustive omission testing across multi-variant workflow
+  nodes and overrides while verifying that intentional graph breaks are
+  accepted by the schema and rejected by the validator.
+- **Validator-only rules** catalog constraints that single-document Draft
+  2020-12 schemas cannot express, each paired with a concrete witness that
+  passes schema checks while failing runtime validation:
+  - *Pack filesystem and cross-layer invariants:* single-document pack schema
+    checks cannot confirm that listed files exist on disk or validate
+    cross-layer identifier, removal, or extension integrity.
+  - *Complete role target-key coupling:* a complete role schema check cannot
+    ensure every dynamic target key present in `owns` also appears under
+    `reads.targets`.
+  - *Policy evaluator and multi-layer composition rules:* policy schemas cannot
+    validate Lua pattern syntax in `forbid` rules, confirm that evaluator
+    `check` names and kind-specific rule fields are valid, or check unique
+    per-layer rule ids, lower-layer targets for patches omitting `check`, or
+    valid non-overlapping removals.
+  - *Workflow graph, registry, and cross-file invariants:* workflow schemas
+    inspect one file before composition and cannot verify unique node ids,
+    existing edge targets, full reachability from `start` or `finally`, visit
+    limits on directed cycles, exclusive `gate` or `deterministic` targets for
+    agent `checks`, alignment of human options with transitions and chained
+    policy choices, symmetric ordered handoffs, registered node implementations
+    or report renderers, disk presence of handoff schemas, or runtime
+    resolution of braced `role` and `budget` placeholders.
+  - *Workflow override composition invariants:* workflow override schemas
+    cannot verify acyclic existing base targets, valid disjoint `patch` and
+    `remove` ids, non-renaming patches, non-colliding additions, or composed
+    graph validity.
+
+Run-side formats (briefs, plans, and run records) and packaging
+layers beyond the `socket` layer do not yet have published JSON Schemas and
+remain deferred. Replacing the hand-written runtime validators with
+schema-driven validation and reading these published schemas at runtime also
+remain deferred to a separate follow-up change; rules inherently outside
+single-document JSON Schema (cross-file references, filesystem existence checks,
+runtime registry lookups, Lua pattern parsing, workflow graph invariants, and
+override composition) will continue to require runtime validation even after
+schema-driven validation is adopted. Open questions include whether permissive
+validator quirks mirrored for exact parity (such as fractional workflow visit
+limits and looser workflow identifiers) should be tightened under an explicit
+compatibility decision, whether manually maintained typed all-field fixtures
+are the strongest safeguard against optional fields added to runtime types
+without matching schema updates (or whether automated type reflection or
+schema-driven verification should replace or augment them), whether external
+schema consumers need companion tooling or extra annotations to cover
+runtime-only invariants, and when the deprecated nested `oracles.setup` field
+on targets should be retired in favor of top-level `setup`.
+
+### Interfaces
+
+| Interface | Role |
+| :--- | :--- |
+| `schema.checker.check(schema, value, options?)` | Audits `schema` first; returns `(nil, schemaErrors)` if refused, otherwise `(valueIssues, {})`. `options` (`schema.CheckerOptions`: `glossary`, `path`, `published`, `root`, `schemaRoot`, `schemas`) defaults to `root = "value"`, `schemaRoot = "schema"`, `published = false`, and `schemas` omitted (resolving only the root schema and glossary). Callers checking schemas with external `$ref`s directly must supply the decoded schema collection in `options.schemas` (indexed by full schema URI or relative key), since automatic directory discovery is only performed by `load.schemas` |
+| `schema.checker.validateSchema(schema, options?)` | Audits a schema document alone without checking any data value; accepts the same `options` including optional `schemas` |
+| `schema.checker.validatePublished(schema, glossary, relPath?, schemas?)` | Audits a published schema against root metadata conventions, `$id` path matching, glossary layers, and reserved term ownership, returning a list of schema error strings (`relPath` omitted labels root as `"schema"`; `schemas` omitted resolves only self and glossary) |
+| `schema.checker.validateGlossary(glossary)` | Audits the glossary itself for published conventions plus the required `$defs` entries (`layer`, `pack`, `plug`, `seat`, `socket`) |
+| `schema.regex.compile(pattern)` / `test(pattern, text)` | Compiles an ECMA-262 subset pattern to `(matcher?, err?)`, or compiles and tests `text`, returning `(nil, err)` when refused |
+| `schema.load.glossary(dir)` / `schemas(dir)` | Loads and audits the glossary in a schemas directory, or loads the glossary and all JSON schemas under `dir` in two passes (loading every file before validating each against the full collection), returning `(schemas?, issues)` |
+| Pack loader | Composes a pack with its layer chain and optional person layer (`nil` when absent), returning the pack definition, layer chain, optional person layer, composed roles, policies, templates, workflow overrides, and launchers |
+| Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, and `launcher`; remain authoritative at execution time while published JSON Schemas are checked by tests |
+| `handoff.check(schema, value, glossary?)` | Checks a handoff payload through the shared schema validator with value root `"handoff"`, returning schema errors or value issues |
+| `checks.fromGateNode` | Converts a workflow `gate` node record to a `builtin` Check (`judge = "exit-zero"`, omitted `params` when no role is set, claim from `BUILTIN_CLAIMS` or generic fallback); throws if the node is not a `gate` or lacks a runner name |
+| `checks.fromOracleGate` | Converts a target oracle gate spec (id, `cwd`, `argv`, optional `paths`) to an `argv` Check (`judge = "exit-zero"`, cloning `argv` and `paths` unchanged, omitting absent or empty `paths`, and phrasing the claim for the repository root when `cwd` is `.` or naming the target directory otherwise); throws if `argv` is empty |
+| `checks.fromDoneWhen` | Converts a shell command string with optional evaluation tag (`no-worse` or `fail-to-pass`), optional 1-based position (default `1`), and optional custom id (default `done-when-<position>`) to a `shell` Check keeping `command` verbatim (`judge = "exit-zero"` when unmarked); throws on an invalid tag |
+| `checks.fromBrief` | Converts a parsed brief record's listed commands into an ordered list of `shell` Check values via `fromDoneWhen`, numbering unmarked and marked commands sequentially from `1` |
+| `checks.fromCommitPolicy` | Converts a validated commit policy record, non-empty relative policy reference, and optional custom id (default `commit-rules`) to a `commit-rules` `builtin` Check with `params.policy`, `judge = "exit-zero"`, and a generated claim citing the policy identifier and version; raises an error if the policy reference is absent or blank |
+| `checks.BUILTIN_CLAIMS` | Frozen read-only lookup map, also exposed directly as `record.CLAIMS`, pairing all nine built-in gate names with their standard single-line claim sentences: git and commit checks (`commits-exist`, `tree-clean`, `commit-rules`, `plan`), boundary checks (`ownership`, `paths`, `clearance`), and output checks (`comments`, `commands`) |
+
+## Packs and layers
+
+A project refines what jig gives it without copying it. A pack names
+the packs it extends, lowest first, each at a version, as
+`"extends": ["base@0.2.0"]`; each is found beside it in `packs/`, and composed
+with whatever it extends in turn. Every pack is composed in this order:
+
+1. `base`, what every project starts from: an `engineer` and a
+   `technical-writer` role, the base commit policy and the default record
+   template.
+2. The person's layer, when you have one: your own rules, the same in every
+   repository you work in.
+3. The product's pack, which extends base.
+4. A pack for one target of the product, when that target needs one.
+
+Later layers win, by id:
+
+| What | How a later layer refines it |
+| :--- | :--- |
+| A role | A role of an id a lower layer has is laid over that role as a JSON merge patch, so it can set `owns` and `reads` and keep base's label and forbidden words. The composed role must be whole |
+| A policy | Patched rule by rule: a rule that names a `check` adds a rule or replaces the one of its id, a rule without one patches the fields it names, and `"off": true` turns one off. Patching an id no lower layer has is an error |
+| A template, workflow override or launcher | Replaced by a later layer's of the same name |
+
+A layer can also take out what a lower layer has. In `pack.json`,
+`"remove": { "roles": ["engineer"] }` removes a role; in a policy file,
+`"remove": ["body-line-length"]` removes a rule. Dew's pack removes base's
+`engineer`, since Dew's own `engine-engineer` owns its code. Removing an id
+that no lower layer has, or one the same layer also gives, is an error, so a
+typo never passes silently. A rule a layer only wants to suspend can be set
+`"off": true` instead, and a later layer can turn it back on.
+
+Roles can also read plain Markdown authoring guides stored in their pack. Dew's
+technical writer reads its charter alongside its voice and content-flow guides
+under `packs/dew/guides/` as plain Markdown authoring references without
+automated prose measurement.
+
+A layer that cannot be found is an error, and what depended on it is named
+too: a role field it gave, or a rule a later layer patches.
+
+### A person's layer
+
+Some rules belong to you rather than to any project: how long your commit
+bodies run, or the voice your summaries are written in. Keep them in a pack of
+your own, outside every repository, and jig lays it over base in every
+pack it composes, below the product. It is found the way git finds your global
+config:
+
+| Where | Used when |
+| :--- | :--- |
+| `JIG_PERSON` | It is set: the pack directory it names, or no layer at all when it is set and empty |
+| `$XDG_CONFIG_HOME/jig/person`, else `~/.config/jig/person` | It holds a `pack.json` |
+
+A person's layer extends nothing, since it sits in the same place under every
+product. It can add, patch or remove rules like any layer. Having none is
+normal: every pack composes and validates without one. `jig validate` applies
+it when present, and a sprint run pins it as `person`, or `none`.
+
+`examples/person/` is one maintainer's layer, which you can copy as a start:
+
+```sh
+JIG_PERSON=examples/person lune run jig validate packs/dew
+```
+
+### A target's layer
+
+A target file names one pack. When one target of a product needs roles,
+rules or workflow overrides of its own, give it a pack that extends the
+product's, and pin that pack in the target file. A target file never holds
+overrides itself. This is how Kustomize builds an overlay: an overlay is a
+kustomization like its base, naming the base it refines, so every layer is the
+same kind of thing, composed by the same rules, and checked by the same
+`jig validate`.
+
+`jig validate` on a pack checks its schema, composed layers, policies, roles
+and boundaries, and prints its identity, version and role count.
+
+### The commit policy
+
+A pack's `policies.commits` is its commit policy: rules as data, each naming
+the check that judges it.
+
+| Check | Fails a message when |
+| :--- | :--- |
+| `header` | Its subject is not `<type>(<scope>): <summary>`, its type is not one of `types`, its scope not one of `scopes`, or it leaves the scope out and its type is not in `scopeOptional` |
+| `header-length` | Its subject is longer than `max` characters |
+| `body-lines` | Its body has more than `max` lines that are not trailers |
+| `body-line-length` | A body line is longer than `max` characters |
+| `forbid` | It matches any of `patterns`, each a Lua pattern with the `detail` a finding gives |
+| `ascii` | It has a byte that is not ASCII |
+| `dashes` | It uses a dash as punctuation, outside `code` |
+| `summary-words` | Its summary starts with a word of `notImperative` or `declarative` |
+
+Base holds Conventional Commits with commitlint's types and header length of
+100, no trailer or footer naming a tool or a model, and ASCII. Dew's layer
+narrows the types, names its scopes, and refuses references to the planning
+its maintainer keeps private. The example person's layer adds a body of at
+most 6 lines, no dash as punctuation, and the imperative. Every finding names
+its rule:
+
+```sh
+$ lune run jig commits check main~3..main --target dew
+1a2b3c4 feat: keep each applet's storage
+    header: a feat names its scope, as feat(<scope>): ...
+3 commit(s) in main~3..main, 1 breaking the commit policy of base and dew
+```
+
+`jig commits check` exits 1 when a commit breaks the policy, so a push hook
+can call it. Merge commits are left out, as commitlint leaves them.
+
+### The comment policy
+
+A pack's `policies.comments` holds what the `comments` gate asks of an
+implementation comment a run adds, layered rule by rule as the commit policy
+is. Its one check is `implementation-lines`: a block of implementation
+comments may run to `max` lines in a row.
+
+```json
+{ "id": "comments", "version": "0.1.0", "rules": [{ "id": "implementation-lines", "check": "implementation-lines", "max": 6 }] }
+```
+
+Base and Dew's layer set no limit, so a comment's length is the person's
+choice: the example person's layer holds an implementation comment to 6
+lines, as it holds a commit body to 6. With no layer that sets one, the gate
+judges only what a comment names.
+
+## A sprint
+
+A sprint is one brief's work on one target, run by `workflows/sprint.json`:
+
+```sh
+lune run jig work start <brief> [--policy chained]
+lune run jig run sprint --input brief=<brief> --launcher claude-code [--input model=<model>] [--policy chained]
+```
+
+The first starts the run and prints the packet for its first agent node, for
+any agent client to work through `jig work`; the second starts a client for
+each agent node itself. [Clients](#clients) says how either works.
+
+### The brief
+
+A brief is a Markdown file. Its front matter pins what the work runs against,
+with `budget` and `allow` written as JSON:
+
+```markdown
+---
+id: say-hello
+target: example
+role: engineer
+base: main
+workflow: sprint
+budget: { "usd": 1, "turns": 20 }
+allow: ["lune run build.luau"]
+milestone: 3_greetings
+---
+
+# Say hello to the world
+```
+
+The `# title` comes first after the front matter, and every brief has one.
+`id` names one unit of work: a brief whose id already has a record is refused.
+`milestone`, which is optional, groups records in a folder of that name.
+
+Its sections are `Read`, `Scope`, `Deferred`, `Traps`, `Done when` and `Flag`.
+Every fenced `sh` block under `Done when` is a command the work must pass, run
+with the target's environment where the brief's role works: in the worktree,
+or, for a role that may not read every tracked file, in a silo of the files it
+may read, which is a git repository of those files alone, so a command that
+calls git works there too. Before any client starts, the
+run's preflight runs each one on the unchanged base, where it must pass too. A
+command that only the change can make pass, such as a test of the new
+behavior, is marked `fail-to-pass` on its fence, and must fail there instead:
+
+````markdown
+```sh fail-to-pass
+test "$(cat src/hello.txt)" = "hello, world"
+```
+````
+
+A project that already has findings, such as type errors or files its
+formatter would change, cannot ask for a checker to exit 0. Mark that command
+`no-worse` instead, and make the last line it prints to standard output the
+number of findings. The preflight runs it on the base and keeps that count, and the work
+passes when its own count is no higher, whatever the command exits. The gate's
+summary and the record show both numbers. A `no-worse` command whose output
+does not end in a number stops the run at preflight.
+
+````markdown
+```sh no-worse
+grep -r TODO src | wc -l
+```
+````
+
+`Flag` raises the questions the work must answer before it is done. Each item
+of the section's list is one flag, with any indented lines under it; a section
+with no list is one flag; an empty section raises none. The implementing
+client answers each flag in its commit plan (see
+[The commit plan](#the-commit-plan)), and the record shows each answer under
+its flag.
+
+`allow` lists the only commands
+the client may run, and never one that writes to git. The packet names them,
+and a launcher that can hold a client to them, as Claude Code's does, gives
+them to the client to match a command against exactly. The workflow fills the
+implementing node's budget from the brief's `budget`: `usd` caps what its
+client spends, and `turns`, when given, caps its turns too.
+`jig brief validate` names whatever is missing.
+
+`jig brief check <brief> --target <id>` reads the brief against its target
+without starting a run. A relative path names a file below the working
+directory, so `jig brief check queued/x.md` from the planning folder reads the
+brief there, as `jig run` and `jig work start` do. It fails when the brief
+names another target, a role the target's pack lacks or one that owns nothing
+there, a base that is no commit of the checkout, or a workflow that does not
+validate, when a `Done when` block is empty or writes to git, or when the
+brief's id has a record already. It also lists, without failing, what a run
+would meet: a brief that is not yet in `queued/` or `active/`, a `Done when`
+command the session may not run itself, a budget as large as the workflow's
+whole limit, and a base the run fetches first.
+
+### Where briefs and records live
+
+A target keeps its own planning, in its own checkout. Its target file declares
+the layout, and what it leaves out is defaulted:
+
+| Field | Default | Holds |
+| :--- | :--- | :--- |
+| `planning.root` | `.artifacts` | Everything below, relative to the checkout |
+| `planning.briefs` | `briefs` | `queued/` and `active/`, a brief in each named `<id>.md` |
+| `planning.records` | `records` | Each record, as `<milestone>/<id>.md`, or `<id>.md` for a brief with no milestone |
+
+A brief runs from `queued/` and moves to `active/` when its run starts. A run
+that integrates its work consumes the brief: its record goes into `records/`
+and holds it verbatim. Any other run, one that stops, fails, or is answered
+`stop`, returns the brief to `queued/` unchanged and keeps its record in the
+run directory, as `record.md`, so the same brief can run again. A project
+should have git ignore its planning root.
+
+### The run
+
+| Node | Does |
+| :--- | :--- |
+| `brief` | Reads the brief and moves it to `active/` |
+| `worktree` | Adds a worktree of the target at the brief's base, on a `jig/<id>` branch for the run; for a target that names a `fetch` remote, at the remote's commit for the base, fetched first |
+| `setup` | Runs the target's setup in the worktree, and notes what it made for every workspace of the run |
+| `preflight` | Runs each `Done when` command on the unchanged base, in the workspace the brief's role will work in, and stops the run before any client when one does not do what the brief expects |
+| `implement` | A client as the brief's role, with its allow list and budget; its checks are `commands`, `ownership`, `paths`, `comments` and `plan` |
+| `commit` | Commits from the client's commit plan, or records its nothing-to-commit reason |
+| `condense` | A client as the brief's role, in a folder holding only its `inputs`, the diff and the brief, that writes a `change-facts` handoff; `clearance` is its check |
+| `document` | A client as the technical writer, given that handoff and nothing of earlier nodes (`history: "none"`); its checks are `paths` and `plan` |
+| `commit-docs` | Commits from the writer's plan, or records its nothing-to-commit reason |
+| `commits-exist`, `commit-rules`, `tree-clean` | Gates on what was committed |
+| `review` | A person accepts, revises or stops; chained, the policy accepts when every gate passed |
+| `integrate` | Brings the accepted work to the target's base branch, by the target's strategy |
+| `record` | Writes the record, into the target's planning when the work was integrated, else into the run directory |
+
+A node that fails for good goes to `review`. `record` is the workflow's
+`finally`, so every run ends with a record, however it ends. A failed `setup`
+or `preflight` stops the run there, before any client has cost anything.
+`jig run --resume <id> --stop` ends a run that waits on a client or a person
+the same way.
+
+`jig run --resume <id> --recheck <node> --note <why>` judges a failed agent
+node again, as a CI system re-runs a failed job: every one of its checks runs
+once more on its workspace as it stands, with no new attempt, no client and no
+spend. It is for a check that was wrong, or an environment that was, rather
+than work that was. It is refused, saying why, unless the run is paused, the
+node's last attempt failed a check rather than timing out or running out of
+budget, and the workspace is as that attempt left it: each attempt's close
+records the commit the workspace stands on, the files git shows as changed,
+and a hash of those changes, and the recheck compares them. An attempt closed
+before that was recorded is compared by the files its checks found changed,
+and the record says so. When every check passes, the run goes on to the node's
+`next` as though the attempt had passed; when one fails, the run stays where
+it was. Either way the record keeps the recheck as its own entry, with who
+asked, the note, the commit of jig it ran at, and what the checks said
+before and now.
+
+`jig run --resume <id> --retry <node> --note <why>` tries a failed agent node
+again, from the question its failure led the run to, as a CI system re-runs
+one failed job of a pipeline. It is for work that was cut short, such as a
+client stopped by a command it was not allowed, rather than a check that was
+wrong. It opens a new visit of the node, its first attempt numbered after the
+node's last and given what that attempt failed on and the note, saying who
+gave it, under every retry, visit
+limit and ceiling a visit keeps, so it starts a client and may spend; with
+`--launcher`, the client starts at once. The run then goes on from the node as
+it would have. It is refused, saying why, unless the run waits on a person,
+the node's last visit failed, and nothing but the node's own checks has passed
+since, so the run has not gone on from its failure. The record keeps the retry
+as the question's own entry, with who asked, the note, the commit of
+jig it ran at, and the attempt it opened.
+
+`--answer <option> --to <node>` sends the run back to a step the person
+names, passed or failed, in place of the node the workflow names for the
+answer, as a reviewer asks for one section of a change to be redone. The
+answer must be the question's own send-back answer, one that leads back to
+the question, such as `revise`; and the node an agent node a client works
+that comes before the question and has run. Anything else is refused, saying
+why, as is a run that waits on a client. The node opens a new visit numbered
+after its last, with the note in its packet, and the run goes on from it
+through every node after it, so every gate after it judges again. A node
+earlier than the workflow's own may undo what later nodes built on; that is
+the person's choice, and the record shows it. The question's entry keeps the
+answer, the node, who asked and the note, and the report reads "revise to
+document, answered by" the person. A policy never sends a run back.
+
+A node whose earlier visits' plans were committed opens on the worktree as it
+stands. Its packet lists those commits still on the branch, under "Already
+committed", and says its plan commits only what it changes now, as new
+commits after them. A plan with an empty `commits` list is accepted only with
+a `nothing` reason on a clean worktree (see [The commit plan](#the-commit-plan));
+without one it is refused.
+
+### Clients
+
+An agent node does not start an agent. Reaching one, the run writes the node's
+packet and pauses, as it pauses at a `human` node, and any agent client that
+can run a shell command and edit files works it. The client is started with one
+prompt, the same for every client:
+
+```text
+Run this command, and do what it prints:
+
+lune run <jig>/jig.luau work show <run>
+```
+
+The packet is plain Markdown for an agent to read: its role, its workspace,
+the brief's sections, the notes on the files it may read, the handoff it was
+given, the commands it may run, the checks its work will meet, where its
+commit plan or handoff goes, and the one command that finishes the node. It
+names no client and none of a client's tools. It is rendered from data the
+run keeps in `packets/`, so `jig work show` prints the same bytes every time,
+and the packet renders again from the run directory alone to the hash
+`awaiting.json` holds.
+
+`jig work done` closes the node: the system reads what the client left,
+runs the node's checks, then the commit plan and the gates, records the
+visit, and goes on through the graph. Then it prints what comes next: the
+same node again with what to fix, when a check failed and retries remain; the
+question a person must answer; how the run ended; or, for any other agent
+node, that the client should stop, since a fresh client starts that one with
+the prompt above. A handoff that breaks its schema is refused before anything
+closes, naming the field, and the node stays open. `--note "<text>"` keeps
+what the client says for whoever reviews the work; a packet's Commands section
+documents this flag and the characters prohibited inside it (see
+[Packet rules and versioning](#packet-rules-and-versioning)).
+
+`jig work show` with no run named finds the run whose client works in the
+directory it runs in, so an agent that has lost its context can ask again.
+`jig work files <run> [<folder>]` lists the files the node's role may read,
+by their paths in its workspace, under the folder when one is given, so a
+client can look around with a command every launcher allows, rather than a
+shell listing no allow list holds. It reads the workspace as it stands through
+the rule the role's workspace was built by, so a file the role is forbidden is
+never listed, even one its workspace holds for a command to run.
+`jig work remove <run> <path>...` deletes files or folders in the
+workspace of the attempt that is open, for a node that may change files. A
+client's file tools can write but often cannot delete, and a hardened one runs
+no command of its own choosing, so this is the one way to delete, and moving a
+file is writing it where it goes and removing the old one. It refuses a path
+that leaves the workspace, an absolute path, `.git`, and `.jig` or any entry
+inside it; whether the role owns what it removed is the ownership
+gate's to judge, as it is for a file the client edits.
+`jig work resume <run>` continues a run that waits on a person
+(`--answer <option>`) or whose process ended mid-way.
+
+#### Packet rules and versioning
+
+Rendered agent work packets surface two enforcement rules directly in client-agnostic,
+natural English so agents see what validation requires without reading regular-expression
+syntax. Underlying enforcement limits remain unchanged (`launch.ANYTHING` keeps the same
+prohibited character set and `clearance.RUN` remains 8 words). Each formatting helper
+lives on the module that owns its source constant, keeping packet wording derived from
+the active rule values rather than hardcoded copies:
+
+- **Finishing command `--note` characters (Commands section):** The finishing command
+  entry documents the optional `--note` flag and lists every character prohibited inside
+  that note in plain English, computed from `launch.ANYTHING` by `launch.forbids`.
+  `launch.forbids` parses negated bracketed character classes; inputs lacking that
+  leading syntax return an empty list, omitting the prohibited-character clause while
+  keeping the optional `--note` description. Matching pairs for parentheses, braces,
+  angle brackets, square brackets, and line breaks are grouped under one unified name
+  only when both characters of the pair appear in the class, while a lone member gets
+  its individual name. Common punctuation symbols and escaped tab, newline, and carriage
+  return characters map to built-in English labels, and any unmapped character renders
+  inside double quotes. `launch.forbids` treats hyphens and non-whitespace escapes as
+  literal characters rather than regex ranges or shorthand classes, so introducing
+  ranges or shorthand escapes into `launch.ANYTHING` later would require parser updates.
+- **Clearance verbatim-copy guidance (Handoff section):** Packets for handoff nodes
+  guarded by the `clearance` check instruct the agent not to repeat a consecutive
+  sequence of `clearance.RUN` words (currently 8) from material hidden from the
+  downstream recipient, generated by `clearance.copyRule`. `clearance.copyRule` uses
+  singular wording for a count of 1 and plural wording for any other count, and names
+  example hidden inputs generically rather than deriving input names from each node's
+  context. Non-handoff nodes and unchecked handoff nodes omit this guidance. When a
+  packet opens, check membership is resolved by matching each configured check's runner
+  name against `clearance`, persisting `false` explicitly when absent so patched or
+  overridden workflows that replace a clearance check suppress the rule cleanly; during
+  fallback rendering, membership is checked by check identifier and claim text.
+
+Packet format version `nodes.PACKET` rises from `4` to `5`. Newly opened packets record
+both `noteForbids` (the active `launch.ANYTHING` pattern) and, on handoff nodes,
+`handoff.clearance` (`clearance.RUN` when guarded by `clearance`, or `false` when
+unchecked). `nodes.render` preserves exact replay fidelity for historical version 1
+through 4 packets: stored version 1 through 4 packets omit both new rules unless
+`noteForbids` or `handoff.clearance` is explicitly present on the packet object.
+Version 5 and unversioned packets fall back to current defaults when those fields are
+absent (`launch.ANYTHING` for `noteForbids`, and `clearance.RUN` for
+`handoff.clearance` unless checks are listed without `clearance`).
+
+| Interface | Type / Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING` when `pattern` is omitted; converts a negated bracketed character class into readable English labels |
+| `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`) when `run` is omitted; emits singular wording for `1` and plural wording for any other count |
+| `nodes.PACKET` | `number` | Current packet format version (`5`) |
+| `nodes.render` | `(packet: Packet) -> string` | Packet is required; renders packet data to Markdown using version-gated fallback defaults |
+| `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5 and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
+| `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when a clearance check applies and `false` when absent; version 5 and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
+
+#### What holds whatever the client does
+
+Nothing depends on a client following its packet:
+
+- **Writes** are judged after the client is done, by the `ownership` gate on
+  every file changed since the base, and committed only by the system, from
+  the commit plan. A commit the client makes itself is undone when its node
+  closes, and what it changed is kept for the gates and the plan.
+- **Reads**: a role that may not read part of the target works in a workspace
+  outside any repository that holds only what it may read. Per-run temporary
+  folders (silos, handoff workspaces, and commit message files) live under a
+  `jig` directory in system temporary storage. When its node closes, only the
+  files it owns are copied back into the worktree, with its commit plan;
+  anything else it changed is named and left behind, and the attempt fails.
+- **Closing**: a client that exits without `jig work done` is closed by
+  whoever launched it, so the checks judge its work either way.
+
+What this does not hold: a workspace keeps a client from finding what is not
+in it, not from opening a path elsewhere on the machine, which only an
+operating system's sandbox can refuse. The `paths` gate audits the paths a
+client's tool calls named, so it audits only a client whose launcher reads its
+reports, and says so when it audited nothing.
+
+#### Launchers
+
+A launcher starts one client in a node's workspace. It is data: a file a pack
+names in `launchers`, so the person's layer or a project's pack can add one or
+replace one of base's by id. Base has `claude-code`, `codex`, `gemini` and
+`antigravity`.
+
+```json
+{
+  "id": "claude-code",
+  "command": ["claude", "-p", "{prompt}", ["--max-turns", "{turns}"], "--allowedTools", "Edit", "Write", "{allow}"],
+  "allow": ["Bash({command})", "PowerShell({command})"],
+  "hardening": ["--restricted", "--strict-mcp-config", "--disable-slash-commands"],
+  "spend": true,
+  "reports": "claude-code"
+}
+```
+
+| Field | Holds |
+| :--- | :--- |
+| `command` | The program and its arguments. `{prompt}`, `{workspace}`, `{run}` (the run directory), `{model}` (the model the client is asked for, below), `{usd}`, `{turns}` and `{seconds}` (the node's budget and wall time) are filled in; a word that is `{allow}` alone becomes one word per command the packet allows in each form `allow` lists, such as one rule per shell the client may run it in, and `{allowJson}` in a word is the same list as a JSON array. A list of words is left out whole when a placeholder in it has no value |
+| `hardening` | Arguments after the command that only narrow what the client can reach. A client works without them, and `jig run --bare` leaves them off |
+| `unhardened` | Arguments in the hardening's place when it is left off, for a client whose hardening is also what lets it work without asking |
+| `matches` | How the client matches a command against an allowed one: `glob`, the default, where `*` matches anything and each allowed command is given as written, with every path it names in double quotes, and in single quotes, or `regex`, where each allowed command fills `{command}` as a regular expression: its text literal, each path it names (a word with a slash) bare or in single or double quotes, its other double quotes optional, and each `*` any run of characters but those that end a command, chain another or substitute one, such as `;`, `|`, `&` and `$(` |
+| `slashes` | `either` for a client that may rewrite a path's separators, so each `/` in an allowed command stands for `\` too |
+| `spend` | Whether the client reports what it spent. Dollars count toward a budget only when it does |
+| `reports` | The format of the client's output, when jig reads it, for its spend, its turns, its tool calls and the MCP servers it had. There are `claude-code`, `gemini` and `antigravity`; Gemini CLI's and Antigravity CLI's output names no MCP servers, so their records say they were not reported |
+| `stdin` | What the client reads on its standard input, a template like `command`'s words |
+| `upward`, `config` | What the client reads as instructions from its directory and every one above, and its own configuration folder, so a worktree with such a file above it is refused |
+
+`jig run --launcher <id>` starts a client for each agent node the run reaches
+and waits for it. A client still running when the node's wall time runs out
+is stopped, its session recorded as timed out, and the node stays open, so
+`jig run --resume <id> --launcher <id>` or `jig work resume` continues from it.
+A node's wall time is its budget's `seconds`, else a minute a turn and two at
+least, else an hour. A client a launcher hands that time through `{seconds}`
+is given 30 seconds more to stop itself at it, and one that does is timed out
+all the same. The record names each client a launcher started: the launcher,
+the MCP servers it had, what it spent, its turns, how it ended, and the tools
+it said it had when it started.
+
+A client whose output ends in an error before it took a turn, as each format's
+reader tells from its client's result, never worked, so nothing it left is
+judged: its session is recorded with the client's message, no check runs and
+no next attempt opens, and the node waits on the same attempt, as after a
+timeout, for `jig run --resume <id> --launcher <id>`. A client that errs after
+taking turns is judged on what it left.
+
+A run's `model` input names a model of the client the run was started with,
+so it goes to that launcher's `{model}` alone. A resume with another launcher
+asks its client for none, so the client uses its default, unless the resume
+gives one with `--input model=<name>`; no client's name for a model is guessed
+from another's. The record says which model each session asked for, and why.
+On Lute, which cannot stop a child process it starts, `jig run --launcher` is
+refused; `jig work` works on both runtimes.
+
+The `gemini` launcher runs Gemini CLI headless with `--approval-mode yolo`,
+which runs every tool call without asking. That is how it works unattended,
+not what confines it: the gates are the boundary. Its hardening loads no
+extension (`-e none`) and allows only an MCP server name no server has. It
+leaves out Gemini CLI's `--sandbox`, a container that holds neither this
+repository's `jig` nor the run directory, so a client inside it could not
+finish its node.
+
+The `antigravity` launcher runs Antigravity CLI headless. Its hardening is an
+allow list: in `accept-edits` mode the client edits its workspace without
+asking and asks before every command, and headless mode refuses a question it
+cannot put to anyone, so only the commands the node allows run. Each is
+matched whole as a regular expression, with either slash in a path, since the
+client rewrites a path for Windows, each path bare or quoted, as the client
+may quote one, and with each `*` unable to take a `;`,
+`|`, `&` or `$(`: a rule of `.*` lets a chained command through, which this
+does not. A command outside them, alone or chained to an allowed one, ends the
+client's turn, and the node's checks judge what it left.
+
+Without the hardening it runs with `--dangerously-skip-permissions`, which
+approves everything and under which no permission rule holds: that is how it
+works unattended, not what confines it. Neither switches off its web search,
+subagents, scheduling, messaging or workflows, nor keeps it from reading
+outside its workspace; the gates are the boundary. Its terminal sandbox is
+left out: on Windows it keeps PowerShell and `jig` from starting, and still
+lets a command write outside the workspace. It reads `AGENTS.md`, `GEMINI.md`,
+`.agents/` and `.agent/` from every folder up to the repository's root, and
+`~/.gemini/GEMINI.md` wherever it runs.
+
+### Integration
+
+A target declares how accepted work reaches its base branch in `integrate`:
+
+| Strategy | Does |
+| :--- | :--- |
+| `branch` | The default. Leaves the run's branch as it is and says which command merges it; nothing of the target moves |
+| `fast-forward` | Moves the base branch to the run's head as a fast-forward, only when no worktree that has the base checked out, the main checkout included, holds a change to a tracked file. Otherwise it leaves the branch, as `branch` does, and the record says why |
+| `pull-request` | Declared, and refused at the run's first node: publishing is an outward action, behind a `human` node, and for the project's owner to allow |
+
+### The commit plan
+
+A client never commits. Inside a run worktree or agent workspace, internal
+per-run state lives under `.jig/local/run/` (holding the commit plan
+`commits.json`, completion marker, outgoing handoff, and incoming `handoffs/`
+folder). Everything
+under `.jig/` is git-ignored and skipped by status fingerprints, commits,
+gates, silo sync, and `jig work remove`. At present, `.jig/` is created only
+inside run worktrees and workspaces rather than a repository's primary
+checkout.
+
+When its work is done, a client writes `.jig/local/run/commits.json` in its
+workspace, where its packet says:
+
+```json
+{ "commits": [{ "message": "feat: say hello to the world", "files": ["src/hello.txt"] }] }
+```
+
+When a session has nothing to commit, it writes an empty `commits` list with a
+`nothing` field stating why:
+
+```json
+{ "commits": [], "nothing": "The existing documentation already covers this change." }
+```
+
+It must give a reason, which the run record shows, and it is refused if
+anything in the worktree changed.
+
+When the brief raises flags, the client given the brief answers every one in
+its plan. The plan says `"version": 2` and holds an `answers` list, one answer
+to each flag by its number, as the packet lists them:
+
+```json
+{
+  "version": 2,
+  "commits": [{ "message": "feat: say hello to the world", "files": ["src/hello.txt"] }],
+  "answers": [
+    { "flag": 1, "found": "Only the guide repeats the greeting.", "evidence": "grep -rn hello docs/ printed docs/guide.md:3" }
+  ]
+}
+```
+
+`found` says what the work found, and `evidence` how: a path and line, a
+command and its output, or "none found" and the search that showed it. A flag
+asks for work, not a promise of it: an answer that says something still needs
+to be done defers the flag, and the record shows it as written. The `plan`
+gate refuses a plan that leaves a flag unanswered, naming the flag, and gives
+the client another attempt. A plan with no `version` is version 1, which
+answers nothing; it passes where no flag asks for an answer, and the `commit`
+node reads either version.
+
+The `commit` node checks the whole plan before it commits anything: every
+message against the target's commit policy, every changed file in exactly one
+commit, and no file named that did not change. Then it makes each commit, in
+order, from its own files.
+
+The policy is composed from the layers of the target's pack, as
+[Packs and layers](#packs-and-layers) says, and the `commit-rules` gate, the
+`plan` gate and `jig commits check` judge a message with the same evaluator.
+
+What an attempt changes stays when it fails, for the next attempt of the node
+to build on, and that attempt's packet says so. Under "What earlier attempts
+left" it lists each file the worktree holds uncommitted that an earlier
+attempt of the node changed, with the attempt that left it, and says they are
+the attempt's to keep, revise or undo, and that its plan commits whatever it
+leaves changed. A refused attempt in a workspace of its own leaves only the
+files its role owns. What another node committed, or left before the node's
+attempts began, is not listed, nor is a file the role may not read. Each
+packet's data holds a hash of every uncommitted file as the attempt opened,
+which is how the next attempt tells what this one left; an attempt after a
+packet from before those hashes says only that an earlier attempt left each
+file.
+
+A packet's "Committing" section is rendered from that composed policy, so a
+client is told what will judge its plan, not a fixed sentence: whose layers
+the policy comes from, each rule in plain words with the reason it gives, and
+a message built from the policy that keeps every rule. It also explains the
+nothing-to-commit option. A policy where each `feat` names its scope says so,
+and one that asks for no scope never mentions scopes; a person's layer that
+limits a commit body to six lines puts that limit in every packet while it is
+set. A rule whose check has no plain words is listed by its id and its
+message. A forbidden pattern is stated by the `detail` the policy gives it,
+since a packet names no client and some patterns name one.
+
+### The gates
+
+| Gate | Fails when |
+| :--- | :--- |
+| `commands` | A `Done when` command exits other than 0 |
+| `commits-exist` | The run's branch has no commit since its base |
+| `tree-clean` | A change is left uncommitted |
+| `ownership` | A file changed since the base is outside what the role owns |
+| `commit-rules` | A commit breaks the target's commit policy, naming the rule |
+| `paths` | A tool call a client reported reached a path outside its worktree or workspace, refused or not. A file tool's path outside always does. A shell's word outside does when a redirect writes to it, when it names a file or folder that exists, when it names a new one in a folder that exists, when a wildcard in it reaches into a folder that exists, or when the gate cannot resolve it; a null device (`/dev/null`, `NUL`) never does, nor does a word, such as a search pattern, that names nothing in no folder that exists |
+| `clearance` | A handoff carries a path or term its receiver is forbidden, or 8 words in a row copied from anything its sender saw that the receiver may not read: the brief, each file's part of the diff, a transcript or a file, as its sender's recorded `inputs` say |
+| `comments` | A comment the work added names a milestone, sprint, step or ADR, or matches the commit policy's `planning-references` rule; or an implementation comment it added sits in a block longer than the pack's comment policy allows, when it sets a limit. Doc comments (`///`, `//!`, `/** */` and `/*! */` in Rust, `---` in Luau) are API documentation, and a file's opening comment block, before any code, is its module documentation; neither has a length limit. Comments already there never fail it |
+| `plan` | The client's commit plan would be refused, or leaves one of the brief's flags without an answer, so the node gets its findings and another attempt |
+
+### The record
+
+A record is a view of the run, as a trace is. The `record` node builds
+`record.json` in the run directory from the run's files alone: the brief, the
+inputs and pins, every visit, each gate's last result, the agent's claims
+beside those results (sentences of its final answer found by keyword), the
+handoffs, each setup step and preflight command with its result, each of the
+brief's flags with the answer the last `plan` check found for it, and every
+answer to a `human` node with the note given with it.
+Then it renders the record through the template the target names in `record`,
+`record` when it names none, and writes it into the target's planning.
+
+The base pack's template shows the outcome, the inputs, the work and its
+commits, the checks, each flag with its answer beneath it or marked
+unanswered, the claims, the steps, the setup and the preflight, the decisions
+and the brief verbatim. A template is Mustache: `{{name}}`, made safe inside a Markdown
+table; `{{{name}}}`, as it is; and `{{#name}}`, `{{^name}}` and `{{/name}}`
+sections. A pack's own template of the same name wins over base's.
+
+The date a record shows is pinned into `run.json` before it is built, so
+`record.json` builds again from the run directory, and the record renders
+again from `record.json`, byte for byte.
+
+Built-in gate descriptions in planning records come from `record.CLAIMS`, the
+same frozen table exposed as `checks.BUILTIN_CLAIMS` (see
+[The Check socket](#the-check-socket)), so gate claims stay identical between
+planning records and converted Check values.
+
+## Notes
+
+The reasons behind code belong beside it, not in it. A note is a Markdown
+file in the target's planning, `notes/` inside its planning root unless the
+target's `planning.notes` names another folder, with front matter naming what
+it explains:
+
+```markdown
+---
+anchors:
+  - host/src/capabilities.rs#HostState
+  - docs/applets/*.md
+---
+
+Why the code is as it is.
+```
+
+An anchor is a path, a glob, or `path#Symbol`. A symbol is found by its
+language's declarations: in Rust `fn`, `struct`, `enum`, `trait`, `impl`,
+`mod`, `const`, `static` and `type`; in Luau `function`, `local function`,
+`local Name =` and `export type`. `jig notes check` fails on an anchor that
+names nothing, so a symbol renamed or moved is caught rather than dropped.
+
+A client is given the notes on the files its role may read, in its packet,
+and the packet names `jig notes for`, which prints the notes on any one file.
+Nothing is written into the target to do it.
+
+The `comments` gate keeps the reasons from moving back into the code: a
+comment a run adds may not name a milestone, sprint, step or ADR, and an
+implementation comment may not make a block longer than the pack's comment
+policy allows. A doc comment documents an API and runs as long as the
+API needs. So does a file's opening comment block, before any code: it
+documents the module, as `//!` does in Rust, a docstring at the top of a
+Python module, or the comment before Go's `package` line. Neither may name a
+plan. `jig notes baseline` counts what a target already has: doc comments,
+module documentation and implementation comments apart.
+
+## A new target
+
+`jig init` drafts a target and a pack for a repository, from what git tracks
+in it:
+
+```sh
+lune run jig init ../project [--id project] [--out <dir>]
+```
+
+The scaffolded pack manifest outputs only `id`, `version`, `extends`, `roles`,
+and `review`, and `--out` defaults to the current repository. The pack extends
+base, binding its `technical-writer` to `docs/` and the Markdown at the top of
+the repository, and its `engineer` to everything else, so every tracked file
+has one owner. The target names the checkout,
+integrates by `branch`, keeps the default planning layout, and takes its
+oracles from what the repository declares: `cargo test` for a `Cargo.toml`,
+the `test`, `build` and `lint` scripts of a `package.json` at the top or one
+folder down, with the package manager its lockfile names, and `rokit install`
+before them for a `rokit.toml`. Each file lists what a person should check in
+`review`, which `jig validate` prints. `jig init` never writes over a target or
+a pack that exists.
+
+This repository is a target of its own, `targets/jig.json` (pinned to
+`jig@0.2.0`), with its pack in `packs/jig/`: its oracles are its analyzer,
+import check and tests, its writer may not read its source, and its planning
+is in its own ignored `.artifacts/`.
+
+### A target's setup, environment and gates
+
+A target file's `setup` lists the steps a checkout needs before its commands
+run, such as installing packages. The same steps run wherever work happens: in
+a sprint run's worktree before its first client, in a disposable oracle copy,
+and under `jig gates`. A step that names `paths` runs only
+when they match a file the work changed, as a CI job's path filter does; in a
+sprint run, before anything has changed, that is any file the brief's role
+owns. A setup that leaves a change git shows stops the run, since every gate
+would count it as the work's. What it makes that git ignores, such as
+installed packages, is copied into every workspace of the run that holds a
+file beside it, rather than set up again: a workspace is not a repository, so
+a setup that uses git could not run there. A target that keeps its setup
+under `oracles.setup` still works, and `jig validate` warns that it has moved.
+
+`environment` lists the files a workspace needs for its commands to run that a
+role may not read, such as a toolchain file. A role whose workspace holds only
+what it may read is given them too, read only: a change to one is refused, and
+they never appear in its packet, its notes or what it is told it may read.
+
+`fetch` names a remote, such as `origin`, that a run fetches its base from
+before it branches: its worktree starts at the remote's commit for the base,
+not at whatever the checkout's own branch holds, and the run pins that
+commit. Without it, a run branches from the checkout's base as it is.
+
+`oracles` are the target's own checks: `gates`, each a command that passes
+when it exits 0. Every step runs with the target's `env`, where `{worktree}`
+stands for the copy or worktree it runs in. Gates that declare `paths` run
+only when a changed file matches them. The oracle runner in `src/oracle/`
+exposes `clone(tools, source, commit, destination)` to check out a pinned commit
+cleanly (refusing existing destination directories) and
+`run(tools, directory, oracles, setupDone, options)` to execute setup (unless
+`setupDone` is true) and gates with optional `env` and changed-file `paths`
+filters, stopping later gates on the first setup or gate failure. To run a
+target's setup and gates in a run's worktree:
+
+```sh
+lune run jig gates dew --checkout ../dew-runs/<worktree>
+```
+
+`jig gates` never runs in the target's own checkout, where someone works.
+
+Dew's target links Rust with `rust-lld`, the linker that ships with the Rust
+toolchain. In a Visual Studio developer environment, rustc takes `link.exe`
+from PATH, and under Git Bash the first one there is coreutils' `link`, which
+fails every link with `extra operand`. Naming the linker in the target's `env`,
+as `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER`, makes rustc use its own
+whichever shell launched jig (see
+[docs/probes.md](docs/probes.md#linking-rust-from-any-shell)).
+A fresh worktree of Dew also needs its bundled applets' packages before
+dew-host builds, so the target's setup runs `pesde install` in `dashboard/`
+and `quickpanel/` and then restores the two lockfiles, which that rewrites.
+Its `environment` is `rust-toolchain.toml` and `.cargo/`, so a role that may
+not read them still builds with the pinned toolchain.
