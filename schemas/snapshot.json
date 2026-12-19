@@ -63,9 +63,26 @@
 			"$ref": "schema:/common.json#/$defs/nonEmptyString",
 			"description": "Path to the run's brief file, when the run has one."
 		},
+		"plan": {
+			"$ref": "schema:/common.json#/$defs/nonEmptyString",
+			"description": "Path to the session's commit plan file in the worktree, when the run has one."
+		},
+		"flags": {
+			"description": "Brief flags the judged session's commit plan must answer, when any apply.",
+			"type": "array",
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+		},
 		"handoff": {
 			"$ref": "schema:/common.json#/$defs/nonEmptyString",
 			"description": "Path to the run's handoff file, when the run has one."
+		},
+		"receiver": {
+			"$ref": "#/$defs/handoffReceiver",
+			"description": "The receiving node, its role scope, its declared inputs, and the pack's roles resolved for the target, when a handoff has a receiver with a role."
+		},
+		"seen": {
+			"$ref": "#/$defs/seenInputs",
+			"description": "Inputs the handoff sender recorded reading, when present."
 		}
 	},
 	"$defs": {
@@ -174,6 +191,53 @@
 				"rules": {
 					"type": "array",
 					"items": { "$ref": "schema:/policy.json#/$defs/rule" }
+				}
+			}
+		},
+		"handoffReceiver": {
+			"description": "The receiving node of a handoff and the pack roles resolved for the target.",
+			"type": "object",
+			"required": ["node", "role", "inputs", "roles"],
+			"additionalProperties": false,
+			"properties": {
+				"node": {
+					"$ref": "schema:/workflow.json#/$defs/workflowId",
+					"description": "Identifier of the node that receives the handoff."
+				},
+				"role": {
+					"$ref": "#/$defs/roleScope",
+					"description": "The receiving role's scope resolved for the run's target."
+				},
+				"inputs": {
+					"description": "Inputs declared by the receiving node.",
+					"type": "array",
+					"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+				},
+				"roles": {
+					"description": "Every role of the target's pack resolved for the run's target.",
+					"type": "array",
+					"items": { "$ref": "#/$defs/roleScope" }
+				},
+				"target": {
+					"$ref": "schema:/common.json#/$defs/id",
+					"description": "Identifier of the run's target, when known."
+				}
+			}
+		},
+		"seenInputs": {
+			"description": "The inputs a handoff sender recorded reading during its attempt.",
+			"type": "object",
+			"required": ["dir", "files"],
+			"additionalProperties": false,
+			"properties": {
+				"dir": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"description": "Directory holding the recorded input files."
+				},
+				"files": {
+					"description": "Relative paths of the recorded input files under dir.",
+					"type": "array",
+					"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 				}
 			}
 		}

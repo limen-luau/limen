@@ -70,6 +70,8 @@ export type Brief = {
 	failToPass: { number },
 	-- The index in `commands` of each one marked `no-worse`, in order.
 	noWorse: { number },
+	-- The questions raised under `Flag`, in order.
+	flags: { string },
 	-- The brief as written, every byte.
 	text: string,
 }
@@ -367,6 +369,7 @@ function brief.parse(text: string): (Brief?, { string })
 		commands = commands,
 		failToPass = failToPass,
 		noWorse = noWorse,
+		flags = brief.flags(sections.Flag),
 		text = text,
 	},
 		issues

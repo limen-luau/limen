@@ -6,10 +6,12 @@
 local runtime = require("@runtime")
 local schema = require("@schema")
 
+local resolve = require("./resolve")
 local status = require("./status")
 local types = require("./types")
 
 local OWN = ".jig/"
+local PLAN = ".jig/local/run/commits.json"
 
 local snapshot = {}
 
@@ -177,9 +179,27 @@ local function policiesOf(loaded: schema.LoadedPack?): { [string]: schema.Compos
 	return out
 end
 
+-- The active handoff sender: from the judged attempt first, else stored.
+local function senderOf(input: Input): string?
+	local senders: { string } = {}
+	for sender in input.handoffs do
+		table.insert(senders, sender)
+	end
+	table.sort(senders)
+	if #senders > 0 then
+		return senders[1]
+	end
+	local stored: { string } = {}
+	for sender in input.checkpointHandoffs do
+		table.insert(stored, sender)
+	end
+	table.sort(stored)
+	return stored[1]
+end
+
 -- The handoff file path for the run, when one exists: the judged attempt's
--- pending handoff file (from its packet), else an accepted handoff file under
--- `runs/<run>/handoffs/`.
+-- pending handoff file (from its packet) first, else an accepted handoff file
+-- under `runs/<run>/handoffs/`.
 local function handoffOf(input: Input): string?
 	local dir = input.run.dir
 	local senders: { string } = {}
@@ -188,10 +208,6 @@ local function handoffOf(input: Input): string?
 	end
 	table.sort(senders)
 	for _, sender in senders do
-		local saved = `{dir}/handoffs/{sender}.json`
-		if runtime.isFile(saved) then
-			return saved
-		end
 		local packetFile = `{dir}/packets/{sender}-{input.attempt}.json`
 		if runtime.isFile(packetFile) then
 			local ok, packet = pcall(runtime.jsonDecode, runtime.readFile(packetFile))
@@ -201,6 +217,10 @@ local function handoffOf(input: Input): string?
 					return given.file
 				end
 			end
+		end
+		local saved = `{dir}/handoffs/{sender}.json`
+		if runtime.isFile(saved) then
+			return saved
 		end
 	end
 	local stored: { string } = {}
@@ -215,6 +235,115 @@ local function handoffOf(input: Input): string?
 		end
 	end
 	return nil
+end
+
+-- Every role of the pack resolved for the run's target.
+local function allRolesOf(target: schema.Target?, loaded: schema.LoadedPack?): { schema.SnapshotRole }
+	local out: { schema.SnapshotRole } = {}
+	for _, role in if loaded then loaded.roles else {} do
+		local scoped = roleOf(role.id, target, loaded)
+		if scoped then
+			table.insert(out, scoped)
+		end
+	end
+	return runtime.jsonArray(out) :: { schema.SnapshotRole }
+end
+
+-- The receiving node of the active handoff and its resolved role scope.
+local function receiverOf(
+	input: Input,
+	target: schema.Target?,
+	loaded: schema.LoadedPack?
+): schema.HandoffReceiver?
+	local sender = senderOf(input)
+	if not sender then
+		return nil
+	end
+	local from: types.Node? = nil
+	for _, node in input.run.workflow.nodes do
+		if node.id == sender then
+			from = node
+			break
+		end
+	end
+	if not from or not from.handoff then
+		return nil
+	end
+	local toNode: types.Node? = nil
+	for _, node in input.run.workflow.nodes do
+		if node.id == from.handoff.to then
+			toNode = resolve.node(node, input.sharedState, input.run.inputs)
+			break
+		end
+	end
+	if not toNode or typeof(toNode.role) ~= "string" then
+		return nil
+	end
+	local role = roleOf(toNode.role, target, loaded)
+	if not role then
+		return nil
+	end
+	return {
+		node = toNode.id,
+		role = role,
+		inputs = array(toNode.inputs) :: { string },
+		roles = allRolesOf(target, loaded),
+		target = if target then target.id else nil,
+	}
+end
+
+-- The inputs the active handoff sender recorded reading during its attempt.
+local function seenOf(input: Input): schema.SeenInputs?
+	local sender = senderOf(input)
+	if not sender then
+		return nil
+	end
+	local seenMap: { [string]: any }? = if typeof(input.state.seen) == "table"
+		then input.state.seen :: any
+		elseif typeof(input.sharedState.seen) == "table" then input.sharedState.seen :: any
+		else nil
+	local seen = if seenMap then seenMap[sender] else nil
+	if typeof(seen) ~= "table" or typeof(seen.dir) ~= "string" or seen.dir == "" or typeof(seen.files) ~= "table" then
+		return nil
+	end
+	local files: { string } = {}
+	for _, path in seen.files do
+		if typeof(path) == "string" and path ~= "" then
+			table.insert(files, path)
+		end
+	end
+	return {
+		dir = seen.dir,
+		files = runtime.jsonArray(files) :: { string },
+	}
+end
+
+-- Brief flags the judged session must answer, when the gate checks an agent
+-- node given the brief rather than handoffs.
+local function flagsOf(input: Input, briefState: any): { string }?
+	if typeof(briefState) ~= "table" or typeof(briefState.flags) ~= "table" then
+		return nil
+	end
+	local given = false
+	for _, node in input.run.workflow.nodes do
+		if node.kind == "agent" and node.checks and table.find(node.checks, input.node.id) and not (node.receives and #node.receives > 0) then
+			given = true
+			break
+		end
+	end
+	if not given then
+		return nil
+	end
+	local out: { string } = {}
+	for _, item in briefState.flags do
+		if typeof(item) == "string" and item ~= "" then
+			table.insert(out, item)
+		end
+	end
+	if #out == 0 then
+		return nil
+	end
+	return runtime.jsonArray(out) :: { string }
 end
 
 -- Builds the snapshot table for a gate node run.
@@ -258,7 +387,11 @@ function snapshot.build(input: Input): schema.Snapshot
 		role = roleOf(roleId, target, loaded),
 		policies = policiesOf(loaded),
 		brief = briefPath,
+		plan = if worktreeDir then `{worktreeDir}/{PLAN}` else nil,
+		flags = flagsOf(input, briefState),
 		handoff = handoffOf(input),
+		receiver = receiverOf(input, target, loaded),
+		seen = seenOf(input),
 	}
 end
 

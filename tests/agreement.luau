@@ -15,7 +15,7 @@
 --
 -- Run from tests/run or tests/only agreement.
 
-local commitRules = require("@gates/commits")
+local commitRules = require("@conventions/commits")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local work = require("@work")
@@ -372,6 +372,7 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 			id = "gate-check",
 			kind = "gate",
 			run = "gate-check",
+			claim = "Every built-in check holds",
 			role = "{brief.role}",
 			profile = "read",
 			handoff = { to = "polish", schema = "change-facts" },
@@ -411,6 +412,7 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 			id = "script-gate",
 			kind = "gate",
 			run = { "lune", "run", "{jig}/plugs/check.luau", "{snapshot}" },
+			claim = "Every scripted check holds",
 			next = "polish",
 			onFail = "polish",
 		},
@@ -457,7 +459,61 @@ local EVERY_SNAPSHOT: schema.Snapshot = {
 		},
 	},
 	brief = "/tmp/example/.artifacts/briefs/active/say-hello.md",
+	plan = "/tmp/example-runs/20261219T141052Z-208dc6/.jig/local/run/commits.json",
+	flags = {
+		"Each field added to the snapshot.",
+	},
 	handoff = "/tmp/runs/20261219T141052Z-208dc6/handoffs/condense.json",
+	receiver = {
+		node = "document",
+		role = {
+			id = "technical-writer",
+			owns = { "docs/**" },
+			reads = {
+				targets = { "docs/**" },
+				pack = { "roles/technical-writer.json" },
+			},
+			forbids = {
+				paths = { "src/**" },
+				vocabulary = { "internal" },
+			},
+			exposes = { "docs/**" },
+		},
+		inputs = {},
+		roles = {
+			{
+				id = "engineer",
+				owns = { "src/**" },
+				reads = {
+					targets = { "src/**", "docs/**" },
+					pack = { "roles/engineer.json" },
+				},
+				forbids = {
+					paths = { "secrets/**" },
+					vocabulary = { "secret-term" },
+				},
+				exposes = { "src/api/**" },
+			},
+			{
+				id = "technical-writer",
+				owns = { "docs/**" },
+				reads = {
+					targets = { "docs/**" },
+					pack = { "roles/technical-writer.json" },
+				},
+				forbids = {
+					paths = { "src/**" },
+					vocabulary = { "internal" },
+				},
+				exposes = { "docs/**" },
+			},
+		},
+		target = "example",
+	},
+	seen = {
+		dir = "/tmp/runs/20261219T141052Z-208dc6/inputs/condense-1",
+		files = { "brief.md", "diff.patch" },
+	},
 }
 
 local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
@@ -508,6 +564,7 @@ local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
 			id = "extra-gate",
 			kind = "gate",
 			run = { "lune", "run", "{jig}/plugs/check.luau", "{snapshot}" },
+			claim = "Every extra check holds",
 			handoff = { to = "extra-agent", schema = "change-facts" },
 			next = "extra-agent",
 			onFail = "extra-agent",
@@ -815,6 +872,10 @@ local function workflowEdgeCases(): { Case }
 		{ label = "edge:override-remove-non-array", value = { extends = "base-workflow", remove = { a = 1 } } },
 		{ label = "edge:override-patch-array", value = { extends = "base-workflow", patch = { "work" } } },
 		{ label = "edge:gate-command-list", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{jig}/plugs/comments.luau", "{snapshot}" } } }) },
+		{ label = "edge:gate-with-claim", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{jig}/plugs/comments.luau", "{snapshot}" }, claim = "Every comment holds" } }) },
+		{ label = "edge:gate-with-empty-claim", value = baseWorkflow({ { id = "check", kind = "gate", run = "check", claim = "" } }) },
+		{ label = "edge:deterministic-with-claim", value = baseWorkflow({ { id = "step", kind = "deterministic", run = "step", claim = "Only gates have claims" } }) },
+		{ label = "edge:agent-with-claim", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", claim = "Only gates have claims" } }) },
 		{ label = "edge:gate-command-empty-list", value = baseWorkflow({ { id = "check", kind = "gate", run = {} } }) },
 		{ label = "edge:gate-command-empty-string", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "" } } }) },
 		{ label = "edge:deterministic-command-list", value = baseWorkflow({ { id = "step", kind = "deterministic", run = { "lune", "run", "a.luau" } } }) },
@@ -855,6 +916,33 @@ local function snapshotEdgeCases(): { Case }
 		{ label = "edge:policy-bad-key", value = with({ policies = { Bad_Key = { kind = "commits", layers = {}, rules = {} } } }) },
 		{ label = "edge:policy-empty-layers-and-rules", value = with({ policies = { commits = { kind = "commits", layers = {}, rules = {} } } }) },
 		{ label = "edge:empty-worktree-refused", value = with({ worktree = "" }) },
+		{ label = "edge:empty-plan-refused", value = with({ plan = "" }) },
+		{ label = "edge:flags-empty-list-allowed", value = with({ flags = {} }) },
+		{ label = "edge:flags-empty-string-refused", value = with({ flags = { "" } }) },
+		{
+			label = "edge:receiver-minimal",
+			value = with({
+				receiver = {
+					node = "document",
+					role = { id = "writer", owns = {}, reads = { targets = {}, pack = {} }, forbids = { paths = {}, vocabulary = {} }, exposes = {} },
+					inputs = {},
+					roles = {},
+				},
+			}),
+		},
+		{
+			label = "edge:receiver-bad-node",
+			value = with({
+				receiver = {
+					node = "Bad_Node",
+					role = { id = "writer", owns = {}, reads = { targets = {}, pack = {} }, forbids = { paths = {}, vocabulary = {} }, exposes = {} },
+					inputs = {},
+					roles = {},
+				},
+			}),
+		},
+		{ label = "edge:seen-empty-files-allowed", value = with({ seen = { dir = "/tmp/inputs", files = {} } }) },
+		{ label = "edge:seen-empty-dir-refused", value = with({ seen = { dir = "", files = { "brief.md" } } }) },
 	}
 end
 

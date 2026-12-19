@@ -38,5 +38,59 @@
 		}
 	},
 	"brief": "/tmp/example/.artifacts/briefs/active/say-hello.md",
-	"handoff": "/tmp/runs/20261219T141052Z-208dc6/handoffs/condense.json"
+	"plan": "/tmp/example-runs/20261219T141052Z-208dc6/.jig/local/run/commits.json",
+	"flags": [
+		"Each field added to the snapshot."
+	],
+	"handoff": "/tmp/runs/20261219T141052Z-208dc6/handoffs/condense.json",
+	"receiver": {
+		"node": "document",
+		"role": {
+			"id": "technical-writer",
+			"owns": ["docs/**"],
+			"reads": {
+				"targets": ["docs/**"],
+				"pack": ["roles/technical-writer.json"]
+			},
+			"forbids": {
+				"paths": ["src/**"],
+				"vocabulary": ["internal"]
+			},
+			"exposes": ["docs/**"]
+		},
+		"inputs": [],
+		"roles": [
+			{
+				"id": "engineer",
+				"owns": ["src/**"],
+				"reads": {
+					"targets": ["src/**", "docs/**"],
+					"pack": ["roles/engineer.json"]
+				},
+				"forbids": {
+					"paths": ["secrets/**"],
+					"vocabulary": ["secret-term"]
+				},
+				"exposes": ["src/api/**"]
+			},
+			{
+				"id": "technical-writer",
+				"owns": ["docs/**"],
+				"reads": {
+					"targets": ["docs/**"],
+					"pack": ["roles/technical-writer.json"]
+				},
+				"forbids": {
+					"paths": ["src/**"],
+					"vocabulary": ["internal"]
+				},
+				"exposes": ["docs/**"]
+			}
+		],
+		"target": "example"
+	},
+	"seen": {
+		"dir": "/tmp/runs/20261219T141052Z-208dc6/inputs/condense-1",
+		"files": ["brief.md", "diff.patch"]
+	}
 }

@@ -356,6 +356,19 @@ local ComposedPolicy = check.record({
 	rules = { check = check.array(PolicyRule) },
 })
 
+local HandoffReceiver = check.record({
+	node = { check = WorkflowId },
+	role = { check = SnapshotRole },
+	inputs = { check = check.array(Text) },
+	roles = { check = check.array(SnapshotRole) },
+	target = { check = Id, optional = true },
+})
+
+local SeenInputs = check.record({
+	dir = { check = Text },
+	files = { check = check.array(Text) },
+})
+
 local Snapshot = check.record({
 	version = { check = versionOne },
 	run = { check = Text },
@@ -369,7 +382,11 @@ local Snapshot = check.record({
 	role = { check = SnapshotRole, optional = true },
 	policies = { check = check.map(Id, ComposedPolicy) },
 	brief = { check = Text, optional = true },
+	plan = { check = Text, optional = true },
+	flags = { check = check.array(Text), optional = true },
 	handoff = { check = Text, optional = true },
+	receiver = { check = HandoffReceiver, optional = true },
+	seen = { check = SeenInputs, optional = true },
 })
 
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)

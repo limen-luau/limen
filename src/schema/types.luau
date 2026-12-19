@@ -241,6 +241,21 @@ export type SnapshotRole = {
 	exposes: { Glob },
 }
 
+-- The receiving node of a handoff and the pack roles resolved for the target.
+export type HandoffReceiver = {
+	node: string,
+	role: SnapshotRole,
+	inputs: { string },
+	roles: { SnapshotRole },
+	target: string?,
+}
+
+-- The inputs a handoff sender recorded reading during its attempt.
+export type SeenInputs = {
+	dir: string,
+	files: { string },
+}
+
 -- The run state written outside the worktree before a gate node runs.
 export type Snapshot = {
 	version: number,
@@ -255,7 +270,11 @@ export type Snapshot = {
 	role: SnapshotRole?,
 	policies: { [string]: ComposedPolicy },
 	brief: string?,
+	plan: string?,
+	flags: { string }?,
 	handoff: string?,
+	receiver: HandoffReceiver?,
+	seen: SeenInputs?,
 }
 
 return nil
