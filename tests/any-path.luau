@@ -34,10 +34,16 @@ local function child(f: fixtures.Fixture, wf: string, verb: string, args: { stri
 	return runtime.run(runtime.executable, argv, { cwd = cwd, env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = wf } })
 end
 
+-- The run a fixture gained since this was last asked. Run ids begin with a
+-- timestamp in whole seconds, so two runs started within one second sort by
+-- their random suffix: the newest is the one not seen before, not the largest.
+local seenRuns: { [string]: boolean } = {}
 local function latestRun(f: fixtures.Fixture): string
 	local latest = ""
 	for _, name in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
-		if name > latest then
+		local path = `{f.base}/runs/{name}`
+		if not seenRuns[path] then
+			seenRuns[path] = true
 			latest = name
 		end
 	end
