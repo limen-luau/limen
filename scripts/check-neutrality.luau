@@ -21,7 +21,7 @@ end
 
 local function scriptRoot(): string
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
-	source = string.match(source, '^%[string "(.*)"%]$') or source
+	source = string.match(source, '^%[string "(.*)"%]$') or string.gsub(source, "^@", "")
 	local matched = string.match(source, "^(.*)/scripts/[^/]+$")
 	local here = if matched and matched ~= "" then matched else "."
 	if not string.match(here, "^%a:") and not string.match(here, "^/") then

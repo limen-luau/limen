@@ -19,7 +19,7 @@ end
 
 local function repoRoot(): string
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
-	source = string.match(source, '^%[string "(.*)"%]$') or source
+	source = string.match(source, '^%[string "(.*)"%]$') or string.gsub(source, "^@", "")
 	local matched = string.match(source, "^(.*)/scripts/[^/]+$")
 	local here = if matched and matched ~= "" then matched else "."
 	if not string.match(here, "^%a:") and not string.match(here, "^/") then
@@ -30,26 +30,48 @@ local function repoRoot(): string
 	return normalizePath(here)
 end
 
-local settingsFile = `{repoRoot()}/{SETTINGS_REL}`
-local loadedSettings = runtime.jsonDecode(runtime.readFile(settingsFile)) :: { [string]: any }
+type LoadedSettings = {
+	names: { string },
+	scope: { string },
+	strip: { string },
+	marks: { string },
+	config: core.Config,
+}
+
+local cachedSettings: LoadedSettings? = nil
+
+local function loadSettings(): LoadedSettings
+	if cachedSettings then
+		return cachedSettings
+	end
+	local settingsFile = `{repoRoot()}/{SETTINGS_REL}`
+	local decoded = runtime.jsonDecode(runtime.readFile(settingsFile)) :: { [string]: any }
+	local names = table.freeze(decoded.names :: { string })
+	local scope = table.freeze(decoded.scope :: { string })
+	local strip = table.freeze((decoded.strip or {}) :: { string })
+	local marks = table.freeze((decoded.exampleMarks or core.DEFAULT_EXAMPLE_MARKS) :: { string })
+	local loaded: LoadedSettings = {
+		names = names,
+		scope = scope,
+		strip = strip,
+		marks = marks,
+		config = {
+			names = names,
+			strip = strip,
+			exampleMarks = marks,
+			commentPrefixes = decoded.commentPrefixes,
+		},
+	}
+	cachedSettings = loaded
+	return loaded
+end
 
 local neutrality = {}
 
-neutrality.NAMES = table.freeze(loadedSettings.names :: { string })
-neutrality.SCOPE = table.freeze(loadedSettings.scope :: { string })
-neutrality.STRIP = table.freeze((loadedSettings.strip or {}) :: { string })
-neutrality.MARKS = table.freeze((loadedSettings.exampleMarks or core.DEFAULT_EXAMPLE_MARKS) :: { string })
 neutrality.BASELINE = SETTINGS_REL
 
-local CONFIG: core.Config = {
-	names = neutrality.NAMES,
-	strip = neutrality.STRIP,
-	exampleMarks = neutrality.MARKS,
-	commentPrefixes = loadedSettings.commentPrefixes,
-}
-
 function neutrality.scan(files: { File }): { Hit }
-	return core.scan(files, CONFIG)
+	return core.scan(files, loadSettings().config)
 end
 
 neutrality.count = core.count
@@ -70,7 +92,7 @@ function neutrality.files(root: string): { File }
 			end
 		end
 	end
-	for _, dir in neutrality.SCOPE do
+	for _, dir in loadSettings().scope do
 		if runtime.isDir(`{root}/{dir}`) then
 			walk(dir)
 		end
