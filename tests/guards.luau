@@ -179,8 +179,9 @@ return function(report: Report)
 		-- Settings resolution trap: relative path resolves against snapshot.worktree,
 		-- not jig's root (jig has no settings/layers.json, and fixture has its own).
 		local missingInFixture = runPlug("layers", { layersSnap, "packs/jig/settings/layers.json" })
+		local missingOut = if runtime.lacks.stderr then missingInFixture.stdout else missingInFixture.stderr
 		report(
-			missingInFixture.code == 2 and contains(missingInFixture.stderr, "settings file does not exist"),
+			missingInFixture.code == 2 and contains(missingOut, "settings file does not exist"),
 			"plugs/layers.luau resolves relative settings paths against the checked repository, never against jig's root",
 			trim(missingInFixture)
 		)
@@ -270,6 +271,21 @@ return function(report: Report)
 			stale.code == 1 and contains(stale.stdout, "prune the baseline"),
 			"plugs/neutrality.luau fails (exit 1) on a stale baseline entry",
 			trim(stale)
+		)
+
+		-- A line naming "rally" alone fails under packs/jig/settings/neutrality.json.
+		local rallyRepo = `{base}/rally-repo`
+		local jigNeutSettings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: { [string]: any }
+		jigNeutSettings.against = nil
+		jigNeutSettings.baseline = {}
+		write(`{rallyRepo}/settings/neutrality.json`, jigNeutSettings)
+		write(`{rallyRepo}/src/leaky.luau`, 'local project = "rally"\nreturn project\n')
+		local rallySnap = writeSnapshot(`{base}/rally-snap.json`, rallyRepo)
+		local rallyLeaky = runPlug("neutrality", { rallySnap, "settings/neutrality.json" })
+		report(
+			rallyLeaky.code == 1 and contains(rallyLeaky.stdout, 'src/leaky.luau names "rally" 1 time(s), and the baseline allows 0'),
+			'plugs/neutrality.luau fails (exit 1) when a line names "rally" alone under packs/jig/settings/neutrality.json',
+			trim(rallyLeaky)
 		)
 
 		-- This repository, via snapshot and via scripts/check-neutrality.
