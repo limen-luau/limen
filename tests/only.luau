@@ -5,6 +5,7 @@
 --   lune run tests/only <name>
 
 local runtime = require("@runtime")
+local shared = require("./fixtures/sprint/shared")
 
 local raw = runtime.args[1]
 local name = if raw then (string.gsub(raw, "%.luau$", "")) else ""
@@ -28,6 +29,7 @@ if typeof(suite) ~= "function" then
 	runtime.exit(2)
 end
 suite(report)
+shared.cleanup()
 
 if failures > 0 then
 	runtime.print(`{failures} check(s) failed`)

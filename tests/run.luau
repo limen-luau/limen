@@ -8,6 +8,7 @@
 
 local runtime = require("@runtime")
 local schema = require("@schema")
+local shared = require("./fixtures/sprint/shared")
 
 local FIXTURES = "tests/fixtures"
 
@@ -31,9 +32,12 @@ local INVALID_TARGETS: { [string]: string } = {
 }
 
 local failures = 0
+local currentModule = "packs-and-targets"
+local failedChecks: { string } = {}
 local function report(ok: boolean, label: string, detail: string)
 	if not ok then
 		failures += 1
+		table.insert(failedChecks, `{currentModule}: {label} -- {(string.gsub(string.sub(detail, 1, 160), "[\r\n]+", " "))}`)
 	end
 	runtime.print(string.format("%s  %s\n      %s", if ok then "pass" else "FAIL", label, detail))
 end
@@ -49,7 +53,19 @@ local function naming(issues: { string }, field: string): string?
 	return nil
 end
 
+type Timing = { name: string, seconds: number }
+local timings: { Timing } = {}
+local suiteStart = runtime.clock()
+
+local function timed(name: string, fn: ((ok: boolean, label: string, detail: string) -> ()) -> ...any)
+	currentModule = name
+	local started = runtime.clock()
+	fn(report)
+	table.insert(timings, { name = name, seconds = runtime.clock() - started })
+end
+
 -- Packs and targets that must validate.
+local inlineStart = runtime.clock()
 for _, dir in { "packs/base", "packs/dew", FIXTURES .. "/valid/full-pack" } do
 	local loaded, issues = schema.load.pack(dir)
 	report(loaded ~= nil, dir .. " validates", if loaded then "valid" else table.concat(issues, "; "))
@@ -85,63 +101,81 @@ for name, field in INVALID_TARGETS do
 	local hit = naming(issues, field)
 	report(target == nil and hit ~= nil, `{name} fails, naming {field}`, if target then "validated" else hit or table.concat(issues, "; "))
 end
+table.insert(timings, { name = "packs-and-targets", seconds = runtime.clock() - inlineStart })
 
-require("./glob")(report)
-require("./scope")(report)
-require("./json")(report)
-require("./markdown")(report)
-require("./workflow")(report)
-require("./engine")(report)
-require("./sprint")(report)
-require("./pull")(report)
-require("./layering")(report)
-require("./notes")(report)
-require("./work")(report)
-require("./withhold")(report)
-require("./environment")(report)
-require("./silos")(report)
-require("./gemini")(report)
-require("./antigravity")(report)
-require("./any-path")(report)
-require("./escapes")(report)
-require("./recheck")(report)
-require("./committing")(report)
-require("./ceiling")(report)
-require("./lookup")(report)
-require("./attempts")(report)
-require("./clients")(report)
-require("./quoting")(report)
-require("./files")(report)
-require("./retry")(report)
-require("./inherit")(report)
-require("./sent-back")(report)
-require("./send-back")(report)
-require("./nothing-to-document")(report)
-require("./queue")(report)
-require("./summary")(report)
-require("./resume-launcher")(report)
-require("./flags")(report)
-require("./noworse")(report)
-require("./rally")(report)
-require("./neutrality")(report)
-require("./scratch")(report)
-require("./schemas")(report)
-require("./agreement")(report)
-require("./sockets")(report)
-require("./packets")(report)
-require("./plugs")(report)
-require("./remove")(report)
-require("./status")(report)
+timed("glob", require("./glob"))
+timed("scope", require("./scope"))
+timed("json", require("./json"))
+timed("markdown", require("./markdown"))
+timed("workflow", require("./workflow"))
+timed("engine", require("./engine"))
+timed("sprint", require("./sprint"))
+timed("pull", require("./pull"))
+timed("layering", require("./layering"))
+timed("notes", require("./notes"))
+timed("work", require("./work"))
+timed("withhold", require("./withhold"))
+timed("environment", require("./environment"))
+timed("silos", require("./silos"))
+timed("gemini", require("./gemini"))
+timed("antigravity", require("./antigravity"))
+timed("any-path", require("./any-path"))
+timed("escapes", require("./escapes"))
+timed("recheck", require("./recheck"))
+timed("committing", require("./committing"))
+timed("ceiling", require("./ceiling"))
+timed("lookup", require("./lookup"))
+timed("attempts", require("./attempts"))
+timed("clients", require("./clients"))
+timed("quoting", require("./quoting"))
+timed("files", require("./files"))
+timed("retry", require("./retry"))
+timed("inherit", require("./inherit"))
+timed("sent-back", require("./sent-back"))
+timed("send-back", require("./send-back"))
+timed("nothing-to-document", require("./nothing-to-document"))
+timed("queue", require("./queue"))
+timed("summary", require("./summary"))
+timed("resume-launcher", require("./resume-launcher"))
+timed("flags", require("./flags"))
+timed("noworse", require("./noworse"))
+timed("rally", require("./rally"))
+timed("neutrality", require("./neutrality"))
+timed("scratch", require("./scratch"))
+timed("schemas", require("./schemas"))
+timed("agreement", require("./agreement"))
+timed("sockets", require("./sockets"))
+timed("packets", require("./packets"))
+timed("plugs", require("./plugs"))
+timed("remove", require("./remove"))
+timed("status", require("./status"))
 
 -- The confinement canary starts a real harness session, so it needs a
 -- signed-in harness and spends a few cents: it runs only when asked.
 if table.find(runtime.args, "--live") then
-	require("./confinement").minimal(report)
+	timed("confinement", require("./confinement").minimal)
 else
 	runtime.print("skip  the confinement canary needs a harness session; run with --live, or lune run tests/canary")
 end
 
+shared.cleanup()
+
+table.sort(timings, function(a: Timing, b: Timing): boolean
+	if a.seconds == b.seconds then
+		return a.name < b.name
+	end
+	return a.seconds > b.seconds
+end)
+runtime.print("timings (slowest first):")
+for _, entry in timings do
+	runtime.print(string.format("  %6.2fs  %s", entry.seconds, entry.name))
+end
+runtime.print(string.format("  %6.2fs  total", runtime.clock() - suiteStart))
+
 if failures > 0 then
+	for _, entry in failedChecks do
+		runtime.print(`  failed: {entry}`)
+	end
 	runtime.print(`{failures} check(s) failed`)
 	runtime.exit(1)
 end
