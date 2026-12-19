@@ -1,7 +1,6 @@
 --!strict
 -- Agreement between published JSON Schemas and Luau runtime validators:
 --
---   * each format schema under schemas/ passes published-schema conventions;
 --   * every file of each format in the repository and under tests/fixtures/invalid/
 --     gets the same accept/refuse verdict from the schema and Luau validator;
 --   * boundary edge cases verify rules shared by both (paths, globs, empty tables,
@@ -320,6 +319,10 @@ local function validateWorkflow(value: unknown): (any?, { string })
 		local composed, composeIssues = workflowOverride.compose(value :: { [string]: any }, function(name: string): (any, string?)
 			if name == "base-workflow" then
 				return OVERRIDE_BASE, nil
+			end
+			local file = `workflows/{name}.json`
+			if runtime.isFile(file) then
+				return runtime.jsonDecode(runtime.readFile(file)), nil
 			end
 			return nil, `no workflow called {name}`
 		end)
@@ -1658,14 +1661,15 @@ local function checkBoth(
 end
 
 return function(report: Report)
+	-- Published-schema convention checks live in tests/guards.luau.
 	local glossary, glossaryIssues = schema.load.glossary("schemas")
 	local loaded, loadIssues = schema.load.schemas("schemas")
-	report(
-		glossary ~= nil and loaded ~= nil and loaded["common.json"] ~= nil,
-		"published format schemas and shared primitives under schemas/ validate against the glossary",
-		if loaded then "all published schemas valid" else `glossary: {joined(glossaryIssues)}; schemas: {joined(loadIssues)}`
-	)
 	if not glossary or not loaded then
+		report(
+			false,
+			"published schemas under schemas/ loaded for agreement checks",
+			`glossary: {joined(glossaryIssues)}; schemas: {joined(loadIssues)}`
+		)
 		return
 	end
 	local byId = indexById(loaded)

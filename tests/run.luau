@@ -147,6 +147,7 @@ timed("agreement", require("./agreement"))
 timed("sockets", require("./sockets"))
 timed("packets", require("./packets"))
 timed("plugs", require("./plugs"))
+timed("guards", require("./guards"))
 timed("remove", require("./remove"))
 timed("status", require("./status"))
 

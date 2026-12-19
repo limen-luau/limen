@@ -1,10 +1,9 @@
 --!strict
--- The schema checker, published-schema conventions, and schemas/glossary.json:
--- every supported keyword passes and fails its witnesses; unsupported keywords,
--- untranslatable patterns, bad $refs, and convention violations are refused as
--- schema errors naming the path and keyword; empty Luau tables work as both
--- empty arrays and empty objects; and every published schema under schemas/
--- validates against the glossary. Run from tests/run or tests/only schemas.
+-- The schema checker and schemas/glossary.json: every supported keyword passes
+-- and fails its witnesses; unsupported keywords, untranslatable patterns, bad
+-- $refs, and convention violations are refused as schema errors naming the
+-- path and keyword; and empty Luau tables work as both empty arrays and empty
+-- objects. Run from tests/run or tests/only schemas.
 
 local runtime = require("@runtime")
 local schema = require("@schema")
@@ -33,17 +32,16 @@ local function contains(lines: { string }?, needle: string): boolean
 end
 
 return function(report: Report)
-	-- Published schemas on disk: glossary and every schema under schemas/.
+	-- Load schemas/glossary.json and schemas/ for checker tests below; whole-tree
+	-- published-schema convention checks live in tests/guards.luau.
 	local glossary, glossaryIssues = schema.load.glossary("schemas")
-	report(glossary ~= nil, "schemas/glossary.json validates as a published glossary", joined(glossaryIssues))
 	local loaded, schemaIssues = schema.load.schemas("schemas")
-	report(
-		loaded ~= nil and loaded["glossary.json"] ~= nil and loaded["handoffs/change-facts.json"] ~= nil,
-		"every published schema under schemas/ validates against the conventions and glossary",
-		joined(schemaIssues)
-	)
+	if not glossary or not loaded then
+		report(false, "schemas/ loaded for schema checker tests", `glossary: {joined(glossaryIssues)}; schemas: {joined(schemaIssues)}`)
+		return
+	end
 
-	local changeFacts = if loaded then loaded["handoffs/change-facts.json"] else nil
+	local changeFacts = loaded["handoffs/change-facts.json"]
 	report(
 		changeFacts ~= nil
 			and changeFacts["$schema"] == checker.DRAFT
