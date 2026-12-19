@@ -84,7 +84,7 @@ lune run jig notes for dew <path>     # the notes anchored to a file, each namin
 lune run jig notes check dew          # every note's anchors name something
 lune run jig notes baseline dew       # planning references in the target's comments, and block lengths,
                                       # doc comments, module documentation and implementation comments apart
-lune run tests/run                    # every fixture fails, naming its field or file
+lune run tests/run                    # self-contained fixture suite with per-module timing report
 lune run tests/run --live             # and the confinement canary, which starts a session
 lune run tests/canary                 # minimal read confinement with zero MCP servers; fails if any MCP server or extra tool is exposed
 lune run tests/canary --ablate        # each confinement flag left off in turn
@@ -119,8 +119,9 @@ or unmarked comments are reported as violations.
 target's checkout at the path in its target file, so Dew, Aether and
 dew-platform are expected as sibling checkouts. Both commands also take
 `--files <list>`, a file of paths standing in for `git ls-files`, and
-`scope check` takes `--pack <dir>` in place of the pinned pack; the tests use
-both to run on fixtures.
+`scope check` takes `--pack <dir>` in place of the pinned pack; the test suite
+is self-contained on fixtures and no longer inspects sibling project checkouts
+(see [Test suite](#test-suite)).
 
 ## Workflows
 
@@ -1653,3 +1654,65 @@ dew-host builds, so the target's setup runs `pesde install` in `dashboard/`
 and `quickpanel/` and then restores the two lockfiles, which that rewrites.
 Its `environment` is `rust-toolchain.toml` and `.cargo/`, so a role that may
 not read them still builds with the pinned toolchain.
+
+## Test suite
+
+`lune run tests/run` runs the full suite; `lune run tests/only <module>` runs a
+single test module.
+
+### Output, timing report, and failure summary
+
+Every full suite run appends a timing report after all checks finish: a heading,
+per-module elapsed durations ordered longest to shortest, and an overall total.
+When checks fail, a compact list naming each failing check and its module is
+printed before the failure tally.
+
+Timing lines and failure-summary lines are indented and never begin with the
+status prefixes used by automated result counters, so built-in timing visibility
+stays compatible with tooling that tallies passing and failing check lines.
+
+### Self-contained fixtures and runtime efficiency
+
+The suite is self-contained using fixtures so it passes in any isolated clone or
+worktree without requiring unrelated local repositories. Ownership, boundary,
+and setup checks targeting external sibling checkouts of Rally, Aether, Dew, and
+dew-platform are no longer performed by this suite (repository-specific checks
+belong within each individual project, and whether they have been moved there is
+outside this repository), while all fixture-based checks for ownership,
+boundaries, and pack definitions remain.
+
+Fixture coverage is preserved with lower runtime through:
+
+- **Per-process fixture template and shared read-only run:** Each test execution
+  caches one prepared fixture template (cloned as needed) and reuses one
+  strictly read-only accepted sprint run across modules. Temporary directories
+  created for both are cleaned up automatically when either the full suite or
+  `tests/only` exits. Any check that mutates run state, workspace files, or
+  records creates its own isolated fixture, and record round-trip verification
+  compares regenerated output in memory rather than modifying files on disk.
+- **In-memory execution and direct validation:** Workflow steps run in memory
+  and deterministic validators are called directly unless command-line,
+  launcher, or multi-stage routing behavior is under test, and focused tests
+  skip unrelated workflow stages.
+- **Streamlined launcher test client:** Launcher and queue tests that do not
+  cover the `work` command line use a streamlined test client that reads active
+  packet data directly and writes completion markers, avoiding nested shell
+  invocations per simulated turn while continuing to exercise real launcher
+  spawning, reporting, and budget enforcement.
+- **Trimmed concurrency pacing:** Artificial pacing sleeps and polling intervals
+  in concurrency tests are shortened, and locked queue runners are terminated
+  immediately after verifying lock refusal. Behavioral timeouts under
+  verification, such as wall-clock session termination limits, remain unchanged.
+
+### Runtime coverage and unchanged suites
+
+Flag-answering workflow checks run in memory on both Lune and Lute instead of
+skipping when subprocess control is absent. Launcher, budget-ceiling, and retry
+checks that require spawning and stopping external client processes still skip
+on runtimes lacking subprocess termination support, such as Lute.
+
+Schema validation suites, older socket and oracle suites, and opt-in live
+harness suites (`tests/run --live`, `tests/canary`, `tests/pull-live`, and
+`tests/oracle`) remain unchanged. Running Lune and Lute concurrently, as well as
+any future removal of schema validation suites and older socket and oracle
+suites, remain deferred.
