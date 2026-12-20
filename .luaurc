@@ -18,7 +18,6 @@
 		"queue": "./src/queue",
 		"gates": "./src/gates",
 		"workspace": "./src/workspace",
-		"oracle": "./src/oracle",
 		"imports": "./src/imports",
 		"template": "./src/template"
 	}

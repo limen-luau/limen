@@ -16,10 +16,10 @@
 local briefs = require("@brief")
 local commitRules = require("@conventions/commits")
 local planCheck = require("@conventions/plan")
-local oracle = require("@oracle")
 local schema = require("@schema")
 local scope = require("@scope")
 local silo = require("@work/silo")
+local steps = require("@workspace/steps")
 local workflow = require("@workflow/types")
 local workspace = require("@workspace")
 
@@ -205,8 +205,8 @@ function nodes.setup(ctx: Ctx): Result
 	if not target then
 		return fail(problem)
 	end
-	local steps = schema.target.setupOf(target)
-	if #steps == 0 then
+	local setupSteps = target.setup or {}
+	if #setupSteps == 0 then
 		return { ok = true, summary = `{target.id} declares no setup`, details = { steps = {} }, pins = { setup = { outputs = {} } } }
 	end
 	local changeable: { string }? = nil
@@ -231,7 +231,7 @@ function nodes.setup(ctx: Ctx): Result
 	for _, path in before do
 		had[path] = true
 	end
-	local results, failed = oracle.setup(ctx.tools :: any, worktree.dir, steps, { env = worktree.env, changed = changeable })
+	local results, failed = steps.setup(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = changeable })
 	local ran, skipped = 0, 0
 	for _, step in results do
 		if step.status == "skipped" then

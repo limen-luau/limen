@@ -5,7 +5,9 @@
 -- harness: scripts/check-imports fails this directory if one ever does.
 --
 --   commands        every `Done when` command exits 0 where the preflight ran
---                   it, or, marked no-worse, counts no more than on the base
+--                   it, or, marked no-worse, counts no more than on the base,
+--                   and every standing check of the target whose paths match
+--                   the attempt's changes exits 0
 --   ownership       every file the attempt changed is the node's role's
 --   paths           no tool call of a session named a path outside the worktree
 
@@ -15,6 +17,7 @@ local pathAudit = require("@self/paths")
 local schema = require("@schema")
 local scope = require("@scope")
 local silo = require("@work/silo")
+local steps = require("@workspace/steps")
 local workflow = require("@workflow/types")
 
 type Ctx = workflow.DeterministicContext
@@ -106,16 +109,15 @@ function gates.changed(ctx: Ctx, worktree: any): { string }
 	return out
 end
 
--- Where the Done when commands run: the worktree, unless the gate has a role
--- that may not read every tracked file, as the preflight found it; then a
--- silo built as the preflight built its own, from the worktree's files as
--- they stand, the work's included. Returns the directory, whether it is a
--- silo to remove after, or nil and why.
-local function workspaceOf(ctx: Ctx, worktree: any): (string?, boolean, string?)
+-- Where the commands run: the worktree, unless the gate has a role that may
+-- not read every tracked file, as the preflight found it; then a silo built as
+-- the preflight built its own, from the worktree's files as they stand, the
+-- work's included. Returns the directory, whether it is a silo to remove
+-- after, or nil and why.
+local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target): (string?, boolean, string?)
 	if not ctx.node.role then
 		return worktree.dir, false, nil
 	end
-	local target = targetOf(ctx)
 	local loaded = packOf(ctx, target)
 	local role = roleOf(loaded, ctx.node.role)
 	local tools = ctx.tools :: any
@@ -143,18 +145,19 @@ local function workspaceOf(ctx: Ctx, worktree: any): (string?, boolean, string?)
 	return at, true, nil
 end
 
--- Every Done when command, where the preflight ran it: in the worktree, or
--- for a role that may not read all of it, in a silo of what it may read as
--- the work left it. One the brief marks no-worse is judged by the count its
--- output ends with, which may not be higher than the count the preflight
--- kept from the base, whatever the command exits.
+-- Every Done when command, followed by the target's standing checks, where the
+-- preflight ran: in the worktree, or for a role that may not read all of it,
+-- in a silo of what it may read as the work left it. A Done when command
+-- marked no-worse is judged by the count its output ends with; each target
+-- check exits 0 and runs only when its paths match the attempt's changes.
 function gates.commands(ctx: Ctx): Result
 	local worktree = worktreeOf(ctx)
 	local commands = (ctx.state.brief and ctx.state.brief.commands) or {}
 	if #commands == 0 then
 		return fail("the brief names no Done when command, so nothing was run")
 	end
-	local at, siloed, problem = workspaceOf(ctx, worktree)
+	local target = targetOf(ctx)
+	local at, siloed, problem = workspaceOf(ctx, worktree, target)
 	if not at then
 		return fail(`the Done when commands could not be given a silo of what {tostring(ctx.node.role)} may read: {problem}`)
 	end
@@ -164,7 +167,7 @@ function gates.commands(ctx: Ctx): Result
 		counted[index] = true
 	end
 	local bases: { [string]: number } = ctx.state.baseCounts or {}
-	local ran, feedback, compared = {}, {}, {}
+	local ran, doneFeedback, compared = {}, {}, {}
 	for index, command in commands do
 		local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
 		local output = string.sub(string.gsub(result.stdout .. result.stderr, "%s+$", ""), -2000)
@@ -175,35 +178,75 @@ function gates.commands(ctx: Ctx): Result
 			entry.count, entry.base = count, base
 			entry.ok = count ~= nil and base ~= nil and count <= base
 			if base == nil then
-				table.insert(feedback, `Done when command {index} is marked no-worse and the run holds no count from the base, which its preflight keeps: {command}`)
+				table.insert(doneFeedback, `Done when command {index} is marked no-worse and the run holds no count from the base, which its preflight keeps: {command}`)
 			elseif count == nil then
-				table.insert(feedback, `Done when command {index} printed no count on its last line, where the base counted {base}: {command}\n{output}`)
+				table.insert(doneFeedback, `Done when command {index} printed no count on its last line, where the base counted {base}: {command}\n{output}`)
 			elseif count > base then
-				table.insert(feedback, `Done when command {index} counts {count}, more than the base's {base}: {command}\n{output}`)
+				table.insert(doneFeedback, `Done when command {index} counts {count}, more than the base's {base}: {command}\n{output}`)
 			else
 				table.insert(compared, `command {index} counts {count}, the base {base}`)
 			end
 		elseif not result.ok then
-			table.insert(feedback, `Done when command {index} exited {result.code}: {command}\n{output}`)
+			table.insert(doneFeedback, `Done when command {index} exited {result.code}: {command}\n{output}`)
+		end
+	end
+	local checkResults: { steps.StepResult } = {}
+	local checkFeedback: { string } = {}
+	local failedIds: { string } = {}
+	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
+	if target.checks and #target.checks > 0 then
+		local changed = gates.attempted(ctx, worktree)
+		checkResults = steps.checks(ctx.tools, at, target.checks, { env = worktree.env, changed = changed })
+		for _, item in checkResults do
+			if item.status == "passed" then
+				checksPassed += 1
+			elseif item.status == "skipped" then
+				checksSkipped += 1
+			else
+				checksFailed += 1
+				table.insert(failedIds, item.id)
+				local body = if item.output and item.output ~= "" then `\n{item.output}` else ""
+				table.insert(checkFeedback, `target check {item.id} failed: {item.command}{body}`)
+			end
 		end
 	end
 	if siloed then
 		pcall(ctx.tools.removeDir, at)
 	end
-	local details = { workspace = where, commands = ran }
+	local details = { workspace = where, commands = ran, checks = ctx.tools.jsonArray(checkResults) }
+	local feedback: { string } = {}
+	table.move(doneFeedback, 1, #doneFeedback, 1, feedback)
+	table.move(checkFeedback, 1, #checkFeedback, #feedback + 1, feedback)
 	local said = if siloed then `, in a silo of what {ctx.node.role} may read` else ""
+	local function checksSummary(): string
+		local skipped = if checksSkipped > 0 then `, {checksSkipped} skipped` else ""
+		if checksFailed > 0 then
+			return `{checksFailed} of {#checkResults} target check(s) failed ({table.concat(failedIds, ", ")}){skipped}`
+		end
+		if checksSkipped > 0 then
+			return `{checksPassed} of {#checkResults} target check(s) passed{skipped}`
+		end
+		return `{#checkResults} target check(s) passed`
+	end
 	if #feedback > 0 then
 		local first = string.match(feedback[1], "^[^\n]*") :: string
-		return fail(`{#feedback} of {#commands} Done when command(s) failed{said}: {first}`, details :: any, feedback)
+		if #checkResults == 0 then
+			return fail(`{#doneFeedback} of {#commands} Done when command(s) failed{said}: {first}`, details :: any, feedback)
+		end
+		local donePart = if #doneFeedback > 0
+			then `{#doneFeedback} of {#commands} Done when command(s) failed`
+			else `{#commands} Done when command(s) passed`
+		return fail(`{donePart}, {checksSummary()}{said}: {first}`, details :: any, feedback)
 	end
+	local checksPart = if #checkResults > 0 then `; {checksSummary()}` else ""
 	if #compared > 0 then
 		return {
 			ok = true,
-			summary = `{#commands} Done when command(s) passed{said}, {#commands - #compared} exiting 0 and {#compared} no worse than the base: {table.concat(compared, "; ")}`,
+			summary = `{#commands} Done when command(s) passed{said}, {#commands - #compared} exiting 0 and {#compared} no worse than the base: {table.concat(compared, "; ")}{checksPart}`,
 			details = details :: any,
 		}
 	end
-	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0`, details = details :: any }
+	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0{checksPart}`, details = details :: any }
 end
 
 -- The files an attempt changed: those still in the worktree, and those in

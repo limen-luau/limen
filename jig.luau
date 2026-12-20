@@ -29,8 +29,8 @@
 --                                            a run: its role, base and workflow there,
 --                                            each Done when command, and what a run
 --                                            would meet, listed apart
---   lune run jig gates <target> --checkout <dir>
---                                            run the target's setup and gates in a
+--   lune run jig checks <target> --checkout <dir>
+--                                            run the target's setup and checks in a
 --                                            worktree of it, with its environment
 --   lune run jig commits check <range> --target <id>
 --                                            every commit in a range of the target's
@@ -72,13 +72,13 @@ local brief = require("@brief")
 local commitRules = require("@conventions/commits")
 local lookup = require("@planning/lookup")
 local notes = require("@notes")
-local oracle = require("@oracle")
 local planning = require("@planning")
 local queue = require("@queue")
 local sourceComments = require("@notes/comments")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local scope = require("@scope")
+local steps = require("@workspace/steps")
 local workflow = require("@workflow")
 local workflowCommand = require("@workflow/command")
 local work = require("@work")
@@ -91,7 +91,7 @@ local function usage(): never
 	runtime.eprint("       lune run jig scope check [target] [--files <list>] [--pack <dir>]")
 	runtime.eprint("       lune run jig brief validate <brief>")
 	runtime.eprint("       lune run jig brief check <brief> --target <id>")
-	runtime.eprint("       lune run jig gates <target> --checkout <dir>")
+	runtime.eprint("       lune run jig checks <target> --checkout <dir>")
 	runtime.eprint("       lune run jig commits check <range> --target <id>")
 	runtime.eprint("       lune run jig init <repo> [--id <id>] [--out <dir>]")
 	runtime.eprint("       lune run jig notes for <target> <path> [--notes <dir>]")
@@ -322,9 +322,6 @@ local function validateTarget(file: string)
 	end
 	for _, item in target.review or {} do
 		runtime.print(`to review: {item}`)
-	end
-	for _, item in schema.target.deprecations(target) do
-		runtime.print(`warning: {item}`)
 	end
 end
 
@@ -683,7 +680,7 @@ local function pretty(compact: string): string
 end
 
 -- A drafted target and pack for a repository: a target file naming its
--- checkout, the oracles its manifests imply and the default integration;
+-- checkout, the checks its manifests imply and the default integration;
 -- and a pack extending base whose engineer owns the tracked tree and whose
 -- technical writer owns its documentation. Everything is listed for review.
 local function init(repo: string)
@@ -726,8 +723,8 @@ local function init(repo: string)
 	table.sort(docs)
 	table.sort(code)
 
-	-- Oracles from the manifests at the top and one folder down.
-	local setup, oracleGates = {}, {}
+	-- Checks from the manifests at the top and one folder down.
+	local setup, targetChecks = {}, {}
 	local has: { [string]: boolean } = {}
 	for _, path in tracked do
 		has[path] = true
@@ -736,7 +733,7 @@ local function init(repo: string)
 		table.insert(setup, { cwd = ".", run = { "rokit", "install" } })
 	end
 	if has["Cargo.toml"] then
-		table.insert(oracleGates, { id = "cargo-test", cwd = ".", run = { "cargo", "test" } })
+		table.insert(targetChecks, { id = "cargo-test", cwd = ".", run = { "cargo", "test" } })
 	end
 	for _, path in tracked do
 		local dir = if path == "package.json" then "." else string.match(path, "^([^/]+)/package%.json$")
@@ -747,8 +744,8 @@ local function init(repo: string)
 			local scripts = if ok and typeof(manifest) == "table" then (manifest :: any).scripts else nil
 			for _, script in { "test", "build", "lint" } do
 				if typeof(scripts) == "table" and scripts[script] then
-					local gateId = if dir == "." then script else `{string.gsub(dir, "[^%w]+", "-")}-{script}`
-					table.insert(oracleGates, { id = gateId, cwd = dir, run = { manager, "run", script } })
+					local checkId = if dir == "." then script else `{string.gsub(dir, "[^%w]+", "-")}-{script}`
+					table.insert(targetChecks, { id = checkId, cwd = dir, run = { manager, "run", script } })
 				end
 			end
 		end
@@ -772,9 +769,9 @@ local function init(repo: string)
 		integrate = "branch",
 		review = {
 			"path: the checkout, relative to this repository",
-			if #oracleGates > 0
-				then `oracles: drafted from {table.concat(found, ", ")}; check each command against how the project builds and tests`
-				else `oracles: none drafted, since no test or build command was found{if #found > 0 then " in " .. table.concat(found, ", ") else ""}; name the project's checks in oracles.gates`,
+			if #targetChecks > 0
+				then `checks: drafted from {table.concat(found, ", ")}; check each command against how the project builds and tests`
+				else `checks: none drafted, since no test or build command was found{if #found > 0 then " in " .. table.concat(found, ", ") else ""}; name the project's checks in checks`,
 			"integrate: branch leaves each run's branch for a person to merge",
 			"planning: the defaults, .artifacts with briefs and records inside it, which the project should ignore in git",
 		},
@@ -782,8 +779,8 @@ local function init(repo: string)
 	if #setup > 0 then
 		target.setup = setup
 	end
-	if #oracleGates > 0 then
-		target.oracles = { gates = oracleGates }
+	if #targetChecks > 0 then
+		target.checks = targetChecks
 	end
 	local function role(roleId: string, owns: { string }): { [string]: any }
 		local bound: { [string]: any } = { id = roleId }
@@ -810,7 +807,7 @@ local function init(repo: string)
 	runtime.writeFile(`{packDir}/pack.json`, pretty(runtime.jsonEncode(pack)))
 	runtime.writeFile(`{packDir}/roles/engineer.json`, pretty(runtime.jsonEncode(role("engineer", code))))
 	runtime.writeFile(`{packDir}/roles/technical-writer.json`, pretty(runtime.jsonEncode(role("technical-writer", docs))))
-	runtime.print(`drafted {targetFile} and {packDir}, from {#tracked} tracked file(s): {#code} entr(ies) for engineer, {#docs} for technical-writer, {#oracleGates} oracle gate(s)`)
+	runtime.print(`drafted {targetFile} and {packDir}, from {#tracked} tracked file(s): {#code} entr(ies) for engineer, {#docs} for technical-writer, {#targetChecks} check(s)`)
 	for _, item in target.review do
 		runtime.print(`to review: target: {item}`)
 	end
@@ -839,10 +836,10 @@ end
 
 local COMMANDS: workflowCommand.Options = { resolve = overrideFor, launcher = launcherFor, workflowOf = workflowOf, held = queue.held }
 
--- A target's setup and gates, run in a checkout of it such as a run's
+-- A target's setup and checks, run in a checkout of it such as a run's
 -- worktree, with the target's environment. Never in the target's own
 -- checkout, where someone works.
-local function gatesRun(subject: string)
+local function checksRun(subject: string)
 	local dir = options.checkout
 	if not dir then
 		usage()
@@ -853,11 +850,11 @@ local function gatesRun(subject: string)
 		fail(issues, file)
 	end
 	local t = target :: schema.Target
-	local setup = schema.target.setupOf(t)
-	if not t.oracles and #setup == 0 then
-		fail({ `target {t.id} declares no setup or gates` }, t.id)
+	local setup = t.setup or {}
+	local checks = t.checks or {}
+	if #checks == 0 and #setup == 0 then
+		fail({ `target {t.id} declares no setup or checks` }, t.id)
 	end
-	local oracles: schema.Oracles = { setup = setup, gates = if t.oracles then t.oracles.gates else {} }
 	local at = workspace.normalize(if string.match(dir, "^%a:") or string.match(dir, "^/") then dir else `{runtime.cwd()}/{dir}`)
 	if not runtime.isDir(at) then
 		fail({ `{at} is not a directory` }, t.id)
@@ -865,25 +862,34 @@ local function gatesRun(subject: string)
 	local here = if runtime.isFile(subject) then (string.match(workspace.normalize(file), "^(.*)/targets/[^/]+$") or absoluteRoot()) else absoluteRoot()
 	local own = workspace.normalize(if string.match(t.path, "^%a:") or string.match(t.path, "^/") then t.path else `{here}/{t.path}`)
 	if string.lower(at) == string.lower(own) then
-		fail({ `{at} is {t.id}'s own checkout: run the gates in a worktree of it, such as a run's` }, t.id)
+		fail({ `{at} is {t.id}'s own checkout: run the checks in a worktree of it, such as a run's` }, t.id)
 	end
-	local outcome = oracle.run(runtime :: any, at, oracles, false, { env = workspace.envFor(t.env, at) })
-	for _, step in outcome.setup do
+	local runOptions: steps.RunOptions = { env = workspace.envFor(t.env, at) }
+	local setupResults, setupFailed = steps.setup(runtime :: any, at, setup, runOptions)
+	for _, step in setupResults do
 		runtime.print(`setup {step.status}: {step.command}`)
 		if step.output then
 			runtime.print(step.output)
 		end
 	end
-	for _, gate in outcome.gates do
-		runtime.print(`{gate.id} {gate.status}: {gate.command}`)
-		if gate.output then
-			runtime.print(gate.output)
+	if setupFailed then
+		fail({ `setup: {setupFailed} failed in {at}` }, t.id)
+	end
+	local checkResults = steps.checks(runtime :: any, at, checks, runOptions)
+	local failed: { string } = {}
+	for _, item in checkResults do
+		runtime.print(`{item.id} {item.status}: {item.command}`)
+		if item.output then
+			runtime.print(item.output)
+		end
+		if item.status == "failed" then
+			table.insert(failed, item.id)
 		end
 	end
-	if not outcome.ok then
-		fail({ `{outcome.failed} failed in {at}` }, t.id)
+	if #failed > 0 then
+		fail({ `{table.concat(failed, ", ")} failed in {at}` }, t.id)
 	end
-	runtime.print(`{t.id}: every gate that ran passed in {at}`)
+	runtime.print(`{t.id}: every check that ran passed in {at}`)
 end
 
 -- A brief checked against the target it is for, without starting a run: what
@@ -1072,8 +1078,8 @@ elseif command == "brief" and positional[2] == "validate" and #positional == 3 t
 	validateBrief(positional[3])
 elseif command == "brief" and positional[2] == "check" and #positional == 3 then
 	briefCheck(positional[3])
-elseif command == "gates" and #positional == 2 then
-	gatesRun(positional[2])
+elseif command == "checks" and #positional == 2 then
+	checksRun(positional[2])
 elseif command == "scope" and positional[2] == "check" and #positional <= 3 then
 	scopeCheck(positional[3])
 else
