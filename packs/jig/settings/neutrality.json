@@ -42,7 +42,7 @@
 			"id": "projects",
 			"names": ["dew", "aether", "rally"],
 			"scope": ["**"],
-			"exclude": ["README.md", "docs/", "packs/jig/settings/neutrality-docs.json"],
+			"exclude": [],
 			"exampleMarks": []
 		},
 		{
