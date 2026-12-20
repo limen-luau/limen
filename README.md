@@ -4,7 +4,8 @@ An agent working as one role sees only that role's context, injected from this
 repository or from a project's own `.jig/` folder, for any target, without
 changing the orchestrator. This repository holds shared context, including the
 `base` pack of role charters, policies, templates and workflows, standalone
-client packs for supported agent clients, `jig`'s own target and pack, and the
+client packs for supported agent clients, seatable check packs such as
+`versions`, `jig`'s own target and pack, and the
 sprint workflow tools that run them, all validated against schemas. External
 project repositories declare themselves inside their own checkout at
 their own checkout at `.jig/jig.json` beside a local pack, with no external
@@ -30,7 +31,7 @@ project targets or packs stored in jig itself.
 | `src/imports/` | What a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts can be shown to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
-| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher and optional stream reader; and `jig`, this repository's own pack holding the roles that own files in `jig`, plus its sprint workflow override and guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
+| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher and optional stream reader; seatable check packs such as `versions`; and `jig`, this repository's own pack holding the roles that own files in `jig`, plus its sprint workflow override and guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository—currently only `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
 | `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, and their fixtures, among them a scripted client in `fixtures/pull/`. |
@@ -983,6 +984,107 @@ every result in a `seated` array (empty when none run) carrying `seat`, `id`,
 `claim`, `ok`, `status`, optional `code`, `summary`, `findings`, and the
 settings file path.
 
+#### The versions pack
+
+The bundled `versions` pack (`0.1.0`) is a seatable pack with no inherited
+packs and no roles. It validates declared manifest versions across TOML and
+JSON documents under either the `semver` or `cargo-build` scheme through two
+checks, `versions-agree` and `bump-follows-commits`, and ships a standalone
+`scheme` utility alongside a shared `schemes` module. Both checks run under
+Lune because TOML decoding is provided on Lune and unsupported on Lute (see
+[docs/runtimes.md](docs/runtimes.md)). Each check reads configuration solely
+from its settings file and reads manifests solely from the supplied worktree
+directory or version-1 snapshot, never inspecting a project's `.jig/` folder.
+
+```json
+{
+  "seats": {
+    "jig/versions": {
+      "version": "0.1.0",
+      "settings": {
+        "scheme": "semver",
+        "declared": [
+          { "file": "Cargo.toml", "key": "package.version" },
+          { "file": "package.json", "key": "version" }
+        ]
+      }
+    }
+  }
+}
+```
+
+| Setting | Required | Rules |
+| :--- | :--- | :--- |
+| `scheme` | Yes | `"semver"` or `"cargo-build"` |
+| `build` | Required for `cargo-build`; optional for `semver` | `"commits"` (total commits in `HEAD` ancestry) or `"release-count"` (total git tags reachable from `HEAD`). Missing or unrecognized values under `cargo-build` terminate the check with exit code `2` |
+| `declared` | Yes | Non-empty array of `{ "file", "key" }` entries. Each `file` is a safe relative worktree path using forward slashes only, with no backslashes or `..` traversal, ending in `.toml` or `.json` matched case-insensitively. Each `key` is a non-empty dotted path without empty segments traversing nested tables only and resolving to a string |
+
+Dotted keys are unambiguous only across key-value tables, so stepping through
+any array (including a TOML table array) fails explicitly and names the
+offending segment rather than assuming an index or silently selecting the wrong
+table entry. Addressing version fields inside TOML table arrays is not built
+yet. Version strings cannot contain whitespace; major, minor, patch, numeric
+prerelease segments, and the fourth part of a `cargo-build` number must be
+non-negative whole numbers without leading zeros, while SemVer prerelease and
+build labels allow only ASCII alphanumerics and hyphens.
+
+`versions-agree` confirms that every declared manifest key holds an identical,
+valid raw version string. Comparing exact raw strings catches formatting or
+build-number drift across manifests, including mismatched build metadata.
+
+`bump-follows-commits` enforces manifest agreement first and then confirms that
+the declared version meets or exceeds the bump implied by Conventional Commits
+authored after the latest version tag reachable in `HEAD` ancestry. Restricting
+tag discovery to `HEAD` ancestry prevents higher tags on unmerged branches from
+distorting the expected bump, accepts an optional single leading `v`, prefers
+the nearest decorated version tag, and breaks same-commit ties by highest
+version and then lexicographical tag name. If no reachable version tag exists,
+the check passes with an explanatory message.
+
+Only breaking indicators (an exclamation mark before the subject colon or a
+`BREAKING CHANGE` or `BREAKING-CHANGE` footer), `feat`, `fix`, and `perf`
+trigger a version bump; all other commit types yield `none` impact unless
+marked breaking, avoiding forced bumps for maintenance, documentation,
+refactoring, or revert commits while still escalating breaking changes. For
+`1.0.0` and newer, breaking changes require a major bump, `feat` requires
+minor, and `fix` or `perf` requires patch; below `1.0.0`, breaking changes
+shift to minor and `feat` shifts to patch.
+
+Ordering and commit-bump validation inspect only major, minor, patch, and
+prerelease components, preserving SemVer 2.0.0 precedence and allowing dynamic
+`cargo-build` counters to vary without breaking bump checks. On an active
+prerelease line, version advancement increments the prerelease counter in place
+when commit impact matches or falls below the active prerelease core, and
+escalates the core with a reset trailing numeric prerelease only when impact
+exceeds it. Under `cargo-build`, versions may omit a build suffix on input so
+repositories whose git tags omit build metadata work cleanly, and
+`bump-follows-commits` reports the active build source (`commits` or
+`release-count`) and count in its output. When `cargo-build` uses
+`release-count`, the build counter currently tallies all git tags reachable
+from `HEAD` rather than filtering strictly to tags matching the configured
+version scheme.
+
+Both checks accept a version-1 snapshot document or repository directory as
+their first argument and a settings JSON location (resolved relative to the
+worktree when not absolute) as their second argument. They exit `0` on pass,
+`1` with a summary line followed by manifest or version findings (and driving
+commits for `bump-follows-commits`) on standard output, and `2` on invocation,
+settings, missing-capability, or git errors.
+
+| Interface | Signature / Arguments | Output and defaults |
+| :--- | :--- | :--- |
+| `versions-agree` check | `<snapshot \| dir> <settings-json>` | Outputs summary and per-finding lines on stdout; exits `0`, `1`, or `2` |
+| `bump-follows-commits` check | `<snapshot \| dir> <settings-json>` | Outputs summary, manifest findings, and driving commits on stdout; exits `0`, `1`, or `2` |
+| `scheme` utility `parse` | `<scheme> parse <version>` | Prints single-line JSON with `scheme`, `raw`, `version`, `core`, `major`, `minor`, `patch`, `prerelease` array, and `build` |
+| `scheme` utility `compare` | `<scheme> compare <versionA> <versionB>` | Prints single-line JSON with `scheme`, `a`, `b`, `order` (`-1`, `0`, or `1`), and `relation` (`lt`, `eq`, or `gt`) |
+| `scheme` utility `next` | `<scheme> next <version> <impact> [--build <n>]` | `impact` is `none`, `patch`, `minor`, or `major`; optional `--build` is a non-negative integer. Prints single-line JSON with `scheme`, `current`, `impact`, `next`, `core`, and `build`. When `--build` is omitted, `cargo-build` retains the current numeric build or defaults to `0`, and `semver` keeps build metadata only for `none` impact |
+| `schemes` module | Exports types `Scheme`, `Impact`, `PrereleaseId`, `Version` and functions `isScheme`, `isImpact`, `parse`, `parseTag`, `formatCore`, `format`, `compare`, `relation`, `next` | Shared version parsing, formatting, comparison, and advancement logic; the `build` argument to `next` defaults to omitted |
+
+The standalone `scheme` utility exits `0` on valid JSON output, `1` on invalid
+version strings or bump calculation failures, and `2` on malformed arguments or
+unknown subcommands. A `contract-bumped` check, tag creation, release note
+generation, and an automated release workflow are not built yet.
+
 ### The commit policy
 
 A pack's `policies.commits` is its commit policy: rules as data, each naming
@@ -1017,7 +1119,10 @@ $ lune run jig commits check main~3..main --target ../project
 can call it. Merge commits are left out, as commitlint leaves them. The
 `commit-rules` check script and `jig commits check` share one pure commit
 convention evaluator (which depends neither on runtime helpers nor on any
-agent harness) so both agree on every commit range.
+agent harness) so both agree on every commit range. In that shared module,
+`commits.parse` returns a `Message` record including a `breaking` boolean
+(defaulting to `false`), and `commits.entries` parses formatted commit log text
+into an array of `Entry` records pairing each `sha` with its parsed `Message`.
 
 ### The comment policy
 
@@ -1918,7 +2023,8 @@ What `jig init` writes inside `<repository>/.jig/`:
 
 This repository is the only target hosted centrally, at `targets/jig.json`
 (pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside the shared
-`packs/base/` pack and the bundled client packs. Every other project keeps its target and pack in its own
+`packs/base/` pack, the bundled client packs, and seatable packs such as
+`versions`. Every other project keeps its target and pack in its own
 checkout's `.jig/`. `jig`'s standing `checks` are its analyzer, import check and tests,
 its pack overrides `sprint` to run the four guardrail plugs (`layers`,
 `neutrality`, `schema-conventions`, and `ownership-coverage`) as
