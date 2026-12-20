@@ -23,9 +23,13 @@ local function report(ok: boolean, label: string, detail: string)
 end
 
 local load: (string) -> any = require :: any
-local suite = load(`./{name}`)
+local target = if runtime.isFile(`tests/{name}.luau`)
+	then `./{name}`
+	elseif runtime.isFile(`packs/{name}/test.luau`) then `../packs/{name}/test`
+	else `./{name}`
+local suite = load(target)
 if typeof(suite) ~= "function" then
-	runtime.eprint(`tests/{name}.luau does not return a test function`)
+	runtime.eprint(`{target}.luau does not return a test function`)
 	runtime.exit(2)
 end
 suite(report)

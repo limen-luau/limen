@@ -1,9 +1,8 @@
 --!strict
--- The Gemini CLI launcher and the reader of its reports. The launcher's
--- template is filled with its hardening, and without it for --bare; the
--- reader turns a stream-json session into the events every harness reports.
--- The stream in tests/fixtures/pull/gemini-stream.jsonl is shaped as Gemini
--- CLI 0.36's headless mode writes each event, from its source.
+-- The Gemini CLI client pack: its launcher template (hardened and bare), its
+-- upward instruction files, its program refusal in deterministic tools, and
+-- its reader process on a stream-json session and unstarted vs after-reply
+-- errors.
 --
 -- Run from tests/run. No client is started.
 
@@ -11,22 +10,65 @@ local harness = require("@harness")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local workflow = require("@workflow")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
+local FIXTURES = `{ROOT}/packs/gemini/fixtures`
+
+local function doneOf(readerCommand: { string }, lines: { string }): any
+	local reader, openErr = harness.openReader(readerCommand)
+	if not reader then
+		error(openErr :: string)
+	end
+	local done: any = nil
+	for _, line in lines do
+		local found, readErr = reader:read(line)
+		if readErr then
+			reader:close()
+			error(readErr)
+		end
+		for _, event in found :: { harness.Event } do
+			if event.kind == "done" then
+				done = event
+			end
+		end
+	end
+	reader:close()
+	return done
+end
 
 return function(report: Report)
 	local pack = schema.load.pack(`{ROOT}/packs/gemini`, { person = false })
 	local gemini = pack and pack.launchers.gemini
+	local readerExpanded = gemini ~= nil
+		and gemini.reader ~= nil
+		and gemini.reader[1] == "lune"
+		and gemini.reader[2] == "run"
+		and string.find(gemini.reader[3] or "", "/packs/gemini/reader.luau", 1, true) ~= nil
+		and string.find(gemini.reader[3] or "", "{pack}", 1, true) == nil
 	report(
-		gemini ~= nil and gemini.spend == false and gemini.reader ~= nil,
-		"the gemini client pack holds a Gemini CLI launcher that reports no spend and names its reader",
-		if gemini then gemini.id else "missing"
+		gemini ~= nil and gemini.spend == false and readerExpanded,
+		"the gemini client pack holds a Gemini CLI launcher that reports no spend and names its reader with {pack} expanded",
+		if gemini then `{gemini.id} ({table.concat(gemini.reader or {}, " ")})` else "missing"
 	)
 	if not gemini then
 		return
 	end
+
+	-- Forbidden program: deterministic tools refuse gemini.
+	do
+		local programs = harness.programs()
+		local tools = workflow.tools(function(_line: string) end)
+		local ok, err = pcall(tools.run, "gemini", { "--version" }, nil)
+		report(
+			programs.gemini == true and not ok and string.find(tostring(err), "may not start", 1, true) ~= nil,
+			"harness.programs() includes gemini and deterministic tools refuse it",
+			tostring(err)
+		)
+	end
+
 	local values: launch.Values = { prompt = "PROMPT", workspace = "/w", run = "/r", allow = { "lune run build.luau" }, model = "gemini-2.5-flash" }
 	local program, hardened = launch.argv(gemini, values)
 	local _, bare = launch.argv(gemini, values, true)
@@ -62,7 +104,7 @@ return function(report: Report)
 	local reader = harness.openReader(readerCmd) :: harness.Reader
 	local again = harness.openReader(readerCmd) :: harness.Reader
 	local events: { harness.Event } = {}
-	for line in string.gmatch(runtime.readFile(`{ROOT}/tests/fixtures/pull/gemini-stream.jsonl`), "[^\r\n]+") do
+	for line in string.gmatch(runtime.readFile(`{FIXTURES}/stream.jsonl`), "[^\r\n]+") do
 		local produced, readErr = reader:read(line)
 		if readErr then
 			reader:close()
@@ -106,5 +148,18 @@ return function(report: Report)
 		freshErr == nil and fresh ~= nil and #fresh == 1 and (fresh[1] :: any).turns == 0,
 		"each session gets a reader of its own, so turns never carry from one to the next",
 		if fresh then `{#fresh} event(s)` else tostring(freshErr)
+	)
+
+	-- Unstarted vs after-reply errors.
+	local geminiUnstarted = doneOf(readerCmd, { '{"type":"error","severity":"error","message":"no such model: x"}', '{"type":"result","status":"error"}' })
+	local geminiLater = doneOf(readerCmd, {
+		'{"type":"message","role":"assistant","content":"Looking."}',
+		'{"type":"error","severity":"error","message":"quota"}',
+		'{"type":"result","status":"error"}',
+	})
+	report(
+		geminiUnstarted ~= nil and geminiUnstarted.unstarted == true and geminiUnstarted.reason == "no such model: x" and geminiLater ~= nil and geminiLater.unstarted == nil,
+		"the Gemini CLI reader says an error before the model's first reply never started; not one after a reply",
+		`{tostring(geminiUnstarted and geminiUnstarted.unstarted)}: {tostring(geminiUnstarted and geminiUnstarted.reason)}; after a reply {tostring(geminiLater and geminiLater.unstarted)}`
 	)
 end

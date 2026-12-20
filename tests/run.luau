@@ -66,7 +66,16 @@ end
 
 -- Packs and targets that must validate.
 local inlineStart = runtime.clock()
-for _, dir in { "packs/base", "packs/jig", "packs/versions", "packs/antigravity", "packs/claude-code", "packs/codex", "packs/gemini", FIXTURES .. "/valid/full-pack" } do
+local packDirs: { string } = {}
+local packNames = runtime.listDir("packs")
+table.sort(packNames)
+for _, name in packNames do
+	if runtime.isFile(`packs/{name}/pack.json`) then
+		table.insert(packDirs, `packs/{name}`)
+	end
+end
+table.insert(packDirs, FIXTURES .. "/valid/full-pack")
+for _, dir in packDirs do
 	local loaded, issues = schema.load.pack(dir)
 	report(loaded ~= nil, dir .. " validates", if loaded then "valid" else table.concat(issues, "; "))
 end
@@ -117,8 +126,6 @@ timed("work", require("./work"))
 timed("withhold", require("./withhold"))
 timed("environment", require("./environment"))
 timed("silos", require("./silos"))
-timed("gemini", require("./gemini"))
-timed("antigravity", require("./antigravity"))
 timed("reader-process", require("./reader-process"))
 timed("in-process-gone", require("./in-process-gone"))
 timed("any-path", require("./any-path"))
@@ -143,6 +150,7 @@ timed("resume-launcher", require("./resume-launcher"))
 timed("flags", require("./flags"))
 timed("noworse", require("./noworse"))
 timed("neutrality", require("./neutrality"))
+timed("neutral-everywhere", require("./neutral-everywhere"))
 timed("scratch", require("./scratch"))
 timed("schemas", require("./schemas"))
 timed("agreement", require("./agreement"))
@@ -157,6 +165,14 @@ timed("project-seat", require("./project-seat"))
 timed("init-seat", require("./init-seat"))
 timed("seats", require("./seats"))
 timed("versions", require("./versions"))
+
+-- Pack test modules discovered under packs/<id>/test.luau.
+local loadPackTest: (string) -> any = require :: any
+for _, name in packNames do
+	if runtime.isFile(`packs/{name}/test.luau`) then
+		timed(`pack:{name}`, loadPackTest(`../packs/{name}/test`))
+	end
+end
 
 -- The confinement canary starts a real harness session, so it needs a
 -- signed-in harness and spends a few cents: it runs only when asked.

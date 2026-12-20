@@ -1,22 +1,18 @@
 --!strict
--- The Antigravity CLI launcher and the reader of its reports. The launcher's
--- template is filled with its hardening, an allow list the client matches by
--- prefix, and without it for --bare; the reader turns a stream-json session
--- into the events every harness reports. The streams in tests/fixtures/pull/
--- were printed by Antigravity CLI 1.5.18 on a real machine, with their paths
--- and conversation ids replaced: one session that ran a command, one refused
--- a command its allow list did not hold, and one stopped at its own time
--- limit. A client that stops itself at its limit is then seen recorded as
--- timed out, the run waiting on the same attempt, through a launcher.
+-- The Antigravity CLI client pack: its launcher template (hardened and bare,
+-- with and without wall time, quoting and chaining rules), its upward files,
+-- its program refusal in deterministic tools, and its reader process on
+-- recorded stream-json sessions (run, refused, timed out, unstarted, scratch).
 --
 -- Run from tests/run. No client is started but the fixture's.
 
-local fixtures = require("./fixtures/sprint/fixture")
+local fixtures = require("../../tests/fixtures/sprint/fixture")
 local harness = require("@harness")
 local launch = require("@workflow/launch")
+local regex = require("../../tests/fixtures/regex")
 local runtime = require("@runtime")
 local schema = require("@schema")
-local shared = require("./fixtures/sprint/shared")
+local shared = require("../../tests/fixtures/sprint/shared")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
@@ -24,6 +20,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
 local PULL = `{ROOT}/tests/fixtures/pull`
+local FIXTURES = `{ROOT}/packs/antigravity/fixtures`
 
 local function events(readerCommand: { string }, file: string): { harness.Event }
 	local reader, openErr = harness.openReader(readerCommand)
@@ -31,7 +28,7 @@ local function events(readerCommand: { string }, file: string): { harness.Event 
 		error(openErr :: string)
 	end
 	local found: { harness.Event } = {}
-	for line in string.gmatch(runtime.readFile(`{PULL}/{file}`), "[^\r\n]+") do
+	for line in string.gmatch(runtime.readFile(`{FIXTURES}/{file}`), "[^\r\n]+") do
 		local produced, readErr = reader:read(line)
 		if readErr then
 			reader:close()
@@ -43,6 +40,28 @@ local function events(readerCommand: { string }, file: string): { harness.Event 
 	end
 	reader:close()
 	return found
+end
+
+local function doneOf(readerCommand: { string }, lines: { string }): any
+	local reader, openErr = harness.openReader(readerCommand)
+	if not reader then
+		error(openErr :: string)
+	end
+	local done: any = nil
+	for _, line in lines do
+		local found, readErr = reader:read(line)
+		if readErr then
+			reader:close()
+			error(readErr)
+		end
+		for _, event in found :: { harness.Event } do
+			if event.kind == "done" then
+				done = event
+			end
+		end
+	end
+	reader:close()
+	return done
 end
 
 local function first(found: { harness.Event }, kind: string): any
@@ -58,16 +77,38 @@ local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
+local function back(path: string): string
+	return (string.gsub(path, "/", "\\"))
+end
+
 return function(report: Report)
 	local agyPack = schema.load.pack(`{ROOT}/packs/antigravity`, { person = false })
 	local agy = agyPack and agyPack.launchers.antigravity
+	local readerExpanded = agy ~= nil
+		and agy.reader ~= nil
+		and agy.reader[1] == "lune"
+		and agy.reader[2] == "run"
+		and string.find(agy.reader[3] or "", "/packs/antigravity/reader.luau", 1, true) ~= nil
+		and string.find(agy.reader[3] or "", "{pack}", 1, true) == nil
 	report(
-		agy ~= nil and agy.spend == false and agy.reader ~= nil and agy.matches == "regex",
-		"the antigravity client pack holds an Antigravity CLI launcher that reports no spend, names its reader, and matches allowed commands by regular expression",
-		if agy then agy.id else "missing"
+		agy ~= nil and agy.spend == false and readerExpanded and agy.matches == "regex",
+		"the antigravity client pack holds an Antigravity CLI launcher that reports no spend, names its reader with {pack} expanded, and matches allowed commands by regular expression",
+		if agy then `{agy.id} ({table.concat(agy.reader or {}, " ")})` else "missing"
 	)
 	if not agy then
 		return
+	end
+
+	-- Forbidden program: deterministic tools refuse agy.
+	do
+		local programs = harness.programs()
+		local tools = workflow.tools(function(_line: string) end)
+		local ok, err = pcall(tools.run, "agy", { "--version" }, nil)
+		report(
+			programs.agy == true and not ok and string.find(tostring(err), "may not start", 1, true) ~= nil,
+			"harness.programs() includes agy and deterministic tools refuse it",
+			tostring(err)
+		)
 	end
 
 	-- The template, hardened and bare, with and without a wall time.
@@ -115,14 +156,6 @@ return function(report: Report)
 		"without its hardening it skips every permission instead, so a bare client still works unattended",
 		table.concat(bare, " ")
 	)
-	local claudePack = schema.load.pack(`{ROOT}/packs/claude-code`, { person = false }) :: schema.LoadedPack
-	local claude = claudePack.launchers["claude-code"]
-	local _, claudeArgs = launch.argv(claude, values)
-	report(
-		table.find(claudeArgs, "Bash(lune run jig work done /r *)") ~= nil,
-		"a launcher that does not match by prefix keeps an allowed command's * as it is",
-		table.concat(claudeArgs, " ")
-	)
 	local upward = {}
 	for _, entry in agy.upward or {} do
 		table.insert(upward, entry.name)
@@ -139,6 +172,34 @@ return function(report: Report)
 		description
 	)
 
+	-- Quoting and chaining against the Antigravity launcher's regex rules.
+	do
+		local JIG = "C:/Users/someone/jig/jig.luau"
+		local RUN = "C:/Users/someone/jig/runs/20261126T190825Z-3efcd3"
+		local SHOW = `lune run {JIG} work show {RUN}`
+		local DONE = `lune run {JIG} work done {RUN}`
+		local FILES = `lune run {JIG} work files {RUN}`
+		local _, qArgs = launch.argv(agy, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW, DONE, `{DONE} *`, FILES, `{FILES} *` } })
+		local qRules: { string } = (runtime.jsonDecode(qArgs[#qArgs]) :: any).permissions.allow
+		local function matches(command: string): boolean
+			for _, rule in qRules do
+				if regex.matches(regex.inside(rule), command) then
+					return true
+				end
+			end
+			return false
+		end
+		report(
+			matches(SHOW)
+				and matches(`& {SHOW}`)
+				and matches(`lune run "{back(JIG)}" work show "{back(RUN)}"`)
+				and matches(`lune run '{back(JIG)}' work show '{back(RUN)}'`)
+				and not matches(`{SHOW}; Set-Content -Path chained.txt -Value x`),
+			"the Antigravity launcher's regex allow rules accept bare and quoted paths with either slash and refuse chained commands",
+			`{#qRules} rule(s)`
+		)
+	end
+
 	if runtime.lacks.spawn then
 		runtime.print(`skip  the Antigravity reader process and self-timing client: {runtime.name} cannot run a reader or stop a client it starts, so this runs on Lune`)
 		return
@@ -146,7 +207,7 @@ return function(report: Report)
 
 	-- The reader, run as a process, on what the client printed.
 	local readerCmd = agy.reader :: { string }
-	local ran = events(readerCmd, "antigravity-stream.jsonl")
+	local ran = events(readerCmd, "stream.jsonl")
 	local init = first(ran, "init")
 	local call = first(ran, "call")
 	local done = first(ran, "done")
@@ -155,7 +216,6 @@ return function(report: Report)
 		"the reader takes the session's tools and directory from its init, and leaves its MCP servers unreported, as the stream does not name them",
 		if init then `{#init.init.tools} tools in {init.init.cwd}` else "no init"
 	)
-	-- Each conversation's own folder is reported once, beside the events.
 	local scratches: { string } = {}
 	local others = 0
 	for _, event in ran do
@@ -180,7 +240,7 @@ return function(report: Report)
 		"the end is read as a success with the turns the client counted, its response as the output, and no spend",
 		if done then `{done.turns} turn(s), {runtime.jsonEncode(done.output)}` else "no end"
 	)
-	local refused = events(readerCmd, "antigravity-refused.jsonl")
+	local refused = events(readerCmd, "refused.jsonl")
 	local refusedEnd = first(refused, "done")
 	local failed = nil
 	for _, event in refused do
@@ -201,19 +261,71 @@ return function(report: Report)
 		"a session refused a command it was not allowed ends unsuccessful, saying so, though the client calls it a success",
 		if refusedEnd then tostring(refusedEnd.reason) else "no end"
 	)
-	local stopped = first(events(readerCmd, "antigravity-timeout.jsonl"), "done")
+	local stopped = first(events(readerCmd, "timeout.jsonl"), "done")
 	report(
 		stopped ~= nil and not stopped.ok and stopped.timedOut == true and string.find(stopped.reason or "", "print timeout", 1, true) ~= nil,
 		"a session that stopped at its own time limit is read as timed out",
 		if stopped then tostring(stopped.reason) else "no end"
 	)
 
+	-- Unstarted vs after-turn and after-step errors.
+	local agyUnstarted = doneOf(readerCmd, { trim(runtime.readFile(`{FIXTURES}/unstarted.jsonl`)) })
+	local agyLater = doneOf(readerCmd, {
+		'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"agent_response","state":"DONE","text_delta":"Looking."}}',
+		'{"event":"result","result":{"status":"ERROR","error":"the connection dropped","num_turns":1,"finished_reason":"error"}}',
+	})
+	local agyStepped = doneOf(readerCmd, {
+		'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"tool","state":"DONE","tool_info":{"name":"view_file","parameters":{}}}}',
+		'{"event":"result","result":{"status":"ERROR","error":"the connection dropped","num_turns":0,"finished_reason":"error"}}',
+	})
+	report(
+		agyUnstarted ~= nil
+			and agyUnstarted.unstarted == true
+			and string.find(agyUnstarted.reason or "", "not recognized", 1, true) ~= nil
+			and agyLater ~= nil
+			and agyLater.unstarted == nil
+			and agyStepped ~= nil
+			and agyStepped.unstarted == nil,
+		"the Antigravity reader says an error result with no turn and no step never started, with the client's message; not one after a step or a turn",
+		`unstarted {tostring(agyUnstarted and agyUnstarted.unstarted)}: {tostring(agyUnstarted and agyUnstarted.reason)}; after a turn {tostring(agyLater and agyLater.unstarted)}; after a step {tostring(agyStepped and agyStepped.unstarted)}`
+	)
+
+	-- Scratch folder deduplication and rejection of non-plain conversation ids.
+	do
+		local reader = harness.openReader(readerCmd) :: harness.Reader
+		local foundScratches: { string } = {}
+		local lines = {
+			'{"event":"step_update","step_update":{"conversation_id":"aaaa-1111","step_index":1,"step_type":"agent_response","text_delta":"hi"}}',
+			'{"event":"step_update","step_update":{"conversation_id":"aaaa-1111","step_index":2,"step_type":"agent_response","text_delta":"again"}}',
+			'{"event":"step_update","step_update":{"conversation_id":"../../etc","step_index":1,"step_type":"agent_response","text_delta":"x"}}',
+		}
+		for _, line in lines do
+			local produced, err = reader:read(line)
+			if err then
+				reader:close()
+				error(err)
+			end
+			for _, event in produced :: { harness.Event } do
+				if event.kind == "scratch" then
+					table.insert(foundScratches, (event :: any).path)
+				end
+			end
+		end
+		reader:close()
+		local want = "~/.gemini/antigravity-cli/brain/aaaa-1111"
+		report(
+			#foundScratches == 1 and foundScratches[1] == want,
+			"the agy reader reports a conversation's own folder once, and no folder for an id that is not a plain name",
+			table.concat(foundScratches, ", ")
+		)
+	end
+
 	-- A client that stops itself at the limit its launcher gave it is recorded
 	-- as timed out, and the run waits on the same attempt to resume.
 	local f = fixtures.new(nil)
 	fixtures.launcher(f, {
 		id = "self-timing",
-		command = { runtime.executable, "run", `{PULL}/replay.luau`, `{PULL}/antigravity-timeout.jsonl`, "3", { "--print-timeout", "{seconds}s" } },
+		command = { runtime.executable, "run", `{PULL}/replay.luau`, `{FIXTURES}/timeout.jsonl`, "3", { "--print-timeout", "{seconds}s" } },
 		spend = false,
 		reader = readerCmd,
 	})

@@ -13,11 +13,11 @@
 --                    through the launcher, recorded as timed out, and the run
 --                    resumes from the same node with a fresh client
 --
---   lune run tests/antigravity-live.luau [--model <model>]
+--   lune run packs/antigravity/live.luau [--model <model>]
 --
 -- Each session works in a scratch folder or a fixture target, never a real one.
 
-local fixtures = require("./fixtures/sprint/fixture")
+local fixtures = require("../../tests/fixtures/sprint/fixture")
 local harness = require("@harness")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
@@ -106,8 +106,7 @@ workspace.remove(runtime, scratch)
 
 -- Looking: on a fixture run that waits on its docs writer, with the allow
 -- list its packet gives, a session runs `jig work show` with both paths
--- quoted and backslashed, as a docs writer once was refused for, and a
--- session told to list what it may read does so through `jig work files`.
+-- quoted and backslashed, and lists what it may read through `jig work files`.
 do
 	local look = fixtures.new(nil)
 	local function workChild(args: { string }): runtime.RunResult
@@ -120,7 +119,6 @@ do
 	for _, name in runtime.listDir(`{look.base}/runs`) do
 		runDir = `{look.base}/runs/{name}`
 	end
-	-- The engineer and the condenser, scripted, so the run waits on the writer.
 	for _ = 1, 2 do
 		local working = workflow.read(runDir).checkpoint.working :: workflow.Working
 		local data = runtime.jsonDecode(runtime.readFile(`{runDir}/{(working.packet :: any).data}`)) :: any
@@ -130,8 +128,6 @@ do
 	local packet = runtime.jsonDecode(runtime.readFile(`{runDir}/{(working.packet :: any).data}`)) :: any
 	local allow = { packet.show, packet.done, `{packet.done} *`, packet.files, `{packet.files} *`, (string.gsub(packet.notesFor, "<path>", "*")) }
 	type Call = { command: string, text: string, isError: boolean }
-	-- A session in the writer's workspace: the calls it made whose command
-	-- names `verb`, each with its result, and whether any call was refused.
 	local function writer(prompt: string, verb: string): ({ Call }, boolean)
 		local program, args = launch.argv(agy, { prompt = prompt, workspace = packet.workspace, run = runDir, model = MODEL, seconds = 300, allow = allow }, false)
 		local result = runtime.run(program, args, { cwd = packet.workspace, env = ENV })
@@ -214,7 +210,6 @@ local function child(args: { string }): runtime.RunResult
 	return runtime.run(runtime.executable, argv, { env = ENV })
 end
 local began = os.clock()
--- Bare, since a sleep is a command no node allows: the hardening would end the session first.
 local stopped = child({ override, "--input", `brief={f.brief}`, "--policy", "chained", "--launcher", "antigravity-hang", "--bare" })
 local took = os.clock() - began
 local id = ""
