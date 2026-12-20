@@ -70,7 +70,8 @@ local function implementations(fixture: { [string]: { [string]: any } }?): workf
 	return registry
 end
 
--- Runs a workflow in this process, from a file, into its own runs directory.
+-- Runs a workflow in this process, from a file, into its own runs directory,
+-- driving any pulled agent attempts to completion.
 local function run(wf: { [string]: any } | string, registry: workflow.Implementations, options: { [string]: any }?): workflow.View
 	local runs = scratch("runs")
 	local file = if typeof(wf) == "string" then wf else `{runs}/workflow.json`
@@ -84,11 +85,16 @@ local function run(wf: { [string]: any } | string, registry: workflow.Implementa
 		runs = runs,
 		inputs = o.inputs or {},
 		policy = o.policy,
-		harness = nodes.STUB,
 		implementations = registry,
 	})
-	local h: harness.Harness? = if o.noHarness then nil else nodes.STUB
-	return workflow.resume({ dir = created.dir, harness = h, implementations = registry }) :: workflow.View
+	local view = workflow.resume({ dir = created.dir, implementations = registry }) :: workflow.View
+	for _ = 1, 20 do
+		if not (view.checkpoint.status == "awaiting" and view.awaiting and view.awaiting.kind == "agent") then
+			break
+		end
+		view = workflow.resume({ dir = created.dir, closing = { by = "runner" }, implementations = registry }) :: workflow.View
+	end
+	return view
 end
 
 -- `jig run` in a process of its own.
@@ -174,7 +180,7 @@ return function(report: Report)
 			look = function(ctx: workflow.DeterministicContext): workflow.Result
 				seen.harness = (ctx :: any).harness
 				seen.assign = pcall(function()
-					(ctx :: any).harness = nodes.STUB
+					(ctx :: any).harness = {}
 				end)
 				local name = next(harness.programs())
 				seen.program = name
@@ -229,10 +235,11 @@ return function(report: Report)
 			end,
 		},
 		agent = {
-			flaky = function(ctx: workflow.AgentContext): workflow.Result
-				attempts = ctx.attempt
+			flaky = nodes.pulled(function(_ctx: workflow.AgentContext): workflow.Result
 				return { ok = false, summary = "no answer" }
-			end,
+			end, function(ctx: workflow.AgentContext)
+				attempts = ctx.attempt
+			end),
 		},
 	})
 	local failed = run(shape({ node("flaky", "agent", { retries = workflow.MAX_RETRIES }), node("later", "deterministic") }), failing)
@@ -258,11 +265,12 @@ return function(report: Report)
 			end,
 		},
 		agent = {
-			answer = function(ctx: workflow.AgentContext): workflow.Result
-				feedbackSeen = ctx.feedback
+			answer = nodes.pulled(function(ctx: workflow.AgentContext): workflow.Result
 				ctx.state.answer = if ctx.attempt == 1 then "bad" else "good"
 				return { ok = true, summary = "answered" }
-			end,
+			end, function(ctx: workflow.AgentContext)
+				feedbackSeen = table.clone(ctx.feedback)
+			end),
 		},
 	})
 	local checkedShape = shape({ node("answer", "agent", { retries = 1, checks = { "judge" } }), node("judge", "deterministic") })
@@ -302,10 +310,10 @@ return function(report: Report)
 			end,
 		},
 		agent = {
-			draft = function(ctx: workflow.AgentContext): workflow.Result
+			draft = nodes.pulled(function(ctx: workflow.AgentContext): workflow.Result
 				ctx.state.fixed = ctx.inputs.fixes == "yes" and ctx.feedback[1] == "line 3: broken link"
 				return { ok = true, summary = "drafted" }
-			end,
+			end),
 		},
 	})
 	local gatedShape = shape({
@@ -349,10 +357,6 @@ return function(report: Report)
 		"a check that is no node's next still stops the run at it when it fails on the last attempt",
 		`{offPath.checkpoint.status} at {(offPath.checkpoint.stopped or {} :: any).at}`
 	)
-
-	-- A run given no harness cannot run an agent node.
-	local noHarness = run(checkedShape, checked, { noHarness = true })
-	report(noHarness.records[1].status == "failed", "an agent node fails in a run with no harness", noHarness.records[1].summary)
 
 	-- The run directory holds the run: a node file per visit, the checkpoint,
 	-- and a report that renders again from the directory alone.
@@ -398,13 +402,19 @@ return function(report: Report)
 	-- Interrupts: an interactive run writes its question and exits 0; an
 	-- answer the node lacks is refused; an answer it has continues the run.
 	local reviews = scratch("review")
-	local asked = child(reviews, { `{WORKFLOWS}/review.json` })
+	local launchArgs: { string } = if runtime.lacks.spawn then {} else { "--launcher", "fixture" }
+	local startReview = { `{WORKFLOWS}/review.json` }
+	table.move(launchArgs, 1, #launchArgs, 2, startReview)
+	local asked = child(reviews, startReview)
 	local interactive = onlyRun(reviews)
+	if runtime.lacks.spawn then
+		asked = child(reviews, { "work", "done", interactive })
+	end
 	local waiting = `{reviews}/{interactive}/awaiting.json`
 	report(
 		asked.code == 0 and runtime.isFile(waiting) and string.find(asked.stdout, "Publish the draft?", 1, true) ~= nil,
 		"a human node writes awaiting.json, prints its question and exits 0",
-		`exit {asked.code}; awaiting.json {runtime.isFile(waiting)}; {(string.match(asked.stdout, "awaiting[^\n]*") or "no question printed")}`
+		`exit {asked.code}; awaiting.json {runtime.isFile(waiting)}; {(string.match(asked.stdout, "awaiting[^\n]*") or string.match(asked.stdout, "Publish[^\n]*") or "no question printed")}`
 	)
 	local wrong = child(reviews, { "--resume", interactive, "--answer", "maybe" })
 	report(
@@ -422,12 +432,17 @@ return function(report: Report)
 	)
 
 	-- Chained: the policy answers, and the record says which rule chose.
-	local chained = child(reviews, { `{WORKFLOWS}/review.json`, "--policy", "chained" })
+	local startChained = { `{WORKFLOWS}/review.json`, "--policy", "chained" }
+	table.move(launchArgs, 1, #launchArgs, 4, startChained)
+	local chained = child(reviews, startChained)
 	local chainedId = "none"
 	for _, name in runtime.listDir(reviews) do
 		if name ~= interactive then
 			chainedId = name
 		end
+	end
+	if runtime.lacks.spawn then
+		chained = child(reviews, { "work", "done", chainedId })
 	end
 	local chainedView = workflow.read(`{reviews}/{chainedId}`)
 	local chose = (recordOf(chainedView, "review") or {} :: any).answer or {}

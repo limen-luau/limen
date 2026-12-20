@@ -105,10 +105,16 @@ return function(report: Report)
 			root = root or ROOT,
 			runs = runs,
 			inputs = {},
-			harness = nodes.STUB,
 			implementations = registry,
 		})
-		return workflow.resume({ dir = created.dir, harness = nodes.STUB, implementations = registry }) :: workflow.View
+		local view = workflow.resume({ dir = created.dir, implementations = registry }) :: workflow.View
+		for _ = 1, 20 do
+			if not (view.checkpoint.status == "awaiting" and view.awaiting and view.awaiting.kind == "agent") then
+				break
+			end
+			view = workflow.resume({ dir = created.dir, closing = { by = "runner" }, implementations = registry }) :: workflow.View
+		end
+		return view
 	end
 
 	-- 1. Validation accepts a list `run` on a gate node and refuses empty lists or non-gate list runs.
@@ -186,13 +192,13 @@ return function(report: Report)
 	local marker = `{base}/fixed.flag`
 	local seenFeedback: { string } = {}
 	local retryRegistry = workflow.implementations()
-	workflow.register(retryRegistry, "agent", "worker", function(ctx: workflow.AgentContext): workflow.Result
+	workflow.register(retryRegistry, "agent", "worker", nodes.pulled(function(ctx: workflow.AgentContext): workflow.Result
 		if ctx.attempt == 2 then
 			seenFeedback = table.clone(ctx.feedback)
 			runtime.writeFile(marker, "fixed\n")
 		end
 		return { ok = true, summary = `attempt {ctx.attempt}` }
-	end)
+	end))
 	local failView = runWorkflow({
 		id = "plug-fail",
 		version = "0.1.0",
@@ -223,12 +229,12 @@ return function(report: Report)
 	-- 4. Exit code 2: summary is "the check could not run" and stderr lines are findings/feedback.
 	local brokenFeedback: { string } = {}
 	local brokenRegistry = workflow.implementations()
-	workflow.register(brokenRegistry, "agent", "worker", function(ctx: workflow.AgentContext): workflow.Result
+	workflow.register(brokenRegistry, "agent", "worker", nodes.pulled(function(ctx: workflow.AgentContext): workflow.Result
 		if ctx.attempt == 2 then
 			brokenFeedback = table.clone(ctx.feedback)
 		end
 		return { ok = true, summary = `attempt {ctx.attempt}` }
-	end)
+	end))
 	local brokenView = runWorkflow({
 		id = "plug-broken",
 		version = "0.1.0",
@@ -287,9 +293,9 @@ return function(report: Report)
 			handoff = { behavior = "Says hello.", interfaces = {}, constraints = {}, decisions = {}, open = {} },
 		}
 	end)
-	workflow.register(snapRegistry, "agent", "worker", function(_ctx: workflow.AgentContext): workflow.Result
+	workflow.register(snapRegistry, "agent", "worker", nodes.pulled(function(_ctx: workflow.AgentContext): workflow.Result
 		return { ok = true, summary = "worked" }
-	end)
+	end))
 	local snapView = runWorkflow({
 		id = "plug-snapshot",
 		version = "0.1.0",

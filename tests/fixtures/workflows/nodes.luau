@@ -1,8 +1,8 @@
 --!strict
--- Node implementations for the engine's fixture workflows. None starts a
--- session: the agent nodes are stand-ins that record what they were given.
+-- Node implementations for the engine's fixture workflows. The agent nodes
+-- are pulled stand-ins that pause the run and record what they were given on
+-- close.
 
-local harness = require("@harness")
 local runtime = require("@runtime")
 local workflow = require("@workflow")
 
@@ -12,23 +12,33 @@ type Result = workflow.Result
 
 local nodes = {}
 
--- A harness that is never started: the stand-in agents do not call it.
-nodes.STUB = {
-	id = "stub",
-	identity = function()
-		return { harness = "stub", version = "0.0.0" }
-	end,
-	upward = {},
-	userConfig = function()
-		return nil
-	end,
-	fileTools = {},
-	programs = {},
-	confinement = {},
-	start = function(): harness.Session
-		error("the stub harness is never started")
-	end,
-} :: harness.Harness
+-- Wraps a stand-in close function as a pulled agent implementation.
+function nodes.pulled(onClose: (ctx: A) -> Result, onOpen: ((ctx: A) -> ())?): workflow.Pulled
+	return {
+		open = function(ctx: A): workflow.Opened
+			if onOpen then
+				onOpen(ctx)
+			end
+			return {
+				ok = true,
+				workspace = ctx.run.dir,
+				packet = {
+					node = ctx.node.id,
+					attempt = ctx.attempt,
+					workspace = ctx.run.dir,
+					show = `show {ctx.node.id} {ctx.attempt}`,
+					done = `done {ctx.node.id} {ctx.attempt}`,
+				},
+			}
+		end,
+		render = function(packet: { [string]: any }): string
+			return `{packet.node} attempt {packet.attempt}\n`
+		end,
+		close = function(ctx: A, _closing: workflow.Closing, _packet: { [string]: any }): Result
+			return onClose(ctx)
+		end,
+	}
+end
 
 -- Adds a line to the run's ran.txt, which a test reads to see what ran.
 local function ran(ctx: D, id: string)
@@ -91,19 +101,19 @@ local GATE: { [string]: (ctx: D) -> Result } = {
 	end,
 }
 
-local AGENT: { [string]: (ctx: A) -> Result } = {
-	draft = function(ctx: A): Result
+local AGENT: { [string]: workflow.Pulled } = {
+	draft = nodes.pulled(function(ctx: A): Result
 		ctx.state.drafted = true
 		return { ok = true, summary = "drafted" }
-	end,
+	end),
 	-- Spends exactly its budget.
-	spend = function(ctx: A): Result
+	spend = nodes.pulled(function(ctx: A): Result
 		local usd = if ctx.node.budget then ctx.node.budget.usd else 0
 		return { ok = true, summary = string.format("spent $%.2f", usd), cost = usd }
-	end,
+	end),
 	-- Records what it was given: the names of its handoffs and state, and how
 	-- much history.
-	document = function(ctx: A): Result
+	document = nodes.pulled(function(ctx: A): Result
 		local handoffs, state = {}, {}
 		for name in ctx.handoffs do
 			table.insert(handoffs, name)
@@ -115,7 +125,7 @@ local AGENT: { [string]: (ctx: A) -> Result } = {
 		table.sort(state)
 		ctx.state.seen = { handoffs = handoffs, state = state, history = #ctx.history, given = ctx.handoffs.condense }
 		return { ok = true, summary = "documented" }
-	end,
+	end),
 }
 
 function nodes.register(implementations: workflow.Implementations)

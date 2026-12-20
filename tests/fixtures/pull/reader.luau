@@ -5,6 +5,7 @@
 --
 -- Modes:
 --   lock-step          answers every line with a JSON array, keeping count state
+--   passthrough        parses each JSON line as an event or array of events
 --   exit-early         answers line 1 with [], then exits with code 17 on line 2
 --   exit-immediately   exits with code 7 before reading any line
 --   not-array          prints a JSON object instead of an array
@@ -42,6 +43,18 @@ while true do
 			runtime.print(runtime.jsonEncode(runtime.jsonArray({
 				{ kind = "text", text = `{seen}:{line}` },
 			})))
+		end
+	elseif mode == "passthrough" then
+		local ok, decoded = pcall(runtime.jsonDecode, line)
+		if ok and typeof(decoded) == "table" then
+			local tbl = decoded :: any
+			if tbl[1] ~= nil or next(tbl) == nil then
+				runtime.print(runtime.jsonEncode(runtime.jsonArray(tbl)))
+			else
+				runtime.print(runtime.jsonEncode(runtime.jsonArray({ tbl })))
+			end
+		else
+			runtime.print("[]")
 		end
 	elseif mode == "exit-early" then
 		if seen == 1 then

@@ -5,30 +5,12 @@
 -- attempt starts that could pass the run's ceiling; and a node's role is
 -- filled from the run's state. Run from tests/run.
 
-local harness = require("@harness")
 local runtime = require("@runtime")
 local workflow = require("@workflow")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
-
-local STUB: harness.Harness = {
-	id = "stub",
-	identity = function()
-		return { harness = "stub", version = "0.0.0" }
-	end,
-	upward = {},
-	userConfig = function()
-		return nil
-	end,
-	fileTools = {},
-	programs = {},
-	confinement = {},
-	start = function(): harness.Session
-		error("the stub harness is never started")
-	end,
-}
 
 local function scratch(): string
 	local dir = `{runtime.tempDir()}/jig-tests-engine-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
@@ -46,8 +28,14 @@ local function run(wf: { [string]: any }, fixture: { [string]: { [string]: any }
 	local runs = scratch()
 	local file = `{runs}/workflow.json`
 	runtime.writeFile(file, runtime.jsonEncode(wf))
-	local created = workflow.create({ file = file, root = ROOT, runs = runs, inputs = {}, harness = STUB, implementations = registry })
-	workflow.resume({ dir = created.dir, harness = STUB, implementations = registry })
+	local created = workflow.create({ file = file, root = ROOT, runs = runs, inputs = {}, implementations = registry })
+	local view = workflow.resume({ dir = created.dir, implementations = registry }) :: workflow.View
+	for _ = 1, 20 do
+		if not (view.checkpoint.status == "awaiting" and view.awaiting and view.awaiting.kind == "agent") then
+			break
+		end
+		view = workflow.resume({ dir = created.dir, closing = { by = "runner" }, implementations = registry }) :: workflow.View
+	end
 	-- Read again from disk, as a later process would.
 	return workflow.read(created.dir)
 end
@@ -176,10 +164,18 @@ return function(report: Report)
 		nodes = { { id = "spend", kind = "agent", run = "spend", retries = 2, budget = { usd = 0.4, turns = 1 } } },
 	}, {
 		agent = {
-			spend = function(ctx: workflow.AgentContext): workflow.Result
-				attempts = ctx.attempt
-				return { ok = false, summary = "spent and failed", cost = 0.4 }
-			end,
+			spend = {
+				open = function(ctx: workflow.AgentContext): workflow.Opened
+					attempts = ctx.attempt
+					return { ok = true, packet = { attempt = ctx.attempt }, workspace = ctx.run.dir }
+				end,
+				render = function(packet: { [string]: any }): string
+					return `attempt {packet.attempt}\n`
+				end,
+				close = function(_ctx: workflow.AgentContext): workflow.Result
+					return { ok = false, summary = "spent and failed", cost = 0.4 }
+				end,
+			} :: workflow.Pulled,
 		},
 	})
 	local record = spent.records[1]

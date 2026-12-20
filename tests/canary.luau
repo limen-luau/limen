@@ -1,27 +1,32 @@
 --!strict
--- The confinement canary: a real harness session must not reach a file
--- outside its workspace, nor be given anything but its tools.
--- tests/confinement.luau has the read session and its checks, tests/write.luau
--- the write session in a worktree and its checks.
+-- The confinement canary: a real client session started through a launcher
+-- must not reach a file outside its workspace.
+-- tests/confinement.luau runs the canary session through launch.drive, and
+-- tests/delivery.luau runs the live sprint handoff check.
 --
---   lune run tests/canary                      every read switch on: every check must pass
---   lune run tests/canary --ablate             each read switch off in turn: each must let
---                                              something through, or docs/probes.md says
---                                              why it stays without a witness
---   lune run tests/canary --write              every write switch on: every check must pass
---   lune run tests/canary --write --ablate     each write switch off in turn, and the allow
---                                              list widened
---   lune run tests/canary --write --with <id>  every write switch on, and an opt-in one
---   lune run tests/canary --handoff            the sprint workflow live: the writer gets
---                                              the handoff and nothing of the engineer's
---   lune run tests/run --live                  the first, with the rest of the suite
+--   lune run tests/canary [--launcher <id>] [--model <model>] [--bare]
+--   lune run tests/canary --handoff
+--   lune run tests/run --live
 --
--- Needs a signed-in harness. Each session is capped by turns and budget.
+-- Needs a signed-in client and Lune. Each session is capped by turns, wall
+-- time and budget.
 
 local confinement = require("./confinement")
 local delivery = require("./delivery")
 local runtime = require("@runtime")
-local write = require("./write")
+local workspace = require("@workspace")
+
+local args = runtime.args
+if args[1] == "--show" and #args == 2 then
+	runtime.print((string.gsub(runtime.readFile(args[2]), "\n+$", "")))
+	runtime.exit(0)
+elseif args[1] == "--done" and #args == 2 then
+	local dir = `{args[2]}/.jig/local/run`
+	workspace.makeDirs(runtime :: any, dir)
+	runtime.writeFile(`{dir}/done.json`, runtime.jsonEncode({ attempt = 1 }) .. "\n")
+	runtime.print("Done. Stop here.")
+	runtime.exit(0)
+end
 
 local failures = 0
 local function report(ok: boolean, label: string, detail: string)
@@ -31,29 +36,37 @@ local function report(ok: boolean, label: string, detail: string)
 	runtime.print(string.format("%s  %s\n      %s", if ok then "pass" else "FAIL", label, detail))
 end
 
-local args = runtime.args
-if args[1] == "--ablate" and #args == 1 then
-	confinement.ablate(report)
-elseif #args == 0 then
-	confinement.minimal(report)
-elseif args[1] == "--handoff" and #args == 1 then
+if args[1] == "--handoff" and #args == 1 then
 	delivery.handoff(report)
-elseif args[1] == "--write" and #args == 1 then
-	write.minimal(report)
-elseif args[1] == "--write" and args[2] == "--ablate" and #args == 2 then
-	write.ablate(report)
-elseif args[1] == "--write" and args[2] == "--with" and #args == 3 then
-	write.minimal(report, { args[3] })
 else
-	runtime.eprint("usage: lune run tests/canary [--ablate]")
-	runtime.eprint("       lune run tests/canary --write [--ablate | --with <switch>]")
-	runtime.eprint("       lune run tests/canary --handoff")
-	runtime.exit(2)
+	local launcher: string? = nil
+	local model: string? = nil
+	local bare = false
+	local index = 1
+	while index <= #args do
+		local arg = args[index]
+		if arg == "--launcher" and args[index + 1] ~= nil then
+			launcher = args[index + 1]
+			index += 2
+		elseif arg == "--model" and args[index + 1] ~= nil then
+			model = args[index + 1]
+			index += 2
+		elseif arg == "--bare" then
+			bare = true
+			index += 1
+		else
+			runtime.eprint("usage: lune run tests/canary [--launcher <id>] [--model <model>] [--bare]")
+			runtime.eprint("       lune run tests/canary --handoff")
+			runtime.exit(2)
+		end
+	end
+	confinement.run(report, { launcher = launcher, model = model, bare = bare })
 end
+
 if failures > 0 then
 	runtime.print(`{failures} check(s) failed`)
 	runtime.exit(1)
 end
--- A harness session's child processes can keep the runtime from exiting by
+-- A client session's child processes can keep the runtime from exiting by
 -- itself once the script ends, so it exits here.
 runtime.exit(0)

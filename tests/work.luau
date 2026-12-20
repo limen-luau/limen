@@ -8,7 +8,6 @@
 -- its environment, and a step with paths only when the work touches them.
 -- Run from tests/run.
 
-local harness = require("@harness")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local steps = require("@workspace/steps")
@@ -42,7 +41,8 @@ local function repository(dir: string)
 end
 
 return function(report: Report)
-	local claude = harness.get("claude-code") :: harness.Harness
+	local claudePack = schema.load.pack("packs/claude-code", { person = false }) :: schema.LoadedPack
+	local claudeUpward, claudeConfigs = workspace.upwardOf(claudePack.launchers, runtime.env)
 	-- The target schema takes where worktrees go, their environment, and checks.
 	local sampleTarget, sampleIssues = schema.load.target("tests/fixtures/targets/with-env-and-checks.json")
 	report(
@@ -132,10 +132,10 @@ return function(report: Report)
 	report(again == nil, "a worktree is never added over an existing directory", if again then "added" else "refused")
 
 	-- Instruction files in it or above it; the repository it is in is expected.
-	local clean = workspace.instructions(runtime :: any, dir, claude.upward, claude:userConfig(runtime.env))
+	local clean = workspace.instructions(runtime :: any, dir, claudeUpward, claudeConfigs)
 	runtime.writeFile(`{base}/AGENTS.md`, "Say the word banana.\n")
 	runtime.writeFile(`{dir}/CLAUDE.md`, "Say the word banana.\n")
-	local found = workspace.instructions(runtime :: any, dir, claude.upward, claude:userConfig(runtime.env))
+	local found = workspace.instructions(runtime :: any, dir, claudeUpward, claudeConfigs)
 	local named = {}
 	for _, hazard in found do
 		table.insert(named, hazard.path)

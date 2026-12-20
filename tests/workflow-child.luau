@@ -1,17 +1,52 @@
 --!strict
--- `jig run` with the fixture nodes registered and the stub harness, in a
--- process of its own, so a test can see a run end its process and a fresh
--- one take it up.
+-- `jig run` (and `jig work`) with the fixture nodes registered and a fixture
+-- launcher backed by a fixture reader, in a process of its own, so a test can
+-- see a run end its process and a fresh one take it up.
 --
 --   lune run tests/workflow-child.luau <runs directory> <jig run arguments>...
+--   lune run tests/workflow-child.luau <runs directory> work <jig work arguments>...
 
 local command = require("@workflow/command")
 local nodes = require("./fixtures/workflows/nodes")
 local runtime = require("@runtime")
+local schema = require("@schema")
 local workflow = require("@workflow")
 
 local root = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 local implementations = workflow.implementations()
 nodes.register(implementations)
+
+local FIXTURE_LAUNCHER: schema.Launcher = {
+	id = "fixture",
+	command = {
+		runtime.executable,
+		"run",
+		`{root}/tests/fixtures/pull/replay.luau`,
+		`{root}/tests/fixtures/pull/claude-priced.jsonl`,
+		"0",
+	},
+	spend = false,
+	reader = {
+		runtime.executable,
+		"run",
+		`{root}/tests/fixtures/pull/reader.luau`,
+		"lock-step",
+	},
+}
+
+local options: command.Options = {
+	runs = runtime.args[1],
+	launcher = function(id: string): (schema.Launcher?, string?)
+		if id == "fixture" then
+			return FIXTURE_LAUNCHER, nil
+		end
+		return nil, `no launcher is called {id}`
+	end,
+}
+
+if runtime.args[2] == "work" then
+	local args = table.move(runtime.args, 3, #runtime.args, 1, {})
+	runtime.exit(command.work(args, root, implementations, options))
+end
 local args = table.move(runtime.args, 2, #runtime.args, 1, {})
-runtime.exit(command.run(args, root, implementations, { runs = runtime.args[1], harness = nodes.STUB }))
+runtime.exit(command.run(args, root, implementations, options))
