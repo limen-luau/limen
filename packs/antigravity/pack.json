@@ -1,0 +1,7 @@
+{
+	"id": "antigravity",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"launchers": { "antigravity": "launchers/antigravity.json" }
+}

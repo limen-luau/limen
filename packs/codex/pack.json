@@ -1,0 +1,7 @@
+{
+	"id": "codex",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"launchers": { "codex": "launchers/codex.json" }
+}

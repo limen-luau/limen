@@ -1,0 +1,7 @@
+{
+	"id": "gemini",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"launchers": { "gemini": "launchers/gemini.json" }
+}

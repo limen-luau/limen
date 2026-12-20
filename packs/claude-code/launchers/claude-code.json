@@ -28,7 +28,7 @@
 		"dontAsk"
 	],
 	"spend": true,
-	"reports": "claude-code",
+	"reader": ["lune", "run", "{pack}/reader.luau"],
 	"upward": [
 		{ "name": "CLAUDE.md", "what": "an instruction file Claude Code reads from every parent" },
 		{ "name": "CLAUDE.local.md", "what": "an instruction file Claude Code reads from every parent" },

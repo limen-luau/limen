@@ -13,7 +13,7 @@
 	],
 	"hardening": ["-e", "none", "--allowed-mcp-server-names", "no-server-is-allowed"],
 	"spend": false,
-	"reports": "gemini",
+	"reader": ["lune", "run", "{pack}/reader.luau"],
 	"upward": [
 		{ "name": "GEMINI.md", "what": "an instruction file Gemini CLI reads from every parent" },
 		{ "name": "AGENTS.md", "what": "an instruction file a client may read from every parent" },

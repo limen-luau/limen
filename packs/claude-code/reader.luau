@@ -1,0 +1,146 @@
+--!strict
+-- Reader process for Claude Code `--output-format stream-json` output.
+-- Reads one line at a time from stdin and writes one line to stdout: a JSON
+-- array of the events that line produced, possibly empty.
+
+local runtime = require("@runtime")
+local types = require("@harness/types")
+
+type Event = types.Event
+type Init = types.Init
+
+local PATH_FIELDS = { "file_path", "path", "notebook_path" }
+
+local function list(value: unknown): { string }
+	local out = {}
+	if typeof(value) == "table" then
+		for _, item in value :: { unknown } do
+			if typeof(item) == "string" then
+				table.insert(out, item)
+			elseif typeof(item) == "table" and typeof((item :: any).name) == "string" then
+				table.insert(out, (item :: any).name)
+			end
+		end
+	end
+	return runtime.jsonArray(out)
+end
+
+local function initOf(e: any): Init
+	local servers = {}
+	if typeof(e.mcp_servers) == "table" then
+		for _, server in e.mcp_servers do
+			table.insert(servers, { name = tostring(server.name), status = tostring(server.status) })
+		end
+	end
+	local plugins, builtins = {}, {}
+	if typeof(e.plugins) == "table" then
+		for _, plugin in e.plugins do
+			local name = tostring(plugin.source or plugin.name)
+			if plugin.path == "builtin" or string.match(name, "@builtin$") then
+				table.insert(builtins, name)
+			else
+				table.insert(plugins, name)
+			end
+		end
+	end
+	local memory: string? = nil
+	if typeof(e.memory_paths) == "table" then
+		for _, path in e.memory_paths do
+			memory = tostring(path)
+		end
+	end
+	local tools = {}
+	for _, name in list(e.tools) do
+		local server, tool = string.match(name, "^mcp__(.-)__(.+)$")
+		table.insert(tools, { name = tool or name, server = server })
+	end
+	return {
+		tools = runtime.jsonArray(tools),
+		mcpServers = runtime.jsonArray(servers),
+		skills = list(e.skills),
+		commands = list(e.slash_commands),
+		plugins = runtime.jsonArray(plugins),
+		builtins = runtime.jsonArray(builtins),
+		agents = list(e.agents),
+		model = tostring(e.model or ""),
+		memory = memory,
+		cwd = tostring(e.cwd or ""),
+	}
+end
+
+local function textOf(content: unknown): string
+	if typeof(content) == "string" then
+		return content
+	end
+	local parts = {}
+	if typeof(content) == "table" then
+		for _, block in content :: { any } do
+			if typeof(block) == "table" and typeof(block.text) == "string" then
+				table.insert(parts, block.text)
+			end
+		end
+	end
+	return table.concat(parts, "\n")
+end
+
+local function read(line: string): { Event }
+	local ok, decoded = pcall(runtime.jsonDecode, line)
+	if not ok or typeof(decoded) ~= "table" then
+		return {}
+	end
+	local e = decoded :: any
+	local found: { Event } = {}
+	if e.type == "system" and e.subtype == "init" then
+		table.insert(found, { kind = "init", init = initOf(e) } :: Event)
+	elseif e.type == "assistant" and typeof(e.message) == "table" and typeof(e.message.content) == "table" then
+		for _, block in e.message.content do
+			if block.type == "tool_use" then
+				local name = tostring(block.name)
+				local server, tool = string.match(name, "^mcp__(.-)__(.+)$")
+				local input = if typeof(block.input) == "table" then block.input else {}
+				local paths = {}
+				for _, field in PATH_FIELDS do
+					if typeof(input[field]) == "string" then
+						table.insert(paths, input[field])
+					end
+				end
+				if name == "Glob" and typeof(input.pattern) == "string" then
+					table.insert(paths, input.pattern)
+				end
+				table.insert(found, { kind = "call", id = tostring(block.id), server = server, tool = tool or name, input = input, paths = runtime.jsonArray(paths) } :: Event)
+			elseif block.type == "text" and typeof(block.text) == "string" then
+				table.insert(found, { kind = "text", text = block.text } :: Event)
+			end
+		end
+	elseif e.type == "user" and typeof(e.message) == "table" and typeof(e.message.content) == "table" then
+		for _, block in e.message.content do
+			if block.type == "tool_result" then
+				table.insert(found, { kind = "result", id = tostring(block.tool_use_id), text = textOf(block.content), isError = block.is_error == true } :: Event)
+			end
+		end
+	elseif e.type == "result" then
+		local succeeded = e.subtype == "success" and e.is_error ~= true
+		local exhausted = typeof(e.subtype) == "string" and string.match(e.subtype, "^error_max_") ~= nil
+		local unstarted = not succeeded and not exhausted and tonumber(e.num_turns) == 0
+		local said = if typeof(e.result) == "string" and e.result ~= "" then e.result else nil
+		table.insert(found, {
+			kind = "done",
+			ok = succeeded,
+			output = if typeof(e.result) == "string" then e.result else "",
+			cost = tonumber(e.total_cost_usd) or 0,
+			turns = tonumber(e.num_turns) or 0,
+			reason = if succeeded then nil elseif unstarted and said then said else tostring(e.subtype),
+			exhausted = if exhausted then true else nil,
+			unstarted = if unstarted then true else nil,
+		} :: Event)
+	end
+	return found
+end
+
+while true do
+	local line = runtime.readLine()
+	if line == nil then
+		break
+	end
+	runtime.print(runtime.jsonEncode(runtime.jsonArray(read(line))))
+end

@@ -1,0 +1,7 @@
+{
+	"id": "claude-code",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"launchers": { "claude-code": "launchers/claude-code.json" }
+}
