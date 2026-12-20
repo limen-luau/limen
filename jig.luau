@@ -36,10 +36,11 @@
 --                                            every commit in a range of the target's
 --                                            checkout against its composed commit
 --                                            policy, each finding naming its rule
---   lune run jig init <repo> [--id <id>] [--out <dir>]
---                                            draft a target and a pack extending
---                                            base for a repository, marked for
---                                            review, into this repository or --out
+--   lune run jig init <repo> [--id <id>]
+--                                            draft .jig/jig.json and a pack
+--                                            extending base into a repository,
+--                                            marked for review, and exclude
+--                                            .jig/ in .git/info/exclude
 --   lune run jig notes for <target> <path> [--notes <dir>] [--checkout <dir>]
 --                                            the notes for a file, each with the
 --                                            anchor that matched; --checkout reads
@@ -93,7 +94,7 @@ local function usage(): never
 	runtime.eprint("       lune run jig brief check <brief> --target <id | file | dir>")
 	runtime.eprint("       lune run jig checks <target> --checkout <dir>")
 	runtime.eprint("       lune run jig commits check <range> --target <id | file | dir>")
-	runtime.eprint("       lune run jig init <repo> [--id <id>] [--out <dir>]")
+	runtime.eprint("       lune run jig init <repo> [--id <id>]")
 	runtime.eprint("       lune run jig notes for <target> <path> [--notes <dir>]")
 	runtime.eprint("       lune run jig notes check <target> [--notes <dir>]")
 	runtime.eprint("       lune run jig notes baseline <target>")
@@ -116,8 +117,6 @@ local OPTIONS = {
 	target = true,
 	id = true,
 	checkout = true,
-	-- Where `jig init` writes its targets/ and packs/, in place of this repository.
-	out = true,
 }
 
 -- Positional arguments and the value of each `--name value` option.
@@ -298,9 +297,10 @@ local function validatePack(dir: string)
 			table.insert(issues, `pack.workflows.{id}: {problem}`)
 		end
 	end
-	local all, targetIssues = scope.targets(TARGETS)
+	local targetsDir = `{cliRoot()}/{TARGETS}`
+	local all, targetIssues = if runtime.isDir(targetsDir) then scope.targets(targetsDir) else {}, {}
 	if #targetIssues > 0 then
-		fail(targetIssues, TARGETS)
+		fail(targetIssues, targetsDir)
 		return
 	end
 	local pinned = {}
@@ -402,12 +402,13 @@ local function scopeCheck(subject: string?)
 			usage()
 			return
 		end
-		local all, issues = scope.targets(TARGETS)
+		local base = cliRoot()
+		local targetsDir = `{base}/{TARGETS}`
+		local all, issues = scope.targets(targetsDir)
 		if #issues > 0 then
-			fail(issues, TARGETS)
+			fail(issues, targetsDir)
 			return
 		end
-		local base = cliRoot()
 		for _, target in all do
 			table.insert(entries, { target = target, file = schema.locate.target(base, target.id) })
 		end
@@ -621,21 +622,14 @@ local function commitsCheck(range: string)
 	end
 end
 
--- `path` relative to `from`, both absolute and /-separated.
-local function relativeTo(path: string, from: string): string
-	local a, b = string.split(path, "/"), string.split(from, "/")
-	local same = 0
-	while same < #a and same < #b and string.lower(a[same + 1]) == string.lower(b[same + 1]) do
-		same += 1
+local function hasJigExclude(text: string): boolean
+	for line in string.gmatch(text .. "\n", "([^\r\n]*)\r?\n") do
+		local trimmed = string.match(line, "^%s*(.-)%s*$")
+		if trimmed == ".jig/" or trimmed == ".jig" or trimmed == "/.jig/" or trimmed == "/.jig" then
+			return true
+		end
 	end
-	local parts = {}
-	for _ = same + 1, #b do
-		table.insert(parts, "..")
-	end
-	for index = same + 1, #a do
-		table.insert(parts, a[index])
-	end
-	return if #parts == 0 then "." else table.concat(parts, "/")
+	return false
 end
 
 local function absolute(path: string): string
@@ -700,12 +694,12 @@ local function pretty(compact: string): string
 	return table.concat(out) .. "\n"
 end
 
--- A drafted target and pack for a repository: a target file naming its
--- checkout, the checks its manifests imply and the default integration;
--- and a pack extending base whose engineer owns the tracked tree and whose
--- technical writer owns its documentation. Everything is listed for review.
+-- A drafted target and pack inside a repository's `.jig/` folder: `.jig/jig.json`
+-- with its local `./packs/<id>` pack, the checks its manifests imply and the
+-- default integration; a pack extending base whose engineer owns the tracked
+-- tree and whose technical writer owns its documentation; and `.jig/` added to
+-- `.git/info/exclude` (never `.gitignore`). Everything is listed for review.
 local function init(repo: string)
-	local out = absolute(options.out or root())
 	local checkout = absolute(repo)
 	local tracked, problem = scope.tracked(checkout)
 	if not tracked then
@@ -716,16 +710,23 @@ local function init(repo: string)
 	local slug = string.gsub(string.lower(name), "[^%w]+", "-") :: string
 	slug = string.gsub(string.gsub(slug, "^%-+", ""), "%-+$", "") :: string
 	local id = options.id or slug
-	local targetFile, packDir = `{out}/targets/{id}.json`, `{out}/packs/{id}`
+	local seatDir = `{checkout}/.jig`
+	local targetFile, packDir = `{seatDir}/jig.json`, `{seatDir}/packs/{id}`
 	if runtime.isFile(targetFile) or runtime.isDir(packDir) then
 		fail({ `{targetFile} or {packDir} exists already; jig init drafts a new target only` }, id)
 		return
 	end
-	local baseFile = `{out}/packs/base/pack.json`
+	local baseFile = `{absoluteRoot()}/packs/base/pack.json`
 	if not runtime.isFile(baseFile) then
 		fail({ `{baseFile} does not exist: a drafted pack extends base` }, id)
 		return
 	end
+	local excludeRes = runtime.run("git", { "-C", checkout, "rev-parse", "--git-path", "info/exclude" })
+	if not excludeRes.ok then
+		fail({ `git rev-parse --git-path info/exclude in {checkout} failed: {(string.gsub(excludeRes.stderr, "%s+$", ""))}` }, id)
+		return
+	end
+	local excludeFile = schema.locate.join(checkout, (string.gsub(excludeRes.stdout, "[\r\n]+$", "")))
 	local base = runtime.jsonDecode(runtime.readFile(baseFile)) :: any
 
 	-- Documentation is the writer's: docs/ and the Markdown at the top. The
@@ -785,11 +786,9 @@ local function init(repo: string)
 	end
 	local target: { [string]: any } = {
 		id = id,
-		path = relativeTo(checkout, out),
-		pack = `{id}@0.1.0`,
+		pack = `./packs/{id}`,
 		integrate = "branch",
 		review = {
-			"path: the checkout, relative to this repository",
 			if #targetChecks > 0
 				then `checks: drafted from {table.concat(found, ", ")}; check each command against how the project builds and tests`
 				else `checks: none drafted, since no test or build command was found{if #found > 0 then " in " .. table.concat(found, ", ") else ""}; name the project's checks in checks`,
@@ -823,11 +822,16 @@ local function init(repo: string)
 		},
 	}
 	workspace.makeDirs(runtime :: any, `{packDir}/roles`)
-	workspace.makeDirs(runtime :: any, `{out}/targets`)
 	runtime.writeFile(targetFile, pretty(runtime.jsonEncode(target)))
 	runtime.writeFile(`{packDir}/pack.json`, pretty(runtime.jsonEncode(pack)))
 	runtime.writeFile(`{packDir}/roles/engineer.json`, pretty(runtime.jsonEncode(role("engineer", code))))
 	runtime.writeFile(`{packDir}/roles/technical-writer.json`, pretty(runtime.jsonEncode(role("technical-writer", docs))))
+	local existingExclude = if runtime.isFile(excludeFile) then runtime.readFile(excludeFile) else ""
+	if not hasJigExclude(existingExclude) then
+		workspace.makeDirs(runtime :: any, schema.locate.parentDir(excludeFile))
+		local prefix = if existingExclude == "" or string.sub(existingExclude, -1) == "\n" then existingExclude else existingExclude .. "\n"
+		runtime.writeFile(excludeFile, prefix .. ".jig/\n")
+	end
 	runtime.print(`drafted {targetFile} and {packDir}, from {#tracked} tracked file(s): {#code} entr(ies) for engineer, {#docs} for technical-writer, {#targetChecks} check(s)`)
 	for _, item in target.review do
 		runtime.print(`to review: target: {item}`)
