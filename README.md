@@ -323,10 +323,7 @@ and every other field stays. `id`, `version`, `description`, `inputs`,
 does; anything that still names a removed node, such as an `implement` whose
 `checks` lists it, must be patched to name another. Patching or removing an id
 the base has no node for, adding one it has, or both patching and removing one,
-is an error. The result is validated as any workflow is. In particular,
-overrides extending `sprint` cannot patch, remove, or route to the retired
-`commits-exist` or `tree-clean` gates and must target `commit-rules` or another
-remaining node instead.
+is an error. The result is validated as any workflow is.
 
 `extends` names a workflow in `workflows/`, or a path beside the override. A
 pack names its overrides in `workflows`, by the id of the workflow each one
@@ -610,11 +607,7 @@ schema, and six authoring and configuration format schemas covering targets,
 pack manifests, roles (complete charters and partial layer overlays), client
 launchers, policies, and workflows (standalone graphs and override documents)
 (see [Authoring and configuration format
-schemas](#authoring-and-configuration-format-schemas)). The retired Check
-socket schema and check converter module (along with its import alias and
-dedicated socket test suite) have been removed and are no longer available;
-schema references that previously pointed to Check socket definitions now
-resolve through the shared common primitives schema. Packaging layers for
+schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
 plugs, seats, and packs, along with run-side formats (briefs, plans, and run
 records), remain deferred. Runtime execution still relies
 exclusively on the hand-written Luau validators in `src/schema/`; the published
@@ -1049,12 +1042,6 @@ should have git ignore its planning root.
 | `integrate` | Brings the accepted work to the target's base branch, by the target's strategy |
 | `record` | Writes the record, into the target's planning when the work was integrated, else into the run directory |
 
-The former `commits-exist` and `tree-clean` gates have been removed from
-`workflows/sprint.json`, so `commit-docs` connects straight to `commit-rules`
-and onward to `review`. Workflow extensions or custom overrides that patch,
-remove, or route to `commits-exist` or `tree-clean` no longer validate against
-`sprint` and must target `commit-rules` or another remaining node instead.
-
 A node that fails for good goes to `review`. `record` is the workflow's
 `finally`, so every run ends with a record, however it ends. A failed `setup`
 or `preflight` stops the run there, before any client has cost anything.
@@ -1462,16 +1449,11 @@ Four checks—`comments`, `plan` (invoked by `plan` and `document-plan`),
 `workflows/sprint.json` with explicit `claim` strings, backed by shared
 libraries (whose shared commit convention logic stays pure, with no direct
 runtime-helper or harness dependencies). The built-in gate registry (`NAMES`)
-and its frozen claims table (`CLAIMS`, shared with planning records) now expose
-only three built-in gates: `commands`, `ownership`, and `paths`, keeping
-tightly coupled boundary and execution enforcement inside the engine.
-`commits-exist` and `tree-clean` have been removed from the built-in gate
-registry and `workflows/sprint.json`, with their branch-commit existence and
-clean-worktree checks folded directly into the deterministic `commit` step.
-Replacing target oracles with checks executed by the `commands` gate,
-structured JSON findings output, and allowing packs, seats, or target
-repositories to supply custom check scripts through declarative pack manifests
-remain deferred to later work. For now, the framework hosts four reusable
+and its frozen claims table (`CLAIMS`, shared with planning records) hold
+three built-in gates: `commands`, `ownership`, and `paths`, keeping
+boundary and execution enforcement inside the engine. Whether the branch
+holds a commit and the worktree is clean is checked by the `commit` step
+itself. The framework hosts four reusable
 guardrail plugs directly, and the `jig` pack registers them as
 post-implementation gates in its sprint workflow override (see
 [Guardrail plugs](#guardrail-plugs)).
@@ -1481,15 +1463,11 @@ post-implementation gates in its sprint workflow override (see
 A record is a view of the run, as a trace is. The `record` node builds
 `record.json` in the run directory from the run's files alone: the brief, the
 inputs and pins, every visit, each gate's last result, the agent's claims
-beside those results (sentences of its final answer found by an internal
-gate-keyword map, which retains existing entries except the removed
-`commits-exist` and `tree-clean`; reconsidering the keyword heuristic itself is
-deferred), the handoffs, each setup step and preflight command with its result,
+beside those results (sentences of its final answer found by keyword), the
+handoffs, each setup step and preflight command with its result,
 each of the brief's flags with the answer captured from the commit plan when
 the write-profile agent session closed on a brief-driven node, and every answer
-to a `human` node with the note given with it. Historical run records created
-before `commits-exist` and `tree-clean` were retired remain readable and
-continue to build and render without error.
+to a `human` node with the note given with it.
 Then it renders the record through the template the target names in `record`,
 `record` when it names none, and writes it into the target's planning.
 
@@ -1507,13 +1485,10 @@ again from `record.json`, byte for byte.
 Gate descriptions in planning records use a gate node's declared `claim` when
 present, and otherwise look up `record.CLAIMS`—the frozen `CLAIMS` table owned
 by the built-in gates module (`src/gates/`)—exclusively for the three built-in
-gates (`commands`, `ownership`, and `paths`), whose claim text is preserved
-verbatim. Command-list gates never inherit built-in claims by node identifier;
+gates (`commands`, `ownership`, and `paths`). Command-list gates never
+inherit built-in claims by node identifier;
 when `claim` is omitted, they receive a generic exit-zero fallback naming the
-gate node. Because the shared claims table now holds only those three built-in
-gates rather than external plug gates (`commit-rules`, `clearance`, `comments`,
-and `plan`), historical run records lacking inline node claims for those plug
-gates no longer have fallback claims in that table.
+gate node.
 
 ## Guardrail plugs
 
