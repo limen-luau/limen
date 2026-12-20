@@ -1,0 +1,18 @@
+{
+	"id": "versions",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"checks": [
+		{
+			"id": "versions-agree",
+			"claim": "Every declared version file names the same version",
+			"run": ["lune", "run", "{pack}/versions-agree.luau", "{snapshot}", "{settings}"]
+		},
+		{
+			"id": "bump-follows-commits",
+			"claim": "The declared version is at least what Conventional Commits since the last tag imply",
+			"run": ["lune", "run", "{pack}/bump-follows-commits.luau", "{snapshot}", "{settings}"]
+		}
+	]
+}
