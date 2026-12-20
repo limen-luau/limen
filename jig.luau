@@ -342,6 +342,12 @@ local function validateTarget(subject: string)
 		fail(packIssues, file)
 		return
 	end
+	local opts = packOptions(file)
+	local seats, seatIssues = schema.load.seats(target, { root = opts.root, packs = opts.packs })
+	if not seats then
+		fail(seatIssues, file)
+		return
+	end
 	local found, lines = boundaries(loaded.roles, { target }, file)
 	if #found > 0 then
 		fail(found, file)

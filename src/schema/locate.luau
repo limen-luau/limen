@@ -201,4 +201,23 @@ function locate.checkout(target: { read path: string }, targetFile: string, fall
 	return locate.join(base, target.path)
 end
 
+-- Maps a seat key (`jig/<name>`) to `packs/<name>` under `root`, falling back
+-- to `fallbackPacks/<name>` when given. Returns the absolute normalized path,
+-- or nil and why when the key's namespace is unsupported.
+function locate.seatDir(key: string, root: string?, fallbackPacks: string?): (string?, string?)
+	local prefix, name = string.match(key, "^([^/]+)/(.+)$")
+	if prefix ~= "jig" or not name or name == "" then
+		return nil, `seat {key}: only jig/<name> packs in jig's packs/ are supported`
+	end
+	local basePacks = if root and root ~= "" then `{string.gsub(slashes(root), "/+$", "")}/packs` else "packs"
+	local primary = locate.absolute(`{basePacks}/{name}`)
+	if not runtime.isFile(`{primary}/pack.json`) and fallbackPacks and fallbackPacks ~= "" then
+		local alt = locate.absolute(`{string.gsub(slashes(fallbackPacks), "/+$", "")}/{name}`)
+		if runtime.isFile(`{alt}/pack.json`) then
+			return alt, nil
+		end
+	end
+	return primary, nil
+end
+
 return table.freeze(locate)

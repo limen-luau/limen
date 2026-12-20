@@ -54,6 +54,8 @@ export type Pack = {
 	-- Launchers by id, each a path inside the pack. A later layer's launcher
 	-- of the same id wins.
 	launchers: { [string]: string }?,
+	-- Checks declared by this pack to run whenever a target seats it.
+	checks: { PackCheck }?,
 	-- What a person should check before the pack is trusted, when it was drafted.
 	review: { string }?,
 	-- Entries of lower layers this layer takes out, by id. An id no lower
@@ -112,6 +114,23 @@ export type PackRemoval = {
 	roles: { string }?,
 }
 
+-- One check declared by a pack, run when a target seats the pack.
+-- Placeholders in `run`: `{pack}` (the pack's directory), `{snapshot}`
+-- (the run's snapshot) and `{settings}` (the seat's settings JSON file).
+export type PackCheck = {
+	id: string,
+	claim: string,
+	run: { string },
+}
+
+-- One pack seated by a target: the version it was written for, its settings
+-- object passed to the pack's checks as JSON, and optional notes on why.
+export type PackSeat = {
+	version: string,
+	settings: { [string]: any },
+	notes: string?,
+}
+
 -- One rule of a policy. `check` names the evaluator that judges it; a rule
 -- without one patches the rule of the same id in a lower layer. Every other
 -- field is the evaluator's.
@@ -166,6 +185,8 @@ export type Target = {
 	environment: { Glob }?,
 	-- Standing commands that must pass on any change to the target.
 	checks: { Check }?,
+	-- Seated packs keyed by `jig/<name>`, whose checks run after the target's.
+	seats: { [string]: PackSeat }?,
 	-- Where a run's worktrees of the target go, relative to its checkout;
 	-- `{id}` is the target's id. "../{id}-runs" when absent.
 	worktrees: string?,

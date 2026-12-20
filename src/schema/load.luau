@@ -45,6 +45,15 @@ export type Issues = validate.Issues
 -- is the person's layer.
 export type Layer = { id: string, version: string, dir: string, person: boolean? }
 
+-- One check declared by a pack layer, with the directory of the layer that
+-- declared it so `{pack}` resolves to where its files live.
+export type LoadedCheck = {
+	id: string,
+	claim: string,
+	run: { string },
+	dir: string,
+}
+
 export type LoadedPack = {
 	-- The pack itself, the top layer, as its pack.json says.
 	pack: types.Pack,
@@ -61,6 +70,8 @@ export type LoadedPack = {
 	workflows: { [string]: string },
 	-- Each launcher, by id, validated.
 	launchers: { [string]: types.Launcher },
+	-- Each check declared by the pack, in order.
+	checks: { LoadedCheck },
 }
 
 local load = {}
@@ -349,6 +360,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local templates: { [string]: string } = {}
 	local workflows: { [string]: string } = {}
 	local launchers: { [string]: types.Launcher } = {}
+	local checks: ById<LoadedCheck> = { order = {}, byId = {} }
 
 	for _, read in reads do
 		local pack = read.pack
@@ -416,6 +428,20 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				end
 			end
 		end
+		local seenChecks: { [string]: boolean } = {}
+		for _, item in pack.checks or {} do
+			if seenChecks[item.id] then
+				table.insert(issues, `{read.prefix}pack.json: two checks have the id {item.id}`)
+			else
+				seenChecks[item.id] = true
+				put(checks, item.id, {
+					id = item.id,
+					claim = item.claim,
+					run = merge.copy(item.run),
+					dir = read.layer.dir,
+				})
+			end
+		end
 	end
 
 	-- Each role whole once every layer has been laid over it.
@@ -447,6 +473,10 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	for _, read in reads do
 		table.insert(layers, read.layer)
 	end
+	local composedChecks: { LoadedCheck } = {}
+	for _, id in checks.order do
+		table.insert(composedChecks, checks.byId[id])
+	end
 	return {
 		pack = top.pack,
 		layers = layers,
@@ -456,6 +486,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		templates = templates,
 		workflows = workflows,
 		launchers = launchers,
+		checks = composedChecks,
 	},
 		issues
 end
@@ -503,6 +534,83 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 		return nil, issues
 	end
 	return loaded, issues
+end
+
+export type SeatOptions = {
+	-- Context repository root holding `packs/`.
+	root: string?,
+	-- Fallback packs directory when `root` differs.
+	packs: string?,
+}
+
+export type LoadedSeat = {
+	key: string,
+	dir: string,
+	seat: types.PackSeat,
+	pack: LoadedPack,
+}
+
+-- Loads every pack seated by `target`, in key order, refusing any seat whose
+-- pack is missing or whose version does not match the pack's own.
+function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat }?, Issues)
+	local issues: Issues = {}
+	local out: { LoadedSeat } = {}
+	if not target.seats then
+		return out, issues
+	end
+	local opts = options or ({} :: SeatOptions)
+	local rootPacks = if opts.root and opts.root ~= "" then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs` else nil
+	local packsDir = opts.packs or rootPacks
+
+	local keys: { string } = {}
+	for key in target.seats do
+		table.insert(keys, key)
+	end
+	table.sort(keys)
+
+	for _, key in keys do
+		local seat = (target.seats :: { [string]: types.PackSeat })[key]
+		local packDir, dirErr = locate.seatDir(key, opts.root, opts.packs)
+		if not packDir then
+			table.insert(issues, `target {target.id}: target.seats[{string.format("%q", key)}]: {dirErr}`)
+			continue
+		end
+		local expectedId = string.match(key, "^[^/]+/(.+)$")
+		local loaded, packIssues = load.pack(packDir, { person = false, packs = packsDir })
+		if not loaded then
+			for _, problem in packIssues do
+				table.insert(issues, `target {target.id}: target.seats[{string.format("%q", key)}]: {problem}`)
+			end
+			continue
+		end
+		if loaded.pack.id ~= expectedId then
+			table.insert(
+				issues,
+				`target {target.id}: target.seats[{string.format("%q", key)}]: expected pack {expectedId}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
+			)
+			continue
+		end
+		if loaded.pack.version ~= seat.version then
+			table.insert(
+				issues,
+				`target {target.id}: target.seats[{string.format("%q", key)}]: seat expects version {seat.version}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
+			)
+			continue
+		end
+		for _, item in loaded.checks do
+			item.dir = locate.absolute(item.dir)
+		end
+		table.insert(out, {
+			key = key,
+			dir = packDir,
+			seat = seat,
+			pack = loaded,
+		})
+	end
+	if #issues > 0 then
+		return nil, issues
+	end
+	return out, issues
 end
 
 function load.target(file: string): (types.Target?, Issues)

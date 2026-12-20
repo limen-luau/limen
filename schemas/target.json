@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/target.json",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"layer": "socket",
 	"title": "Target",
-	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional setup and environment files, worktree and integration settings, planning layout, and standing checks.",
+	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional setup and environment files, worktree and integration settings, planning layout, standing checks, and seated packs.",
 	"type": "object",
 	"required": ["id", "pack"],
 	"additionalProperties": false,
@@ -84,6 +84,15 @@
 			"description": "Ordered standing check commands for the target; each passes on exit 0.",
 			"minItems": 1,
 			"items": { "$ref": "#/$defs/check" }
+		},
+		"seats": {
+			"type": "object",
+			"description": "Seated packs keyed by jig/<name>, each holding its pinned version, project settings, and optional notes.",
+			"propertyNames": {
+				"type": "string",
+				"pattern": "^jig/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+			},
+			"additionalProperties": { "$ref": "#/$defs/packSeat" }
 		}
 	},
 	"$defs": {
@@ -133,6 +142,20 @@
 					"minItems": 1,
 					"items": { "$ref": "schema:/common.json#/$defs/glob" }
 				}
+			}
+		},
+		"packSeat": {
+			"type": "object",
+			"description": "One seated pack entry: the pack version the seat was written for, its settings object, and optional notes on why.",
+			"required": ["version", "settings"],
+			"additionalProperties": false,
+			"properties": {
+				"version": { "$ref": "schema:/common.json#/$defs/version" },
+				"settings": {
+					"type": "object",
+					"description": "Project settings passed to the seated pack's checks as JSON."
+				},
+				"notes": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 			}
 		}
 	}

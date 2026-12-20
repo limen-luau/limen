@@ -138,6 +138,12 @@ local function Role(value: unknown, path: string, issues: check.Issues)
 	end
 end
 
+local PackCheck = check.record({
+	id = { check = Id },
+	claim = { check = Text },
+	run = { check = check.array(Text, true) },
+})
+
 local Pack = check.record({
 	id = { check = Id },
 	version = { check = check.stringWhere(version) },
@@ -147,6 +153,7 @@ local Pack = check.record({
 	templates = { check = check.map(Id, check.stringWhere(fileIn(""))), optional = true },
 	workflows = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	launchers = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
+	checks = { check = check.array(PackCheck, true), optional = true },
 	review ={ check = check.array(Text, true), optional = true },
 	remove = {
 		optional = true,
@@ -228,6 +235,33 @@ local function targetPack(value: string): string?
 	return nil
 end
 
+local function seatKey(value: string): string?
+	local prefix, name = string.match(value, "^([^/]+)/(.+)$")
+	if prefix ~= "jig" or not name or id(name) then
+		return "is not a seat key: use jig/<name>, like jig/layers"
+	end
+	return nil
+end
+
+local function jsonObject(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" then
+		check.issue(issues, path, "expected a table of fields")
+		return
+	end
+	for key in value :: { [unknown]: unknown } do
+		if typeof(key) ~= "string" then
+			check.issue(issues, path, "expected a table of fields, got a list")
+			return
+		end
+	end
+end
+
+local PackSeat = check.record({
+	version = { check = check.stringWhere(version) },
+	settings = { check = jsonObject },
+	notes = { check = Text, optional = true },
+})
+
 local Target = check.record({
 	id = { check = Id },
 	path = { check = Sibling, optional = true },
@@ -253,6 +287,7 @@ local Target = check.record({
 	record = { check = Id, optional = true },
 	review = { check = check.array(Text, true), optional = true },
 	checks = { check = check.array(Check, true), optional = true },
+	seats = { check = check.map(check.stringWhere(seatKey), PackSeat), optional = true },
 })
 
 -- One argument of a launcher's command: a word, or a group of words dropped
