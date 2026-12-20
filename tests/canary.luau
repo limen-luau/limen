@@ -36,30 +36,34 @@ local function report(ok: boolean, label: string, detail: string)
 	runtime.print(string.format("%s  %s\n      %s", if ok then "pass" else "FAIL", label, detail))
 end
 
-if args[1] == "--handoff" and #args == 1 then
-	delivery.handoff(report)
-else
-	local launcher: string? = nil
-	local model: string? = nil
-	local bare = false
-	local index = 1
-	while index <= #args do
-		local arg = args[index]
-		if arg == "--launcher" and args[index + 1] ~= nil then
-			launcher = args[index + 1]
-			index += 2
-		elseif arg == "--model" and args[index + 1] ~= nil then
-			model = args[index + 1]
-			index += 2
-		elseif arg == "--bare" then
-			bare = true
-			index += 1
-		else
-			runtime.eprint("usage: lune run tests/canary [--launcher <id>] [--model <model>] [--bare]")
-			runtime.eprint("       lune run tests/canary --handoff")
-			runtime.exit(2)
-		end
+local handoff = false
+local launcher: string? = nil
+local model: string? = nil
+local bare = false
+local index = 1
+while index <= #args do
+	local arg = args[index]
+	if arg == "--handoff" then
+		handoff = true
+		index += 1
+	elseif arg == "--launcher" and args[index + 1] ~= nil then
+		launcher = args[index + 1]
+		index += 2
+	elseif arg == "--model" and args[index + 1] ~= nil then
+		model = args[index + 1]
+		index += 2
+	elseif arg == "--bare" then
+		bare = true
+		index += 1
+	else
+		runtime.eprint("usage: lune run tests/canary [--launcher <id>] [--model <model>] [--bare]")
+		runtime.eprint("       lune run tests/canary --handoff [--launcher <id>] [--model <model>]")
+		runtime.exit(2)
 	end
+end
+if handoff then
+	delivery.handoff(report, { launcher = launcher, model = model })
+else
 	confinement.run(report, { launcher = launcher, model = model, bare = bare })
 end
 

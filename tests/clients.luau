@@ -2,8 +2,8 @@
 -- What a run asks of the clients its launchers start, and what it makes of
 -- one that never starts. On fixture runs worked by fixture launchers:
 --
--- - each reader says, as its client reports it, whether a session ended in
---   an error before taking a turn, and never says so of one that worked;
+-- - a reader says whether a session ended in an error before taking a turn,
+--   and never says so of one that worked;
 -- - a client whose stream ends so is not judged: the node waits on the same
 --   attempt, with the client's message, until a person resumes it with a
 --   client, while an error after turns is judged as before;
@@ -18,17 +18,9 @@ local fixtures = require("./fixtures/sprint/fixture")
 local harness = require("@harness")
 local runs = require("./fixtures/pull/runs")
 local runtime = require("@runtime")
-local schema = require("@schema")
 local workflow = require("@workflow")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
-
-local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/antigravity-unstarted.jsonl`
-
-local function readerFor(client: string): { string }
-	local pack = schema.load.pack(`{fixtures.ROOT}/packs/{client}`, { person = false }) :: schema.LoadedPack
-	return pack.launchers[client].reader :: { string }
-end
 
 local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
@@ -50,9 +42,9 @@ local function asks(args: { string }): string?
 	return if at then args[at + 1] else nil
 end
 
--- The done event a client pack's reader process gives for these lines.
-local function doneOf(client: string, lines: { string }): any
-	local reader, openErr = harness.openReader(readerFor(client))
+-- The done event a fixture reader process gives for these lines.
+local function doneOf(lines: { string }): any
+	local reader, openErr = harness.openReader(runs.READER)
 	if not reader then
 		error(openErr :: string)
 	end
@@ -74,56 +66,26 @@ local function doneOf(client: string, lines: { string }): any
 end
 
 local function readers(report: Report)
-	local agyUnstarted = doneOf("antigravity", { trim(runtime.readFile(UNSTARTED)) })
-	local agyLater = doneOf("antigravity", {
-		'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"agent_response","state":"DONE","text_delta":"Looking."}}',
-		'{"event":"result","result":{"status":"ERROR","error":"the connection dropped","num_turns":1,"finished_reason":"error"}}',
-	})
-	local agyStepped = doneOf("antigravity", {
-		'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"tool","state":"DONE","tool_info":{"name":"view_file","parameters":{}}}}',
-		'{"event":"result","result":{"status":"ERROR","error":"the connection dropped","num_turns":0,"finished_reason":"error"}}',
-	})
+	local unstarted = doneOf({ trim(runtime.readFile(runs.UNSTARTED)) })
+	local later = doneOf({ '{"kind":"done","ok":false,"output":"stopped","cost":0.1,"turns":3,"reason":"error_during_execution"}' })
+	local exhausted = doneOf({ trim(runtime.readFile(runs.EXHAUSTED)) })
 	report(
-		agyUnstarted ~= nil
-			and agyUnstarted.unstarted == true
-			and string.find(agyUnstarted.reason or "", "not recognized", 1, true) ~= nil
-			and agyLater ~= nil
-			and agyLater.unstarted == nil
-			and agyStepped ~= nil
-			and agyStepped.unstarted == nil,
-		"the Antigravity reader says an error result with no turn and no step never started, with the client's message; not one after a step or a turn",
-		`unstarted {tostring(agyUnstarted and agyUnstarted.unstarted)}: {tostring(agyUnstarted and agyUnstarted.reason)}; after a turn {tostring(agyLater and agyLater.unstarted)}; after a step {tostring(agyStepped and agyStepped.unstarted)}`
-	)
-	local claudeUnstarted = doneOf("claude-code", { '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"result":"the model x was not found"}' })
-	local claudeLater = doneOf("claude-code", { '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":4,"result":"stopped"}' })
-	local claudeExhausted = doneOf("claude-code", { '{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":0}' })
-	report(
-		claudeUnstarted ~= nil
-			and claudeUnstarted.unstarted == true
-			and claudeUnstarted.reason == "the model x was not found"
-			and claudeLater.unstarted == nil
-			and claudeLater.reason == "error_during_execution"
-			and claudeExhausted.unstarted == nil,
-		"the Claude Code reader says an error result counting no turn never started, with the client's message; not one after turns, nor one whose budget ran out",
-		`{tostring(claudeUnstarted and claudeUnstarted.unstarted)}: {tostring(claudeUnstarted and claudeUnstarted.reason)}; after turns {tostring(claudeLater.unstarted)}; out of budget {tostring(claudeExhausted.unstarted)}`
-	)
-	local geminiUnstarted = doneOf("gemini", { '{"type":"error","severity":"error","message":"no such model: x"}', '{"type":"result","status":"error"}' })
-	local geminiLater = doneOf("gemini", {
-		'{"type":"message","role":"assistant","content":"Looking."}',
-		'{"type":"error","severity":"error","message":"quota"}',
-		'{"type":"result","status":"error"}',
-	})
-	report(
-		geminiUnstarted ~= nil and geminiUnstarted.unstarted == true and geminiUnstarted.reason == "no such model: x" and geminiLater.unstarted == nil,
-		"the Gemini CLI reader says an error before the model's first reply never started; not one after a reply",
-		`{tostring(geminiUnstarted and geminiUnstarted.unstarted)}: {tostring(geminiUnstarted and geminiUnstarted.reason)}; after a reply {tostring(geminiLater.unstarted)}`
+		unstarted ~= nil
+			and unstarted.unstarted == true
+			and string.find(unstarted.reason or "", "not recognized", 1, true) ~= nil
+			and later ~= nil
+			and later.unstarted == nil
+			and exhausted ~= nil
+			and exhausted.unstarted == nil,
+		"the fixture reader distinguishes an unstarted error from an error after turns or an exhausted budget",
+		`unstarted={tostring(unstarted and unstarted.unstarted)}; later={tostring(later and later.unstarted)}; exhausted={tostring(exhausted and exhausted.unstarted)}`
 	)
 end
 
 -- A client that ends in an error before its first turn is not judged.
 local function unstarted(report: Report)
 	local f, file, child = runs.setup()
-	fixtures.launcher(f, { id = "unstarted", command = { runtime.executable, "run", runs.REPLAY, UNSTARTED, "1" }, spend = false, reader = readerFor("antigravity") })
+	fixtures.launcher(f, { id = "unstarted", command = { runtime.executable, "run", runs.REPLAY, runs.UNSTARTED, "1" }, spend = false, reader = runs.READER })
 	local started = child({ file, "--input", `brief={f.brief}`, "--launcher", "unstarted" })
 	local dir = runs.only(f)
 	local view = workflow.read(dir)
@@ -172,9 +134,9 @@ local function unstarted(report: Report)
 	local g, gFile, gChild = runs.setup()
 	runtime.writeFile(
 		`{g.base}/errored.jsonl`,
-		'{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":3,"total_cost_usd":0.1,"result":"stopped"}\n'
+		'{"kind":"done","ok":false,"output":"stopped","cost":0.1,"turns":3,"reason":"error_during_execution"}\n'
 	)
-	fixtures.launcher(g, { id = "errored", command = { runtime.executable, "run", runs.REPLAY, `{g.base}/errored.jsonl`, "1" }, spend = true, reader = readerFor("claude-code") })
+	fixtures.launcher(g, { id = "errored", command = { runtime.executable, "run", runs.REPLAY, `{g.base}/errored.jsonl`, "1" }, spend = true, reader = runs.READER })
 	gChild({ gFile, "--input", `brief={g.brief}`, "--launcher", "errored" })
 	local gDir = runs.only(g)
 	local judged = runs.implements(gDir)[1]
@@ -190,7 +152,7 @@ end
 local function models(report: Report)
 	local f, file, child = runs.setup()
 	for _, id in { "first", "second" } do
-		fixtures.launcher(f, { id = id, command = { runtime.executable, "run", runs.REPLAY, runs.PRICED, "0", { "--model", "{model}" } }, spend = true, reader = readerFor("claude-code") })
+		fixtures.launcher(f, { id = id, command = { runtime.executable, "run", runs.REPLAY, runs.PRICED, "0", { "--model", "{model}" } }, spend = true, reader = runs.READER })
 	end
 	child({ file, "--input", `brief={f.brief}`, "--input", "model=x", "--launcher", "first" })
 	local dir = runs.only(f)

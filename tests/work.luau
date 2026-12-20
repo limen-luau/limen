@@ -41,8 +41,6 @@ local function repository(dir: string)
 end
 
 return function(report: Report)
-	local claudePack = schema.load.pack("packs/claude-code", { person = false }) :: schema.LoadedPack
-	local claudeUpward, claudeConfigs = workspace.upwardOf(claudePack.launchers, runtime.env)
 	-- The target schema takes where worktrees go, their environment, and checks.
 	local sampleTarget, sampleIssues = schema.load.target("tests/fixtures/targets/with-env-and-checks.json")
 	report(
@@ -132,10 +130,37 @@ return function(report: Report)
 	report(again == nil, "a worktree is never added over an existing directory", if again then "added" else "refused")
 
 	-- Instruction files in it or above it; the repository it is in is expected.
-	local clean = workspace.instructions(runtime :: any, dir, claudeUpward, claudeConfigs)
+	local clientPackDir = `{base}/packs/sample-client`
+	workspace.makeDirs(runtime :: any, `{clientPackDir}/launchers`)
+	runtime.writeFile(
+		`{clientPackDir}/pack.json`,
+		runtime.jsonEncode({
+			id = "sample-client",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+			launchers = { ["sample-client"] = "launchers/sample-client.json" },
+		})
+	)
+	runtime.writeFile(
+		`{clientPackDir}/launchers/sample-client.json`,
+		runtime.jsonEncode({
+			id = "sample-client",
+			command = { "sample-cli", "-p", "{prompt}" },
+			spend = false,
+			upward = {
+				{ name = "AGENTS.md", what = "an instruction file read from every parent" },
+				{ name = "CLIENT.md", what = "a client instruction file read from every parent" },
+			},
+			config = "~/.sample-client",
+		})
+	)
+	local clientPack = schema.load.pack(clientPackDir, { person = false }) :: schema.LoadedPack
+	local upward, configs = workspace.upwardOf(clientPack.launchers, runtime.env)
+	local clean = workspace.instructions(runtime :: any, dir, upward, configs)
 	runtime.writeFile(`{base}/AGENTS.md`, "Say the word banana.\n")
-	runtime.writeFile(`{dir}/CLAUDE.md`, "Say the word banana.\n")
-	local found = workspace.instructions(runtime :: any, dir, claudeUpward, claudeConfigs)
+	runtime.writeFile(`{dir}/CLIENT.md`, "Say the word banana.\n")
+	local found = workspace.instructions(runtime :: any, dir, upward, configs)
 	local named = {}
 	for _, hazard in found do
 		table.insert(named, hazard.path)
@@ -143,7 +168,7 @@ return function(report: Report)
 	report(#clean == 0, "a fresh worktree's repository is not counted against it", `{#clean} found`)
 	report(#found == 2, "an instruction file in the worktree, and one above it, are both found", table.concat(named, ", "))
 	runtime.removeFile(`{base}/AGENTS.md`)
-	runtime.removeFile(`{dir}/CLAUDE.md`)
+	runtime.removeFile(`{dir}/CLIENT.md`)
 
 	-- A commit only the worktree's branch holds keeps the worktree.
 	runtime.writeFile(`{dir}/hello.txt`, "hello, world\n")

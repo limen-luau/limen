@@ -224,9 +224,9 @@ return function(report: Report)
 	local h = fixtures.new(nil)
 	fixtures.launcher(h, {
 		id = "exhausted",
-		command = { runtime.executable, "run", `{ROOT}/tests/fixtures/pull/replay.luau`, `{ROOT}/tests/fixtures/pull/claude-exhausted.jsonl`, "0" },
+		command = { runtime.executable, "run", `{ROOT}/tests/fixtures/pull/replay.luau`, `{ROOT}/tests/fixtures/pull/exhausted.jsonl`, "0" },
 		spend = true,
-		reader = { runtime.executable, "run", `{ROOT}/packs/claude-code/reader.luau` },
+		reader = { runtime.executable, "run", `{ROOT}/tests/fixtures/pull/reader.luau`, "passthrough" },
 	})
 	local hFile = shared.implementOnlyWorkflow(h, { implement = { retries = 0, checks = { "ownership", "paths", "plan" } } })
 	child(h, hFile, "run", { hFile, "--input", `brief={h.brief}`, "--launcher", "exhausted" })

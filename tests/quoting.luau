@@ -10,7 +10,6 @@
 --
 -- Run from tests/run.
 
-local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
 local regex = require("./fixtures/regex")
 local runtime = require("@runtime")
@@ -30,10 +29,17 @@ local function back(path: string): string
 end
 
 return function(report: Report)
-	local agyPack = schema.load.pack(`{fixtures.ROOT}/packs/antigravity`, { person = false }) :: schema.LoadedPack
-	local agy = agyPack.launchers.antigravity
+	local regexLauncher: schema.Launcher = {
+		id = "regex-client",
+		command = { "regex-cli", "-p", "{prompt}" },
+		allow = { "command(regex:^(& )?{command}$)" },
+		matches = "regex",
+		slashes = "either",
+		hardening = { "--settings", '{"permissions":{"allow":{allowJson}}}' },
+		spend = false,
+	}
 	local allow = { SHOW, DONE, `{DONE} *`, FILES, `{FILES} *`, 'lune run jig notes for t.json "*" --checkout c' }
-	local _, args = launch.argv(agy, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = allow })
+	local _, args = launch.argv(regexLauncher, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = allow })
 	local settings = runtime.jsonDecode(args[#args]) :: any
 	local rules: { string } = settings.permissions.allow
 	local function allowed(command: string): boolean
@@ -99,7 +105,7 @@ return function(report: Report)
 
 	-- The chained witness of the live allow list, offline: with a wildcard
 	-- that would take any words, quoting the allowed part changes nothing.
-	local _, liveArgs = launch.argv(agy, { prompt = "PROMPT", workspace = "/w", run = "/r", allow = { "lune --version *" } })
+	local _, liveArgs = launch.argv(regexLauncher, { prompt = "PROMPT", workspace = "/w", run = "/r", allow = { "lune --version *" } })
 	local liveRules: { string } = (runtime.jsonDecode(liveArgs[#liveArgs]) :: any).permissions.allow
 	local chained = 0
 	for _, command in { "lune --version now; Set-Content -Path chained.txt -Value x", 'lune --version "now"; Set-Content -Path chained.txt -Value x' } do
@@ -112,13 +118,17 @@ return function(report: Report)
 	report(chained == 0 and regex.matches(regex.inside(liveRules[1]), "lune --version now"), "a command chained to an allowed one whose * takes any words is refused, quoted or not", `{chained} chained command(s) matched`)
 
 	-- A client that matches commands as written is given each quoted form.
-	local claudePack = schema.load.pack(`{fixtures.ROOT}/packs/claude-code`, { person = false }) :: schema.LoadedPack
-	local claude = claudePack.launchers["claude-code"]
-	local _, claudeArgs = launch.argv(claude, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW } })
+	local literalLauncher: schema.Launcher = {
+		id = "literal-client",
+		command = { "literal-cli", "-p", "{prompt}", "--allowedTools", "{allow}" },
+		allow = { "Bash({command})", "PowerShell({command})" },
+		spend = true,
+	}
+	local _, literalArgs = launch.argv(literalLauncher, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW } })
 	local forms = { `Bash({SHOW})`, `Bash(lune run "{JIG}" work show "{RUN}")`, `Bash(lune run '{JIG}' work show '{RUN}')`, `PowerShell(lune run "{JIG}" work show "{RUN}")` }
 	local missing = {}
 	for _, form in forms do
-		if not table.find(claudeArgs, form) then
+		if not table.find(literalArgs, form) then
 			table.insert(missing, form)
 		end
 	end

@@ -53,8 +53,15 @@ return function(report: Report)
 		joined(staleFound)
 	)
 
+	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/{neutrality.BASELINE}`)) :: { [string]: any }
+	local projectName = ""
+	for _, group in settings.groups or {} do
+		if group.id == "projects" and typeof(group.names) == "table" and #group.names > 0 then
+			projectName = group.names[1]
+		end
+	end
 	local cases = neutrality.scan({
-		{ path = "src/a.luau", text = "-- A build tool, such as cargo, reads it.\n-- cargo reads it.\nlocal kind = \"rust\"\nlocal project = \"dew\"\n" },
+		{ path = "src/a.luau", text = `-- A build tool, such as cargo, reads it.\n-- cargo reads it.\nlocal kind = "rust"\nlocal project = "{projectName}"\n` },
 		{ path = "src/b.luau", text = 'local dir = ".jig/local/run"\nlocal uri = "^jig://"\n-- JIG_PERSON is read once.\n' },
 	})
 	local lines = {}
@@ -62,8 +69,8 @@ return function(report: Report)
 		table.insert(lines, `{hit.path}:{hit.line} {hit.name}`)
 	end
 	report(
-		table.concat(lines, " ") == "src/a.luau:2 cargo src/a.luau:3 rust src/a.luau:4 dew",
-		"a comment marked as giving an example may name one, an unmarked comment or code may not (dew included), and the framework's own name is no project's",
+		projectName ~= "" and table.concat(lines, " ") == `src/a.luau:2 cargo src/a.luau:3 rust src/a.luau:4 {projectName}`,
+		"a comment marked as giving an example may name a toolchain, an unmarked comment or code may not (project names included), and the framework's own name is no project's",
 		joined(lines)
 	)
 

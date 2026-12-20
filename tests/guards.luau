@@ -203,7 +203,7 @@ return function(report: Report)
 		write(`{neutRepo}/pkg/clean.luau`, "-- For example, cargo builds projects.\nlocal dir = \".jig/local\"\nreturn dir\n")
 		write(`{neutRepo}/pkg/legacy.luau`, 'local tool = "cargo"\nreturn tool\n')
 		write(`{neutRepo}/settings/neutrality.json`, {
-			names = { "dew", "cargo" },
+			names = { "acme", "cargo" },
 			scope = { "pkg" },
 			strip = { "jig" },
 			exampleMarks = { "for example", "such as", "e.g." },
@@ -223,18 +223,18 @@ return function(report: Report)
 			trim(clean)
 		)
 
-		-- Neutrality trap: standalone "dew" is caught even though "jig" is stripped.
-		write(`{neutRepo}/pkg/leaky.luau`, 'local project = "dew"\nreturn project\n')
+		-- Neutrality trap: standalone configured name is caught even though "jig" is stripped.
+		write(`{neutRepo}/pkg/leaky.luau`, 'local project = "acme"\nreturn project\n')
 		local leaky = runPlug("neutrality", { neutSnap, "settings/neutrality.json" })
 		report(
-			leaky.code == 1 and contains(leaky.stdout, 'pkg/leaky.luau names "dew" 1 time(s), and the baseline allows 0'),
-			'plugs/neutrality.luau fails (exit 1) when a file names "dew" beyond the baseline',
+			leaky.code == 1 and contains(leaky.stdout, 'pkg/leaky.luau names "acme" 1 time(s), and the baseline allows 0'),
+			"plugs/neutrality.luau fails (exit 1) when a file names a configured project beyond the baseline",
 			trim(leaky)
 		)
 
 		-- Baseline growth compared against snapshot.base is refused.
 		write(`{neutRepo}/settings/neutrality.json`, {
-			names = { "dew", "cargo" },
+			names = { "acme", "cargo" },
 			scope = { "pkg" },
 			strip = { "jig" },
 			exampleMarks = { "for example", "such as", "e.g." },
@@ -242,7 +242,7 @@ return function(report: Report)
 			against = "main",
 			baseline = {
 				["pkg/legacy.luau"] = { cargo = 1 },
-				["pkg/leaky.luau"] = { dew = 1 },
+				["pkg/leaky.luau"] = { acme = 1 },
 			},
 		})
 		local grown = runPlug("neutrality", { neutSnap, "settings/neutrality.json" })
@@ -256,7 +256,7 @@ return function(report: Report)
 		runtime.removeFile(`{neutRepo}/pkg/leaky.luau`)
 		write(`{neutRepo}/pkg/legacy.luau`, "return true\n")
 		write(`{neutRepo}/settings/neutrality.json`, {
-			names = { "dew", "cargo" },
+			names = { "acme", "cargo" },
 			scope = { "pkg" },
 			strip = { "jig" },
 			exampleMarks = { "for example", "such as", "e.g." },
@@ -273,19 +273,27 @@ return function(report: Report)
 			trim(stale)
 		)
 
-		-- A line naming "rally" alone fails under packs/jig/settings/neutrality.json.
-		local rallyRepo = `{base}/rally-repo`
+		-- A line naming a project from packs/jig/settings/neutrality.json alone fails.
+		local projectRepo = `{base}/project-repo`
 		local jigNeutSettings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: { [string]: any }
+		local sampleProject = ""
+		for _, group in jigNeutSettings.groups or {} do
+			if group.id == "projects" and typeof(group.names) == "table" and #group.names > 0 then
+				sampleProject = group.names[#group.names]
+			end
+		end
 		jigNeutSettings.against = nil
 		jigNeutSettings.baseline = {}
-		write(`{rallyRepo}/settings/neutrality.json`, jigNeutSettings)
-		write(`{rallyRepo}/src/leaky.luau`, 'local project = "rally"\nreturn project\n')
-		local rallySnap = writeSnapshot(`{base}/rally-snap.json`, rallyRepo)
-		local rallyLeaky = runPlug("neutrality", { rallySnap, "settings/neutrality.json" })
+		write(`{projectRepo}/settings/neutrality.json`, jigNeutSettings)
+		write(`{projectRepo}/src/leaky.luau`, `local project = "{sampleProject}"\nreturn project\n`)
+		local projectSnap = writeSnapshot(`{base}/project-snap.json`, projectRepo)
+		local projectLeaky = runPlug("neutrality", { projectSnap, "settings/neutrality.json" })
 		report(
-			rallyLeaky.code == 1 and contains(rallyLeaky.stdout, 'src/leaky.luau names "rally" 1 time(s), and the baseline allows 0'),
-			'plugs/neutrality.luau fails (exit 1) when a line names "rally" alone under packs/jig/settings/neutrality.json',
-			trim(rallyLeaky)
+			sampleProject ~= ""
+				and projectLeaky.code == 1
+				and contains(projectLeaky.stdout, `src/leaky.luau names "{sampleProject}" 1 time(s), and the baseline allows 0`),
+			"plugs/neutrality.luau fails (exit 1) when a line names a project from packs/jig/settings/neutrality.json",
+			trim(projectLeaky)
 		)
 
 		-- This repository, via snapshot and via scripts/check-neutrality.

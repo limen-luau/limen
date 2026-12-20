@@ -36,8 +36,20 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 
--- What a client must never be told: a client's name, its tools, its quirks.
-local CLIENT_WORDS = { "claude", "codex", "anthropic", "openai", "mcp", "bash", "glob", "grep", "allowedtools", "slash", "skill", "powershell", "subagent" }
+-- What a client must never be told: a client's name (from jig's neutrality
+-- settings), its tools, its quirks.
+local function clientWords(): { string }
+	local words = { "anthropic", "openai", "mcp", "bash", "glob", "grep", "allowedtools", "slash", "skill", "powershell", "subagent" }
+	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: any
+	for _, group in settings.groups or {} do
+		if group.id == "clients" then
+			for _, name in group.names or {} do
+				table.insert(words, string.lower(name))
+			end
+		end
+	end
+	return words
+end
 
 local function registry(): workflow.Implementations
 	local implementations = workflow.implementations()
@@ -105,35 +117,73 @@ return function(report: Report)
 
 	-- Launchers: the template filled, groups dropped, hardening left off when asked.
 	local base = schema.load.pack(`{ROOT}/packs/base`, { person = false })
-	local claudePack = schema.load.pack(`{ROOT}/packs/claude-code`, { person = false })
-	local codexPack = schema.load.pack(`{ROOT}/packs/codex`, { person = false })
-	local claude = claudePack and claudePack.launchers["claude-code"]
+	local broken = fixtures.new(nil)
+	local function writeClientPack(id: string, launcher: { [string]: any })
+		local packDir = `{broken.root}/packs/{id}`
+		workspace.makeDirs(runtime :: any, `{packDir}/launchers`)
+		runtime.writeFile(
+			`{packDir}/pack.json`,
+			runtime.jsonEncode({
+				id = id,
+				version = "0.1.0",
+				extends = runtime.jsonArray({}),
+				roles = runtime.jsonArray({}),
+				launchers = { [id] = `launchers/{id}.json` },
+			})
+		)
+		runtime.writeFile(`{packDir}/launchers/{id}.json`, runtime.jsonEncode(launcher))
+	end
+	writeClientPack("alpha-client", {
+		id = "alpha-client",
+		description = "Alpha fixture client.",
+		command = {
+			"alpha-cli",
+			"-p",
+			"{prompt}",
+			{ "--model", "{model}" },
+			{ "--max-budget-usd", "{usd}" },
+			{ "--max-turns", "{turns}" },
+			"{allow}",
+		},
+		allow = { "Shell({command})" },
+		hardening = { "--strict", "--no-plugins", "--permission-mode", "deny" },
+		spend = true,
+	})
+	writeClientPack("beta-client", {
+		id = "beta-client",
+		description = "Beta fixture client.",
+		command = { "beta-cli", "exec", "{prompt}" },
+		spend = false,
+	})
+	local alphaPack = schema.load.pack(`{broken.root}/packs/alpha-client`, { person = false })
+	local betaPack = schema.load.pack(`{broken.root}/packs/beta-client`, { person = false })
+	local alpha = alphaPack and alphaPack.launchers["alpha-client"]
 	report(
-		base ~= nil and next(base.launchers) == nil and claude ~= nil and codexPack ~= nil and codexPack.launchers.codex ~= nil,
-		"the base pack declares no launchers, and the claude-code and codex client packs validate with theirs",
-		if base and claudePack and codexPack then "claude-code, codex" else "validation failed"
+		base ~= nil and next(base.launchers) == nil and alpha ~= nil and betaPack ~= nil and betaPack.launchers["beta-client"] ~= nil,
+		"the base pack declares no launchers, and fixture client packs validate with theirs",
+		if base and alphaPack and betaPack then "alpha-client, beta-client" else "validation failed"
 	)
-	if claude then
+	if alpha then
 		local values: launch.Values = { prompt = "PROMPT", workspace = "/w", run = "/r", usd = 1, turns = 20, allow = { "lune run build.luau", "/jig work done /r" } }
-		local program, hardened = launch.argv(claude, values)
-		local _, bare = launch.argv(claude, values, true)
-		local _, modelled = launch.argv(claude, (function()
+		local program, hardened = launch.argv(alpha, values)
+		local _, bare = launch.argv(alpha, values, true)
+		local _, modelled = launch.argv(alpha, (function()
 			local given = table.clone(values)
-			given.model = "claude-haiku-4-5"
+			given.model = "alpha-fast"
 			return given
 		end)())
 		local joined, bareJoined = table.concat(hardened, " "), table.concat(bare, " ")
 		report(
-			program == "claude"
+			program == "alpha-cli"
 				and string.find(joined, "-p PROMPT", 1, true) ~= nil
 				and string.find(joined, "--max-budget-usd 1.00 --max-turns 20", 1, true) ~= nil
-				and string.find(joined, "Bash(lune run build.luau) Bash(/jig work done /r)", 1, true) ~= nil
+				and string.find(joined, "Shell(lune run build.luau) Shell(/jig work done /r)", 1, true) ~= nil
 				and string.find(joined, "--model", 1, true) == nil
-				and string.find(table.concat(modelled, " "), "--model claude-haiku-4-5", 1, true) ~= nil,
+				and string.find(table.concat(modelled, " "), "--model alpha-fast", 1, true) ~= nil,
 			"a launcher's template is filled: the prompt, the budget, each allowed command in the launcher's form, and a group with no value left out whole",
 			joined
 		)
-		local hardening = { "--restricted", "--strict-mcp-config", "--disable-slash-commands", "--tools", "--permission-mode" }
+		local hardening = { "--strict", "--no-plugins", "--permission-mode", "deny" }
 		local all, none = true, true
 		for _, flag in hardening do
 			all = all and table.find(hardened, flag) ~= nil
@@ -141,7 +191,6 @@ return function(report: Report)
 		end
 		report(all and none and string.find(bareJoined, "-p PROMPT", 1, true) ~= nil, "every hardening argument is given, and none with --bare, which keeps the command itself", bareJoined)
 	end
-	local broken = fixtures.new(nil)
 	fixtures.launcher(broken, { id = "broken", command = { "x" } })
 	local _, brokenIssues = schema.load.pack(`{broken.root}/packs/example`, { person = false })
 	report(
@@ -150,16 +199,16 @@ return function(report: Report)
 		table.concat(brokenIssues, "; ")
 	)
 	runtime.removeFile(`{broken.root}/packs/example/launchers/broken.json`)
-	fixtures.launcher(broken, { id = "claude-code", description = "The fixture's own.", command = { "claude" }, spend = false })
+	fixtures.launcher(broken, { id = "alpha-client", description = "The fixture's own.", command = { "alpha-cli" }, spend = false })
 	local pack = runtime.jsonDecode(runtime.readFile(`{broken.root}/packs/example/pack.json`)) :: any
 	pack.launchers.broken = nil
 	runtime.writeFile(`{broken.root}/packs/example/pack.json`, runtime.jsonEncode(pack))
-	local resolvedClaude = lookup.launcher(broken.root, "claude-code", { brief = broken.brief })
-	local resolvedCodex = lookup.launcher(broken.root, "codex", { brief = broken.brief })
+	local resolvedAlpha = lookup.launcher(broken.root, "alpha-client", { brief = broken.brief })
+	local resolvedBeta = lookup.launcher(broken.root, "beta-client", { brief = broken.brief })
 	report(
-		resolvedClaude ~= nil and resolvedClaude.description == "The fixture's own." and resolvedCodex ~= nil and resolvedCodex.id == "codex",
+		resolvedAlpha ~= nil and resolvedAlpha.description == "The fixture's own." and resolvedBeta ~= nil and resolvedBeta.id == "beta-client",
 		"a composed pack's launcher of an id wins over the client pack's, and other client packs stay available",
-		if resolvedClaude then tostring(resolvedClaude.description) else "it does not validate"
+		if resolvedAlpha then tostring(resolvedAlpha.description) else "it does not validate"
 	)
 	workspace.remove(runtime, broken.base)
 
@@ -184,7 +233,7 @@ return function(report: Report)
 	)
 	local lower = string.lower(recorded)
 	local named = {}
-	for _, word in CLIENT_WORDS do
+	for _, word in clientWords() do
 		if string.find(lower, word, 1, true) then
 			table.insert(named, word)
 		end

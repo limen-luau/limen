@@ -14,7 +14,10 @@ local workspace = require("@workspace")
 local runs = {}
 
 runs.REPLAY = `{fixtures.ROOT}/tests/fixtures/pull/replay.luau`
-runs.PRICED = `{fixtures.ROOT}/tests/fixtures/pull/claude-priced.jsonl`
+runs.PRICED = `{fixtures.ROOT}/tests/fixtures/pull/priced.jsonl`
+runs.UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/unstarted.jsonl`
+runs.EXHAUSTED = `{fixtures.ROOT}/tests/fixtures/pull/exhausted.jsonl`
+runs.READER = table.freeze({ runtime.executable, "run", `{fixtures.ROOT}/tests/fixtures/pull/reader.luau`, "passthrough" })
 
 -- The run a fixture holds, by its directory.
 function runs.only(f: fixtures.Fixture): string
@@ -32,7 +35,7 @@ function runs.setup(): (fixtures.Fixture, string, (args: { string }) -> runtime.
 		id = "priced",
 		command = { runtime.executable, "run", runs.REPLAY, runs.PRICED, "0" },
 		spend = true,
-		reader = { runtime.executable, "run", `{fixtures.ROOT}/packs/claude-code/reader.luau` },
+		reader = runs.READER,
 	})
 	fixtures.fastScripted(f, "scripted", "good")
 	local file = shared.implementOnlyWorkflow(

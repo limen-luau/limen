@@ -4,7 +4,7 @@
 -- - registering a function as an agent implementation is refused, naming the
 --   agent node kind; a pulled implementation table is accepted;
 -- - `--harness` is refused by `jig run` as an unknown option;
--- - `src/harness/claude-code.luau`, `harness.get` and `harness.ids` are gone,
+-- - built-in client harness modules, `harness.get` and `harness.ids` are gone,
 --   and no file under `src/` names a client;
 -- - the confinement canary runs through `launch.drive` with a launcher and
 --   reader, passes on a clean session, and fails when the canary string is
@@ -42,17 +42,20 @@ local function filesUnder(dir: string): { string }
 end
 
 -- Client names no file under src/ may hold: every client pack id and launcher
--- program, plus known client and vendor names.
+-- program, every client name in jig's neutrality settings, plus vendor names.
 local function clientNames(): { string }
 	local set: { [string]: boolean } = {
-		claude = true,
-		codex = true,
-		gemini = true,
-		antigravity = true,
-		agy = true,
 		anthropic = true,
 		openai = true,
 	}
+	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: any
+	for _, group in settings.groups or {} do
+		if group.id == "clients" then
+			for _, name in group.names or {} do
+				set[string.lower(name)] = true
+			end
+		end
+	end
 	for id, launcher in schema.load.clientLaunchers(schema.locate.jigPacks()) do
 		set[string.lower(id)] = true
 		local first = launcher.command[1]
@@ -108,7 +111,7 @@ return function(report: Report)
 	report(pulledOk, "registering a pulled table as an agent implementation succeeds", tostring(pulledErr or "registered"))
 
 	-- 2. --harness is refused as an unknown option.
-	local cli = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "run", "workflows/sprint.json", "--harness", "claude-code" }, { env = { JIG_PERSON = "" } })
+	local cli = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "run", "workflows/sprint.json", "--harness", "fixture-client" }, { env = { JIG_PERSON = "" } })
 	local cliOut = (string.gsub(cli.stderr .. cli.stdout, "%s+$", ""))
 	report(
 		cli.code == 2 and string.find(cliOut, "--harness is not an option", 1, true) ~= nil,
@@ -116,12 +119,15 @@ return function(report: Report)
 		`exit {cli.code}: {cliOut}`
 	)
 
-	-- 3. In-process harness file and registry functions are gone, and no file under src/ names a client.
+	-- 3. Built-in client harness modules and registry functions are gone, and no file under src/ names a client.
 	local harnessTable: any = harness
+	local harnessFiles = runtime.listDir(`{ROOT}/src/harness`)
+	table.sort(harnessFiles)
+	local onlyCore = table.concat(harnessFiles, ",") == "init.luau,reader.luau,types.luau"
 	report(
-		not runtime.isFile(`{ROOT}/src/harness/claude-code.luau`) and harnessTable.get == nil and harnessTable.ids == nil,
-		"src/harness/claude-code.luau, harness.get and harness.ids are gone",
-		`file={tostring(runtime.isFile(`{ROOT}/src/harness/claude-code.luau`))}, get={tostring(harnessTable.get)}, ids={tostring(harnessTable.ids)}`
+		onlyCore and harnessTable.get == nil and harnessTable.ids == nil,
+		"src/harness/ holds no built-in client module, and harness.get and harness.ids are gone",
+		`files={table.concat(harnessFiles, ",")}, get={tostring(harnessTable.get)}, ids={tostring(harnessTable.ids)}`
 	)
 
 	local names = clientNames()

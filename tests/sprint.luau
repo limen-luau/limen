@@ -361,7 +361,7 @@ return function(report: Report)
 	report(not twice.ok and string.find(twice.summary, "a file belongs to one commit", 1, true) ~= nil, "a commit plan that names a file twice is refused", twice.summary)
 	local unchanged = plan({ { message = "feat: say hello to the world", files = { "src/hello.txt", "src/extra.txt", "README.md" } } })
 	report(not unchanged.ok and string.find(unchanged.summary, "README.md, which did not change", 1, true) ~= nil, "a commit plan that names a file that did not change is refused", unchanged.summary)
-	local trailer = plan({ { message = "feat: say hello to the world\n\nCo-Authored-By: Claude Haiku 4.5 <noreply@anthropic.com>", files = { "src/hello.txt", "src/extra.txt" } } })
+	local trailer = plan({ { message = "feat: say hello to the world\n\nCo-Authored-By: Assistant <noreply@anthropic.com>", files = { "src/hello.txt", "src/extra.txt" } } })
 	report(
 		not trailer.ok and string.find(trailer.summary, "a trailer naming a tool", 1, true) ~= nil and git(wt.dir, { "rev-parse", "HEAD" }).stdout == head,
 		"a commit plan with a tool's trailer is refused before anything is committed",
@@ -415,7 +415,7 @@ return function(report: Report)
 	local policy = commitRules.policyIn(fixturePack) :: commitRules.Policy
 	for _, case in
 		{
-			{ "a Co-Authored-By trailer naming a tool, from base", "feat: say hello\n\nCo-Authored-By: Claude <noreply@anthropic.com>", "no-tool-attribution:" },
+			{ "a Co-Authored-By trailer naming a tool, from base", "feat: say hello\n\nCo-Authored-By: Assistant <noreply@anthropic.com>", "no-tool-attribution:" },
 			{ "a dash as punctuation, from the fixture's layer", "feat: say hello - to the world", "no-dashes:" },
 			{ "a milestone reference, from the fixture's layer", "feat: say hello for milestone 3", "planning-references:" },
 			{ "a subject past the fixture's 72, under base's 100", "feat: hello" .. string.rep(" hello", 12), "header-length: the subject is 83 characters, more than 72" },
@@ -434,7 +434,7 @@ return function(report: Report)
 	local rangeCheck = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "commits", "check", "main..jig/gates", "--target", "example" }, { cwd = f.root, env = { JIG_PERSON = "" } })
 	report(rangeCheck.ok and string.find(rangeCheck.stdout, "2 commit(s) in main..jig/gates, 0 breaking the commit policy of base and example", 1, true) ~= nil, "jig commits check passes a clean range, naming the layers of its policy", (string.gsub(rangeCheck.stdout .. rangeCheck.stderr, "%s+$", "")))
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, everyone\n")
-	git(wt.dir, { "commit", "-q", "-am", "feat: say hello\n\nCo-Authored-By: Claude <noreply@anthropic.com>" })
+	git(wt.dir, { "commit", "-q", "-am", "feat: say hello\n\nCo-Authored-By: Assistant <noreply@anthropic.com>" })
 	local broken = runPlug("commit-rules", "commit-rules", state)
 	report(not broken.ok and string.find(broken.summary, "no-tool-attribution: it holds a trailer naming a tool", 1, true) ~= nil, "commit-rules fails on the run's branch holding a commit with a tool's trailer", broken.summary)
 	local brokenCli = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "commits", "check", "main..jig/gates", "--target", "example" }, { cwd = f.root, env = { JIG_PERSON = "" } })

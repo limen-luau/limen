@@ -1,50 +1,51 @@
 --!strict
 -- The live witness that pulling is the interface: the sprint workflow on a
 -- fixture target, worked once by the scripted client through jig work and
--- once by a real client through its launcher: Claude Code with every
--- hardening argument left off, or Gemini CLI or Antigravity CLI with its
--- hardening. The two records are set side by side: both runs must visit the same
--- nodes in the same order with every gate and answer the same, and every
--- other way they differ is printed by kind, none of a kind other than the
--- launcher, spend, what transcripts hold, what each client wrote, and how many
--- attempts a node took. Two clients that write their own words never write
--- the same handoff or commit message, and a real one may need a retry.
+-- once by a real client through its launcher (hardened, or without hardening
+-- when `--bare` is given). The two records are set side by side: both runs
+-- must visit the same nodes in the same order with every gate and answer the
+-- same, and every other way they differ is printed by kind, none of a kind
+-- other than the launcher, spend, what transcripts hold, what each client
+-- wrote, and how many attempts a node took.
 --
---   lune run tests/pull-live.luau [--launcher claude-code | gemini | antigravity] [--model <model>]
+--   lune run tests/pull-live.luau --launcher <id> [--model <model>] [--bare]
 --
--- Claude Code by default, on haiku, every budget cut small, the run's
--- ceiling $1. Without its hardening Claude Code is given the user's own
--- settings and MCP servers, so this runs on a fixture target only, and the
--- record names the MCP servers the sessions had. Gemini CLI is paid for by
--- a subscription, so it reports no spend and its record says so, and its
--- stream does not name its MCP servers, so the record says they were not
--- reported. So it is with Antigravity CLI, whose record also lists the
--- tools each session said it had; its program is found where its installer
--- puts it when it is not on PATH. Each run's record, report, packets and client output are kept
--- in scratch/pull-live/.
+-- Every budget is cut small, with a $1 ceiling. Each run's record, report,
+-- packets and client output are kept in scratch/pull-live/.
 
 local compare = require("./fixtures/pull/compare")
 local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
+local schema = require("@schema")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 local ROOT = fixtures.ROOT
 
-local LAUNCHER, MODEL = "claude-code", nil :: string?
+local LAUNCHER: string? = nil
+local MODEL: string? = nil
+local BARE = false
 for index, arg in runtime.args do
 	if arg == "--launcher" then
 		LAUNCHER = runtime.args[index + 1]
 	elseif arg == "--model" then
 		MODEL = runtime.args[index + 1]
+	elseif arg == "--bare" then
+		BARE = true
 	end
 end
--- Claude Code runs without its hardening, to show the protocol needs none;
--- any other client runs as its launcher hardens it.
-local BARE = LAUNCHER == "claude-code"
-if LAUNCHER == "claude-code" and MODEL == nil then
-	MODEL = "claude-haiku-4-5-20251001"
+if not LAUNCHER or LAUNCHER == "" then
+	local ids: { string } = {}
+	for id in schema.load.clientLaunchers(schema.locate.jigPacks()) do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	LAUNCHER = ids[1]
+end
+if not LAUNCHER or LAUNCHER == "" then
+	runtime.eprint("usage: lune run tests/pull-live.luau --launcher <id> [--model <model>] [--bare]")
+	runtime.exit(2)
 end
 
 local failures = 0
@@ -77,17 +78,8 @@ local function workflowFor(f: fixtures.Fixture): string
 	return file
 end
 
--- The environment every child gets: no person's layer, the workflow, and
--- for Antigravity CLI its installer's folder on PATH, which a shell started
--- before it was installed does not have.
+-- The environment every child gets: no person's layer and the workflow.
 local ENV: { [string]: string } = {}
-if LAUNCHER == "antigravity" then
-	local data = runtime.env("LOCALAPPDATA")
-	local path = runtime.env("PATH") or ""
-	if data and not string.find(string.lower(path), "agy", 1, true) then
-		ENV.PATH = `{data}\\agy\\bin;{path}`
-	end
-end
 
 local function child(f: fixtures.Fixture, verb: string, args: { string }, file: string): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
@@ -165,7 +157,7 @@ end
 local live = fixtures.new(nil)
 local liveFile = workflowFor(live)
 local began = os.clock()
-local runArgs = { liveFile, "--input", `brief={live.brief}`, "--policy", "chained", "--launcher", LAUNCHER }
+local runArgs = { liveFile, "--input", `brief={live.brief}`, "--policy", "chained", "--launcher", LAUNCHER :: string }
 table.move(modelInput, 1, #modelInput, #runArgs + 1, runArgs)
 if BARE then
 	table.insert(runArgs, "--bare")
@@ -176,7 +168,7 @@ local liveView = workflow.read(liveDir)
 runtime.print(string.format("      %s; %.0f seconds", trim(string.sub(ran.stdout, -400) .. ran.stderr), os.clock() - began))
 report(liveView.checkpoint.status == "finished", `{LAUNCHER}, launched{if BARE then " without its hardening" else ""}, works the same sprint to its record`, liveView.checkpoint.status)
 report(liveView.checkpoint.cost <= 1, string.format("the run spent $%.4f, within its $1 ceiling", liveView.checkpoint.cost), string.format("$%.4f", liveView.checkpoint.cost))
-keep(liveDir, if BARE then `{LAUNCHER}-bare` else LAUNCHER)
+keep(liveDir, if BARE then `{LAUNCHER}-bare` else LAUNCHER :: string)
 
 local data = if runtime.isFile(`{liveDir}/record.json`) then runtime.jsonDecode(runtime.readFile(`{liveDir}/record.json`)) :: any else {}
 local servers = {}
@@ -184,12 +176,12 @@ for _, entry in data.clients or {} do
 	table.insert(servers, `{entry.node}#{entry.attempt}: {entry.servers}`)
 end
 report(#servers > 0, "the record names the MCP servers each session had, or says the client did not report them", table.concat(servers, "; "))
-if LAUNCHER == "antigravity" then
+if typeof(data.tooled) == "table" and #data.tooled > 0 then
 	local tooled = {}
-	for _, entry in data.tooled or {} do
+	for _, entry in data.tooled do
 		table.insert(tooled, `{entry.node}#{entry.attempt}: {entry.count}`)
 	end
-	report(#tooled > 0 and #tooled == #servers, "the record lists the tools each session said it had when it started", table.concat(tooled, "; "))
+	report(#tooled == #servers, "the record lists the tools each session said it had when it started", table.concat(tooled, "; "))
 end
 
 if runtime.isFile(`{scriptedDir}/record.json`) and runtime.isFile(`{liveDir}/record.json`) then

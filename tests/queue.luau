@@ -35,7 +35,8 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local CHILD = `{fixtures.ROOT}/tests/queue-child.luau`
 local CLIENT = `{fixtures.ROOT}/tests/fixtures/queue/client.luau`
 local SCRIPTED = `{fixtures.ROOT}/tests/fixtures/pull/client.luau`
-local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/antigravity-unstarted.jsonl`
+local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/unstarted.jsonl`
+local READER = { runtime.executable, "run", `{fixtures.ROOT}/tests/fixtures/pull/reader.luau`, "passthrough" }
 
 type Setup = { f: fixtures.Fixture, runs: string, plan: string, workflow: string, queued: string, active: string }
 
@@ -59,7 +60,7 @@ local function setup(ids: { string }, plan: { [string]: any }): Setup
 		id = "fixture",
 		command = { runtime.executable, "run", CLIENT, file, "{run}", "{prompt}" },
 		spend = false,
-		reader = { runtime.executable, "run", `{fixtures.ROOT}/packs/antigravity/reader.luau` },
+		reader = READER,
 	})
 	local wf = shared.implementOnlyWorkflow(
 		f,

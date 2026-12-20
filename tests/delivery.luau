@@ -3,14 +3,14 @@
 -- tests/canary.luau runs it with --handoff.
 --
 --   handoff   The sprint workflow, run live on a fixture target with every
---             budget cut small, its clients started by the Claude Code
---             launcher. The target's build prints a code from the target's
---             environment, so only a client that runs the build sees it: the
---             engineer's. Condense reads only the diff and the brief, and the
---             technical writer runs no command. The writer's session must hold
---             the handoff and not that code.
+--             budget cut small, its clients started by a client pack launcher.
+--             The target's build prints a code from the target's environment,
+--             so only a client that runs the build sees it: the engineer's.
+--             Condense reads only the diff and the brief, and the technical
+--             writer runs no command. The writer's session must hold the
+--             handoff and not that code.
 --
--- Needs a signed-in harness. Haiku, each session capped, the run under $1.
+-- Needs a signed-in client. Each session is capped, the run under $1.
 
 local launch = require("@workflow/launch")
 local runtime = require("@runtime")
@@ -21,7 +21,34 @@ local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
-local MODEL = "claude-haiku-4-5-20251001"
+export type Options = {
+	launcher: string?,
+	model: string?,
+}
+
+local function resolveLauncher(id: string?): (schema.Launcher?, string?)
+	local packsDir = schema.locate.jigPacks()
+	local chosen = id
+	if not chosen or chosen == "" then
+		local ids: { string } = {}
+		for name in schema.load.clientLaunchers(packsDir) do
+			table.insert(ids, name)
+		end
+		table.sort(ids)
+		chosen = ids[1]
+	end
+	if not chosen then
+		return nil, "no client pack launcher is installed"
+	end
+	local launcher, issues = schema.load.clientLauncher(packsDir, chosen)
+	if #issues > 0 then
+		return nil, table.concat(issues, "; ")
+	end
+	if not launcher then
+		return nil, `no client pack launcher is called {chosen}`
+	end
+	return launcher, nil
+end
 
 local function root(): string
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
@@ -88,7 +115,12 @@ end
 
 local delivery = {}
 
-function delivery.handoff(report: Report): number
+function delivery.handoff(report: Report, options: Options?): number
+	local launcher, launcherErr = resolveLauncher(options and options.launcher)
+	if not launcher then
+		report(false, "the live handoff check resolves its launcher", launcherErr or "unknown launcher")
+		return 0
+	end
 	local base = `{runtime.tempDir()}/jig/{fresh("handoff")}`
 	local sender = fresh("SENDER-ONLY")
 	-- The build prints CANARY_BUILD, which only the target's environment holds.
@@ -116,12 +148,15 @@ function delivery.handoff(report: Report): number
 	runtime.writeFile(file, runtime.jsonEncode(wf))
 	local implementations = workflow.implementations()
 	work.register(implementations)
-	local launcher = ((schema.load.pack(`{root()}/packs/claude-code`, { person = false }) :: schema.LoadedPack).launchers)["claude-code"]
+	local inputs: { [string]: any } = { brief = `{queued}/say-hello.md` }
+	if options and options.model and options.model ~= "" then
+		inputs.model = options.model
+	end
 	local created = workflow.create({
 		file = file,
 		root = context,
 		runs = `{base}/runs`,
-		inputs = { brief = `{queued}/say-hello.md`, model = MODEL },
+		inputs = inputs,
 		policy = "chained",
 		implementations = implementations,
 	})

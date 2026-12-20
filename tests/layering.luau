@@ -271,7 +271,7 @@ return function(report: Report)
 	report(#layeredPolicy.rules > 0 and #commitRules.validate(layeredPolicy) == 0, "the layered fixture's composed commit policy holds only rules the evaluator can judge", table.concat(commitRules.validate(layeredPolicy), "; "))
 	for _, case in
 		{
-			{ "a Co-Authored-By trailer naming a tool", "feat(core): keep each module's storage\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>", "no-tool-attribution", "a trailer naming a tool" },
+			{ "a Co-Authored-By trailer naming a tool", "feat(core): keep each module's storage\n\nCo-Authored-By: Assistant <noreply@anthropic.com>", "no-tool-attribution", "a trailer naming a tool" },
 			{ "a build type", "build(core): pin the toolchain", "header", "the type build is not one of" },
 			{ "a feat with no scope", "feat: keep each module's storage", "header", "a feat names its scope" },
 			{ "a milestone reference", "docs: describe storage for milestone 6", "planning-references", "it holds a milestone" },

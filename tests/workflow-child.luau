@@ -22,7 +22,7 @@ local FIXTURE_LAUNCHER: schema.Launcher = {
 		runtime.executable,
 		"run",
 		`{root}/tests/fixtures/pull/replay.luau`,
-		`{root}/tests/fixtures/pull/claude-priced.jsonl`,
+		`{root}/tests/fixtures/pull/priced.jsonl`,
 		"0",
 	},
 	spend = false,

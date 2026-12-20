@@ -8,9 +8,7 @@
 -- Run from tests/run. Nothing here is read or written: the calls are records.
 
 local gates = require("@gates")
-local harness = require("@harness")
 local runtime = require("@runtime")
-local schema = require("@schema")
 local workflow = require("@workflow")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
@@ -64,37 +62,4 @@ return function(report: Report)
 		session(1, { read("1", `{OWN}/.system_generated/steps/2/output.txt`) }),
 	}, { node = "implement", attempt = 1 })
 	report(not unreported.ok, "a folder the client did not report is outside, as any other", unreported.summary)
-
-	-- The reader reports each conversation's folder once, under the home folder.
-	if runtime.lacks.spawn then
-		runtime.print(`skip  the agy reader process: {runtime.name} cannot run a reader process, so this runs on Lune`)
-		return
-	end
-	local pack = schema.load.pack(`{ROOT}/packs/antigravity`, { person = false }) :: schema.LoadedPack
-	local reader = harness.openReader(pack.launchers.antigravity.reader :: { string }) :: harness.Reader
-	local scratches: { string } = {}
-	local lines = {
-		'{"event":"step_update","step_update":{"conversation_id":"aaaa-1111","step_index":1,"step_type":"agent_response","text_delta":"hi"}}',
-		'{"event":"step_update","step_update":{"conversation_id":"aaaa-1111","step_index":2,"step_type":"agent_response","text_delta":"again"}}',
-		'{"event":"step_update","step_update":{"conversation_id":"../../etc","step_index":1,"step_type":"agent_response","text_delta":"x"}}',
-	}
-	for _, line in lines do
-		local produced, err = reader:read(line)
-		if err then
-			reader:close()
-			error(err)
-		end
-		for _, event in produced :: { harness.Event } do
-			if event.kind == "scratch" then
-				table.insert(scratches, (event :: any).path)
-			end
-		end
-	end
-	reader:close()
-	local want = "~/.gemini/antigravity-cli/brain/aaaa-1111"
-	report(
-		#scratches == 1 and scratches[1] == want,
-		"the agy reader reports a conversation's own folder once, and no folder for an id that is not a plain name",
-		table.concat(scratches, ", ")
-	)
 end

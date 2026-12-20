@@ -25,8 +25,8 @@ local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
-local REPLAY = `{fixtures.ROOT}/tests/fixtures/pull/replay.luau`
-local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/antigravity-unstarted.jsonl`
+local REPLAY = runs.REPLAY
+local UNSTARTED = runs.UNSTARTED
 
 local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
@@ -67,7 +67,7 @@ return function(report: Report)
 		id = "fixture",
 		command = { runtime.executable, "run", REPLAY, UNSTARTED, "1" },
 		spend = false,
-		reader = { runtime.executable, "run", `{fixtures.ROOT}/packs/antigravity/reader.luau` },
+		reader = runs.READER,
 	})
 	local file = shared.implementOnlyWorkflow(
 		f,
