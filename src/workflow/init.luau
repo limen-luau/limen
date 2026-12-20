@@ -429,6 +429,20 @@ local function checksOf(d: Drive, node: Node): { Node }
 	return checkNodes
 end
 
+-- Merges pins returned by a node or check into run.json so later nodes and
+-- retries read them immediately.
+local function applyPins(d: Drive, returned: { [string]: unknown }?)
+	if returned and next(returned) ~= nil then
+		local pins = d.run.pins :: { [string]: any }
+		for key, value in returned do
+			pins[key] = value
+		end
+		local stored = table.clone(d.run) :: any
+		stored.dir = nil
+		saveRun(d.view.dir, stored)
+	end
+end
+
 -- An attempt's checks, in order, until one fails: that check and its
 -- feedback, or nil when every one passed. Each check's result is kept in `last`.
 local function runChecks(
@@ -487,6 +501,7 @@ local function runChecks(
 			local registered = (d.implementations :: any)[checkNode.kind]
 			checkResult = attempt(registered[checkNode.run :: string], checkCtx)
 		end
+		applyPins(d, checkResult.pins)
 		last[checkNode.id] = { result = checkResult, seconds = os.clock() - checkBegan }
 		table.insert(checks, { attempt = attempts, node = checkNode.id, ok = checkResult.ok, summary = checkResult.summary, details = checkResult.details })
 		if not checkResult.ok then
@@ -1057,15 +1072,7 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 				cp.handoffs[node.id] = result.handoff
 				save(`{dir}/handoffs/{node.id}.json`, result.handoff)
 			end
-			if result.pins and next(result.pins) ~= nil then
-				local pins = d.run.pins :: { [string]: any }
-				for key, value in result.pins do
-					pins[key] = value
-				end
-				local stored = table.clone(d.run) :: any
-				stored.dir = nil
-				saveRun(dir, stored)
-			end
+			applyPins(d, result.pins)
 			if node.kind == "agent" and entry.status == "failed" then
 				-- A check that failed its last attempt is still recorded in its
 				-- own place, and the run goes where that check fails to; any

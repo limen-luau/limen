@@ -4,10 +4,12 @@
 -- target, judges one thing, and passes or fails with findings. None reaches a
 -- harness: scripts/check-imports fails this directory if one ever does.
 --
---   commands        every `Done when` command exits 0 where the preflight ran
---                   it, or, marked no-worse, counts no more than on the base,
---                   and every standing check of the target whose paths match
---                   the attempt's changes exits 0 in the worktree
+--   commands        reruns in the worktree any target setup step whose paths
+--                   match a file the attempt changed, then runs every `Done
+--                   when` command where the preflight ran it (or, marked
+--                   no-worse, counts no more than on the base), and every
+--                   standing check of the target whose paths match the
+--                   attempt's changes in the worktree
 --   ownership       every file the attempt changed is the node's role's
 --   paths           no tool call of a session named a path outside the worktree
 
@@ -40,8 +42,8 @@ local OWN = ".jig/"
 
 local gates = {}
 
-local function fail(summary: string, details: { [string]: unknown }?, feedback: { string }?): Result
-	return { ok = false, summary = summary, details = details, feedback = feedback or { summary } }
+local function fail(summary: string, details: { [string]: unknown }?, feedback: { string }?, pins: { [string]: unknown }?): Result
+	return { ok = false, summary = summary, details = details, feedback = feedback or { summary }, pins = pins }
 end
 
 local function git(ctx: Ctx, dir: string, args: { string }): (string?, string?)
@@ -180,12 +182,64 @@ function gates.changed(ctx: Ctx, worktree: any): { string }
 	return out
 end
 
+-- What git ignores in `dir`, each path as git shows it, a folder ending in "/".
+local function ignoredOf(ctx: Ctx, dir: string): { string }
+	local ignored: { string } = {}
+	for _, entry in planCheck.status(ctx, dir, { "--ignored", "--untracked-files=normal" }) or {} do
+		if entry.code == "!!" and string.sub(entry.path, 1, #OWN) ~= OWN then
+			table.insert(ignored, entry.path)
+		end
+	end
+	return ignored
+end
+
+-- Non-ignored changes git shows in `dir`, keyed by path with status code and
+-- content hash ("gone" when absent), excluding jig's own folder.
+local function worktreeState(ctx: Ctx, dir: string): { [string]: { code: string, hash: string } }
+	local state: { [string]: { code: string, hash: string } } = {}
+	for _, entry in planCheck.status(ctx, dir, { "--untracked-files=all" }) or {} do
+		if string.sub(entry.path, 1, #OWN) ~= OWN then
+			local full = `{dir}/{entry.path}`
+			local hash = if ctx.tools.isFile(full) then ctx.tools.sha256(ctx.tools.readFile(full)) else "gone"
+			state[entry.path] = { code = entry.code, hash = hash }
+		end
+	end
+	return state
+end
+
+-- Paths whose non-ignored git status or file content changed since `before`.
+local function changedSince(ctx: Ctx, dir: string, before: { [string]: { code: string, hash: string } }): { string }
+	local after = worktreeState(ctx, dir)
+	local diff: { string } = {}
+	for path, now in after do
+		local prev = before[path]
+		if not prev or prev.code ~= now.code or prev.hash ~= now.hash then
+			table.insert(diff, path)
+		end
+	end
+	for path in before do
+		if not after[path] then
+			table.insert(diff, path)
+		end
+	end
+	table.sort(diff)
+	return diff
+end
+
+local function stepIds(results: { steps.StepResult }): { string }
+	local ids: { string } = {}
+	for _, item in results do
+		table.insert(ids, item.id)
+	end
+	return ids
+end
+
 -- Where the Done when commands run: the worktree, unless the gate has a role
 -- that may not read every tracked file, as the preflight found it; then a silo
 -- built as the preflight built its own, from the worktree's files as they
 -- stand, the work's included. Returns the directory, whether it is a silo to
 -- remove after, or nil and why.
-local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targetFile: string): (string?, boolean, string?)
+local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targetFile: string, outputs: { string }): (string?, boolean, string?)
 	if not ctx.node.role then
 		return worktree.dir, false, nil
 	end
@@ -207,8 +261,7 @@ local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targe
 	if ctx.tools.isDir(at) then
 		ctx.tools.removeDir(at)
 	end
-	local pins: { [string]: any } = ctx.run.pins or {}
-	local given, buildProblem = silo.build(tools, plan, worktree.dir, at, (pins.setup and pins.setup.outputs) or {})
+	local given, buildProblem = silo.build(tools, plan, worktree.dir, at, outputs)
 	if not given then
 		pcall(ctx.tools.removeDir, at)
 		return nil, false, buildProblem
@@ -216,11 +269,13 @@ local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targe
 	return at, true, nil
 end
 
--- Every Done when command, followed by the target's standing checks and every
--- seated pack's checks: Done when runs where preflight ran (in a silo when
--- the role is siloed), while target checks and seated checks run from the
--- worktree with the worktree's environment, seated checks in key order with
--- settings written beside the snapshot.
+-- Every Done when command, preceded by rerunning any target setup step whose
+-- paths match a file the attempt changed, and followed by the target's
+-- standing checks and every seated pack's checks: Done when runs where
+-- preflight ran (in a silo when the role is siloed), while setup reruns,
+-- target checks and seated checks run from the worktree with the worktree's
+-- environment, seated checks in key order with settings written beside the
+-- snapshot.
 function gates.commands(ctx: Ctx): Result
 	local worktree = worktreeOf(ctx)
 	local commands = (ctx.state.brief and ctx.state.brief.commands) or {}
@@ -240,9 +295,75 @@ function gates.commands(ctx: Ctx): Result
 		end
 		loadedSeats = seats
 	end
-	local at, siloed, problem = workspaceOf(ctx, worktree, target, targetFile)
+	local setupSteps = target.setup or {}
+	local hasChecks = target.checks ~= nil and #target.checks > 0
+	local attempted: { string } = if #setupSteps > 0 or hasChecks then gates.attempted(ctx, worktree) else {}
+	local pins: { [string]: any } = ctx.run.pins or {}
+	local existingOutputs: { string } = (pins.setup and pins.setup.outputs) or {}
+	local outputs: { string } = table.clone(existingOutputs)
+	local rerunResults: { steps.StepResult } = {}
+	local addedOutputs: { string } = {}
+	local updatedPins: { [string]: unknown }? = nil
+	if #setupSteps > 0 and steps.needsRerun(setupSteps, attempted) then
+		local beforeIgnored = ignoredOf(ctx, worktree.dir)
+		local hadIgnored: { [string]: boolean } = {}
+		for _, path in beforeIgnored do
+			hadIgnored[path] = true
+		end
+		local beforeWork = worktreeState(ctx, worktree.dir)
+		local results, failed = steps.rerun(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = attempted })
+		rerunResults = results
+		if failed then
+			local last = results[#results]
+			local output = last.output or ""
+			local body = if output ~= "" then `\n{output}` else ""
+			return fail(
+				`setup rerun failed in the worktree ({last.id}): {failed}{body}`,
+				{
+					setup = ctx.tools.jsonArray(results),
+					commands = ctx.tools.jsonArray({}),
+					checks = ctx.tools.jsonArray({}),
+					seated = ctx.tools.jsonArray({}),
+				} :: any
+			)
+		end
+		local leftChanged = changedSince(ctx, worktree.dir, beforeWork)
+		if #leftChanged > 0 then
+			local ids = stepIds(results)
+			return fail(
+				`setup rerun ({table.concat(ids, ", ")}) left {#leftChanged} change(s) git shows in the worktree, which every gate would count as the work's: {table.concat(leftChanged, ", ")}`,
+				{
+					setup = ctx.tools.jsonArray(results),
+					changed = leftChanged,
+					commands = ctx.tools.jsonArray({}),
+					checks = ctx.tools.jsonArray({}),
+					seated = ctx.tools.jsonArray({}),
+				} :: any
+			)
+		end
+		local afterIgnored = ignoredOf(ctx, worktree.dir)
+		local known: { [string]: boolean } = {}
+		for _, path in outputs do
+			known[path] = true
+		end
+		for _, path in afterIgnored do
+			if not hadIgnored[path] then
+				table.insert(addedOutputs, path)
+				if not known[path] then
+					known[path] = true
+					table.insert(outputs, path)
+				end
+			end
+		end
+		if #addedOutputs > 0 then
+			local nextSetup = if typeof(pins.setup) == "table" then table.clone(pins.setup) else {}
+			nextSetup.outputs = outputs
+			updatedPins = { setup = nextSetup }
+		end
+	end
+	local at, siloed, problem = workspaceOf(ctx, worktree, target, targetFile, outputs)
 	if not at then
-		return fail(`the Done when commands could not be given a silo of what {tostring(ctx.node.role)} may read: {problem}`)
+		return fail(`the Done when commands could not be given a silo of what {tostring(ctx.node.role)} may read: {problem}`, nil, nil, updatedPins)
 	end
 	local where = if siloed then "silo" else "worktree"
 	local counted: { [number]: boolean } = {}
@@ -282,9 +403,8 @@ function gates.commands(ctx: Ctx): Result
 	local checkFeedback: { string } = {}
 	local failedIds: { string } = {}
 	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
-	if target.checks and #target.checks > 0 then
-		local changed = gates.attempted(ctx, worktree)
-		checkResults = steps.checks(ctx.tools, checkDir, target.checks, { env = checkRun.env, changed = changed })
+	if hasChecks then
+		checkResults = steps.checks(ctx.tools, checkDir, target.checks :: { schema.Check }, { env = checkRun.env, changed = attempted })
 		for _, item in checkResults do
 			if item.status == "passed" then
 				checksPassed += 1
@@ -410,19 +530,26 @@ function gates.commands(ctx: Ctx): Result
 			end
 		end
 	end
-	local details = {
+	local details: { [string]: any } = {
 		workspace = where,
 		checksWorkspace = "worktree",
+		setup = ctx.tools.jsonArray(rerunResults),
 		commands = ran,
 		checks = ctx.tools.jsonArray(checkResults),
 		seated = ctx.tools.jsonArray(seatedResults),
 	}
+	if #addedOutputs > 0 then
+		details.setupOutputs = addedOutputs
+	end
 	local feedback: { string } = {}
 	table.move(doneFeedback, 1, #doneFeedback, 1, feedback)
 	table.move(checkFeedback, 1, #checkFeedback, #feedback + 1, feedback)
 	table.move(seatedFeedback, 1, #seatedFeedback, #feedback + 1, feedback)
 	local said = if siloed then `, in a silo of what {ctx.node.role} may read` else ""
 	local checkWhere = if siloed then ", in the worktree" else ""
+	local function setupSummary(): string
+		return `{#rerunResults} setup step(s) ran again ({table.concat(stepIds(rerunResults), ", ")})`
+	end
 	local function checksSummary(): string
 		local skipped = if checksSkipped > 0 then `, {checksSkipped} skipped` else ""
 		if checksFailed > 0 then
@@ -442,12 +569,16 @@ function gates.commands(ctx: Ctx): Result
 	if #feedback > 0 then
 		local first = string.match(feedback[1], "^[^\n]*") :: string
 		if #checkResults == 0 and #seatedResults == 0 then
-			return fail(`{#doneFeedback} of {#commands} Done when command(s) failed{said}: {first}`, details :: any, feedback)
+			local rerunPart = if #rerunResults > 0 then `; {setupSummary()}` else ""
+			return fail(`{#doneFeedback} of {#commands} Done when command(s) failed{said}{rerunPart}: {first}`, details, feedback, updatedPins)
 		end
 		local donePart = if #doneFeedback > 0
 			then `{#doneFeedback} of {#commands} Done when command(s) failed{said}`
 			else `{#commands} Done when command(s) passed{said}`
 		local parts = { donePart }
+		if #rerunResults > 0 then
+			table.insert(parts, setupSummary())
+		end
 		if #checkResults > 0 then
 			table.insert(parts, checksSummary())
 		end
@@ -455,9 +586,12 @@ function gates.commands(ctx: Ctx): Result
 			table.insert(parts, seatedSummary())
 		end
 		local sep = if siloed then "; " else ", "
-		return fail(`{table.concat(parts, sep)}: {first}`, details :: any, feedback)
+		return fail(`{table.concat(parts, sep)}: {first}`, details, feedback, updatedPins)
 	end
 	local extraParts = {}
+	if #rerunResults > 0 then
+		table.insert(extraParts, setupSummary())
+	end
 	if #checkResults > 0 then
 		table.insert(extraParts, checksSummary())
 	end
@@ -469,10 +603,11 @@ function gates.commands(ctx: Ctx): Result
 		return {
 			ok = true,
 			summary = `{#commands} Done when command(s) passed{said}, {#commands - #compared} exiting 0 and {#compared} no worse than the base: {table.concat(compared, "; ")}{extraSuffix}`,
-			details = details :: any,
+			details = details,
+			pins = updatedPins,
 		}
 	end
-	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0{extraSuffix}`, details = details :: any }
+	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0{extraSuffix}`, details = details, pins = updatedPins }
 end
 
 -- The files an attempt changed: those still in the worktree, and those in
