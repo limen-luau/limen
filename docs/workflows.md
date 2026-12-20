@@ -50,9 +50,11 @@ budget's full dollar amount.
 A node's `role` and `budget` can reference values from shared run state, such
 as `"{brief.role}"` and `"{brief.budget}"`, resolved when the node runs. A
 budget expression that resolves to nothing fails the node before any session
-starts. Nodes can also return pins (facts the run fixes in place, such as the
-base commit, the person layer, or the commits created), which are merged into
-`run.json`.
+starts. Both workflow nodes and check nodes executed against an agent attempt can
+return pins (facts the run fixes in place, such as the base commit, the person
+layer, pinned setup outputs, or the commits created), which the runner merges
+and persists into `run.json` immediately so retries and later nodes observe
+them.
 
 A node can pass a typed handoff value to a later node. The sender declares
 `"handoff": { "to": "<node>", "schema": "<id>" }` and returns a value validated
@@ -206,7 +208,7 @@ the run directory, separate from the worktree.
 
 | File | Holds |
 | :--- | :--- |
-| `run.json` | The workflow as validated, the inputs, the policy, the harness or launcher used to start it, and the pins nodes returned. Rewritten atomically through a temporary file and rename whenever a node returns pins. |
+| `run.json` | The workflow as validated, the inputs, the policy, the harness or launcher used to start it, and the pins nodes and check nodes returned. Rewritten atomically through a temporary file and rename whenever a node or check returns pins. |
 | `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, and every handoff. Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. |
 | `handoffs/<node>.json` | Each value a node handed on. |

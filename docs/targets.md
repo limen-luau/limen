@@ -131,14 +131,43 @@ checks across sprint worktrees and manual `jig checks`, forwarding `env` (with
 `{worktree}` expanded to the worktree directory) and applying glob `paths`
 filtering.
 
-Setup steps run in order and halt on the first failure, capturing at most the
-trailing 40 lines of combined stdout and stderr. A setup step with `paths` runs
-only when those globs match a changed file (before changes exist in a sprint,
-any file the brief's role owns; during manual `jig checks`, nothing is skipped).
-Any setup step that leaves git-visible modifications stops the run so gates do
-not mistake setup edits for agent changes. Git-ignored artifacts created by
-setup, such as installed packages, copy into every workspace of the run that
-holds adjacent files rather than re-running setup in non-git workspaces.
+Setup steps run in declared order and halt on the first non-zero exit,
+capturing at most the trailing 40 lines of combined stdout and stderr. How
+`paths` filters a step depends on when setup runs. During initial sprint setup,
+steps without `paths` always run and steps with `paths` run when their globs
+match any tracked file the brief's role owns. Before evaluating verification
+commands in the `commands` gate, only steps declaring `paths` that match a file
+edited during the attempt (either uncommitted worktree edits or attempt
+commits) re-execute in the worktree using the worktree environment. Keeping
+pathless steps to initial setup avoids repeating one-off bootstrap work on
+unrelated edits while still refreshing installed dependencies whenever an
+attempt changes a manifest or lockfile. During manual `jig checks`, nothing is
+skipped.
+
+Any setup step that leaves git-visible modifications fails the run or gate so
+setup side effects are never mistaken for agent work. Around `commands` gate
+reruns, jig compares git-visible non-ignored statuses and file content hashes
+before and after execution (excluding `.jig/`), failing immediately with the
+modified paths and skipping verification if any tracked edit, untracked
+non-ignored file, or deletion appears. A failing rerun step also fails the gate
+immediately with its original positional identifier and captured output without
+running `Done when` commands, standing checks, or seated checks.
+
+Git-ignored artifacts created by setup, such as installed packages, are
+recorded in the run's pinned setup `outputs` list and copied into siloed
+workspaces rather than re-running setup in non-git workspaces, while staying
+excluded from readable file listings and copy-back diffs. When a `commands`
+gate setup rerun finishes cleanly, any new git-ignored paths it creates are
+merged into pinned setup `outputs`, supplied immediately to silo construction
+for `Done when`, and saved on the run right away so retries and later siloed
+nodes (such as a siloed documentation step) observe them even if silo
+construction or verification later fails. A failed or dirty rerun returns
+before updating pins, leaving any ignored artifacts produced by earlier steps
+of that rerun in the worktree without rolling them back or pinning them.
+Disappeared paths stay in pinned `outputs` rather than being pruned, and setup
+output contents are not inspected or validated. Automatic mid-session setup
+re-execution inside an active agent workspace is not built yet, because agents
+can run allowed commands in their own workspace during a session.
 
 `environment` lists files that commands need inside a read-restricted role's
 workspace even though the role may not read them, such as toolchain manifests.
@@ -155,22 +184,25 @@ Top-level `checks` declares a target's standing verification commands. Omitting
 requires `id` (identifier), `cwd` (relative directory or `.`), and `run`
 (non-empty string array), plus optional `paths` (non-empty glob array).
 
-- **Automatic execution in sprints:** On every sprint, the `commands` gate runs
-  brief `Done when` commands first (mandatory even when target `checks` or
-  `seats` exist). For a restricted role, `Done when` runs inside a temporary
-  silo of readable files, matching preflight and agent work, and jig deletes
-  that silo immediately afterward. Target standing `checks` then run against
-  the complete worktree with worktree environment variables, followed by every
-  check declared by seated packs in alphabetical seat-key order (see
-  [packs.md#seated-packs](packs.md#seated-packs)). Unrestricted roles and
-  roleless runs execute both stages directly in the worktree. A target check
-  with `paths` runs only when the attempt modified a matching file; checks
-  without `paths` always run. All applicable target checks run to completion,
-  pass strictly on exit `0` (baseline-relative modes are unsupported), and
-  capture at most the trailing 40 lines of combined stdout and stderr on
-  failure. Any non-zero exit fails `commands`, blocks commits, and routes the
-  sprint to `review` naming the failing check ids. Running target standing
-  checks during `preflight` is not built yet.
+- **Automatic execution in sprints:** On every sprint, the `commands` gate
+  first re-executes in the worktree every target `setup` step whose `paths`
+  match a file edited during the attempt, halting before verification if a step
+  fails or leaves non-ignored worktree changes. It then runs brief `Done when`
+  commands (mandatory even when target `checks` or `seats` exist). For a
+  restricted role, `Done when` runs inside a temporary silo of readable files
+  built with the refreshed pinned setup outputs, matching preflight and agent
+  work, and jig deletes that silo immediately afterward. Target standing
+  `checks` then run against the complete worktree with worktree environment
+  variables, followed by every check declared by seated packs in alphabetical
+  seat-key order (see [packs.md#seated-packs](packs.md#seated-packs)).
+  Unrestricted roles and roleless runs execute both stages directly in the
+  worktree. A target check with `paths` runs only when the attempt modified a
+  matching file; checks without `paths` always run. All applicable target
+  checks run to completion, pass strictly on exit `0` (baseline-relative modes
+  are unsupported), and capture at most the trailing 40 lines of combined
+  stdout and stderr on failure. Any non-zero exit fails `commands`, blocks
+  commits, and routes the sprint to `review` naming the failing step or check
+  ids. Running target standing checks during `preflight` is not built yet.
 - **Manual execution with `jig checks`:** Runs a target's setup and standing
   checks in a separate worktree:
 
@@ -185,16 +217,24 @@ requires `id` (identifier), `cwd` (relative directory or `.`), and `run`
   runs have no changed-file set, `paths` filters skip nothing and every check
   runs.
 
-For siloed roles, `commands` gate summaries label `Done when` outcomes with the
-silo and target and seated check outcomes with the worktree, separating failed
-clauses with semicolons so callers and reviewers can distinguish stages without
-comma ambiguity. Unrestricted roles and roleless runs omit location labels.
+When setup steps re-execute at the `commands` gate, the gate summary reports
+each re-executed step by its original positional identifier; when no setup step
+matches the attempt's edits, the summary omits rerun messaging. For siloed
+roles, `commands` gate summaries label `Done when` outcomes with the silo and
+target and seated check outcomes with the worktree, separating failed clauses
+with semicolons so callers and reviewers can distinguish stages without comma
+ambiguity. Unrestricted roles and roleless runs omit location labels.
 
 | Interface / Field | Default | Role |
 | :--- | :--- | :--- |
-| `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }`, evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
+| `setup[].paths` | Omitted | Optional glob list on a target setup step; omitted steps run only during initial setup and never re-execute at `commands`, while steps with `paths` match role-owned tracked files at initial setup and attempt-edited files at `commands` |
+| `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }` (plus updated setup pins when a clean rerun creates new git-ignored paths), re-executing matching `paths`-filtered setup steps in the worktree before evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
 | `details.workspace` | `"worktree"` | Records where `Done when` commands ran (`"silo"` or `"worktree"`) |
 | `details.checksWorkspace` | `"worktree"` | Records where target standing checks and seated pack checks ran |
+| `details.setup` | `[]` | Ordered array of per-step execution records for every setup step that re-executed at the gate, preserving each step's original positional identifier; empty when no setup step matched the attempt's edits |
+| `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
+| `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
+| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored setup artifacts copied into siloed workspaces and excluded from readable file listings and copy-back diffs; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
 
 ### Environment and setup tips
 
