@@ -1,0 +1,13 @@
+{
+	"strip": ["jig"],
+	"commentPrefixes": [],
+	"groups": [
+		{
+			"id": "projects",
+			"names": ["dew", "aether", "rally"],
+			"scope": ["README.md", "docs/"],
+			"exampleMarks": []
+		}
+	],
+	"baseline": {}
+}
