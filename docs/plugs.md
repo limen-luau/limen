@@ -64,10 +64,13 @@ inside the scanned repository root.
 
 Jig's own neutrality settings define three groups:
 
-- **`projects` and `clients`:** Scan the repository outside `README.md` and
-  `docs/`, set `exampleMarks` to an empty list so forbidden names cannot appear
-  even in example comments, and require an empty baseline. `clients` permits
-  each client's names and aliases only inside its owning client pack.
+- **`projects`:** Scans every file, documentation included, with `exampleMarks`
+  set to an empty list so a project name cannot appear even in an example, and
+  requires an empty baseline.
+- **`clients`:** Scans every file outside `README.md` and `docs/`, where the
+  bundled client packs are named, with the same empty `exampleMarks` and
+  baseline, and permits each client's names and aliases only inside its own
+  client pack.
 - **`toolchains`:** Scans `src/`, plugs, `workflows/`, `schemas/`, and
   `packs/base/` against a shrinking baseline.
 
@@ -125,7 +128,7 @@ on failure. The base `sprint` workflow does not include these gates.
   absolute settings path is given.
 - Forbidden alias findings from `layers` omit source line numbers because
   checking uses the shared import specifier parser.
-- `README.md` and `docs/` stay excluded from jig's `projects` and `clients`
-  neutrality groups because bundled client pack names appear in documentation.
+- `README.md` and `docs/` stay excluded from jig's `clients` group because
+  bundled client pack names appear in documentation.
 - Extending toolchain neutrality enforcement beyond core framework, workflow,
   schema, base pack, and plug areas is not built yet.

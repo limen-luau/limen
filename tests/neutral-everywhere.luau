@@ -126,17 +126,26 @@ return function(report: Report)
 	copySettings.against = nil
 	copySettings.baseline = {}
 	write(`{jigCopy}/{SETTINGS_REL}`, copySettings)
-	write(`{jigCopy}/README.md`, `Documentation may mention {projectName} and {clientA}.\n`)
-	write(`{jigCopy}/docs/guide.md`, `Docs may mention {projectName} and {clientA}.\n`)
+	write(`{jigCopy}/README.md`, `Documentation may mention {clientA}.\n`)
+	write(`{jigCopy}/docs/guide.md`, `Docs may mention {clientA}.\n`)
 	write(`{jigCopy}/tests/clean.luau`, "return function() end\n")
 	initRepo(jigCopy)
 
 	local cleanFixture = runPlug({ jigCopy, SETTINGS_REL })
 	report(
 		cleanFixture.code == 0,
-		"the settings file itself, README.md and docs/ are not flagged under jig's settings",
+		"the settings file itself, and a client named in README.md and docs/, are not flagged under jig's settings",
 		trim(cleanFixture)
 	)
+
+	write(`{jigCopy}/docs/guide.md`, `Docs may mention {projectName}.\n`)
+	local docsProject = runPlug({ jigCopy, SETTINGS_REL })
+	report(
+		projectName ~= "" and docsProject.code == 1 and contains(docsProject.stdout, `docs/guide.md names "{projectName}" 1 time(s)`),
+		"a project named in docs/ fails plugs/neutrality.luau under jig's settings",
+		trim(docsProject)
+	)
+	write(`{jigCopy}/docs/guide.md`, `Docs may mention {clientA}.\n`)
 
 	-- Planted project name in a test file fails it.
 	write(`{jigCopy}/tests/planted-project.luau`, `local sample = "{projectName}"\nreturn sample\n`)

@@ -87,9 +87,10 @@ options exit with usage guidance.
 `scripts/check-imports` and `scripts/check-neutrality` are thin wrappers over
 the reusable `layers` and `neutrality` guardrail plugs using jig's settings
 (see [plugs.md](plugs.md)). Jig's neutrality settings organize rules into
-`projects`, `clients`, and `toolchains` groups: `projects` and `clients` scan
-the repository outside `README.md` and `docs/` with an empty baseline and allow
-client names only inside their owning client packs, while `toolchains` scans
+`projects`, `clients`, and `toolchains` groups: `projects` scans every file,
+documentation included, and `clients` every file outside `README.md` and
+`docs/`, both with an empty baseline, client names allowed only inside their
+owning client packs, while `toolchains` scans
 core framework, workflow, schema, base pack, and plug areas against a shrinking
 baseline. Passing `--prune` shrinks stale baseline entries directly inside the
 neutrality settings JSON.
