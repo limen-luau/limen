@@ -151,6 +151,7 @@ timed("guards", require("./guards"))
 timed("remove", require("./remove"))
 timed("status", require("./status"))
 timed("target-checks", require("./target-checks"))
+timed("project-seat", require("./project-seat"))
 
 -- The confinement canary starts a real harness session, so it needs a
 -- signed-in harness and spends a few cents: it runs only when asked.

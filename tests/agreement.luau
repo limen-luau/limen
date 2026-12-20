@@ -662,6 +662,38 @@ local function targetEdgeCases(): { Case }
 			label = "edge:empty-environment",
 			value = { id = "bad", path = ".", pack = "base@0.1.0", environment = {} },
 		},
+		{
+			label = "edge:no-path-allowed",
+			value = { id = "ok", pack = "base@0.1.0" },
+		},
+		{
+			label = "edge:local-pack-path",
+			value = { id = "ok", pack = "./packs/sample" },
+		},
+		{
+			label = "edge:local-pack-dot-only",
+			value = { id = "bad", pack = "./" },
+		},
+		{
+			label = "edge:local-pack-dotdot",
+			value = { id = "bad", pack = "./../outside" },
+		},
+		{
+			label = "edge:local-pack-backslash",
+			value = { id = "bad", pack = "./packs\\sample" },
+		},
+		{
+			label = "edge:local-pack-drive",
+			value = { id = "bad", pack = "./C:foo" },
+		},
+		{
+			label = "edge:local-pack-trailing-slash",
+			value = { id = "bad", pack = "./packs/sample/" },
+		},
+		{
+			label = "edge:local-pack-no-prefix",
+			value = { id = "bad", pack = "packs/sample" },
+		},
 	}
 end
 
