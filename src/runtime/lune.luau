@@ -269,6 +269,9 @@ local runtime: Runtime = {
 	jsonDecode = function(text: string): unknown
 		return serde.decode("json", text)
 	end,
+	tomlDecode = function(text: string): unknown
+		return serde.decode("toml", text)
+	end,
 	jsonEncode = json.encode,
 	jsonArray = json.array,
 	jsonNull = json.null,

@@ -25,15 +25,21 @@ export type Rule = schema.PolicyRule
 
 export type Finding = { rule: string, says: string }
 
--- A message as the checks read it.
-type Message = {
+-- A message as the checks and Conventional Commit readers see it.
+export type Message = {
 	text: string,
 	subject: string,
 	kind: string?,
 	scope: string?,
+	breaking: boolean,
 	summary: string?,
 	-- Lines after the subject, blank ones out.
 	body: { string },
+}
+
+export type Entry = {
+	sha: string,
+	message: Message,
 }
 
 type Check = {
@@ -327,20 +333,26 @@ end
 local function parse(message: string): Message
 	local text = string.match(string.gsub(message, "\r\n", "\n"), "^%s*(.-)%s*$") :: string
 	local subject = string.match(text, "^[^\n]*") :: string
-	local kind, scope, summary = string.match(subject, "^([%w_]+)%(([%w%-_/]+)%)!?:%s+(.+)$")
+	local kind, scope, bang, summary = string.match(subject, "^([%w_]+)%(([%w%-_/]+)%)(!?):%s+(.+)$")
 	if not kind then
-		kind, summary = string.match(subject, "^([%w_]+)!?:%s+(.+)$")
+		kind, bang, summary = string.match(subject, "^([%w_]+)(!?):%s+(.+)$")
 	end
 	local body = {}
+	local breaking = bang == "!"
 	local seenSubject = false
 	for line in string.gmatch(text, "[^\n]+") do
 		if seenSubject then
 			table.insert(body, line)
+			if string.find(line, "^BREAKING[ %-]CHANGE:%s") ~= nil or string.find(line, "^BREAKING[ %-]CHANGE%s+#%S") ~= nil then
+				breaking = true
+			end
 		end
 		seenSubject = true
 	end
-	return { text = text, subject = subject, kind = kind, scope = scope, summary = summary, body = body }
+	return { text = text, subject = subject, kind = kind, scope = scope, breaking = breaking, summary = summary, body = body }
 end
+
+commits.parse = parse
 
 -- Every rule of `policy` that `message` breaks, in the policy's order.
 function commits.findings(policy: Policy, message: string): { Finding }
@@ -375,6 +387,18 @@ function commits.logArgs(range: string): { string }
 end
 
 export type Broken = { sha: string, subject: string, problems: { string } }
+
+-- Every commit in `log`, printed with `logArgs`, parsed as a Conventional Commit.
+function commits.entries(log: string): { Entry }
+	local out: { Entry } = {}
+	for entry in string.gmatch(log, "([^\30]+)") do
+		local sha, message = string.match(entry, "^%s*(%x+)\31(.*)$")
+		if sha then
+			table.insert(out, { sha = sha :: string, message = parse(message :: string) })
+		end
+	end
+	return out
+end
 
 -- Every commit in `log`, printed with `logArgs`, judged: how many there were,
 -- and each that breaks the policy.

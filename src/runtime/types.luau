@@ -55,7 +55,7 @@ export type RequestOptions = {
 
 -- A capability a runtime may lack. An implementation that lacks one says so
 -- here and raises `unsupported` from the function, rather than imitating it.
-export type Capability = "spawn" | "childStdin" | "stderr"
+export type Capability = "spawn" | "childStdin" | "stderr" | "toml"
 
 export type Runtime = {
 	name: "lune" | "lute",
@@ -124,6 +124,8 @@ export type Runtime = {
 	now: () -> number,
 
 	jsonDecode: (text: string) -> unknown,
+	-- Decodes TOML text into plain tables. Raises `unsupported` on a runtime that lacks `toml`.
+	tomlDecode: (text: string) -> unknown,
 	-- One line of JSON, the same bytes on every runtime: object keys sorted, and
 	-- an empty table encoded as `{}` unless `jsonArray` marked it.
 	jsonEncode: (value: unknown) -> string,

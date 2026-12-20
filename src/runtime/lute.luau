@@ -23,6 +23,7 @@ local types = require("./types")
 type Runtime = types.Runtime
 
 local LACKS_SPAWN = "Lute 1.0.0 runs a child only through process.run, which returns after the child exits"
+local LACKS_TOML = "Lute 1.0.0 has no TOML decoder"
 
 -- Lute's decoder marks objects with a hidden key and returns a sentinel for
 -- null. Callers get plain tables and nil, as on Lune.
@@ -104,6 +105,7 @@ local runtime: Runtime = {
 		spawn = LACKS_SPAWN,
 		childStdin = "Lute 1.0.0's process.run takes no stdin for the child, and leaves the child's stdin open and empty",
 		stderr = "Lute 1.0.0 has no stderr writer; eprint writes to stdout",
+		toml = LACKS_TOML,
 	},
 
 	-- Lute's args start with the script path; Lune's, and this interface's, do not.
@@ -261,6 +263,9 @@ local runtime: Runtime = {
 
 	jsonDecode = function(text: string): unknown
 		return plain(json.deserialize(text))
+	end,
+	tomlDecode = function(_text: string): unknown
+		error("unsupported: " .. LACKS_TOML, 2)
 	end,
 	jsonEncode = shared.encode,
 	jsonArray = shared.array,
