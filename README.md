@@ -962,8 +962,8 @@ In a sprint's `commands` gate, seated checks run after brief `Done when`
 commands and applicable target standing `checks`, ordered alphabetically by
 seat key so multi-pack runs stay deterministic. Every check declared by a
 seated pack runs unconditionally; choosing or skipping individual checks inside
-a seated pack is not built yet. Seated checks always execute with the worktree
-as their working directory and with worktree environment variables, never
+a seated pack is not built yet. Seated checks share the worktree directory and
+worktree environment variables with target standing checks, never running
 inside a read-restricted role silo, giving checks full repository access.
 Because worktrees hold no project seat configuration, jig writes each check's
 `settings` object to a dedicated JSON file alongside the run snapshot outside
@@ -1802,7 +1802,7 @@ since a packet names no client and some patterns name one.
 
 | Gate | Fails when |
 | :--- | :--- |
-| `commands` | Runs the brief's `Done when` commands first (mandatory even when the target defines standing `checks` or `seats`; a brief with no `Done when` commands fails immediately), followed automatically by all applicable target `checks` in the same worktree (or restricted role silo when the active role lacks read permission for the whole tracked tree) with the target's `env` applied, and then by every check declared by packs seated in the target's `seats` map. A target check with `paths` globs runs only when the attempt modified a matching file and is skipped otherwise; checks without `paths` always run. Every applicable target check runs to completion, passes strictly on exit code `0` (baseline-relative modes like `no-worse` and `fail-to-pass` are unsupported), and captures at most the trailing 40 lines of combined stdout and stderr on failure. Seated pack checks resolve from the bundled `packs/` catalog without personal user layers, reject missing packs or identifier and version mismatches naming both versions, and run unconditionally in alphabetical seat-key order inside the worktree with worktree environment variables (never in a role silo), reading their `settings` from a JSON file written beside the run snapshot outside the worktree (see [Seated packs](#seated-packs)). Fails when any `Done when` command fails, any applicable target check exits non-zero, or any seated check exits non-zero or fails to start, blocking commits and routing the sprint to `review` with failing check and seat identifiers named in summary and feedback. Gate summaries tally brief commands, target checks, and seated checks separately (omitting seated totals when none run), and gate details include a `checks` array for target checks and a `seated` array for seated checks (each empty when none run) |
+| `commands` | Runs the brief's `Done when` commands first in the role's workspace (mandatory even when the target defines standing `checks` or `seats`; a brief with no `Done when` commands fails immediately): directly in the worktree for unrestricted roles and runs without a role, or inside a temporary silo of permitted files for a restricted role, deleting that silo immediately after `Done when` commands finish. Then runs all applicable target standing `checks` against the complete worktree with worktree environment variables applied, followed by every check declared by packs seated in the target's `seats` map in alphabetical seat-key order using the same worktree directory and environment. A target check with `paths` globs runs only when the attempt modified a matching file and is skipped otherwise; checks without `paths` always run. Every applicable target check runs to completion, passes strictly on exit code `0` (baseline-relative modes like `no-worse` and `fail-to-pass` are unsupported), and captures at most the trailing 40 lines of combined stdout and stderr on failure. Seated pack checks resolve from the bundled `packs/` catalog without personal user layers, reject missing packs or identifier and version mismatches naming both versions, and run unconditionally, reading their `settings` from a JSON file written beside the run snapshot outside the worktree (see [Seated packs](#seated-packs)). Fails when any `Done when` command fails, any applicable target check exits non-zero, or any seated check exits non-zero or fails to start, blocking commits and routing the sprint to `review` with failing check and seat identifiers named in summary and feedback. Gate summaries tally brief commands, target checks, and seated checks separately (omitting seated totals when none run); for siloed roles, summaries label `Done when` outcomes with the silo and target and seated check outcomes with the worktree, separating failed clauses with semicolons, while unrestricted roles and runs without a role omit location labels. Gate details record `workspace` (`"silo"` or `"worktree"`) for `Done when` commands, `checksWorkspace` (`"worktree"`) for target and seated checks, a `checks` array for target checks, and a `seated` array for seated checks (each empty when none run) |
 | `ownership` | A file changed since the base is outside what the role owns |
 | `commit-rules` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when every non-merge commit since `base` satisfies the composed commit policy, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Shares one pure commit convention evaluator with `jig commits check` and the `commit` step so all agree on every commit range, naming each broken rule |
 | `paths` | A tool call a client reported reached a path outside its worktree or workspace, refused or not. A file tool's path outside always does. A shell's word outside does when a redirect writes to it, when it names a file or folder that exists, when it names a new one in a folder that exists, when a wildcard in it reaches into a folder that exists, or when the gate cannot resolve it; a null device (`/dev/null`, `NUL`) never does, nor does a word, such as a search pattern, that names nothing in no folder that exists |
@@ -2209,24 +2209,33 @@ string array), plus optional `paths` (non-empty glob array).
 
 Ordered setup and check execution lives in a shared helper under
 `src/workspace/` so workflow
-`setup`, the `commands` gate, and manual `jig checks` share identical `env`
-forwarding (with `{worktree}` expanded to the active worktree or role silo) and
-glob `paths` filtering:
+`setup`, target standing checks in the `commands` gate, and manual `jig checks`
+share identical `env` forwarding (with `{worktree}` expanded to the worktree
+directory) and glob `paths` filtering:
 
 - **Automatic execution in sprints:** On every sprint, the `commands` gate runs
-  applicable target `checks` automatically right after the brief's `Done when`
-  commands, inside the same worktree (or restricted role silo when the active
-  role lacks read permission for the whole tracked tree). Brief `Done when`
-  commands remain mandatory and are never replaced by target `checks`. A check
-  with `paths` runs only if the attempt modified a matching file and is skipped
-  otherwise; checks without `paths` always run. All applicable checks run to
-  completion (rather than stopping on the first failure), passing strictly on
-  exit code `0` with failure output capped at the trailing 40 lines of combined
-  stdout and stderr. Any non-zero exit fails the `commands` gate, blocks
-  commits, and routes the sprint to `review` with failing check ids named.
-  Target checks do not execute during `preflight` against the base commit.
-  After target `checks` finish, the `commands` gate runs every check declared
-  by packs seated in `seats` inside the worktree (see
+  brief `Done when` commands first and then runs applicable target standing
+  `checks` followed by seated pack checks. Brief `Done when` commands are
+  mandatory and are never replaced by target `checks`. For a role limited to a
+  subset of tracked files, `Done when` commands run inside a temporary silo of
+  the files the role may read, matching what the agent can verify during work
+  and preflight, and jig deletes that temporary silo immediately after
+  `Done when` commands finish so later checks cannot rely on it existing.
+  Target standing `checks` then run against the complete worktree with worktree
+  environment variables, sharing that worktree run configuration with seated
+  pack checks. Running standing checks in the full worktree lets
+  repository-wide verification judge the whole project even when a restricted
+  role cannot read repository tests, while unrestricted roles and runs without
+  a role run both `Done when` commands and checks directly in the worktree. A
+  target check with `paths` runs only when the attempt modified a matching file
+  and is skipped otherwise; checks without `paths` always run. All applicable
+  checks run to completion (rather than stopping on the first failure), passing
+  strictly on exit code `0` with failure output capped at the trailing 40 lines
+  of combined stdout and stderr. Any non-zero exit fails the `commands` gate,
+  blocks commits, and routes the sprint to `review` with failing check ids
+  named. After target `checks` finish, the `commands` gate runs every check
+  declared by packs seated in `seats` in alphabetical seat-key order against
+  the worktree with its environment and per-check settings (see
   [Seated packs](#seated-packs)).
 - **Manual execution with `jig checks`:** runs a target's setup and standing
   checks in a separate worktree or checkout:
@@ -2244,8 +2253,21 @@ glob `paths` filtering:
   is available during manual runs, `paths` filters do not skip checks and every
   declared check executes.
 
-Target checks pass on exit code `0` alone, and they run only on the work,
-never on the base at preflight.
+Target checks pass on exit code `0` alone and run only on the work, never on
+the base during `preflight`; running target standing checks during `preflight`
+is not built yet.
+
+For siloed roles, `commands` gate summaries label `Done when` outcomes with the
+silo and label target and seated check outcomes with the worktree, separating
+clauses with semicolons on failure so both automated callers and human
+reviewers can distinguish where each stage ran without ambiguity from embedded
+commas. Unrestricted roles and runs without a role omit these location labels.
+
+| Interface / Field | Default | Role |
+| :--- | :--- | :--- |
+| `gates.commands` | None | Accepts a gate context and returns a gate result holding `ok`, `summary`, `details`, and `feedback`, evaluating `Done when` commands in the role workspace and target standing checks plus seated pack checks in the full worktree |
+| `details.workspace` | `"worktree"` | String inside `commands` gate result details recording where `Done when` commands executed (`"silo"` or `"worktree"`) |
+| `details.checksWorkspace` | `"worktree"` | String inside `commands` gate result details recording where target standing checks and seated pack checks executed |
 
 For example, a Rust target on Windows can link with `rust-lld`, the linker that
 ships with the Rust toolchain: in a Visual Studio developer environment, rustc
