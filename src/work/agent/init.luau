@@ -49,9 +49,10 @@ local PLAN = planCheck.PLAN
 local HANDOFF = `{OWN}/handoff.json`
 
 -- The packet format's version: 2 adds committing instructions, 3 adds held,
--- inherited and told, 4 adds prior commits on the branch, and 5 adds the
--- finishing note's forbidden class and the handoff's clearance word run.
-nodes.PACKET = 5
+-- inherited and told, 4 adds prior commits on the branch, 5 adds the
+-- finishing note's forbidden class and the handoff's clearance word run, and
+-- 6 adds role pack guides.
+nodes.PACKET = 6
 
 -- What a version 1 packet said about committing, kept so such a packet renders
 -- again byte for byte from its run directory.
@@ -149,6 +150,82 @@ local function roleOf(loaded: schema.LoadedPack, id: string?): schema.Role?
 		end
 	end
 	return nil
+end
+
+local function isMarkdown(path: string): boolean
+	local lower = string.lower(path)
+	return string.sub(lower, -3) == ".md" or string.sub(lower, -9) == ".markdown"
+end
+
+-- Every file under `dir`, relative and sorted, for matching globs in reads.pack.
+local function packFiles(tools: workflow.Tools, dir: string): { string }
+	local out: { string } = {}
+	local function walk(at: string, prefix: string)
+		for _, name in tools.listDir(at) do
+			local path = `{at}/{name}`
+			if tools.isDir(path) then
+				walk(path, `{prefix}{name}/`)
+			elseif tools.isFile(path) then
+				table.insert(out, `{prefix}{name}`)
+			end
+		end
+	end
+	if tools.isDir(dir) then
+		walk(dir, "")
+	end
+	table.sort(out)
+	return out
+end
+
+-- Resolves every entry in `role.reads.pack` across `loaded.layers` (later
+-- layers winning), returning Markdown guides with their pack path and text.
+local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role): ({ { path: string, text: string } }?, string?)
+	local tools = ctx.tools
+	local guides: { { path: string, text: string } } = {}
+	local seen: { [string]: boolean } = {}
+	for _, entry in role.reads.pack do
+		if string.find(entry, "[*?]") then
+			local byPath: { [string]: string } = {}
+			for _, layer in loaded.layers do
+				for _, rel in packFiles(tools, layer.dir) do
+					if scope.glob.match(entry, rel) then
+						byPath[rel] = `{layer.dir}/{rel}`
+					end
+				end
+			end
+			local matched: { string } = {}
+			for rel in byPath do
+				table.insert(matched, rel)
+			end
+			table.sort(matched)
+			if #matched == 0 then
+				return nil, `role {role.id}: reads.pack entry {entry} matches no file in pack {loaded.pack.id}`
+			end
+			for _, rel in matched do
+				if isMarkdown(rel) and not seen[rel] then
+					seen[rel] = true
+					table.insert(guides, { path = rel, text = tools.readFile(byPath[rel]) })
+				end
+			end
+		else
+			local found: string? = nil
+			for index = #loaded.layers, 1, -1 do
+				local candidate = `{loaded.layers[index].dir}/{entry}`
+				if tools.isFile(candidate) then
+					found = candidate
+					break
+				end
+			end
+			if not found then
+				return nil, `role {role.id}: reads.pack names {entry}, which does not exist in pack {loaded.pack.id}`
+			end
+			if isMarkdown(entry) and not seen[entry] then
+				seen[entry] = true
+				table.insert(guides, { path = entry, text = tools.readFile(found :: string) })
+			end
+		end
+	end
+	return guides, nil
 end
 
 -- The run's worktree: from the shared state, or, for a node with none, where
@@ -476,6 +553,10 @@ function session.open(ctx: Ctx): Opened
 	if not role then
 		return { ok = false, summary = `pack {loaded.pack.id} has no role {tostring(node.role)}` }
 	end
+	local guides, guidesProblem = guidesOf(ctx, loaded, role)
+	if not guides then
+		return { ok = false, summary = guidesProblem :: string }
+	end
 	local plan, planProblem = silo.plan(tools :: any, target, role, loaded.roles, worktree.dir)
 	if not plan then
 		return { ok = false, summary = planProblem :: string }
@@ -553,6 +634,7 @@ function session.open(ctx: Ctx): Opened
 	packet.title = title
 	packet.sections = tools.jsonArray(sections)
 	packet.task = if received then nodes.RECEIVED else nil
+	packet.guides = if #guides > 0 then tools.jsonArray(guides) else nil
 	packet.handoffs = tools.jsonArray(handoffs)
 	packet.commands = tools.jsonArray(commands)
 	packet.notes = tools.jsonArray(notesOn(ctx, target, worktree.checkout, readable, worktree.dir))
@@ -1083,6 +1165,13 @@ function nodes.render(packet: Packet): string
 		add("", "## The brief")
 		for _, section in packet.sections do
 			add("", `### {section.heading}`, "", section.text)
+		end
+	end
+	if packet.guides and #packet.guides > 0 then
+		add("", "## Guides")
+		for _, guide in packet.guides do
+			local normalized = (string.gsub(guide.text, "\r\n", "\n"))
+			add("", `### {guide.path}`, "", (string.gsub(normalized, "\n+$", "")))
 		end
 	end
 	if packet.handoffs and #packet.handoffs > 0 then
