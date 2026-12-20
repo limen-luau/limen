@@ -1,6 +1,6 @@
 {
-	"id": "dew",
-	"version": "0.4.0",
+	"id": "sample",
+	"version": "0.1.0",
 	"extends": [],
 	"roles": ["roles/engine-engineer.json", "roles/technical-writer.json"]
 }

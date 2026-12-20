@@ -1,0 +1,19 @@
+{
+	"id": "site-engineer",
+	"label": "Site engineer",
+	"audience": "People maintaining the documentation site",
+	"owns": {
+		"sample": ["site/**"]
+	},
+	"reads": {
+		"targets": {
+			"sample": ["site/**"]
+		},
+		"pack": []
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {}
+}

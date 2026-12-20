@@ -1,13 +1,13 @@
-# The slice in dew-files.txt, plus one file no role in packs/dew owns.
+# The slice in sample-files.txt, plus one file no role in packs/sample owns.
 README.md
-docs/applets/surfaces.md
+docs/guides/getting-started.md
 docs/interface/classes.md
 docs/interface/events.md
-docs/spec/host_services.md
-host/Cargo.toml
-host/src/main.rs
-crates/runtime/src/lib.rs
-site/astro.config.mjs
-types/desktop.d.luau
+docs/spec/services.md
+host/manifest.toml
+host/src/main.luau
+libs/runtime/src/lib.luau
+site/config.mjs
+types/api.d.luau
 examples/README.md
 notes/stray.md

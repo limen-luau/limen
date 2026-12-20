@@ -66,11 +66,11 @@ end
 
 -- Packs and targets that must validate.
 local inlineStart = runtime.clock()
-for _, dir in { "packs/base", "packs/dew", FIXTURES .. "/valid/full-pack" } do
+for _, dir in { "packs/base", "packs/jig", FIXTURES .. "/valid/full-pack" } do
 	local loaded, issues = schema.load.pack(dir)
 	report(loaded ~= nil, dir .. " validates", if loaded then "valid" else table.concat(issues, "; "))
 end
-for _, file in { "targets/dew.json", FIXTURES .. "/targets/valid.json" } do
+for _, file in { "targets/jig.json", FIXTURES .. "/targets/valid.json", FIXTURES .. "/targets/with-env-and-checks.json" } do
 	local target, issues = schema.load.target(file)
 	report(target ~= nil, file .. " validates", if target then "valid" else table.concat(issues, "; "))
 end
@@ -140,7 +140,6 @@ timed("summary", require("./summary"))
 timed("resume-launcher", require("./resume-launcher"))
 timed("flags", require("./flags"))
 timed("noworse", require("./noworse"))
-timed("rally", require("./rally"))
 timed("neutrality", require("./neutrality"))
 timed("scratch", require("./scratch"))
 timed("schemas", require("./schemas"))
@@ -152,6 +151,7 @@ timed("remove", require("./remove"))
 timed("status", require("./status"))
 timed("target-checks", require("./target-checks"))
 timed("project-seat", require("./project-seat"))
+timed("init-seat", require("./init-seat"))
 
 -- The confinement canary starts a real harness session, so it needs a
 -- signed-in harness and spends a few cents: it runs only when asked.

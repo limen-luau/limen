@@ -1,0 +1,21 @@
+{
+	"id": "engine-engineer",
+	"label": "Engine engineer",
+	"audience": "Core maintainers",
+	"owns": {
+		"sample": ["host/**", "libs/**", "types/**", "docs/interface/classes.md"]
+	},
+	"reads": {
+		"targets": {
+			"sample": ["host/**", "libs/**", "types/**", "docs/interface/classes.md"]
+		},
+		"pack": []
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {
+		"sample": ["types/**", "docs/interface/classes.md"]
+	}
+}

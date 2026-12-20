@@ -1,0 +1,24 @@
+{
+	"id": "commits",
+	"version": "0.1.0",
+	"source": "a project layer's types and scopes, and no reference to private planning",
+	"rules": [
+		{
+			"id": "header",
+			"types": ["feat", "fix", "perf", "refactor", "docs", "chore", "test", "ci"],
+			"scopes": ["core", "docs", "scripts", "deps"],
+			"scopeOptional": ["docs", "chore", "ci", "style"]
+		},
+		{
+			"id": "planning-references",
+			"check": "forbid",
+			"says": "no reader of the history can open it",
+			"patterns": [
+				{ "pattern": "[Mm]ilestone", "detail": "a milestone" },
+				{ "pattern": "[Ss]print", "detail": "a sprint" },
+				{ "pattern": "[Aa][Dd][Rr]%-%d", "detail": "an ADR number" },
+				{ "pattern": "%.artifacts", "detail": "a path under .artifacts" }
+			]
+		}
+	]
+}

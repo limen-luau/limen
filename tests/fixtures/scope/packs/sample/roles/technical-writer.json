@@ -1,0 +1,19 @@
+{
+	"id": "technical-writer",
+	"label": "Technical writer",
+	"audience": "Readers learning the sample project",
+	"owns": {
+		"sample": ["README.md", "docs/guides/**", "docs/interface/events.md", "docs/spec/**", "examples/**"]
+	},
+	"reads": {
+		"targets": {
+			"sample": ["README.md", "docs/guides/**", "docs/interface/events.md", "docs/spec/**", "examples/**", "types/**", "docs/interface/classes.md"]
+		},
+		"pack": []
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {}
+}

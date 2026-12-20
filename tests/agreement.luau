@@ -89,7 +89,13 @@ local function packDirs(): { string }
 			end
 		end
 	end
-	for _, single in { "examples/person", "tests/fixtures/valid/full-pack", "tests/fixtures/sprint/pack" } do
+	for _, single in {
+		"examples/person",
+		"tests/fixtures/valid/full-pack",
+		"tests/fixtures/valid/layered-pack",
+		"tests/fixtures/sprint/pack",
+		"tests/fixtures/scope/packs/sample",
+	} do
 		if runtime.isFile(`{single}/pack.json`) then
 			table.insert(dirs, single)
 		end
@@ -100,7 +106,7 @@ end
 
 local function targetFiles(): { string }
 	local out: { string } = {}
-	for _, dir in { "targets", "tests/fixtures/targets" } do
+	for _, dir in { "targets", "tests/fixtures/targets", "tests/fixtures/scope/targets" } do
 		for _, file in sortedJsonFiles(dir) do
 			table.insert(out, file)
 		end
@@ -1101,7 +1107,7 @@ local FORMATS: { Format } = {
 			{
 				name = "policy-layer-composition-invariants",
 				why = "Single-file JSON Schema cannot check unique rule ids within a layer, that a rule without check patches a lower layer's rule, or that remove ids exist in a lower layer without also being defined in rules.",
-				file = "packs/dew/policies/commits.json",
+				file = "tests/fixtures/valid/layered-pack/policies/commits.json",
 				singleFileGap = false,
 				luauRefuses = function(): (boolean, string)
 					local dir = `{runtime.tempDir()}/jig-agreement-policy-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}`
@@ -1117,7 +1123,7 @@ local FORMATS: { Format } = {
 						roles = runtime.jsonArray({}),
 						policies = { commits = "policies/commits.json" },
 					}))
-					runtime.writeFile(`{dir}/policies/commits.json`, runtime.readFile("packs/dew/policies/commits.json"))
+					runtime.writeFile(`{dir}/policies/commits.json`, runtime.readFile("tests/fixtures/valid/layered-pack/policies/commits.json"))
 					local loaded, issues = schema.load.pack(dir, { person = false })
 					runtime.removeDir(dir)
 					return loaded == nil and #issues > 0, joined(issues)

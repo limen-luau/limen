@@ -1,0 +1,31 @@
+{
+	"id": "sample",
+	"path": "../sample",
+	"pack": "sample@0.1.0",
+	"setup": [
+		{ "cwd": ".", "run": ["tool", "install"], "paths": ["core/**", "manifest.toml"] }
+	],
+	"environment": ["toolchain.toml", ".config/**"],
+	"checks": [
+		{ "id": "lint-docs", "cwd": "docs", "run": ["doc-tool", "lint"] },
+		{
+			"id": "core-test",
+			"cwd": ".",
+			"run": ["build-tool", "test", "-p", "sample-core"],
+			"paths": ["core/**", "manifest.toml"]
+		},
+		{
+			"id": "core-lint",
+			"cwd": ".",
+			"run": ["build-tool", "lint", "-p", "sample-core"],
+			"paths": ["core/**", "manifest.toml"]
+		}
+	],
+	"worktrees": "../{id}-runs",
+	"env": {
+		"BUILD_DIR": "{worktree}/build",
+		"BUILD_JOBS": "1",
+		"LINKER_TOOL": "bundled-ld"
+	},
+	"integrate": "branch"
+}

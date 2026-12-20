@@ -242,12 +242,6 @@ return function(report: Report)
 		(string.gsub(elsewhere.stdout, "%s+$", ""))
 	)
 	workspace.remove(runtime, checked.base)
-	-- The storage brief, where the user keeps it, against Dew's target.
-	local storage = `{ROOT}/../Dew/.artifacts/briefs/persistent-storage.md`
-	if runtime.isFile(storage) then
-		local real = briefCheck(storage, "dew")
-		report(real.ok and string.find(real.stdout, "role: engine-engineer owns", 1, true) ~= nil, "jig brief check accepts the storage brief against target dew", (string.gsub(real.stdout .. real.stderr, "%s+$", "")))
-	end
 
 	-- The gates, each on a witness and on clean work, in a worktree of the fixture.
 	local f = fixture(nil)

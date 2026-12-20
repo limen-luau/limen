@@ -1,0 +1,21 @@
+{
+	"id": "core-engineer",
+	"label": "Core engineer",
+	"audience": "Maintainers of the core runtime",
+	"owns": {
+		"layered": ["core/**", "types/**"]
+	},
+	"reads": {
+		"targets": {
+			"layered": ["core/**", "types/**", "docs/**"]
+		},
+		"pack": []
+	},
+	"forbids": {
+		"paths": {},
+		"vocabulary": []
+	},
+	"exposes": {
+		"layered": ["types/**"]
+	}
+}

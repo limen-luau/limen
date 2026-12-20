@@ -1,13 +1,13 @@
 {
 	"id": "technical-writer",
 	"label": "Technical writer",
-	"audience": "People learning to build applets with Dew for the first time",
+	"audience": "Readers learning the sample project",
 	"owns": {
-		"dew": ["docs/**"]
+		"sample": ["docs/**"]
 	},
 	"reads": {
 		"targets": {
-			"dew": ["docs/**", "types/**"]
+			"sample": ["docs/**", "types/**"]
 		},
 		"pack": []
 	},

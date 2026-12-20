@@ -1,4 +1,4 @@
 # docs/interface/classes.md is matched by both roles in overlap/.
-docs/applets/surfaces.md
+docs/guides/getting-started.md
 docs/interface/classes.md
-host/src/main.rs
+host/src/main.luau

@@ -1,0 +1,20 @@
+{
+	"id": "technical-writer",
+	"owns": {
+		"layered": ["docs/**", "README.md"]
+	},
+	"reads": {
+		"targets": {
+			"layered": ["docs/**", "README.md", "types/**"]
+		}
+	},
+	"forbids": {
+		"paths": {
+			"layered": ["core/**"]
+		},
+		"vocabulary": ["internal"]
+	},
+	"exposes": {
+		"layered": ["docs/**", "README.md"]
+	}
+}

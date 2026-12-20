@@ -148,13 +148,17 @@ return function(report: Report)
 
 	-- Every example keeps the policy it was built from, by the plan gate's own check.
 	local kept = {}
-	for _, pack in { "base", "dew", "jig" } do
+	for _, entry in {
+		{ name = "base", dir = `{ROOT}/packs/base` },
+		{ name = "layered", dir = `{ROOT}/tests/fixtures/valid/layered-pack` },
+		{ name = "jig", dir = `{ROOT}/packs/jig` },
+	} do
 		for _, person in { false, PERSON } :: { string | false } do
-			local loaded = schema.load.pack(`{ROOT}/packs/{pack}`, { person = person }) :: schema.LoadedPack
+			local loaded = schema.load.pack(entry.dir, { person = person, packs = `{ROOT}/packs` }) :: schema.LoadedPack
 			local policy = loaded.policies.commits :: commitRules.Policy
 			local example = commitRules.example(policy)
 			local findings = if example then commitRules.check(policy, example) else { "no example" }
-			table.insert(kept, `{pack}{if person then "+person" else ""}: {if #findings == 0 then "kept" else table.concat(findings, "; ")}`)
+			table.insert(kept, `{entry.name}{if person then "+person" else ""}: {if #findings == 0 then "kept" else table.concat(findings, "; ")}`)
 		end
 	end
 	local allKept = true

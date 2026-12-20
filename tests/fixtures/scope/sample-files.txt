@@ -1,0 +1,12 @@
+# A slice of a sample project's tracked files, each owned by exactly one role in packs/sample.
+README.md
+docs/guides/getting-started.md
+docs/interface/classes.md
+docs/interface/events.md
+docs/spec/services.md
+host/manifest.toml
+host/src/main.luau
+libs/runtime/src/lib.luau
+site/config.mjs
+types/api.d.luau
+examples/README.md

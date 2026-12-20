@@ -2,20 +2,20 @@
 -- Layering, and the policies it composes, without a session:
 --
 --   * packs compose base, then product, then target, a later layer winning
---     by id, and taking a layer away breaks what depended on it, on fixture
---     packs and on Dew's own;
+--     by id, and taking a layer away breaks what depended on it, on synthetic
+--     packs and on a layered fixture pack over base;
 --   * a layer removes a lower layer's role, rule or node by id, and an id no
 --     lower layer has is an error;
---   * Dew's real commit policy, base and Dew's layer composed, fails each
---     witness naming the rule, and passes a clean message;
---   * the example person's layer, composed between base and Dew's real
---     layer, adds the voice rules: each of their witnesses fails with it and
---     passes without it, and changing the layer updates the composed policy;
+--   * a layered fixture commit policy, base and the fixture layer composed,
+--     fails each witness naming the rule, and passes a clean message;
+--   * the example person's layer, composed between base and the fixture layer,
+--     adds the voice rules: each of their witnesses fails with it and passes
+--     without it, and changing the layer updates the composed policy;
 --   * a workflow override replaces one node and leaves every other as the
 --     base has it, and an unknown id is an error;
 --   * a record template renders sections, escapes, and standalone tags;
---   * `jig init` drafts a target and a pack that validate, own every tracked
---     file once, and are marked for review.
+--   * `jig init` drafts a target and a pack into `.jig/` that validate, own
+--     every tracked file once, and are marked for review.
 --
 -- Run from tests/run.
 
@@ -235,29 +235,30 @@ return function(report: Report)
 	report(naming(bothIssues, "this layer both removes and gives a role writer"), "a layer that removes an id and gives it too is an error", table.concat(bothIssues, "; "))
 	workspace.remove(runtime, dir)
 
-	-- Dew's own pack extends this repository's base, and depends on it.
-	local dew, dewIssues = schema.load.pack(`{ROOT}/packs/dew`)
-	local dewLayers: { string } = {}
-	for _, layer in if dew then dew.layers else {} do
-		table.insert(dewLayers, `{layer.id}@{layer.version}`)
+	-- A fixture pack extending this repository's base, and depending on it.
+	local LAYERED = `{ROOT}/tests/fixtures/valid/layered-pack`
+	local PACKS = `{ROOT}/packs`
+	local layered, layeredIssues = schema.load.pack(LAYERED, { packs = PACKS })
+	local layeredOrder: { string } = {}
+	for _, layer in if layered then layered.layers else {} do
+		table.insert(layeredOrder, `{layer.id}@{layer.version}`)
 	end
-	report(table.concat(dewLayers, " ") == "base@0.2.0 dew@0.4.0", "packs/dew composes over packs/base", if dew then table.concat(dewLayers, " ") else table.concat(dewIssues, "; "))
-	report(dew ~= nil and roleIn(dew, "engineer") == nil and roleIn(dew, "engine-engineer") ~= nil, "Dew's layer removes base's engineer, which it never binds", if dew then `{#dew.roles} role(s)` else "not loaded")
-	local alone = scratch("dew-alone")
-	copyTree(`{ROOT}/packs/dew`, `{alone}/dew`)
-	local _, aloneIssues = schema.load.pack(`{alone}/dew`)
+	report(table.concat(layeredOrder, " ") == "base@0.2.0 layered@0.1.0", "the layered fixture pack composes over packs/base", if layered then table.concat(layeredOrder, " ") else table.concat(layeredIssues, "; "))
+	report(layered ~= nil and roleIn(layered, "engineer") == nil and roleIn(layered, "core-engineer") ~= nil, "the layered fixture removes base's engineer, which it never binds", if layered then `{#layered.roles} role(s)` else "not loaded")
+	local alone = scratch("layered-alone")
+	copyTree(LAYERED, `{alone}/layered`)
+	local _, aloneIssues = schema.load.pack(`{alone}/layered`)
 	report(
 		naming(aloneIssues, "pack.extends[1]: base@0.2.0: no pack at")
 			and naming(aloneIssues, "header patches no rule of a lower layer")
 			and naming(aloneIssues, "pack.remove.roles[1]: no lower layer has a role engineer"),
-		"Dew's pack without base fails, naming base, the rule of base Dew's layer patches and the role it removes",
+		"the layered fixture pack without base fails, naming base, the rule of base it patches and the role it removes",
 		table.concat(aloneIssues, "; ")
 	)
 	workspace.remove(runtime, alone)
 
-	-- Dew's real commit policy, composed: each witness fails naming its rule,
-	-- for the reason the rule exists. An empty policy stands in when it did not
-	-- compose, so every witness fails rather than the test stopping.
+	-- The layered fixture commit policy, composed: each witness fails naming
+	-- its rule, for the reason the rule exists.
 	local function findsRule(policy: any, message: string, rule: string, says: string): boolean
 		for _, finding in commitRules.findings(policy, message) do
 			if finding.rule == rule and string.find(finding.says, says, 1, true) ~= nil then
@@ -266,36 +267,36 @@ return function(report: Report)
 		end
 		return false
 	end
-	local dewPolicy: any = (if dew then dew.policies.commits else nil) or { kind = "commits", layers = {}, rules = {} }
-	report(#dewPolicy.rules > 0 and #commitRules.validate(dewPolicy) == 0, "Dew's composed commit policy holds only rules the evaluator can judge", table.concat(commitRules.validate(dewPolicy), "; "))
+	local layeredPolicy: any = (if layered then layered.policies.commits else nil) or { kind = "commits", layers = {}, rules = {} }
+	report(#layeredPolicy.rules > 0 and #commitRules.validate(layeredPolicy) == 0, "the layered fixture's composed commit policy holds only rules the evaluator can judge", table.concat(commitRules.validate(layeredPolicy), "; "))
 	for _, case in
 		{
-			{ "a Co-Authored-By trailer naming a tool", "feat(host): keep each applet's storage\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>", "no-tool-attribution", "a trailer naming a tool" },
-			{ "a build type", "build(host): pin the toolchain", "header", "the type build is not one of" },
-			{ "a feat with no scope", "feat: keep each applet's storage", "header", "a feat names its scope" },
+			{ "a Co-Authored-By trailer naming a tool", "feat(core): keep each module's storage\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>", "no-tool-attribution", "a trailer naming a tool" },
+			{ "a build type", "build(core): pin the toolchain", "header", "the type build is not one of" },
+			{ "a feat with no scope", "feat: keep each module's storage", "header", "a feat names its scope" },
 			{ "a milestone reference", "docs: describe storage for milestone 6", "planning-references", "it holds a milestone" },
 		}
 	do
-		report(findsRule(dewPolicy, case[2], case[3], case[4]), `Dew's commit policy fails {case[1]}, naming {case[3]}`, table.concat(commitRules.check(dewPolicy, case[2]), "; "))
+		report(findsRule(layeredPolicy, case[2], case[3], case[4]), `the layered commit policy fails {case[1]}, naming {case[3]}`, table.concat(commitRules.check(layeredPolicy, case[2]), "; "))
 	end
-	local clean = commitRules.check(dewPolicy, "feat(host): keep each applet's storage in one file\n\nA write goes through a temporary file and a rename.")
-	report(#dewPolicy.rules > 0 and #clean == 0, "Dew's commit policy passes a clean message", table.concat(clean, "; "))
-	-- Without Dew's layer, base alone lets each of Dew's own witnesses through.
+	local clean = commitRules.check(layeredPolicy, "feat(core): keep each module's storage in one file\n\nA write goes through a temporary file and a rename.")
+	report(#layeredPolicy.rules > 0 and #clean == 0, "the layered commit policy passes a clean message", table.concat(clean, "; "))
+	-- Without the layered fixture, base alone lets each of its own witnesses through.
 	local base = schema.load.pack(`{ROOT}/packs/base`)
 	local basePolicy: any = (if base then base.policies.commits else nil) or { kind = "commits", layers = {}, rules = {} }
 	local baseOnly = commitRules.check(basePolicy, "build: pin the toolchain for milestone 6")
-	report(#basePolicy.rules > 0 and #baseOnly == 0, "base alone passes a build type and a milestone, so Dew's layer is what refuses them", table.concat(baseOnly, "; "))
+	report(#basePolicy.rules > 0 and #baseOnly == 0, "base alone passes a build type and a milestone, so the layered fixture is what refuses them", table.concat(baseOnly, "; "))
 
-	-- The person's layer: the example pack, composed with Dew's real layers.
+	-- The person's layer: the example pack, composed with base and the layered fixture.
 	local PERSON = `{ROOT}/examples/person`
-	local withPerson, personIssues = schema.load.pack(`{ROOT}/packs/dew`, { person = PERSON })
-	local withoutPerson = schema.load.pack(`{ROOT}/packs/dew`, { person = false })
+	local withPerson, personIssues = schema.load.pack(LAYERED, { person = PERSON, packs = PACKS })
+	local withoutPerson = schema.load.pack(LAYERED, { person = false, packs = PACKS })
 	local personLayers: { string } = {}
 	for _, layer in if withPerson then withPerson.layers else {} do
 		table.insert(personLayers, `{layer.id}@{layer.version}`)
 	end
 	report(
-		table.concat(personLayers, " ") == "base@0.2.0 person@0.2.0 dew@0.4.0"
+		table.concat(personLayers, " ") == "base@0.2.0 person@0.2.0 layered@0.1.0"
 			and withPerson ~= nil
 			and withPerson.person ~= nil
 			and withoutPerson ~= nil
@@ -305,24 +306,24 @@ return function(report: Report)
 	)
 	local personPolicy: any = (if withPerson then withPerson.policies.commits else nil) or { kind = "commits", layers = {}, rules = {} }
 	local plainPolicy: any = (if withoutPerson then withoutPerson.policies.commits else nil) or { kind = "commits", layers = {}, rules = {} }
-	local seven = "fix(host): keep the tray's menu in step\n\n" .. table.concat({ "One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven." }, "\n")
+	local seven = "fix(core): keep the tray's menu in step\n\n" .. table.concat({ "One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven." }, "\n")
 	for _, case in
 		{
 			{ "a body of 7 lines", seven, "body-lines", "the body is 7 lines, more than 6" },
-			{ "a dash as punctuation", "fix(host): keep the tray - and its menu", "no-dashes", "uses a dash as punctuation" },
-			{ "a summary that is not imperative", "fix(host): added the tray's menu", "imperative-summary", "added" },
+			{ "a dash as punctuation", "fix(core): keep the tray - and its menu", "no-dashes", "uses a dash as punctuation" },
+			{ "a summary that is not imperative", "fix(core): added the tray's menu", "imperative-summary", "added" },
 		}
 	do
 		local failsWith = findsRule(personPolicy, case[2], case[3], case[4])
 		local passesWithout = #plainPolicy.rules > 0 and #commitRules.check(plainPolicy, case[2]) == 0
 		report(
 			failsWith and passesWithout,
-			`{case[1]} fails Dew's policy with the person's layer, naming {case[3]}, and passes without it`,
+			`{case[1]} fails the layered policy with the person's layer, naming {case[3]}, and passes without it`,
 			`with: {table.concat(commitRules.check(personPolicy, case[2]), "; ")}; without: {table.concat(commitRules.check(plainPolicy, case[2]), "; ")}`
 		)
 	end
-	local cleanWith = commitRules.check(personPolicy, "feat(host): keep each applet's storage in one file\n\nA write goes through a temporary file and a rename.")
-	report(#personPolicy.rules > 0 and #cleanWith == 0, "Dew's policy with the person's layer passes a clean message", table.concat(cleanWith, "; "))
+	local cleanWith = commitRules.check(personPolicy, "feat(core): keep each module's storage in one file\n\nA write goes through a temporary file and a rename.")
+	report(#personPolicy.rules > 0 and #cleanWith == 0, "the layered policy with the person's layer passes a clean message", table.concat(cleanWith, "; "))
 
 	-- Changing the person's layer changes the composed policy; loaded.person
 	-- records the layer when present and is nil without one.
@@ -331,7 +332,7 @@ return function(report: Report)
 	local changedPolicy = runtime.jsonDecode(runtime.readFile(`{changedPerson}/policies/commits.json`)) :: any
 	changedPolicy.rules[1].max = 7
 	write(`{changedPerson}/policies/commits.json`, changedPolicy)
-	local withChanged = schema.load.pack(`{ROOT}/packs/dew`, { person = changedPerson })
+	local withChanged = schema.load.pack(LAYERED, { person = changedPerson, packs = PACKS })
 	local changedCommits: any = (if withChanged then withChanged.policies.commits else nil) or { kind = "commits", layers = {}, rules = {} }
 	local changedRule = ruleIn(changedCommits, "body-lines")
 	report(
@@ -358,8 +359,8 @@ return function(report: Report)
 	local extendingPack = runtime.jsonDecode(runtime.readFile(`{extending}/pack.json`)) :: any
 	extendingPack.extends = { "base@0.2.0" }
 	write(`{extending}/pack.json`, extendingPack)
-	local _, extendsIssues = schema.load.pack(`{ROOT}/packs/dew`, { person = extending })
-	local _, missingIssues = schema.load.pack(`{ROOT}/packs/dew`, { person = `{extending}/nowhere` })
+	local _, extendsIssues = schema.load.pack(LAYERED, { person = extending, packs = PACKS })
+	local _, missingIssues = schema.load.pack(LAYERED, { person = `{extending}/nowhere`, packs = PACKS })
 	report(
 		naming(extendsIssues, "a person's layer extends nothing") and naming(missingIssues, "the person's layer:"),
 		"a person's layer that extends a pack, or one named and not there, is an error",
@@ -448,8 +449,7 @@ return function(report: Report)
 
 	-- jig init on a fixture repository.
 	local initBase = scratch("init")
-	local repo, out = `{initBase}/sample-app`, `{initBase}/context`
-	copyTree(`{ROOT}/packs/base`, `{out}/packs/base`)
+	local repo = `{initBase}/sample-app`
 	local sample: { [string]: string } = {
 		["Cargo.toml"] = '[package]\nname = "sample"\n',
 		["src/main.rs"] = "fn main() {}\n",
@@ -463,10 +463,10 @@ return function(report: Report)
 	for path, text in sample do
 		write(`{repo}/{path}`, text)
 	end
-	local function git(args: { string })
+	local function git(args: { string }): runtime.RunResult
 		local full = { "-C", repo }
 		table.move(args, 1, #args, 3, full)
-		runtime.run("git", full)
+		return runtime.run("git", full)
 	end
 	git({ "init", "-q", "-b", "main" })
 	git({ "add", "." })
@@ -475,10 +475,11 @@ return function(report: Report)
 		local argv = { "run", `{ROOT}/jig.luau` }
 		table.move(args, 1, #args, #argv + 1, argv)
 		-- No person's layer, whatever this machine has: the draft is judged as drafted.
-		return runtime.run(runtime.executable, argv, { cwd = out, env = { JIG_PERSON = "" } })
+		return runtime.run(runtime.executable, argv, { cwd = ROOT, env = { JIG_PERSON = "" } })
 	end
-	local drafted = jig({ "init", repo, "--out", out })
-	local target = if runtime.isFile(`{out}/targets/sample-app.json`) then runtime.jsonDecode(runtime.readFile(`{out}/targets/sample-app.json`)) :: any else {}
+	local drafted = jig({ "init", repo })
+	local seatFile = `{repo}/.jig/jig.json`
+	local target = if runtime.isFile(seatFile) then runtime.jsonDecode(runtime.readFile(seatFile)) :: any else {}
 	local checkIds = {}
 	for _, item in target.checks or {} do
 		table.insert(checkIds, `{item.id}:{item.cwd}:{table.concat(item.run, " ")}`)
@@ -488,8 +489,8 @@ return function(report: Report)
 		table.insert(setups, `{step.cwd}:{table.concat(step.run, " ")}`)
 	end
 	report(
-		drafted.ok and target.path == "../sample-app" and target.pack == "sample-app@0.1.0" and target.integrate == "branch" and #(target.review or {}) > 0,
-		"jig init drafts a target naming the checkout, its own pack, the branch strategy and what to review",
+		drafted.ok and target.path == nil and target.pack == "./packs/sample-app" and target.integrate == "branch" and #(target.review or {}) > 0,
+		"jig init drafts .jig/jig.json into the checkout with its ./ pack path, the branch strategy and what to review",
 		(string.gsub(drafted.stdout .. drafted.stderr, "%s+$", ""))
 	)
 	report(
@@ -499,9 +500,9 @@ return function(report: Report)
 		"its checks are detected from Cargo.toml, rokit.toml and a package.json's scripts, with the package manager its lockfile names, and its setup at the target's top level",
 		`checks {table.concat(checkIds, " ")}; setup {table.concat(setups, " ")}`
 	)
-	local packValid = jig({ "validate", "packs/sample-app" })
-	local targetValid = jig({ "validate", "targets/sample-app.json" })
-	local scoped = jig({ "scope", "check", "sample-app" })
+	local packValid = jig({ "validate", `{repo}/.jig/packs/sample-app` })
+	local targetValid = jig({ "validate", repo })
+	local scoped = jig({ "scope", "check", repo })
 	report(
 		packValid.ok and string.find(packValid.stdout, "composed from base@0.2.0, then sample-app@0.1.0", 1, true) ~= nil and string.find(packValid.stdout, "to review:", 1, true) ~= nil,
 		"the drafted pack extends base and validates, listing what to review",
@@ -513,7 +514,7 @@ return function(report: Report)
 		"every tracked file of the drafted target has exactly one owner",
 		(string.gsub(scoped.stdout .. scoped.stderr, "%s+$", ""))
 	)
-	local twiceInit = jig({ "init", repo, "--out", out })
+	local twiceInit = jig({ "init", repo })
 	report(not twiceInit.ok and string.find(twiceInit.stdout, "exists already", 1, true) ~= nil, "jig init refuses to draft over a target that exists", (string.gsub(twiceInit.stdout, "%s+$", "")))
 	workspace.remove(runtime, initBase)
 end

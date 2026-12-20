@@ -180,9 +180,11 @@ return function(report: Report)
 	local root, repo = `{base}/context`, `{base}/example`
 	workspace.makeDirs(runtime :: any, `{root}/targets`)
 	copyTree(`{ROOT}/tests/fixtures/sprint/pack`, `{root}/packs/example`)
+	copyTree(`{ROOT}/tests/fixtures/valid/layered-pack`, `{root}/packs/layered`)
 	copyTree(`{ROOT}/packs/base`, `{root}/packs/base`)
 	copyTree(`{ROOT}/schemas`, `{root}/schemas`)
 	runtime.writeFile(`{root}/targets/example.json`, runtime.jsonEncode({ id = "example", path = "../example", pack = "example@0.1.0" }))
+	runtime.writeFile(`{root}/targets/layered.json`, runtime.jsonEncode({ id = "layered", path = "../example", pack = "layered@0.1.0" }))
 	workspace.makeDirs(runtime :: any, `{repo}/src`)
 	workspace.makeDirs(runtime :: any, `{repo}/docs`)
 	git(repo, { "init", "-q", "-b", "main" })
@@ -286,11 +288,11 @@ return function(report: Report)
 	-- The comments plug: what the diff adds, never what was there.
 	local wt = worktree
 	-- Runs plugs/comments.luau against a snapshot written outside the worktree,
-	-- on the fixture target or on Dew's real target and pack, with the example
-	-- person's layer composed or with none.
+	-- on the example fixture target or the layered fixture target, with the
+	-- example person's layer composed or with none.
 	local PERSON = `{ROOT}/examples/person`
 	local plugRuns = 0
-	local function gate(person: boolean?, dew: boolean?): workflow.Result
+	local function gate(person: boolean?, layered: boolean?): workflow.Result
 		plugRuns += 1
 		local before = schema.person.chosen()
 		schema.person.use(if person then PERSON else nil)
@@ -299,7 +301,7 @@ return function(report: Report)
 		local snapPath = snapshot.write({
 			run = {
 				id = "comments-test",
-				root = if dew then ROOT else root,
+				root = root,
 				dir = runDir,
 				pins = {},
 				inputs = {},
@@ -307,8 +309,8 @@ return function(report: Report)
 			} :: any,
 			node = { id = "comments", kind = "gate" } :: any,
 			attempt = plugRuns,
-			state = { worktree = wt, brief = { target = if dew then "dew" else "example" } },
-			sharedState = { worktree = wt, brief = { target = if dew then "dew" else "example" } },
+			state = { worktree = wt, brief = { target = if layered then "layered" else "example" } },
+			sharedState = { worktree = wt, brief = { target = if layered then "layered" else "example" } },
 			handoffs = {},
 			checkpointHandoffs = {},
 		})
@@ -368,20 +370,20 @@ return function(report: Report)
 	local adr = checkDirect("src/lib.luau", adrText, { [adrLine] = true })
 	report(not adr.ok and string.find(adr.summary, "ADR-012", 1, true) ~= nil, "the comments gate fails on an added -- ADR-012", adr.summary)
 	runtime.writeFile(`{wt.dir}/src/new.rs`, "fn first() {}\n" .. string.rep("// A reason that belongs in a note.\n", 7) .. "fn new() {}\n")
-	local unlimited, dewUnlimited = gate(), gate(false, true)
+	local unlimited, layeredUnlimited = gate(), gate(false, true)
 	report(
-		unlimited.ok and dewUnlimited.ok and string.find(dewUnlimited.summary, "sets no limit", 1, true) ~= nil,
-		"an added 7-line // block passes the comments gate with base and a target alone, the fixture's or Dew's, since neither sets a limit",
-		`{unlimited.summary} | dew: {dewUnlimited.summary}`
+		unlimited.ok and layeredUnlimited.ok and string.find(layeredUnlimited.summary, "sets no limit", 1, true) ~= nil,
+		"an added 7-line // block passes the comments gate with base and a target alone, on either fixture pack, since neither sets a limit",
+		`{unlimited.summary} | layered: {layeredUnlimited.summary}`
 	)
-	local long, dewLong = gate(true), gate(true, true)
+	local long, layeredLong = gate(true), gate(true, true)
 	report(
 		not long.ok
 			and string.find(long.summary, "block of 7 implementation comment lines, more than 6", 1, true) ~= nil
-			and not dewLong.ok
-			and string.find(dewLong.summary, "block of 7 implementation comment lines, more than 6", 1, true) ~= nil,
+			and not layeredLong.ok
+			and string.find(layeredLong.summary, "block of 7 implementation comment lines, more than 6", 1, true) ~= nil,
 		"and fails with the example person's layer, which carries the six-line limit, on either target",
-		`{long.summary} | dew: {dewLong.summary}`
+		`{long.summary} | layered: {layeredLong.summary}`
 	)
 	local six = checkDirect("src/new.rs", "fn first() {}\n" .. string.rep("// A reason short enough.\n", 6) .. "fn new() {}\n", nil, 6)
 	report(six.ok, "and passes on an added block of 6, the person's limit", six.summary)

@@ -1,0 +1,10 @@
+{
+	"id": "sample",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [
+		"roles/engine-engineer.json",
+		"roles/site-engineer.json",
+		"roles/technical-writer.json"
+	]
+}

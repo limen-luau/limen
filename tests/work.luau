@@ -43,26 +43,31 @@ end
 
 return function(report: Report)
 	local claude = harness.get("claude-code") :: harness.Harness
-	-- The target schema takes where worktrees go and their environment.
-	local dew, dewIssues = schema.load.target("targets/dew.json")
+	-- The target schema takes where worktrees go, their environment, and checks.
+	local sampleTarget, sampleIssues = schema.load.target("tests/fixtures/targets/with-env-and-checks.json")
 	report(
-		dew ~= nil and dew.env ~= nil and dew.env.CARGO_TARGET_DIR == "{worktree}/target" and dew.env.CARGO_BUILD_JOBS == "1",
-		"targets/dew.json validates with a worktree target directory and one build job",
-		table.concat(dewIssues, "; ")
+		sampleTarget ~= nil
+			and sampleTarget.env ~= nil
+			and sampleTarget.env.BUILD_DIR == "{worktree}/build"
+			and sampleTarget.env.BUILD_JOBS == "1",
+		"a fixture target validates with a worktree build directory and one build job",
+		table.concat(sampleIssues, "; ")
 	)
-	local rustChecks: { string } = {}
-	for _, check in if dew and dew.checks then dew.checks else {} do
-		if check.run[1] == "cargo" then
-			table.insert(rustChecks, `{check.id}:{table.concat(check.run, " ")}`)
+	local buildChecks: { string } = {}
+	for _, check in if sampleTarget and sampleTarget.checks then sampleTarget.checks else {} do
+		if check.run[1] == "build-tool" then
+			table.insert(buildChecks, `{check.id}:{table.concat(check.run, " ")}`)
 		end
 	end
 	report(
-		dew ~= nil
-			and dew.env ~= nil
-			and dew.env.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER == "rust-lld"
-			and table.concat(rustChecks, ", ") == "host-test:cargo test -p dew-host, host-clippy:cargo clippy -p dew-host --all-targets -- -D warnings",
-		"targets/dew.json checks Rust with dew-host's tests and clippy, and links with the toolchain's own rust-lld",
-		table.concat(rustChecks, ", ")
+		sampleTarget ~= nil
+			and sampleTarget.env ~= nil
+			and sampleTarget.env.LINKER_TOOL == "bundled-ld"
+			and sampleTarget.environment ~= nil
+			and #sampleTarget.environment == 2
+			and table.concat(buildChecks, ", ") == "core-test:build-tool test -p sample-core, core-lint:build-tool lint -p sample-core",
+		"the fixture target declares its environment, linker env var, and path-filtered checks",
+		table.concat(buildChecks, ", ")
 	)
 
 	-- Setup and checks: every step gets the environment; a step with paths runs

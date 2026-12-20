@@ -1,0 +1,11 @@
+{
+	"id": "layered",
+	"version": "0.1.0",
+	"extends": ["base@0.2.0"],
+	"remove": { "roles": ["engineer"] },
+	"roles": [
+		"roles/core-engineer.json",
+		"roles/technical-writer.json"
+	],
+	"policies": { "commits": "policies/commits.json" }
+}

@@ -1,13 +1,13 @@
 {
 	"id": "technical-writer",
 	"label": "Technical writer",
-	"audience": "People learning to build applets with Dew for the first time",
+	"audience": "Readers learning the sample project",
 	"owns": {
-		"dew": ["docs/applets/**", "docs/interface/events.md"]
+		"sample": ["docs/guides/**", "docs/interface/events.md"]
 	},
 	"reads": {
 		"targets": {
-			"dew": ["docs/applets/**", "types/**", "host/**"]
+			"sample": ["docs/guides/**", "types/**", "host/**"]
 		},
 		"pack": []
 	},
