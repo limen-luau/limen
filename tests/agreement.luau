@@ -95,6 +95,7 @@ local function packDirs(): { string }
 		"tests/fixtures/valid/layered-pack",
 		"tests/fixtures/sprint/pack",
 		"tests/fixtures/scope/packs/sample",
+		"tests/fixtures/seats/packs/settings-gate",
 	} do
 		if runtime.isFile(`{single}/pack.json`) then
 			table.insert(dirs, single)
@@ -206,6 +207,13 @@ local EVERY_TARGET: schema.Target = {
 	checks = {
 		{ id = "unit-tests", cwd = "sub", run = { "tool", "test" }, paths = { "sub/**" } },
 	},
+	seats = {
+		["jig/example-pack"] = {
+			version = "0.1.0",
+			settings = { enabled = true },
+			notes = "Seat the example pack for agreement coverage.",
+		},
+	},
 	worktrees = "../{id}-runs",
 	fetch = "origin",
 	env = { EXAMPLE_VAR = "{worktree}/out" },
@@ -229,6 +237,9 @@ local EVERY_PACK: schema.Pack = {
 	templates = { record = "templates/record.md" },
 	workflows = { sprint = "workflows/sprint.json" },
 	launchers = { client = "launchers/client.json" },
+	checks = {
+		{ id = "example-check", claim = "Every example invariant holds", run = { "lune", "run", "{pack}/check.luau", "{snapshot}", "{settings}" } },
+	},
 	review = { "Confirm role ownership covers every tracked path." },
 	remove = {
 		roles = { "engineer" },
@@ -700,6 +711,38 @@ local function targetEdgeCases(): { Case }
 			label = "edge:local-pack-no-prefix",
 			value = { id = "bad", pack = "packs/sample" },
 		},
+		{
+			label = "edge:empty-seats-allowed",
+			value = { id = "ok", pack = "base@0.1.0", seats = {} },
+		},
+		{
+			label = "edge:seat-empty-settings-allowed",
+			value = { id = "ok", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-bad-namespace",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["other/layers"] = { version = "0.1.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-bad-pack-id",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/Bad_Name"] = { version = "0.1.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-missing-slash",
+			value = { id = "bad", pack = "base@0.1.0", seats = { layers = { version = "0.1.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-bad-version",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "1.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-array-settings",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = { "a" } } } },
+		},
+		{
+			label = "edge:seat-empty-notes",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = {}, notes = "" } } },
+		},
 	}
 end
 
@@ -742,6 +785,22 @@ local function packEdgeCases(): { Case }
 		{
 			label = "edge:policy-bad-key",
 			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, policies = { Bad_Key = "policies/commits.json" } },
+		},
+		{
+			label = "edge:empty-checks",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, checks = {} },
+		},
+		{
+			label = "edge:check-empty-run",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, checks = { { id = "lint", claim = "Lint passes", run = {} } } },
+		},
+		{
+			label = "edge:check-missing-claim",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, checks = { { id = "lint", run = { "echo" } } } },
+		},
+		{
+			label = "edge:check-bad-id",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, checks = { { id = "Bad_Id", claim = "Lint passes", run = { "echo" } } } },
 		},
 	}
 end

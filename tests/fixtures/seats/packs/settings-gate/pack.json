@@ -1,0 +1,13 @@
+{
+	"id": "settings-gate",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"checks": [
+		{
+			"id": "policy-check",
+			"claim": "The seated settings check passes",
+			"run": ["lune", "run", "{pack}/check.luau", "{snapshot}", "{settings}"]
+		}
+	]
+}
