@@ -3,6 +3,7 @@
 
 local checker = require("@self/checker")
 local load = require("@self/load")
+local locate = require("@self/locate")
 local regex = require("@self/regex")
 local types = require("@self/types")
 local validate = require("@self/validate")
@@ -29,6 +30,7 @@ export type SeenInputs = types.SeenInputs
 export type Snapshot = types.Snapshot
 export type LoadedPack = load.LoadedPack
 export type Layer = load.Layer
+export type PackForOptions = load.PackForOptions
 export type Issues = validate.Issues
 export type CheckerOptions = checker.Options
 
@@ -40,6 +42,7 @@ return table.freeze({
 	regex = regex,
 	validate = validate,
 	load = load,
+	locate = locate,
 	merge = merge,
 	person = person,
 })

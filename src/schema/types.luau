@@ -9,7 +9,7 @@ export type Glob = string
 -- Globs per target, keyed by target id.
 export type TargetGlobs = { [string]: { Glob } }
 
--- "id@1.2.3": one pack at one version.
+-- "id@1.2.3" (a pack in jig's repository) or "./..." (resolved from .jig/).
 export type PackRef = string
 
 export type Role = {
@@ -152,7 +152,8 @@ export type Integration = "branch" | "fast-forward" | "pull-request"
 
 export type Target = {
 	id: string,
-	-- The target's checkout, relative to this repository's root.
+	-- The target's checkout, relative to this repository's root; optional in
+	-- .jig/jig.json, where load.target fills in the directory holding .jig/.
 	path: string,
 	pack: PackRef,
 	-- What a checkout of the target needs before its commands run, such as

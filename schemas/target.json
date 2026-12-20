@@ -1,12 +1,12 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/target.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Target",
-	"description": "A target repository declaration: where its checkout lives, the pinned pack version it uses, optional setup and environment files, worktree and integration settings, planning layout, and standing checks.",
+	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional setup and environment files, worktree and integration settings, planning layout, and standing checks.",
 	"type": "object",
-	"required": ["id", "path", "pack"],
+	"required": ["id", "pack"],
 	"additionalProperties": false,
 	"properties": {
 		"id": {
@@ -15,11 +15,14 @@
 		},
 		"path": {
 			"$ref": "schema:/common.json#/$defs/siblingPath",
-			"description": "Path to the target checkout, relative to the context repository root."
+			"description": "Path to the target checkout, relative to the context repository root; optional in .jig/jig.json, where it defaults to the directory holding .jig/."
 		},
 		"pack": {
-			"$ref": "schema:/common.json#/$defs/packRef",
-			"description": "Pinned context pack version in id@version form."
+			"description": "Pinned context pack in id@version form, or a ./-prefixed relative path resolved from .jig/.",
+			"anyOf": [
+				{ "$ref": "schema:/common.json#/$defs/packRef" },
+				{ "$ref": "#/$defs/packPath" }
+			]
 		},
 		"setup": {
 			"type": "array",
@@ -84,6 +87,15 @@
 		}
 	},
 	"$defs": {
+		"packPath": {
+			"description": "A ./-prefixed /-separated relative path inside .jig/, with no drive prefix, backslashes, empty segments, or . / .. segments after ./.",
+			"type": "string",
+			"pattern": "^\\./(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*$",
+			"not": {
+				"type": "string",
+				"pattern": "^\\./[A-Za-z]:"
+			}
+		},
 		"setupStep": {
 			"type": "object",
 			"description": "One command run in a directory of the target.",

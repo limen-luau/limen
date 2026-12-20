@@ -320,20 +320,14 @@ function scope.listed(file: string): ({ string }?, string?)
 	return files, nil
 end
 
--- The pack a target pins, from `packs/<id>` unless `dir` names another, and
--- refused when its id or version is not the pinned one.
-function scope.packFor(target: Target, dir: string?): (LoadedPack?, Issues)
-	local id, version = string.match(target.pack, "^([^@]+)@(.+)$")
-	local packDir = dir or `packs/{id}`
-	local loaded, issues = schema.load.pack(packDir)
-	if loaded and (loaded.pack.id ~= id or loaded.pack.version ~= version) then
-		table.insert(
-			issues,
-			`target {target.id}: target.pack: pinned to {target.pack}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
-		)
-		return nil, issues
+-- The pack a target names: either `id@version` from `packs/<id>` (unless `dir`
+-- or `options` names another), or a `./` path resolved from the `.jig/` folder.
+function scope.packFor(target: Target, dir: string?, options: schema.PackForOptions?): (LoadedPack?, Issues)
+	local merged: schema.PackForOptions = if options then table.clone(options) else {}
+	if dir ~= nil then
+		merged.dir = dir
 	end
-	return loaded, issues
+	return schema.load.packFor(target, merged)
 end
 
 -- Every target file in `dir`, loaded, sorted by id.

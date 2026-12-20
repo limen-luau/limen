@@ -32,6 +32,7 @@
 -- it, so whatever depended on it is named too.
 
 local checker = require("./checker")
+local locate = require("./locate")
 local merge = require("./merge")
 local person = require("./person")
 local runtime = require("@runtime")
@@ -87,8 +88,18 @@ local function parentOf(dir: string): string
 end
 
 -- Every layer of the pack at `dir`, lowest first, each once. `chain` holds
--- the packs being read, so a pack that extends itself is caught.
-local function layersOf(dir: string, prefix: string, chain: { [string]: boolean }, out: { Read }, seen: { [string]: boolean }, issues: Issues): boolean
+-- the packs being read, so a pack that extends itself is caught. When
+-- `packsDir` is given, an `extends` entry not beside the pack itself is looked
+-- up there (such as jig's own `packs/` for a project-local pack).
+local function layersOf(
+	dir: string,
+	prefix: string,
+	chain: { [string]: boolean },
+	out: { Read },
+	seen: { [string]: boolean },
+	issues: Issues,
+	packsDir: string?
+): boolean
 	local ok, decoded = readJson(dir .. "/pack.json", `{prefix}{dir}/pack.json`, issues)
 	if not ok then
 		return false
@@ -104,6 +115,10 @@ local function layersOf(dir: string, prefix: string, chain: { [string]: boolean 
 	for index, ref in pack.extends do
 		local id, version = string.match(ref, "^([^@]+)@(.+)$")
 		local below = `{parentOf(dir)}/{id}`
+		local fallback = if packsDir then `{packsDir}/{id}` else nil
+		if not runtime.isFile(`{below}/pack.json`) and fallback and runtime.isFile(`{fallback}/pack.json`) then
+			below = fallback
+		end
 		local where = `{prefix}pack.json: pack.extends[{index}]: {ref}`
 		if chain[id :: string] then
 			table.insert(issues, `{where}: extends a pack that extends it, so the layers have no order`)
@@ -112,7 +127,7 @@ local function layersOf(dir: string, prefix: string, chain: { [string]: boolean 
 				table.insert(issues, `{where}: no pack at {below}`)
 			else
 				local count = #out
-				if layersOf(below, `{id}: `, chain, out, seen, issues) then
+				if layersOf(below, `{id}: `, chain, out, seen, issues, packsDir) then
 					local found = out[#out]
 					if #out > count and found.layer.version ~= version then
 						table.insert(issues, `{where}: {below} is {found.layer.id}@{found.layer.version}`)
@@ -296,12 +311,27 @@ export type Options = {
 	-- The person's layer: a pack directory, or false for none. Left out, the
 	-- one this process chose with person.use.
 	person: (string | false)?,
+	-- Fallback packs directory for `extends` entries not beside the pack itself.
+	packs: string?,
+}
+
+export type PackForOptions = {
+	-- Explicit pack directory to use in place of `target.pack`.
+	dir: string?,
+	-- Context repository root holding `packs/`.
+	root: string?,
+	-- The target file `target` was loaded from, for resolving a `./` pack path.
+	targetFile: string?,
+	-- Fallback packs directory (such as jig's own `packs/`) when `root` differs.
+	packs: string?,
+	-- Forwarded to `load.pack`.
+	person: (string | false)?,
 }
 
 function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local issues: Issues = {}
 	local reads: { Read } = {}
-	if not layersOf(dir, "", {}, reads, {}, issues) then
+	if not layersOf(dir, "", {}, reads, {}, issues, options and options.packs) then
 		return nil, issues
 	end
 	local top = reads[#reads]
@@ -430,6 +460,51 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		issues
 end
 
+-- Loads the pack a target names: either a `./` path resolved from the `.jig/`
+-- directory (its `extends` still resolving in `packsDir`), or `id@version`
+-- from `packs/<id>` checked against the pinned id and version.
+function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPack?, Issues)
+	local opts = options or ({} :: PackForOptions)
+	local rootPacks = if opts.root then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs` else nil
+	local packsDir = opts.packs or rootPacks
+
+	if string.sub(target.pack, 1, 2) == "./" then
+		local packDir: string
+		if opts.dir then
+			packDir = opts.dir
+		elseif opts.targetFile then
+			packDir = locate.join(locate.parentDir(opts.targetFile), target.pack)
+		else
+			return nil, { `target {target.id}: target.pack: {target.pack} requires the target file to resolve from` }
+		end
+		return load.pack(packDir, { person = opts.person, packs = packsDir or "packs" })
+	end
+
+	local id, version = string.match(target.pack, "^([^@]+)@(.+)$")
+	local packDir: string
+	if opts.dir then
+		packDir = opts.dir
+	elseif rootPacks then
+		packDir = `{rootPacks}/{id}`
+		if not runtime.isFile(`{packDir}/pack.json`) and opts.packs and runtime.isFile(`{opts.packs}/{id}/pack.json`) then
+			packDir = `{opts.packs}/{id}`
+		end
+	elseif opts.packs then
+		packDir = `{opts.packs}/{id}`
+	else
+		packDir = `packs/{id}`
+	end
+	local loaded, issues = load.pack(packDir, { person = opts.person, packs = packsDir })
+	if loaded and (loaded.pack.id ~= id or loaded.pack.version ~= version) then
+		table.insert(
+			issues,
+			`target {target.id}: target.pack: pinned to {target.pack}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
+		)
+		return nil, issues
+	end
+	return loaded, issues
+end
+
 function load.target(file: string): (types.Target?, Issues)
 	local issues: Issues = {}
 	local ok, decoded = readJson(file, `{file}:`, issues)
@@ -439,6 +514,20 @@ function load.target(file: string): (types.Target?, Issues)
 	local target, problems = validate.target(decoded)
 	for _, problem in problems do
 		table.insert(issues, `{file}: {problem}`)
+	end
+	if not target then
+		return nil, issues
+	end
+	if locate.isSeat(file) then
+		local seatRoot = locate.seatRoot(file)
+		if (target :: any).path == nil then
+			target.path = seatRoot
+		else
+			target.path = locate.join(seatRoot, target.path)
+		end
+	elseif (target :: any).path == nil then
+		table.insert(issues, `{file}: target.path: is required`)
+		return nil, issues
 	end
 	return target, issues
 end

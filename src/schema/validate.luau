@@ -213,10 +213,25 @@ local Check = check.record({
 	paths = { check = check.array(check.stringWhere(glob), true), optional = true },
 })
 
+local function targetPack(value: string): string?
+	if string.sub(value, 1, 2) == "./" then
+		local rest = string.sub(value, 3)
+		if rest == "" then
+			return "is empty after ./: name a pack directory inside .jig/"
+		end
+		return relative(rest)
+	end
+	local reason = packRef(value)
+	if reason then
+		return "is not a pack reference or local path: use id@version, like base@0.2.0, or a path starting ./"
+	end
+	return nil
+end
+
 local Target = check.record({
 	id = { check = Id },
-	path = { check = Sibling },
-	pack = { check = PackRef },
+	path = { check = Sibling, optional = true },
+	pack = { check = check.stringWhere(targetPack) },
 	setup = { check = check.array(SetupStep), optional = true },
 	environment = { check = check.array(check.stringWhere(glob), true), optional = true },
 	worktrees = { check = Sibling, optional = true },
