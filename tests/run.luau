@@ -66,7 +66,7 @@ end
 
 -- Packs and targets that must validate.
 local inlineStart = runtime.clock()
-for _, dir in { "packs/base", "packs/jig", "packs/antigravity", "packs/claude-code", "packs/codex", "packs/gemini", FIXTURES .. "/valid/full-pack" } do
+for _, dir in { "packs/base", "packs/jig", "packs/versions", "packs/antigravity", "packs/claude-code", "packs/codex", "packs/gemini", FIXTURES .. "/valid/full-pack" } do
 	local loaded, issues = schema.load.pack(dir)
 	report(loaded ~= nil, dir .. " validates", if loaded then "valid" else table.concat(issues, "; "))
 end
@@ -155,6 +155,7 @@ timed("target-checks", require("./target-checks"))
 timed("project-seat", require("./project-seat"))
 timed("init-seat", require("./init-seat"))
 timed("seats", require("./seats"))
+timed("versions", require("./versions"))
 
 -- The confinement canary starts a real harness session, so it needs a
 -- signed-in harness and spends a few cents: it runs only when asked.
