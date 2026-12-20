@@ -8,7 +8,7 @@
 		"targets": {
 			"jig": ["README.md", "docs/**"]
 		},
-		"pack": ["roles/technical-writer.json"]
+		"pack": ["roles/technical-writer.json", "guides/voice.md"]
 	},
 	"forbids": {
 		"paths": {
