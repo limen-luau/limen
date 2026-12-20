@@ -621,9 +621,7 @@ roles (both complete charters and partial layer overlays), client launchers,
 policies, and workflows (both standalone graphs and override documents as
 written on disk before inheritance composition). All six format schemas and one
 shared common primitives library are published in the `socket` layer: the
-target schema is at version `0.2.0` (a breaking update that replaces `oracles`
-and the legacy nested `setup` alias with top-level `checks` and `setup`), and
-the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
+target schema is at version `0.2.0`, and the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
 project-neutral (omitting checkout, product, and project names), declare no
 schema-level defaults, and stay inside the lookaround-free ECMA-262 regular
 expression subset supported internally. Most format schemas reject undeclared
@@ -684,7 +682,7 @@ layers or base graphs during composition.
 
 | Format | Required fields | Optional fields and notable constraints |
 | :--- | :--- | :--- |
-| Target (v`0.2.0`) | `id`, `pack`, `path` | `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. Breaking change in `0.2.0`: top-level `setup` is the sole valid location for setup commands, and declarations containing an `oracles` block or nested `setup` alias are rejected. `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, and `planning` objects may be empty |
+| Target (v`0.2.0`) | `id`, `pack`, `path` | `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, and `planning` objects may be empty |
 | Pack manifest | `id`, `version`, `extends`, `roles` | `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `review` lists and `remove.roles` (`idList`) must be non-empty when set. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists remain valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
@@ -1690,16 +1688,14 @@ before it branches: its worktree starts at the remote's commit for the base,
 not at whatever the checkout's own branch holds, and the run pins that
 commit. Without it, a run branches from the checkout's base as it is.
 
-Top-level `checks` lists a target's standing verification commands (replacing
-the removed `oracles` block and legacy nested `setup` alias in target schema
-version `0.2.0`, both of which are now rejected during validation). When
+Top-level `checks` lists a target's standing verification commands. When
 omitted, no standing target checks run; when declared, `checks` must contain
 at least one entry (an empty array fails validation). Each check requires an
 `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty
 string array), plus optional `paths` (non-empty glob array).
 
 Ordered setup and check execution lives in a shared helper under
-`src/workspace/` (replacing the removed `src/oracle/` subsystem) so workflow
+`src/workspace/` so workflow
 `setup`, the `commands` gate, and manual `jig checks` share identical `env`
 forwarding (with `{worktree}` expanded to the active worktree or role silo) and
 glob `paths` filtering:
@@ -1716,9 +1712,8 @@ glob `paths` filtering:
   stdout and stderr. Any non-zero exit fails the `commands` gate, blocks
   commits, and routes the sprint to `review` with failing check ids named.
   Target checks do not execute during `preflight` against the base commit.
-- **Manual execution with `jig checks`:** Replaces the former `jig gates`
-  subcommand to run a target's setup and standing checks in a separate worktree
-  or checkout:
+- **Manual execution with `jig checks`:** runs a target's setup and standing
+  checks in a separate worktree or checkout:
 
   ```sh
   lune run jig checks dew --checkout ../dew-runs/<worktree>
@@ -1731,17 +1726,8 @@ glob `paths` filtering:
   is available during manual runs, `paths` filters do not skip checks and every
   declared check executes.
 
-Limitations and deferred target-check work:
-
-- Target checks evaluate strictly on exit code `0`; baseline-relative modes
-  (`no-worse` counting and `fail-to-pass` verification) remain deferred.
-- Running standing target checks during `preflight` against the base commit,
-  and relocating target declarations outside the main repository, remain
-  deferred.
-- Actual runtime duration of the `commands` gate when running this repository's
-  full standing checks has not yet been measured.
-- External target definitions outside this repository that still declare an
-  `oracles` block require manual migration to `checks` and top-level `setup`.
+Target checks pass on exit code `0` alone, and they run only on the work,
+never on the base at preflight.
 
 Dew's target links Rust with `rust-lld`, the linker that ships with the Rust
 toolchain. In a Visual Studio developer environment, rustc takes `link.exe`
