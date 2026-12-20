@@ -18,16 +18,16 @@ most which pack version they use.
 | `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
 | `src/harness/` | The harness interface, its Claude Code implementation, and the readers of a client's reports that a launcher names, Claude Code's, Gemini CLI's and Antigravity CLI's. |
 | `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file. |
-| `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, which a client works in it, `handoff`, which a client condenses a change into for a receiver, `commit`, which commits from a client's plan, and `integrate`; the packet a client reads; the workspace a role works in, `silo.luau`; and `register`, which adds every node a sprint uses. |
+| `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, which a client works in it, `handoff`, which a client condenses a change into for a receiver, `commit`, which commits from a client's plan and verifies branch commits and worktree cleanliness, and `integrate`; the packet a client reads; the workspace a role works in, `silo.luau`; and `register`, which adds every node a sprint uses. |
 | `src/notes/` | Notes: the reasons behind code, kept in the target's planning and anchored to a path, a glob or a symbol; the comments of Rust and Luau files, read line by line; and shared comment-policy helpers used by pack validation, baseline tools, and comment checking. |
 | `src/brief/` | A brief: one unit of work as a Markdown file, parsed and checked. |
 | `src/planning/` | A target's planning layout, a brief's way from `queued/` to `active/` to its record, and the record: data built from a run directory, rendered through a template. |
 | `src/template/` | Templates in a subset of Mustache, which a pack's record template is written in. |
-| `src/gates/` | The built-in gate library: `commands`, `commits-exist`, `tree-clean`, `ownership`, and `paths` (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
+| `src/gates/` | The built-in gate library: `commands`, `ownership`, and `paths`, together with their built-in gate claims table (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
 | `src/oracle/` | A target's own checks, run on a disposable copy of it via `clone` and `run`. |
 | `src/imports/` | What a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts can be shown to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
-| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the Check socket, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
+| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target (`jig` also bundles its sprint workflow override and guardrail plug settings). |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with Dew's pack. |
 | `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, the oracles that gate changes in it, and how its accepted work is integrated. |
@@ -289,8 +289,9 @@ output is not supported:
 Capturing standard error on unexpected non-zero exits requires a runtime that
 supports writing to standard error (see [docs/runtimes.md](docs/runtimes.md)).
 
-Built-in claim lookups apply solely to built-in gates (`tree-clean`, `paths`,
-`ownership`, `commits-exist`, and `commands`). Command-list gates define their
+Built-in claim lookups apply solely to the three built-in gates (`commands`,
+`ownership`, and `paths`), whose verbatim claims live in the built-in gates
+module's `CLAIMS` table. Command-list gates define their
 own run-record and agent-packet descriptions through the gate node's optional
 `claim` string; a script gate that omits `claim` receives a generic exit-zero
 fallback naming the gate node rather than inheriting a built-in claim by
@@ -309,7 +310,7 @@ workflow it extends, patches nodes by id and adds nodes of its own:
 ```json
 {
   "extends": "sprint",
-  "patch": { "implement": { "retries": 1 }, "tree-clean": { "next": "lint" } },
+  "patch": { "implement": { "retries": 1 }, "commit-rules": { "next": "lint" } },
   "add": [{ "id": "lint", "kind": "gate", "run": "commands", "next": "review", "onFail": "review" }]
 }
 ```
@@ -322,7 +323,10 @@ and every other field stays. `id`, `version`, `description`, `inputs`,
 does; anything that still names a removed node, such as an `implement` whose
 `checks` lists it, must be patched to name another. Patching or removing an id
 the base has no node for, adding one it has, or both patching and removing one,
-is an error. The result is validated as any workflow is.
+is an error. The result is validated as any workflow is. In particular,
+overrides extending `sprint` cannot patch, remove, or route to the retired
+`commits-exist` or `tree-clean` gates and must target `commit-rules` or another
+remaining node instead.
 
 `extends` names a workflow in `workflows/`, or a path beside the override. A
 pack names its overrides in `workflows`, by the id of the workflow each one
@@ -601,79 +605,22 @@ sibling references and mutually recursive published schemas resolve regardless
 of load order.
 
 Published under these rules (version `0.1.0`, layer `socket`) are the canonical
-glossary, `schemas/handoffs/change-facts.json`, the Check socket, a shared
-common primitives schema, and six authoring and configuration format schemas
-covering targets, pack manifests, roles (complete charters and partial layer
-overlays), client launchers, policies, and workflows (standalone graphs and
-override documents) (see [Authoring and configuration format
-schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
+glossary, `schemas/handoffs/change-facts.json`, a shared common primitives
+schema, and six authoring and configuration format schemas covering targets,
+pack manifests, roles (complete charters and partial layer overlays), client
+launchers, policies, and workflows (standalone graphs and override documents)
+(see [Authoring and configuration format
+schemas](#authoring-and-configuration-format-schemas)). The retired Check
+socket schema and check converter module (along with its import alias and
+dedicated socket test suite) have been removed and are no longer available;
+schema references that previously pointed to Check socket definitions now
+resolve through the shared common primitives schema. Packaging layers for
 plugs, seats, and packs, along with run-side formats (briefs, plans, and run
 records), remain deferred. Runtime execution still relies
 exclusively on the hand-written Luau validators in `src/schema/`; the published
 schemas are not read or evaluated at runtime, and an agreement test suite wired
 into `tests/run` (and invocable alone as `agreement`) verifies parity between
 the published format schemas and their Luau validators.
-
-### The Check socket
-
-The published Check socket (version `0.1.0`, layer `socket`) defines one shared
-JSON object unifying all four existing check declarations: workflow gates,
-target oracles, brief `Done when` commands, and commit policies. Both the Check
-socket and its pure conversion module stay neutral, naming no project or
-product, and the socket references the glossary's `socket` layer without
-redefining glossary terms. Workflow control-flow edges such as `next` and
-`onFail` stay in the workflow definition rather than in check records.
-
-Nothing that currently runs uses the socket yet: workflows, target oracles,
-brief runners, and gates do not invoke the converters, so runtime behavior is
-unchanged until wiring is implemented.
-
-Unknown properties are refused at all three object layers: the root check
-record, `run`, and `run.params`.
-
-| Field | Required | Shape and constraints |
-| :--- | :--- | :--- |
-| `id` | Yes | Starts with a lowercase ASCII letter; contains only lowercase alphanumerics joined by single hyphens; at most 120 characters |
-| `claim` | Yes | Single-line summary stating what passing guarantees; starts with a visible non-whitespace character, excludes all line-break characters, and is at most 300 characters |
-| `run` | Yes | Execution block discriminated by `kind` (`shell`, `argv`, or `builtin`), with mode-specific keys below |
-| `judge` | Yes | Evaluation mode: `exit-zero` (zero exit status or passing internal check), `no-worse` (trailing stdout count does not exceed baseline), or `fail-to-pass` (fails before the change and passes after) |
-| `paths` | No | Non-empty array of relative glob strings; omitted when the check applies unconditionally |
-
-Relative paths, working folders (`cwd`), and globs (`paths`) are capped at 400
-characters and forbid backslashes, Windows drive colons, empty segments, and
-bare `.` or `..` segments; globs also forbid square brackets and curly braces,
-while `cwd` permits a single `.` for the repository root.
-
-`run` is a flat object keyed by `kind`:
-
-| `run.kind` | Mode-specific keys | Notes |
-| :--- | :--- | :--- |
-| `shell` | `command` | Command string containing at least one non-whitespace character, kept verbatim without word splitting so shell parsing semantics are preserved for brief `Done when` commands |
-| `argv` | `argv`, `cwd` | Non-empty string list (kept unjoined so exact executable arguments are preserved for target oracle gates and command-list workflow gates) and relative working folder or `.` |
-| `builtin` | `name`, optional `params` | `name` follows the check identifier rule. `params` is omitted when unneeded and allows only `role` (lowercase hyphenated role name or braced workflow placeholder such as `{brief.role}`, up to 120 characters, so dynamic placeholders pass validation untouched before runtime substitution) and `policy` (relative policy reference) |
-
-Commit policies convert to the `commit-rules` built-in with `params.policy`
-rather than embedding rule patterns in the schema, because commit policy rules
-use Lua patterns rather than ECMA-262 regular expressions.
-
-The published Check socket (`0.1.0`) does not enforce mutually exclusive keys
-per `run.kind` at the schema level; callers and converters must populate only
-the keys valid for the chosen kind, verified by witness tests. Whether to
-tighten the Check socket schema using the validator's composition or conditional
-keywords or keep relying on caller discipline and witness tests remains open,
-as does whether additional built-in gates beyond role-scoped checks and
-`commit-rules` will need further typed fields in `run.params` during runtime
-integration.
-
-A pure conversion module (`checks`) translates all four legacy declaration types
-into socket-conformant Check values with generated default single-line claims
-and strict per-kind fields. Its canonical built-in gate descriptions live in one
-frozen `BUILTIN_CLAIMS` table shared directly with planning records as
-`record.CLAIMS`, keeping gate descriptions identical across converted checks and
-planning records. Witness tests verify schema validity, per-kind field hygiene,
-rejection of unknown properties, and all execution and evaluation modes (with
-`no-worse` covered by a synthetic witness case because existing fixture briefs
-only use unmarked and `fail-to-pass` commands).
 
 ### Authoring and configuration format schemas
 
@@ -843,12 +790,6 @@ on targets should be retired in favor of top-level `setup`.
 | Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, and `snapshot`; remain authoritative at execution time while published JSON Schemas are checked by tests |
 | `schema.validate.snapshot(value, root?)` | Runtime validator accepting an unknown value and optional root label (default `"snapshot"`), returning a validated version-1 gate snapshot object or `nil` together with any validation issues; accepts only version `1`, forbids unknown properties, and rejects empty strings for `plan`, `flags` entries, or `seen` input directory as well as invalid `receiver` node identifiers |
 | `handoff.check(schema, value, glossary?)` | Checks a handoff payload through the shared schema validator with value root `"handoff"`, returning schema errors or value issues |
-| `checks.fromGateNode` | Converts a workflow `gate` node record into either a `builtin` Check or an `argv` Check with cloned arguments and worktree root working directory (`.`), using `judge = "exit-zero"`; uses the gate node's declared `claim` when present, otherwise resolves `BUILTIN_CLAIMS` exclusively for built-in gates by runner name while command-list gates omitting `claim` fall back to a generic exit-zero claim naming the gate node; throws if the node is not a `gate` or lacks a valid `run` setting |
-| `checks.fromOracleGate` | Converts a target oracle gate spec (id, `cwd`, `argv`, optional `paths`) to an `argv` Check (`judge = "exit-zero"`, cloning `argv` and `paths` unchanged, omitting absent or empty `paths`, and phrasing the claim for the repository root when `cwd` is `.` or naming the target directory otherwise); throws if `argv` is empty |
-| `checks.fromDoneWhen` | Converts a shell command string with optional evaluation tag (`no-worse` or `fail-to-pass`), optional 1-based position (default `1`), and optional custom id (default `done-when-<position>`) to a `shell` Check keeping `command` verbatim (`judge = "exit-zero"` when unmarked); throws on an invalid tag |
-| `checks.fromBrief` | Converts a parsed brief record's listed commands into an ordered list of `shell` Check values via `fromDoneWhen`, numbering unmarked and marked commands sequentially from `1` |
-| `checks.fromCommitPolicy` | Converts a validated commit policy record, non-empty relative policy reference, and optional custom id (default `commit-rules`) to a `commit-rules` `builtin` Check with `params.policy`, `judge = "exit-zero"`, and a generated claim citing the policy identifier and version; raises an error if the policy reference is absent or blank |
-| `checks.BUILTIN_CLAIMS` | Frozen read-only lookup map, also exposed directly as `record.CLAIMS`, pairing the five built-in gates (`commits-exist`, `tree-clean`, `ownership`, `paths`, and `commands`) with their standard single-line claim sentences; looked up exclusively for built-in gates (external script gates use their declared `claim` or a generic fallback rather than inheriting built-in claims by node identifier) |
 
 ## Packs and layers
 
@@ -1099,14 +1040,20 @@ should have git ignore its planning root.
 | `setup` | Runs the target's setup in the worktree, and notes what it made for every workspace of the run |
 | `preflight` | Runs each `Done when` command on the unchanged base, in the workspace the brief's role will work in, and stops the run before any client when one does not do what the brief expects |
 | `implement` | A client as the brief's role, with its allow list and budget; its checks are `commands`, `ownership`, `paths`, `comments` and `plan` |
-| `commit` | Commits from the client's commit plan, or records its nothing-to-commit reason |
+| `commit` | Commits from the client's commit plan (or accepts an empty nothing-to-commit plan), deletes the spent plan, and verifies that at least one commit exists ahead of base on the run branch and no modified or untracked files remain outside `.jig/` |
 | `condense` | A client as the brief's role, in a folder holding only its `inputs`, the diff and the brief, that writes a `change-facts` handoff; `clearance` is its check |
 | `document` | A client as the technical writer, given that handoff and nothing of earlier nodes (`history: "none"`); its checks are `paths` and `document-plan` |
-| `commit-docs` | Commits from the writer's plan, or records its nothing-to-commit reason |
-| `commits-exist`, `commit-rules`, `tree-clean` | Gates on what was committed |
+| `commit-docs` | Commits from the writer's plan (or accepts an empty nothing-to-commit plan when an earlier commit already exists on the run branch), deletes the spent plan, verifies branch commits and worktree cleanliness outside `.jig/`, and proceeds to `commit-rules` on success or `review` on failure |
+| `commit-rules` | Gate on what was committed; proceeds to `review` on both pass and fail |
 | `review` | A person accepts, revises or stops; chained, the policy accepts when every gate passed |
 | `integrate` | Brings the accepted work to the target's base branch, by the target's strategy |
 | `record` | Writes the record, into the target's planning when the work was integrated, else into the run directory |
+
+The former `commits-exist` and `tree-clean` gates have been removed from
+`workflows/sprint.json`, so `commit-docs` connects straight to `commit-rules`
+and onward to `review`. Workflow extensions or custom overrides that patch,
+remove, or route to `commits-exist` or `tree-clean` no longer validate against
+`sprint` and must target `commit-rules` or another remaining node instead.
 
 A node that fails for good goes to `review`. `record` is the workflow's
 `finally`, so every run ends with a record, however it ends. A failed `setup`
@@ -1420,7 +1367,12 @@ When a session has nothing to commit, it writes an empty `commits` list with a
 ```
 
 It must give a reason, which the run record shows, and it is refused if
-anything in the worktree changed.
+anything in the worktree changed. In the deterministic `commit` step, an empty
+nothing-to-commit plan fails whenever the run branch has zero commits ahead of
+its base (even if the working tree is clean), and succeeds only when at least
+one earlier commit is already present on the run branch and no uncommitted
+modifications or untracked items remain outside `.jig/`, preserving runs with
+no documentation edits.
 
 When the brief raises flags, the client given the brief answers every one in
 its plan. The plan says `"version": 2` and holds an `answers` list, one answer
@@ -1453,10 +1405,16 @@ structured metadata returned by the `plan` check script. A plan with no
 `version` is version 1, which answers nothing; it passes where no flag asks
 for an answer, and the `commit` node reads either version.
 
-The `commit` node checks the whole plan before it commits anything: every
-message against the target's commit policy, every changed file in exactly one
-commit, and no file named that did not change. Then it makes each commit, in
-order, from its own files.
+The deterministic `commit` step checks the whole plan before it commits
+anything: every message against the target's commit policy, every changed file
+in exactly one commit, and no file named that did not change. Then it makes
+each commit, in order, from its own files. Immediately after running—whether it
+committed planned files or accepted an empty nothing-to-commit plan—it deletes
+the spent plan and verifies that at least one commit exists ahead of the base
+on the run branch and that no modified or untracked files remain outside
+`.jig/` (uncommitted or untracked files inside `.jig/` are ignored). Failing
+either post-commit check fails the commit step with a failure summary and
+details of any remaining changes.
 
 The policy is composed from the layers of the target's pack, as
 [Packs and layers](#packs-and-layers) says, and the `commit` step, the
@@ -1492,8 +1450,6 @@ since a packet names no client and some patterns name one.
 | Gate | Fails when |
 | :--- | :--- |
 | `commands` | A `Done when` command exits other than 0 |
-| `commits-exist` | The run's branch has no commit since its base |
-| `tree-clean` | A change is left uncommitted |
 | `ownership` | A file changed since the base is outside what the role owns |
 | `commit-rules` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when every non-merge commit since `base` satisfies the composed commit policy, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Shares one pure commit convention evaluator with `jig commits check` and the `commit` step so all agree on every commit range, naming each broken rule |
 | `paths` | A tool call a client reported reached a path outside its worktree or workspace, refused or not. A file tool's path outside always does. A shell's word outside does when a redirect writes to it, when it names a file or folder that exists, when it names a new one in a folder that exists, when a wildcard in it reaches into a folder that exists, or when the gate cannot resolve it; a null device (`/dev/null`, `NUL`) never does, nor does a word, such as a search pattern, that names nothing in no folder that exists |
@@ -1502,31 +1458,38 @@ since a packet names no client and some patterns name one.
 | `plan`, `document-plan` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when file coverage and flag answers pass, `1` with summary and findings on stdout when refused, or `2` with stderr diagnostics on execution failure). Ignores `.jig/`, accepts an empty commit list only with a non-empty `nothing` reason against a clean worktree, checks that every changed file belongs to exactly one commit and every brief flag is answered, and leaves commit message policy enforcement to the `commit` step and `commit-rules` check. Passing summaries report commit count, single-commit file coverage, and answered flag count without claiming that planned messages satisfy commit policy |
 
 Four checks—`comments`, `plan` (invoked by `plan` and `document-plan`),
-`commit-rules`, and `clearance`—now run as standalone external scripts in
+`commit-rules`, and `clearance`—run as standalone external scripts in
 `workflows/sprint.json` with explicit `claim` strings, backed by shared
 libraries (whose shared commit convention logic stays pure, with no direct
-runtime-helper or harness dependencies). Built-in gates are now limited to five
-checks: `tree-clean`, `paths`, `ownership`, `commits-exist`, and `commands`.
-`commands`, `paths`, and `ownership` remain built-in to keep tightly coupled
-boundary and execution enforcement inside the engine; folding `commits-exist`
-and `tree-clean` into the commit step and retiring legacy check and oracle
-abstractions remain deferred to later work. Structured JSON findings output and
-allowing packs, seats, or target repositories to supply custom check scripts
-through declarative pack manifests remain deferred to later work. For now, the
-framework hosts four reusable guardrail plugs directly, and the `jig` pack
-registers them as post-implementation gates in its sprint workflow override
-(see [Guardrail plugs](#guardrail-plugs)).
+runtime-helper or harness dependencies). The built-in gate registry (`NAMES`)
+and its frozen claims table (`CLAIMS`, shared with planning records) now expose
+only three built-in gates: `commands`, `ownership`, and `paths`, keeping
+tightly coupled boundary and execution enforcement inside the engine.
+`commits-exist` and `tree-clean` have been removed from the built-in gate
+registry and `workflows/sprint.json`, with their branch-commit existence and
+clean-worktree checks folded directly into the deterministic `commit` step.
+Replacing target oracles with checks executed by the `commands` gate,
+structured JSON findings output, and allowing packs, seats, or target
+repositories to supply custom check scripts through declarative pack manifests
+remain deferred to later work. For now, the framework hosts four reusable
+guardrail plugs directly, and the `jig` pack registers them as
+post-implementation gates in its sprint workflow override (see
+[Guardrail plugs](#guardrail-plugs)).
 
 ### The record
 
 A record is a view of the run, as a trace is. The `record` node builds
 `record.json` in the run directory from the run's files alone: the brief, the
 inputs and pins, every visit, each gate's last result, the agent's claims
-beside those results (sentences of its final answer found by keyword), the
-handoffs, each setup step and preflight command with its result, each of the
-brief's flags with the answer captured from the commit plan when the
-write-profile agent session closed on a brief-driven node, and every
-answer to a `human` node with the note given with it.
+beside those results (sentences of its final answer found by an internal
+gate-keyword map, which retains existing entries except the removed
+`commits-exist` and `tree-clean`; reconsidering the keyword heuristic itself is
+deferred), the handoffs, each setup step and preflight command with its result,
+each of the brief's flags with the answer captured from the commit plan when
+the write-profile agent session closed on a brief-driven node, and every answer
+to a `human` node with the note given with it. Historical run records created
+before `commits-exist` and `tree-clean` were retired remain readable and
+continue to build and render without error.
 Then it renders the record through the template the target names in `record`,
 `record` when it names none, and writes it into the target's planning.
 
@@ -1542,12 +1505,15 @@ The date a record shows is pinned into `run.json` before it is built, so
 again from `record.json`, byte for byte.
 
 Gate descriptions in planning records use a gate node's declared `claim` when
-present, and otherwise look up `record.CLAIMS`—the same frozen table exposed
-as `checks.BUILTIN_CLAIMS` (see [The Check socket](#the-check-socket))—exclusively
-for built-in gates so gate claims stay identical across planning records,
-packets, and converted Check values. Command-list gates never inherit built-in
-claims by node identifier; when `claim` is omitted, they receive a generic
-exit-zero fallback naming the gate node.
+present, and otherwise look up `record.CLAIMS`—the frozen `CLAIMS` table owned
+by the built-in gates module (`src/gates/`)—exclusively for the three built-in
+gates (`commands`, `ownership`, and `paths`), whose claim text is preserved
+verbatim. Command-list gates never inherit built-in claims by node identifier;
+when `claim` is omitted, they receive a generic exit-zero fallback naming the
+gate node. Because the shared claims table now holds only those three built-in
+gates rather than external plug gates (`commit-rules`, `clearance`, `comments`,
+and `plan`), historical run records lacking inline node claims for those plug
+gates no longer have fallback claims in that table.
 
 ## Guardrail plugs
 
@@ -1840,8 +1806,10 @@ suite, along with whole-tree format schema and shared-primitive glossary
 validation formerly in the agreement test suite—also now live in `guards`.
 Schema-checker unit tests stay in the schema test suite, and validator parity
 tests stay in the agreement test suite (which now resolves repository base
-workflows when checking overrides). Older socket and oracle suites and opt-in
-live harness suites (`tests/run --live`, `tests/canary`, `tests/pull-live`, and
-`tests/oracle`) remain unchanged. Running Lune and Lute concurrently, as well as
-any future removal of schema validation suites and older socket and oracle
-suites, remain deferred.
+workflows when checking overrides). The dedicated check socket test suite has
+been removed along with the Check socket schema and check converter module,
+while the standalone oracle suite (`tests/oracle`) and opt-in live harness
+suites (`tests/run --live`, `tests/canary`, and `tests/pull-live`) remain
+unchanged. Running Lune and Lute concurrently, replacing target oracles with
+checks executed by the `commands` gate, and any future removal of schema
+validation suites and the oracle suite remain deferred.
