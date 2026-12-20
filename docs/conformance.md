@@ -1,8 +1,8 @@
 # Conformance with frontier practice
 
 Each standard this repository holds itself to, the system it comes from, the
-command that produces the evidence, and what that command gave on 2026-10-15
-at Dew `d3e61b9`. A row with nothing built behind it says so; it is not met.
+command that produces the evidence, and what that command gave on 2026-10-15.
+A row with nothing built behind it says so; it is not met.
 
 | Standard | Exemplar | Command | Result | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -11,7 +11,7 @@ at Dew `d3e61b9`. A row with nothing built behind it says so; it is not met.
 | Deterministic and agentic nodes, separated | Stripe blueprints, Shopify Roast | `lune run scripts/check-imports`; `lune run tests/run` | "checked 1 deterministic and gate node module(s): none reaches a harness", exit 0. The tests pass: a deterministic node's context has no harness, its tools refuse to start `claude`, a gate module requiring the harness fails `check-imports`, and an agent node declaring 3 retries is refused, so the cap is 2 | Met |
 | Validation before judgement | Google migrations, Airbnb | `lune run tests/only target-checks` | A target's `checks` run on every sprint in the `commands` gate, right after the brief's `Done when` commands, and any non-zero exit sends the run to review; `jig checks` runs setup and checks by hand outside the target's own checkout | Met |
 | Feedback that an optimizer can use | DSPy GEPA | none (removed) | No automated prose metric; a project's voice rules are guides in its own pack | Removed |
-| Layered, pinned context | Kiro steering, Renovate presets, Kustomize | none yet | A target pins a pack version (`targets/dew.json` names `dew@0.2.0`), and every pack declares `extends`, empty in all three. Nothing composes base, product and target, so no test shows a target's override winning | Not built yet |
+| Layered, pinned context | Kiro steering, Renovate presets, Kustomize | none yet | A target pins a pack version, and every pack declares `extends`, empty in all three. Nothing composes base, product and target, so no test shows a target's override winning | Not built yet |
 | Portable packaging | Agent Skills | none yet | Nothing exports pack guides or role charters as a skill folder | Not built yet |
 | Ownership as data | Backstage, CODEOWNERS | `lune run jig scope check` | Every tracked file of a target maps to exactly one role: 0 unmapped, 0 owned twice, exit 0, for jig and for each project from its own `.jig/` | Met |
 
