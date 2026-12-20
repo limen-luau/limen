@@ -83,17 +83,15 @@
 			"claim": "The commit plan holds every change, once, and answers every flag",
 			"onFail": "review"
 		},
-		{ "id": "commit-docs", "kind": "deterministic", "run": "commit", "next": "commits-exist", "onFail": "review" },
-		{ "id": "commits-exist", "kind": "gate", "run": "commits-exist", "next": "commit-rules", "onFail": "review" },
+		{ "id": "commit-docs", "kind": "deterministic", "run": "commit", "next": "commit-rules", "onFail": "review" },
 		{
 			"id": "commit-rules",
 			"kind": "gate",
 			"run": ["lune", "run", "{jig}/plugs/commit-rules.luau", "{snapshot}"],
 			"claim": "Every commit keeps the commit policy",
-			"next": "tree-clean",
+			"next": "review",
 			"onFail": "review"
 		},
-		{ "id": "tree-clean", "kind": "gate", "run": "tree-clean", "next": "review", "onFail": "review" },
 		{
 			"id": "review",
 			"kind": "human",

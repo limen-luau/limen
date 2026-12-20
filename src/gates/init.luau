@@ -6,8 +6,6 @@
 --
 --   commands        every `Done when` command exits 0 where the preflight ran
 --                   it, or, marked no-worse, counts no more than on the base
---   commits-exist   the run's branch holds a commit since its base
---   tree-clean      nothing in the worktree is left uncommitted
 --   ownership       every file the attempt changed is the node's role's
 --   paths           no tool call of a session named a path outside the worktree
 
@@ -208,30 +206,6 @@ function gates.commands(ctx: Ctx): Result
 	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0`, details = details :: any }
 end
 
-function gates.commitsExist(ctx: Ctx): Result
-	local worktree = worktreeOf(ctx)
-	local log = git(ctx, worktree.dir, { "log", "--format=%h %s", `{worktree.commit}..HEAD` }) or ""
-	local commits = lines(log)
-	if #commits == 0 then
-		return fail(`no commit on {worktree.branch} since its base {string.sub(worktree.commit, 1, 7)}`)
-	end
-	return { ok = true, summary = `{#commits} commit(s) since the base: {table.concat(commits, "; ")}`, details = { commits = commits } }
-end
-
-function gates.treeClean(ctx: Ctx): Result
-	local worktree = worktreeOf(ctx)
-	local left = {}
-	for _, entry in planCheck.status(ctx, worktree.dir, { "--untracked-files=all" }) or {} do
-		if string.sub(entry.path, 1, #OWN) ~= OWN then
-			table.insert(left, `{entry.code} {entry.path}`)
-		end
-	end
-	if #left > 0 then
-		return fail(`{#left} change(s) left uncommitted: {table.concat(left, "; ")}`, { left = left })
-	end
-	return { ok = true, summary = "nothing left uncommitted" }
-end
-
 -- The files an attempt changed: those still in the worktree, and those in
 -- any commit since the base the run did not make. A commit the run made holds
 -- work its own node's checks judged, such as the writer's docs after a revise.
@@ -365,10 +339,16 @@ function gates.paths(ctx: Ctx): Result
 	return { ok = true, summary = `{calls} tool call(s), none reaching a path outside the worktree or workspace{unaudited}`, details = { audited = sessions - unreported } }
 end
 
+local CLAIMS: { [string]: string } = {
+	commands = "Every Done when command passes",
+	ownership = "Every changed file is the role's to change",
+	paths = "No tool call a client reported named a path outside its worktree or workspace",
+}
+
+gates.CLAIMS = table.freeze(CLAIMS)
+
 local NAMES: { [string]: (ctx: Ctx) -> Result } = {
 	commands = gates.commands,
-	["commits-exist"] = gates.commitsExist,
-	["tree-clean"] = gates.treeClean,
 	ownership = gates.ownership,
 	paths = gates.paths,
 }

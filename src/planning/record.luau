@@ -11,7 +11,7 @@
 -- so building and rendering again from the directory gives the same bytes.
 
 local briefs = require("@brief")
-local checks = require("@checks")
+local gates = require("@gates")
 local template = require("@template")
 local workflow = require("@workflow/types")
 
@@ -24,8 +24,8 @@ local record = {}
 -- the brief raised, with the answer the work gave it.
 record.VERSION = 2
 
--- What each gate verifies, read from src/checks/ so one table owns it.
-local CLAIMS = checks.BUILTIN_CLAIMS
+-- What each built-in gate verifies, read from src/gates/ so one table owns it.
+local CLAIMS = gates.CLAIMS
 
 record.CLAIMS = CLAIMS
 
@@ -33,8 +33,6 @@ record.CLAIMS = CLAIMS
 -- keyword heuristic, said as one wherever it is shown.
 local SAYS: { [string]: { string } } = {
 	commands = { "test", "build", "pass", "green", "done when" },
-	["commits-exist"] = { "commit" },
-	["tree-clean"] = { "clean", "uncommitted" },
 	ownership = { "own", "only changed", "only touched" },
 	["commit-rules"] = { "message", "conventional" },
 	paths = { "outside", "path" },

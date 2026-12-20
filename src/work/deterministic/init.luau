@@ -355,10 +355,29 @@ function nodes.preflight(ctx: Ctx): Result
 	return { ok = true, summary = `{#commands} Done when command(s) as the brief expects on the unchanged base, in {where}`, details = details :: any }
 end
 
--- The session's commit plan, checked whole before anything is committed, as
--- the `plan` gate checks it: every message against the commit policy, every
--- changed file in exactly one commit, and no file named that did not change.
--- Then each commit is made, in order, from its files alone.
+-- Checks that the branch holds a commit since its base and that the worktree
+-- holds no uncommitted changes outside jig's own folder.
+local function verifyCommitted(ctx: Ctx, worktree: any): Result?
+	local log = git(ctx, worktree.dir, { "log", "--format=%h %s", `{worktree.commit}..HEAD` }) or ""
+	local commits = lines(log)
+	if #commits == 0 then
+		return fail(`no commit on {worktree.branch} since its base {string.sub(worktree.commit, 1, 7)}`)
+	end
+	local left = {}
+	for _, entry in planCheck.status(ctx, worktree.dir, { "--untracked-files=all" }) or {} do
+		if string.sub(entry.path, 1, #OWN) ~= OWN then
+			table.insert(left, `{entry.code} {entry.path}`)
+		end
+	end
+	if #left > 0 then
+		return fail(`{#left} change(s) left uncommitted: {table.concat(left, "; ")}`, { left = left })
+	end
+	return nil
+end
+
+-- The session's commit plan, checked whole before anything is committed, then
+-- committed in order from its files alone, and verified to leave at least one
+-- commit on the branch since its base and a clean worktree.
 function nodes.commit(ctx: Ctx): Result
 	local worktree = ctx.state.worktree
 	if typeof(worktree) ~= "table" then
@@ -376,6 +395,10 @@ function nodes.commit(ctx: Ctx): Result
 	if nothing then
 		-- Spent, so a later commit node reads only the plan of the session before it.
 		ctx.tools.removeFile(planFile)
+		local problem = verifyCommitted(ctx, worktree)
+		if problem then
+			return problem
+		end
 		return {
 			ok = true,
 			summary = `nothing committed: "{nothing}"`,
@@ -412,6 +435,10 @@ function nodes.commit(ctx: Ctx): Result
 	-- Committed, the plan is spent: a later commit node reads only the plan of
 	-- the session before it.
 	ctx.tools.removeFile(planFile)
+	local problem = verifyCommitted(ctx, worktree)
+	if problem then
+		return problem
+	end
 	local shown = {}
 	for _, commit in made do
 		table.insert(shown, `{string.sub(commit.sha, 1, 7)} {commit.subject}`)

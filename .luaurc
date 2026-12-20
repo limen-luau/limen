@@ -12,7 +12,6 @@
 		"workflow": "./src/workflow",
 		"work": "./src/work",
 		"brief": "./src/brief",
-		"checks": "./src/checks",
 		"conventions": "./src/conventions",
 		"notes": "./src/notes",
 		"planning": "./src/planning",
