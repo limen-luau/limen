@@ -17,21 +17,20 @@ most which pack version they use.
 | `src/markdown/` | A Markdown block parser used for brief processing; exports only `parse(source)`, returning the title, frontmatter map, ordered blocks with line numbers, and code fences with language tags (prose-stripping, tokenization, sentence-splitting, and prose-block helpers are not exported). |
 | `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
 | `src/harness/` | The harness interface, its Claude Code implementation, and the readers of a client's reports that a launcher names, Claude Code's, Gemini CLI's and Antigravity CLI's. |
-| `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file. |
+| `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file; plus the shared helper that runs ordered target setup steps and standing checks with environment forwarding and glob path filtering. |
 | `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, which a client works in it, `handoff`, which a client condenses a change into for a receiver, `commit`, which commits from a client's plan and verifies branch commits and worktree cleanliness, and `integrate`; the packet a client reads; the workspace a role works in, `silo.luau`; and `register`, which adds every node a sprint uses. |
 | `src/notes/` | Notes: the reasons behind code, kept in the target's planning and anchored to a path, a glob or a symbol; the comments of Rust and Luau files, read line by line; and shared comment-policy helpers used by pack validation, baseline tools, and comment checking. |
 | `src/brief/` | A brief: one unit of work as a Markdown file, parsed and checked. |
 | `src/planning/` | A target's planning layout, a brief's way from `queued/` to `active/` to its record, and the record: data built from a run directory, rendered through a template. |
 | `src/template/` | Templates in a subset of Mustache, which a pack's record template is written in. |
 | `src/gates/` | The built-in gate library: `commands`, `ownership`, and `paths`, together with their built-in gate claims table (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
-| `src/oracle/` | A target's own checks, run on a disposable copy of it via `clone` and `run`. |
 | `src/imports/` | What a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts can be shown to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target (`jig` also bundles its sprint workflow override and guardrail plug settings). |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with Dew's pack. |
-| `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, the oracles that gate changes in it, and how its accepted work is integrated. |
-| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, the standalone oracle test, and their fixtures, among them a scripted client in `fixtures/pull/`. |
+| `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, its standing checks, and how its accepted work is integrated. |
+| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, and their fixtures, among them a scripted client in `fixtures/pull/`. |
 | `docs/` | `runtimes.md` (the measured runtime matrix), `probes.md` (historical transport, confinement, and delivery measurements), `decisions.md` (who owns what, and why), and `conformance.md` (each frontier standard, with its evidence). |
 
 ## Commands
@@ -75,8 +74,8 @@ lune run jig work resume <run> [--answer <option>]
 lune run jig brief validate <brief>   # every field and section a brief needs, named when missing
 lune run jig brief check <brief> --target dew
                                       # the brief against its target, without a run
-lune run jig gates dew --checkout <worktree>
-                                      # the target's setup and gates in a worktree of it
+lune run jig checks dew --checkout <worktree>
+                                      # the target's setup and standing checks in a worktree of it
 lune run jig commits check <range> --target dew
                                       # each commit in the range against the target's commit policy
 lune run jig init ../project          # draft a target and a pack for a repository, to review
@@ -93,7 +92,6 @@ lune run tests/canary --write --ablate # each write switch left off in turn (or 
 lune run tests/canary --handoff       # the sprint workflow live: the writer gets the handoff alone
 lune run tests/pull-live              # the sprint worked by the scripted client and by Claude Code
                                       # without its hardening: the records differ only by client
-lune run tests/oracle                 # six isolated oracle checks against temporary local Git fixtures
 lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers plug with jig settings:
                                       # no runtime modules outside src/runtime/; no deterministic node,
                                       # gate node, or external check script reaches a harness; pure shared
@@ -601,13 +599,13 @@ before validating each schema against the full collection in a second pass, so
 sibling references and mutually recursive published schemas resolve regardless
 of load order.
 
-Published under these rules (version `0.1.0`, layer `socket`) are the canonical
-glossary, `schemas/handoffs/change-facts.json`, a shared common primitives
-schema, and six authoring and configuration format schemas covering targets,
-pack manifests, roles (complete charters and partial layer overlays), client
-launchers, policies, and workflows (standalone graphs and override documents)
-(see [Authoring and configuration format
-schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
+Published under these rules (layer `socket`) are the canonical glossary,
+`schemas/handoffs/change-facts.json`, a shared common primitives schema, and
+six authoring and configuration format schemas covering targets (version
+`0.2.0`), pack manifests, roles (complete charters and partial layer overlays),
+client launchers, policies, and workflows (standalone graphs and override
+documents) (all others at version `0.1.0`; see [Authoring and configuration
+format schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
 plugs, seats, and packs, along with run-side formats (briefs, plans, and run
 records), remain deferred. Runtime execution still relies
 exclusively on the hand-written Luau validators in `src/schema/`; the published
@@ -622,18 +620,20 @@ configuration formats without running `jig`: targets, pack manifests,
 roles (both complete charters and partial layer overlays), client launchers,
 policies, and workflows (both standalone graphs and override documents as
 written on disk before inheritance composition). All six format schemas and one
-shared common primitives library are published at version `0.1.0` in the
-`socket` layer. They stay vendor-neutral and project-neutral (omitting checkout,
-product, and project names), declare no schema-level defaults, and stay inside
-the lookaround-free ECMA-262 regular expression subset supported internally. Most
-format schemas reject undeclared properties at both top and nested levels, while
-policy rule objects stay open to arbitrary extra properties so each policy
-kind's runtime evaluator can define its own rule parameters and Lua pattern
-strings (the top-level policy object remains closed). Disallowed path prefixes,
-forbidden wildcard characters, invalid double-star placement, and mutually
-exclusive target setup locations are expressed with negation subschemas (`not`)
-rather than regex lookarounds so third-party Draft 2020-12 validators and the
-internal checker evaluate them identically.
+shared common primitives library are published in the `socket` layer: the
+target schema is at version `0.2.0` (a breaking update that replaces `oracles`
+and the legacy nested `setup` alias with top-level `checks` and `setup`), and
+the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
+project-neutral (omitting checkout, product, and project names), declare no
+schema-level defaults, and stay inside the lookaround-free ECMA-262 regular
+expression subset supported internally. Most format schemas reject undeclared
+properties at both top and nested levels, while policy rule objects stay open
+to arbitrary extra properties so each policy kind's runtime evaluator can
+define its own rule parameters and Lua pattern strings (the top-level policy
+object remains closed). Disallowed path prefixes, forbidden wildcard
+characters, and invalid double-star placement are expressed with negation
+subschemas (`not`) rather than regex lookarounds so third-party Draft 2020-12
+validators and the internal checker evaluate them identically.
 
 Runtime validation behavior is unchanged. Runtime execution still relies
 exclusively on the hand-written Luau validators in `src/schema/`; the published
@@ -684,7 +684,7 @@ layers or base graphs during composition.
 
 | Format | Required fields | Optional fields and notable constraints |
 | :--- | :--- | :--- |
-| Target | `id`, `pack`, `path` | `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `oracles` (requiring `gates`, with optional deprecated nested `setup`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. Top-level `setup` cannot coexist with deprecated `oracles.setup`. `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; oracle gates require `cwd`, `id`, and `run` with optional `paths`. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `oracles.gates`, step or gate `run` command arrays, step or gate `paths` filters, and `review` lists must be non-empty when set; top-level `setup`, `env` maps, and `planning` objects may be empty |
+| Target (v`0.2.0`) | `id`, `pack`, `path` | `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. Breaking change in `0.2.0`: top-level `setup` is the sole valid location for setup commands, and declarations containing an `oracles` block or nested `setup` alias are rejected. `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, and `planning` objects may be empty |
 | Pack manifest | `id`, `version`, `extends`, `roles` | `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `review` lists and `remove.roles` (`idList`) must be non-empty when set. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists remain valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
@@ -711,8 +711,7 @@ primitive glossary validation moved to the dedicated `guards` test suite (see
 - **Parity checks** hold every published schema and its runtime Luau validator
   to identical accept or refuse verdicts across repository documents, invalid
   fixtures, composed pack roles, and edge cases.
-- **Drift and omission checks** run typed all-field fixtures (two target
-  fixtures to cover the mutually exclusive `setup` locations, two partial-role
+- **Drift and omission checks** run typed all-field fixtures (two partial-role
   fixtures for full and sparse overlays, and complete fixtures covering every
   field of the authoring formats), injected extra-key checks, and recursive
   removals of required and optional properties so both checkers agree on every
@@ -764,10 +763,9 @@ limits and looser workflow identifiers) should be tightened under an explicit
 compatibility decision, whether manually maintained typed all-field fixtures
 are the strongest safeguard against optional fields added to runtime types
 without matching schema updates (or whether automated type reflection or
-schema-driven verification should replace or augment them), whether external
-schema consumers need companion tooling or extra annotations to cover
-runtime-only invariants, and when the deprecated nested `oracles.setup` field
-on targets should be retired in favor of top-level `setup`.
+schema-driven verification should replace or augment them), and whether
+external schema consumers need companion tooling or extra annotations to cover
+runtime-only invariants.
 
 ### Interfaces
 
@@ -954,8 +952,10 @@ Every fenced `sh` block under `Done when` is a command the work must pass, run
 with the target's environment where the brief's role works: in the worktree,
 or, for a role that may not read every tracked file, in a silo of the files it
 may read, which is a git repository of those files alone, so a command that
-calls git works there too. Before any client starts, the
-run's preflight runs each one on the unchanged base, where it must pass too. A
+calls git works there too. Brief `Done when` commands remain mandatory even
+when a target declares standing `checks`. Before any client starts, the
+run's preflight runs each `Done when` command on the unchanged base (target
+standing checks do not run during preflight), where it must pass too. A
 command that only the change can make pass, such as a test of the new
 behavior, is marked `fail-to-pass` on its fence, and must fail there instead:
 
@@ -1031,7 +1031,7 @@ should have git ignore its planning root.
 | `brief` | Reads the brief and moves it to `active/` |
 | `worktree` | Adds a worktree of the target at the brief's base, on a `jig/<id>` branch for the run; for a target that names a `fetch` remote, at the remote's commit for the base, fetched first |
 | `setup` | Runs the target's setup in the worktree, and notes what it made for every workspace of the run |
-| `preflight` | Runs each `Done when` command on the unchanged base, in the workspace the brief's role will work in, and stops the run before any client when one does not do what the brief expects |
+| `preflight` | Runs each `Done when` command on the unchanged base, in the workspace the brief's role will work in, and stops the run before any client when one does not do what the brief expects (target standing checks do not run during preflight) |
 | `implement` | A client as the brief's role, with its allow list and budget; its checks are `commands`, `ownership`, `paths`, `comments` and `plan` |
 | `commit` | Commits from the client's commit plan (or accepts an empty nothing-to-commit plan), deletes the spent plan, and verifies that at least one commit exists ahead of base on the run branch and no modified or untracked files remain outside `.jig/` |
 | `condense` | A client as the brief's role, in a folder holding only its `inputs`, the diff and the brief, that writes a `change-facts` handoff; `clearance` is its check |
@@ -1436,7 +1436,7 @@ since a packet names no client and some patterns name one.
 
 | Gate | Fails when |
 | :--- | :--- |
-| `commands` | A `Done when` command exits other than 0 |
+| `commands` | Runs the brief's `Done when` commands first (mandatory even when the target defines standing `checks`; a brief with no `Done when` commands fails immediately), followed automatically by all applicable target `checks` in the same worktree (or restricted role silo when the active role lacks read permission for the whole tracked tree) with the target's `env` applied. A target check with `paths` globs runs only when the attempt modified a matching file and is skipped otherwise; checks without `paths` always run. Every applicable target check runs to completion, passes strictly on exit code `0` (baseline-relative modes like `no-worse` and `fail-to-pass` are unsupported), and captures at most the trailing 40 lines of combined stdout and stderr on failure. Fails when any `Done when` command fails or any applicable target check exits non-zero, blocking commits and routing the sprint to `review` with failing check ids named in summary and feedback. Gate summaries tally brief commands and target checks separately, and gate details include a `checks` result array recording each check outcome (empty when the target declares no checks) |
 | `ownership` | A file changed since the base is outside what the role owns |
 | `commit-rules` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when every non-merge commit since `base` satisfies the composed commit policy, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Shares one pure commit convention evaluator with `jig commits check` and the `commit` step so all agree on every commit range, naming each broken rule |
 | `paths` | A tool call a client reported reached a path outside its worktree or workspace, refused or not. A file tool's path outside always does. A shell's word outside does when a redirect writes to it, when it names a file or folder that exists, when it names a new one in a folder that exists, when a wildcard in it reaches into a folder that exists, or when the gate cannot resolve it; a null device (`/dev/null`, `NUL`) never does, nor does a word, such as a search pattern, that names nothing in no folder that exists |
@@ -1642,37 +1642,43 @@ and `review`, and `--out` defaults to the current repository. The pack extends
 base, binding its `technical-writer` to `docs/` and the Markdown at the top of
 the repository, and its `engineer` to everything else, so every tracked file
 has one owner. The target names the checkout,
-integrates by `branch`, keeps the default planning layout, and takes its
-oracles from what the repository declares: `cargo test` for a `Cargo.toml`,
-the `test`, `build` and `lint` scripts of a `package.json` at the top or one
-folder down, with the package manager its lockfile names, and `rokit install`
-before them for a `rokit.toml`. Each file lists what a person should check in
-`review`, which `jig validate` prints. `jig init` never writes over a target or
-a pack that exists.
+integrates by `branch`, keeps the default planning layout, and drafts
+detected verification scripts into its standing `checks` (omitting `checks`
+when none are found): `cargo test` for a `Cargo.toml`, the `test`, `build` and
+`lint` scripts of a `package.json` at the top or one folder down, with the
+package manager its lockfile names, and `rokit install` in `setup` before them
+for a `rokit.toml`. Each file lists what a person should check in `review`,
+which `jig validate` prints. `jig init` never writes over a target or a pack
+that exists.
 
 This repository is a target of its own, `targets/jig.json` (pinned to
-`jig@0.2.0`), with its pack in `packs/jig/`: its oracles are its analyzer,
-import check and tests, its pack overrides `sprint` to run the four guardrail
-plugs (`layers`, `neutrality`, `schema-conventions`, and `ownership-coverage`)
-as post-implementation gates on `implement` using jig's bundled settings
-(routing failures to `review`; see [Guardrail plugs](#guardrail-plugs)), its
-writer may not read its source, and its planning is in its own ignored
-`.artifacts/`.
+`jig@0.2.0`), with its pack in `packs/jig/`: its standing `checks` are its
+analyzer, import check and tests (all built-in targets adopt target schema
+version `0.2.0`), its pack overrides `sprint` to run the four guardrail plugs
+(`layers`, `neutrality`, `schema-conventions`, and `ownership-coverage`) as
+post-implementation gates on `implement` using jig's bundled settings (routing
+failures to `review`; see [Guardrail plugs](#guardrail-plugs)), its writer may
+not read its source, and its planning is in its own ignored `.artifacts/`.
 
-### A target's setup, environment and gates
+### A target's setup, environment and checks
 
-A target file's `setup` lists the steps a checkout needs before its commands
-run, such as installing packages. The same steps run wherever work happens: in
-a sprint run's worktree before its first client, in a disposable oracle copy,
-and under `jig gates`. A step that names `paths` runs only
-when they match a file the work changed, as a CI job's path filter does; in a
-sprint run, before anything has changed, that is any file the brief's role
-owns. A setup that leaves a change git shows stops the run, since every gate
-would count it as the work's. What it makes that git ignores, such as
-installed packages, is copied into every workspace of the run that holds a
-file beside it, rather than set up again: a workspace is not a repository, so
-a setup that uses git could not run there. A target that keeps its setup
-under `oracles.setup` still works, and `jig validate` warns that it has moved.
+A target file's top-level `setup` (optional; omitted when no setup steps run)
+is the sole valid location for steps a checkout needs before its commands run,
+such as installing packages. Each setup step requires `cwd` and `run` with
+optional `paths`. The same steps run through a shared workspace helper in
+`src/workspace/` wherever work happens: in a sprint run's worktree before its
+first client, and under `jig checks`. Setup steps run in order and halt on the
+first failure (capturing at most the trailing 40 lines of combined stdout and
+stderr), because a broken setup invalidates the workspace for subsequent
+commands. A step that names `paths` runs only when they match a file the work
+changed, as a CI job's path filter does; in a sprint run, before anything has
+changed, that is any file the brief's role owns, and when no changed file set
+is available (such as during manual `jig checks`) path filters do not skip
+entries. A setup that leaves a change git shows stops the run, since every gate
+would count it as the work's. What it makes that git ignores, such as installed
+packages, is copied into every workspace of the run that holds a file beside
+it, rather than set up again: a workspace is not a repository, so a setup that
+uses git could not run there.
 
 `environment` lists the files a workspace needs for its commands to run that a
 role may not read, such as a toolchain file. A role whose workspace holds only
@@ -1684,22 +1690,58 @@ before it branches: its worktree starts at the remote's commit for the base,
 not at whatever the checkout's own branch holds, and the run pins that
 commit. Without it, a run branches from the checkout's base as it is.
 
-`oracles` are the target's own checks: `gates`, each a command that passes
-when it exits 0. Every step runs with the target's `env`, where `{worktree}`
-stands for the copy or worktree it runs in. Gates that declare `paths` run
-only when a changed file matches them. The oracle runner in `src/oracle/`
-exposes `clone(tools, source, commit, destination)` to check out a pinned commit
-cleanly (refusing existing destination directories) and
-`run(tools, directory, oracles, setupDone, options)` to execute setup (unless
-`setupDone` is true) and gates with optional `env` and changed-file `paths`
-filters, stopping later gates on the first setup or gate failure. To run a
-target's setup and gates in a run's worktree:
+Top-level `checks` lists a target's standing verification commands (replacing
+the removed `oracles` block and legacy nested `setup` alias in target schema
+version `0.2.0`, both of which are now rejected during validation). When
+omitted, no standing target checks run; when declared, `checks` must contain
+at least one entry (an empty array fails validation). Each check requires an
+`id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty
+string array), plus optional `paths` (non-empty glob array).
 
-```sh
-lune run jig gates dew --checkout ../dew-runs/<worktree>
-```
+Ordered setup and check execution lives in a shared helper under
+`src/workspace/` (replacing the removed `src/oracle/` subsystem) so workflow
+`setup`, the `commands` gate, and manual `jig checks` share identical `env`
+forwarding (with `{worktree}` expanded to the active worktree or role silo) and
+glob `paths` filtering:
 
-`jig gates` never runs in the target's own checkout, where someone works.
+- **Automatic execution in sprints:** On every sprint, the `commands` gate runs
+  applicable target `checks` automatically right after the brief's `Done when`
+  commands, inside the same worktree (or restricted role silo when the active
+  role lacks read permission for the whole tracked tree). Brief `Done when`
+  commands remain mandatory and are never replaced by target `checks`. A check
+  with `paths` runs only if the attempt modified a matching file and is skipped
+  otherwise; checks without `paths` always run. All applicable checks run to
+  completion (rather than stopping on the first failure), passing strictly on
+  exit code `0` with failure output capped at the trailing 40 lines of combined
+  stdout and stderr. Any non-zero exit fails the `commands` gate, blocks
+  commits, and routes the sprint to `review` with failing check ids named.
+  Target checks do not execute during `preflight` against the base commit.
+- **Manual execution with `jig checks`:** Replaces the former `jig gates`
+  subcommand to run a target's setup and standing checks in a separate worktree
+  or checkout:
+
+  ```sh
+  lune run jig checks dew --checkout ../dew-runs/<worktree>
+  ```
+
+  Both `<target>` and `--checkout <directory>` are required, and `jig checks`
+  refuses to run inside the target's primary checkout. The target must declare
+  at least one setup step or standing check; setup runs before checks and halts
+  without running checks if any setup step fails. Because no changed-file set
+  is available during manual runs, `paths` filters do not skip checks and every
+  declared check executes.
+
+Limitations and deferred target-check work:
+
+- Target checks evaluate strictly on exit code `0`; baseline-relative modes
+  (`no-worse` counting and `fail-to-pass` verification) remain deferred.
+- Running standing target checks during `preflight` against the base commit,
+  and relocating target declarations outside the main repository, remain
+  deferred.
+- Actual runtime duration of the `commands` gate when running this repository's
+  full standing checks has not yet been measured.
+- External target definitions outside this repository that still declare an
+  `oracles` block require manual migration to `checks` and top-level `setup`.
 
 Dew's target links Rust with `rust-lld`, the linker that ships with the Rust
 toolchain. In a Visual Studio developer environment, rustc takes `link.exe`
@@ -1783,8 +1825,6 @@ Schema-checker unit tests stay in the schema test suite, and validator parity
 tests stay in the agreement test suite (which now resolves repository base
 workflows when checking overrides). The dedicated check socket test suite has
 been removed along with the Check socket schema and check converter module,
-while the standalone oracle suite (`tests/oracle`) and opt-in live harness
-suites (`tests/run --live`, `tests/canary`, and `tests/pull-live`) remain
-unchanged. Running Lune and Lute concurrently, replacing target oracles with
-checks executed by the `commands` gate, and any future removal of schema
-validation suites and the oracle suite remain deferred.
+while the opt-in live harness suites (`tests/run --live`, `tests/canary`, and
+`tests/pull-live`) remain unchanged. Running Lune and Lute concurrently, and
+any future removal of hand-written schema validation suites, remain deferred.

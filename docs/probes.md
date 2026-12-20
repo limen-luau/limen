@@ -476,7 +476,8 @@ says.
 
 ## Linking Rust from any shell
 
-Measured with the historical `probe/linker.luau` script (since removed) on
+Measured with the historical `probe/linker.luau` script (since removed; the
+`jig gates` subcommand has since been renamed to `jig checks`) on
 2026-10-29 from Git Bash started inside a Visual Studio 2022 developer
 environment, on Dew's `main` at `94ccd3b`, Rust 1.98.0:
 
