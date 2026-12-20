@@ -13,9 +13,8 @@
 -- know does: it never worked, so its checks do not judge the workspace.
 --
 -- The engine knows nothing of any client. A launcher names the program and
--- its arguments; `reports`, when it names a format harness.report reads,
--- lets the runner read what the client spent, its turns, its tool calls and
--- the MCP servers it had from its output.
+-- its arguments; `reader`, when set, names a process that reads each line of
+-- the client's output into the events every harness reports.
 
 local harness = require("@harness")
 local runtime = require("@runtime")
@@ -436,6 +435,8 @@ export type Options = {
 	model: string?,
 	-- Leaves the launcher's hardening off.
 	bare: boolean?,
+	-- Maximum seconds to wait for a reader process to answer one line.
+	readerTimeout: number?,
 	implementations: workflow.Implementations,
 	log: ((string) -> ())?,
 }
@@ -503,9 +504,16 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 	if runtime.isFile(`{options.dir}/{transcript}`) then
 		return nil, `{options.dir}/{transcript} already exists, and an attempt never replaces another's files`
 	end
-	local read = if launcher.reports then harness.report(launcher.reports) else nil
-	if launcher.reports and not read then
-		error(`launcher {launcher.id} reports in {launcher.reports}, which nothing reads; formats: {table.concat(harness.reports(), ", ")}`, 0)
+	local reader: harness.Reader? = nil
+	if launcher.reader then
+		local opened, openErr = harness.openReader(launcher.reader, {
+			name = `{launcher.id} ({table.concat(launcher.reader, " ")})`,
+			timeout = options.readerTimeout,
+		})
+		if not opened then
+			return nil, openErr
+		end
+		reader = opened
 	end
 
 	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt })
@@ -531,14 +539,20 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 	local events: { harness.Event } = {}
 	local init: harness.Init? = nil
 	local done: any = nil
+	local readerFailed: string? = nil
 	while true do
 		local line = child:readLine()
 		if line == nil then
 			break
 		end
 		table.insert(lines, line)
-		if read then
-			for _, event in read(line) do
+		if reader then
+			local found, readErr = reader:read(line)
+			if readErr then
+				readerFailed = readErr
+				break
+			end
+			for _, event in found :: { harness.Event } do
 				table.insert(events, event)
 				if event.kind == "init" then
 					init = event.init
@@ -554,7 +568,10 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 	end
 	ended = true
 	cancel()
-	if done then
+	if reader then
+		reader:close()
+	end
+	if done or readerFailed then
 		-- Stopped, but not gone until it exits: on Windows a process holds its
 		-- working directory, so the workspace cannot be removed before this.
 		pcall(child.kill, child)
@@ -571,7 +588,9 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 	local reason: string? = nil
 	-- A client that stopped itself at the limit it was given timed out too.
 	timedOut = timedOut or (done ~= nil and done.timedOut == true)
-	if timedOut then
+	if readerFailed then
+		reason = readerFailed
+	elseif timedOut then
 		reason = `timed out after {limit} seconds`
 	elseif done and not done.ok then
 		reason = done.reason
@@ -596,10 +615,10 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 		free = if launcher.spend == false then true else nil,
 		turns = if done then done.turns else nil,
 		init = init,
-		events = if read then events else nil,
+		events = if reader then events else nil,
 		output = if done then done.output else nil,
 		seconds = seconds,
-		ok = not timedOut and (if done then done.ok else status.ok),
+		ok = not timedOut and readerFailed == nil and (if done then done.ok else status.ok),
 		reason = reason,
 		timedOut = if timedOut then true else nil,
 		exhausted = if done and done.exhausted then true else nil,
@@ -608,6 +627,10 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 		modelWhy = modelWhy,
 	}
 	workflow.client(options.dir, session)
+	if readerFailed then
+		say(`  {working.node}: {readerFailed}`)
+		return nil, readerFailed
+	end
 	return session, nil
 end
 

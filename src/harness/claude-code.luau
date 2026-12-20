@@ -422,12 +422,4 @@ local harness: types.Harness = {
 	start = start,
 }
 
--- What a Claude Code client printed with `--output-format stream-json`, read
--- as the events every harness reports: what the session was given, its tool
--- calls, and its result with what it spent. A launcher whose `reports` is
--- "claude-code" has its client's output read by this.
-local function report(line: string): { Event }
-	return eventsOf(line)
-end
-
-return table.freeze({ harness = table.freeze(harness), report = report })
+return table.freeze({ harness = table.freeze(harness) })
