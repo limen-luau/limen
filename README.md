@@ -986,15 +986,17 @@ settings file path.
 
 #### The versions pack
 
-The bundled `versions` pack (`0.1.0`) is a seatable pack with no inherited
-packs and no roles. It validates declared manifest versions across TOML and
-JSON documents under either the `semver` or `cargo-build` scheme through two
-checks, `versions-agree` and `bump-follows-commits`, and ships a standalone
-`scheme` utility alongside a shared `schemes` module. Both checks run under
-Lune because TOML decoding is provided on Lune and unsupported on Lute (see
-[docs/runtimes.md](docs/runtimes.md)). Each check reads configuration solely
-from its settings file and reads manifests solely from the supplied worktree
-directory or version-1 snapshot, never inspecting a project's `.jig/` folder.
+The bundled `versions` pack (`0.1.0`) is a standalone seatable pack with no
+inherited packs, no roles, and no embedded project names. It validates declared
+manifest versions across TOML and JSON documents under either `semver` or the
+four-part dotted `cargo-build` scheme through two checks, `versions-agree` and
+`bump-follows-commits`, and ships a standalone JSON-emitting `scheme` CLI
+alongside a reusable `schemes` library. Version pack checks require Lune
+whenever any configured manifest uses TOML, because Lute lacks native TOML
+decoding and raises an unsupported error (see
+[docs/runtimes.md](docs/runtimes.md)). Each check obtains configuration solely
+from its settings JSON document and reads manifests solely inside the target
+worktree, never inspecting a project's `.jig/` folder.
 
 ```json
 {
@@ -1016,74 +1018,81 @@ directory or version-1 snapshot, never inspecting a project's `.jig/` folder.
 | Setting | Required | Rules |
 | :--- | :--- | :--- |
 | `scheme` | Yes | `"semver"` or `"cargo-build"` |
-| `build` | Required for `cargo-build`; optional for `semver` | `"commits"` (total commits in `HEAD` ancestry) or `"release-count"` (total git tags reachable from `HEAD`). Missing or unrecognized values under `cargo-build` terminate the check with exit code `2` |
-| `declared` | Yes | Non-empty array of `{ "file", "key" }` entries. Each `file` is a safe relative worktree path using forward slashes only, with no backslashes or `..` traversal, ending in `.toml` or `.json` matched case-insensitively. Each `key` is a non-empty dotted path without empty segments traversing nested tables only and resolving to a string |
+| `build` | Required for `cargo-build`; optional for `semver` | `"commits"` (total commits in `HEAD` ancestry) or `"release-count"` (total git tags reachable from `HEAD`). Omitting `build` or supplying an unknown value under `cargo-build` exits with status `2` |
+| `declared` | Yes | Non-empty array of `{ "file", "key" }` entries. Each `file` is a relative worktree path using forward slashes only, disallowing drive roots, leading slashes, backslashes, and `..` traversal, and ending in `.toml` or `.json` regardless of letter case. Each `key` is a non-empty dotted path with no empty segments that descends strictly through nested key-value tables to a string value |
 
-Dotted keys are unambiguous only across key-value tables, so stepping through
-any array (including a TOML table array) fails explicitly and names the
-offending segment rather than assuming an index or silently selecting the wrong
-table entry. Addressing version fields inside TOML table arrays is not built
-yet. Version strings cannot contain whitespace; major, minor, patch, numeric
-prerelease segments, and the fourth part of a `cargo-build` number must be
-non-negative whole numbers without leading zeros, while SemVer prerelease and
-build labels allow only ASCII alphanumerics and hyphens.
+Dotted keys address nested key-value tables unambiguously, so stepping through
+any array or TOML table array aborts with an explicit finding naming the array
+segment rather than guessing an index or silently picking one entry. Reading
+version values nested inside TOML arrays of tables is not built yet.
 
-`versions-agree` confirms that every declared manifest key holds an identical,
-valid raw version string. Comparing exact raw strings catches formatting or
-build-number drift across manifests, including mismatched build metadata.
+Both `semver` and `cargo-build` support prereleases and core-only ordering.
+Version strings must be non-empty and free of whitespace; core numbers, numeric
+prerelease parts, and the fourth `cargo-build` part must be base-ten integers
+without leading zeros, while prerelease labels in both schemes and `semver`
+build labels allow only ASCII letters, digits, and hyphens. Under
+`cargo-build`, plus-prefixed (`+`) build metadata is rejected; inputs may omit
+the fourth dotted build segment so repositories storing three-part versions in
+manifests or git tags work cleanly, while four-part versions are emitted
+whenever a build number is computed or supplied.
+
+`versions-agree` validates every declared manifest entry and confirms that they
+match. Under `semver`, it compares exact raw version strings including build
+metadata so formatting or metadata drift is caught; under `cargo-build`, it
+compares parsed cores so three-part and four-part entries with equal cores
+agree while dynamic build counters vary.
 
 `bump-follows-commits` enforces manifest agreement first and then confirms that
 the declared version meets or exceeds the bump implied by Conventional Commits
-authored after the latest version tag reachable in `HEAD` ancestry. Restricting
-tag discovery to `HEAD` ancestry prevents higher tags on unmerged branches from
-distorting the expected bump, accepts an optional single leading `v`, prefers
-the nearest decorated version tag, and breaks same-commit ties by highest
-version and then lexicographical tag name. If no reachable version tag exists,
-the check passes with an explanatory message.
+since the newest version tag reachable on `HEAD` ancestry. Scoping tag
+discovery to tags merged into `HEAD` prevents higher tags on unmerged branches
+from inflating the expected bump; discovery accepts at most one optional
+leading `v` prefix, prefers the closest decorated reachable tag, and breaks
+same-commit ties by highest version then lexicographical tag order. If no
+reachable version tag exists, the check passes with an explanation.
 
 Only breaking indicators (an exclamation mark before the subject colon or a
-`BREAKING CHANGE` or `BREAKING-CHANGE` footer), `feat`, `fix`, and `perf`
-trigger a version bump; all other commit types yield `none` impact unless
-marked breaking, avoiding forced bumps for maintenance, documentation,
-refactoring, or revert commits while still escalating breaking changes. For
-`1.0.0` and newer, breaking changes require a major bump, `feat` requires
-minor, and `fix` or `perf` requires patch; below `1.0.0`, breaking changes
-shift to minor and `feat` shifts to patch.
+breaking-change footer line), `feat`, `fix`, and `perf` trigger a version bump;
+all other commit types carry zero impact unless marked breaking so maintenance,
+documentation, refactoring, and revert commits do not force releases on their
+own. While major is zero, impact scales down so breaking updates raise minor
+and `feat` updates raise patch; from `1.0.0` onward, breaking changes advance
+major, `feat` advances minor, and `fix` or `perf` advances patch.
 
-Ordering and commit-bump validation inspect only major, minor, patch, and
-prerelease components, preserving SemVer 2.0.0 precedence and allowing dynamic
-`cargo-build` counters to vary without breaking bump checks. On an active
-prerelease line, version advancement increments the prerelease counter in place
-when commit impact matches or falls below the active prerelease core, and
-escalates the core with a reset trailing numeric prerelease only when impact
-exceeds it. Under `cargo-build`, versions may omit a build suffix on input so
-repositories whose git tags omit build metadata work cleanly, and
+Ordering and commit-bump checks evaluate only major, minor, patch, and
+prerelease precedence (numeric prerelease tokens rank below alphanumeric ones,
+and releases outrank prereleases), ignoring build suffixes so SemVer 2.0.0
+precedence holds and dynamic `cargo-build` counters do not disrupt bump
+validation. On an active prerelease line, advancement stays on the prerelease
+line when commit impact stays at or below the active prerelease boundary, and
+escalates the numeric core while resetting a trailing numeric prerelease token
+to `1` whenever commit impact surpasses that boundary. Under `cargo-build`,
 `bump-follows-commits` reports the active build source (`commits` or
-`release-count`) and count in its output. When `cargo-build` uses
-`release-count`, the build counter currently tallies all git tags reachable
-from `HEAD` rather than filtering strictly to tags matching the configured
-version scheme.
+`release-count`) and count in its output; with `release-count`, the counter
+tallies all git tags reachable in `HEAD` history rather than only tags that
+parse under the active scheme.
 
-Both checks accept a version-1 snapshot document or repository directory as
-their first argument and a settings JSON location (resolved relative to the
-worktree when not absolute) as their second argument. They exit `0` on pass,
-`1` with a summary line followed by manifest or version findings (and driving
-commits for `bump-follows-commits`) on standard output, and `2` on invocation,
-settings, missing-capability, or git errors.
+Both checks accept a version-1 snapshot JSON document or repository directory
+as their first argument and a settings JSON location (resolved relative to the
+worktree when not absolute) as their second argument. They exit `0` on success,
+`1` on manifest, version, agreement, or insufficient-bump findings printed to
+standard output, and `2` on bad arguments, invalid settings or snapshot,
+missing TOML capability, or git errors printed to standard error.
 
-| Interface | Signature / Arguments | Output and defaults |
+| Interface | Arguments / Exports | Output and defaults |
 | :--- | :--- | :--- |
-| `versions-agree` check | `<snapshot \| dir> <settings-json>` | Outputs summary and per-finding lines on stdout; exits `0`, `1`, or `2` |
-| `bump-follows-commits` check | `<snapshot \| dir> <settings-json>` | Outputs summary, manifest findings, and driving commits on stdout; exits `0`, `1`, or `2` |
-| `scheme` utility `parse` | `<scheme> parse <version>` | Prints single-line JSON with `scheme`, `raw`, `version`, `core`, `major`, `minor`, `patch`, `prerelease` array, and `build` |
-| `scheme` utility `compare` | `<scheme> compare <versionA> <versionB>` | Prints single-line JSON with `scheme`, `a`, `b`, `order` (`-1`, `0`, or `1`), and `relation` (`lt`, `eq`, or `gt`) |
-| `scheme` utility `next` | `<scheme> next <version> <impact> [--build <n>]` | `impact` is `none`, `patch`, `minor`, or `major`; optional `--build` is a non-negative integer. Prints single-line JSON with `scheme`, `current`, `impact`, `next`, `core`, and `build`. When `--build` is omitted, `cargo-build` retains the current numeric build or defaults to `0`, and `semver` keeps build metadata only for `none` impact |
-| `schemes` module | Exports types `Scheme`, `Impact`, `PrereleaseId`, `Version` and functions `isScheme`, `isImpact`, `parse`, `parseTag`, `formatCore`, `format`, `compare`, `relation`, `next` | Shared version parsing, formatting, comparison, and advancement logic; the `build` argument to `next` defaults to omitted |
+| `versions-agree` check | `<snapshot \| dir> <settings-json>` | Both arguments required. Writes summary and finding lines to stdout; exits `0`, `1`, or `2` |
+| `bump-follows-commits` check | `<snapshot \| dir> <settings-json>` | Both arguments required; passes when no version tag is reachable from `HEAD`. Writes summary, manifest findings, driving commits, and `cargo-build` source count to stdout; exits `0`, `1`, or `2` |
+| `scheme` CLI `parse` | `<scheme> parse <version>` | All three arguments required. Prints one-line JSON with `scheme`, `raw`, `version`, `core`, `major`, `minor`, `patch`, `prerelease`, and optional `build`; exits `0`, `1`, or `2` |
+| `scheme` CLI `compare` | `<scheme> compare <versionA> <versionB>` | All four arguments required. Prints one-line JSON with `scheme`, `a`, `b`, `order` (`-1`, `0`, or `1`), and `relation` (`lt`, `eq`, or `gt`); exits `0`, `1`, or `2` |
+| `scheme` CLI `next` | `<scheme> next <version> <impact> [--build <n>]` | `impact` is `none`, `patch`, `minor`, or `major`; optional `--build` is a non-negative integer. Prints one-line JSON with `scheme`, `current`, `impact`, `next`, `core`, and `build`. When `--build` is omitted, `cargo-build` keeps its current numeric build or defaults to `0`, while `semver` carries over build metadata solely when `impact` equals `none`; exits `0`, `1`, or `2` |
+| `schemes` library | Exports types `Version`, `PrereleaseId`, `Scheme`, `Impact`, validators `isScheme`, `isImpact`, parsers `parse`, `parseTag`, formatters `format`, `formatCore`, ordering helpers `compare`, `relation`, and advancement `next` | Pure Luau library. Optional `build` parameter on `next` defaults to `nil` (`cargo-build` keeps its current numeric build or falls back to `0`; `semver` keeps build solely when `impact` equals `none`) |
 
-The standalone `scheme` utility exits `0` on valid JSON output, `1` on invalid
-version strings or bump calculation failures, and `2` on malformed arguments or
-unknown subcommands. A `contract-bumped` check, tag creation, release note
-generation, and an automated release workflow are not built yet.
+The standalone `scheme` CLI exits `0` with a single JSON line on success, `1`
+when parsing a malformed version or computing an invalid bump, and `2` for bad
+flags, unrecognized actions, or invalid scheme or impact names. A
+`contract-bumped` check, git tag creation, changelog or release-note authoring,
+and an automated release workflow are not built yet.
 
 ### The commit policy
 
@@ -1120,9 +1129,13 @@ can call it. Merge commits are left out, as commitlint leaves them. The
 `commit-rules` check script and `jig commits check` share one pure commit
 convention evaluator (which depends neither on runtime helpers nor on any
 agent harness) so both agree on every commit range. In that shared module,
-`commits.parse` returns a `Message` record including a `breaking` boolean
-(defaulting to `false`), and `commits.entries` parses formatted commit log text
-into an array of `Entry` records pairing each `sha` with its parsed `Message`.
+`commits.parse` parses a raw commit message string into a `Message` record
+holding `subject`, `body` lines, optional `kind`, `scope`, and `summary`
+fields, `raw` text, and a `breaking` boolean (defaulting to `false` unless an
+exclamation mark precedes the subject colon or a breaking-change footer line is
+present). `commits.entries` parses git log text formatted with `logArgs` into
+an array of `Entry` records pairing each commit `sha` with its parsed
+`Message`, returning an empty array when the log contains no commit entries.
 
 ### The comment policy
 

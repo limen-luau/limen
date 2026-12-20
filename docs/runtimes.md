@@ -59,12 +59,12 @@ they can. The last column says what code outside `src/runtime/` sees instead.
   a runtime capable of spawning subprocesses, so Lute cannot launch reader
   processes or run clients through `--launcher`.
 - **Lute has no TOML decoder.** `runtime.tomlDecode` decodes TOML text into
-  tables on Lune (where `runtime.lacks.toml` is absent), whereas the
+  plain Luau tables on Lune (where `runtime.lacks.toml` is absent), whereas the
   `Capability` union includes `toml`, Lute records a diagnostic string in
   `runtime.lacks.toml`, and calling `tomlDecode` on Lute raises an unsupported
   error. Surfacing TOML decoding at the runtime capability boundary avoids
   maintaining a duplicate pure-Luau parser for Lute, and checks that read TOML
-  manifests (such as the `versions` pack) execute under Lune.
+  manifests (such as the `versions` pack) require Lune.
 
 ## Type checking
 
