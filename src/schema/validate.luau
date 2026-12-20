@@ -311,7 +311,7 @@ local Launcher = check.record({
 	matches = { check = check.oneOf({ "glob", "regex" }), optional = true },
 	slashes = { check = check.oneOf({ "either" }), optional = true },
 	spend = { check = check.boolean() },
-	reports = { check = Id, optional = true },
+	reader = { check = check.array(Text, true), optional = true },
 	upward = {
 		check = check.array(check.record({ name = { check = Text }, what = { check = Text } })),
 		optional = true,

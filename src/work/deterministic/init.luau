@@ -117,17 +117,21 @@ function nodes.worktree(ctx: Ctx): Result
 		return fail(added :: string)
 	end
 	-- What the run's client reads from above its directory: the pinned
-	-- harness's, else whatever any launcher of the target's pack names, since
-	-- any client may come.
+	-- harness's, else whatever any client pack or the target's pack names,
+	-- since any client may come.
 	local pins = run.harness
 	local upward, configs = {}, {}
 	if pins then
 		upward, configs = pins.upward, if pins.userConfig then { pins.userConfig } else {}
 	else
+		local launchers = schema.load.allClientLaunchers(run.root)
 		local loaded = scope.packFor(target, nil, { root = run.root, targetFile = targetFile })
 		if loaded then
-			upward, configs = workspace.upwardOf(loaded.launchers, tools.env)
+			for id, launcher in loaded.launchers do
+				launchers[id] = launcher
+			end
 		end
+		upward, configs = workspace.upwardOf(launchers, tools.env)
 	end
 	local hazards = workspace.instructions(tools, dir, upward, configs)
 	if #hazards > 0 then

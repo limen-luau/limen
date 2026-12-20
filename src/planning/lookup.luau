@@ -69,26 +69,62 @@ function lookup.override(root: string, name: string, inputs: { [string]: any }, 
 	return if loaded then loaded.workflows[name] else nil
 end
 
--- A launcher by id, from the layers of the pack of the target a run's brief
--- is for, the person's layer among them; or nil and why.
+-- A launcher by id: from the composed pack of the run's brief's target (the
+-- person's layer included) when it declares one, else from the client pack
+-- `packs/<id>`; or nil and why.
 function lookup.launcher(root: string, id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
 	local target, loaded, problem = packOf(root, inputs, pins)
-	if not loaded then
-		if problem == "the run has no brief" then
-			return nil, "a launcher comes from the pack of the brief's target, and the run has no brief"
-		end
+	if loaded and loaded.launchers[id] then
+		return loaded.launchers[id], nil
+	end
+	if not loaded and problem ~= "the run has no brief" then
 		return nil, problem
 	end
-	local launcher = loaded.launchers[id]
-	if not launcher then
-		local ids = {}
-		for known in loaded.launchers do
-			table.insert(ids, known)
+	if not loaded then
+		local personDir = schema.person.chosen()
+		if personDir then
+			local personPack, personIssues = schema.load.pack(personDir, { person = false })
+			if not personPack then
+				return nil, table.concat(personIssues, "; ")
+			end
+			if personPack.launchers[id] then
+				return personPack.launchers[id], nil
+			end
 		end
-		table.sort(ids)
-		return nil, `no launcher is called {id} in the layers of {(target :: schema.Target).pack}; there are {if #ids > 0 then table.concat(ids, ", ") else "none"}`
 	end
-	return launcher, nil
+
+	local own = schema.locate.jigPacks()
+	local rootPacks = schema.locate.absolute(`{string.gsub(string.gsub(root, "\\", "/"), "/+$", "")}/packs`)
+	local dirs = { rootPacks }
+	if string.lower(rootPacks) ~= string.lower(own) then
+		table.insert(dirs, own)
+	end
+	for _, packsDir in dirs do
+		local launcher, issues = schema.load.clientLauncher(packsDir, id)
+		if #issues > 0 then
+			return nil, table.concat(issues, "; ")
+		end
+		if launcher then
+			return launcher, nil
+		end
+	end
+
+	local known: { [string]: boolean } = {}
+	for name in schema.load.allClientLaunchers(root) do
+		known[name] = true
+	end
+	if loaded then
+		for name in loaded.launchers do
+			known[name] = true
+		end
+	end
+	local ids = {}
+	for name in known do
+		table.insert(ids, name)
+	end
+	table.sort(ids)
+	local where = if target then ` in the layers of {target.pack} or packs/{id}` else ` in packs/{id}`
+	return nil, `no launcher is called {id}{where}; there are {if #ids > 0 then table.concat(ids, ", ") else "none"}`
 end
 
 return table.freeze(lookup)

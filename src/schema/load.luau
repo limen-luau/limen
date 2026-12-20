@@ -424,6 +424,17 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				if launcher and launcher.id ~= id then
 					table.insert(issues, `{label}: launcher.id: is {launcher.id}, and pack.json names it {id}`)
 				elseif launcher then
+					if launcher.reader then
+						local packDir = locate.absolute(read.layer.dir)
+						local expanded: { string } = {}
+						for _, part in launcher.reader do
+							table.insert(expanded, (string.gsub(part, "{pack}", function()
+								return packDir
+							end)))
+						end
+						launcher = table.clone(launcher)
+						launcher.reader = expanded
+					end
 					launchers[id] = launcher
 				end
 			end
@@ -534,6 +545,58 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 		return nil, issues
 	end
 	return loaded, issues
+end
+
+-- Loads the launcher declared by a client pack `<packsDir>/<id>`, if one
+-- exists there. Returns (nil, {}) when no client pack exists for `id`.
+function load.clientLauncher(packsDir: string, id: string): (types.Launcher?, Issues)
+	local dir = `{string.gsub(string.gsub(packsDir, "\\", "/"), "/+$", "")}/{id}`
+	if not runtime.isFile(`{dir}/pack.json`) then
+		return nil, {}
+	end
+	local loaded, issues = load.pack(dir, { person = false, packs = packsDir })
+	if not loaded then
+		return nil, issues
+	end
+	return loaded.launchers[id], {}
+end
+
+-- Every launcher declared by a client pack directly under `packsDir`.
+function load.clientLaunchers(packsDir: string): { [string]: types.Launcher }
+	local out: { [string]: types.Launcher } = {}
+	local base = string.gsub(string.gsub(packsDir, "\\", "/"), "/+$", "")
+	if not runtime.isDir(base) then
+		return out
+	end
+	for _, name in runtime.listDir(base) do
+		local manifest = `{base}/{name}/pack.json`
+		if runtime.isFile(manifest) then
+			local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(manifest))
+			if ok and typeof(decoded) == "table" and typeof((decoded :: any).launchers) == "table" and (decoded :: any).launchers[name] ~= nil then
+				local launcher = load.clientLauncher(base, name)
+				if launcher then
+					out[name] = launcher
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Every client pack launcher visible from `root` (jig's own `packs/` overlaid
+-- with `<root>/packs` when `root` differs).
+function load.allClientLaunchers(root: string?): { [string]: types.Launcher }
+	local own = locate.jigPacks()
+	local out = load.clientLaunchers(own)
+	if root and root ~= "" then
+		local rootPacks = locate.absolute(`{string.gsub(string.gsub(root, "\\", "/"), "/+$", "")}/packs`)
+		if string.lower(rootPacks) ~= string.lower(own) then
+			for id, launcher in load.clientLaunchers(rootPacks) do
+				out[id] = launcher
+			end
+		end
+	end
+	return out
 end
 
 export type SeatOptions = {

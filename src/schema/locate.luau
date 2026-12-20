@@ -220,4 +220,20 @@ function locate.seatDir(key: string, root: string?, fallbackPacks: string?): (st
 	return primary, nil
 end
 
+local JIG_ROOT: string = (function(): string
+	local source = string.gsub(debug.info(1, "s"), "\\", "/")
+	source = string.match(source, '^%[string "(.*)"%]$') or source
+	source = string.gsub(source, "^@", "")
+	local matched = string.match(source, "^(.*)/src/schema")
+	if not matched or matched == "" or matched == "." then
+		return locate.absolute(".")
+	end
+	return locate.absolute(matched)
+end)()
+
+-- This repository's own `packs/` directory, normalized and absolute.
+function locate.jigPacks(): string
+	return `{JIG_ROOT}/packs`
+end
+
 return table.freeze(locate)

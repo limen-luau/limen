@@ -247,13 +247,17 @@ local function worktreeOf(ctx: Ctx, target: schema.Target?): any
 end
 
 -- What a client would read as instructions from above a directory: what the
--- run's launcher pinned, else what every launcher of the target's pack names.
+-- run's launcher pinned, else what every client pack and the target's pack name.
 local function upwardOf(ctx: Ctx, loaded: schema.LoadedPack): ({ workspace.Upward }, { string })
 	local pins = ctx.run.harness
 	if pins then
 		return pins.upward, if pins.userConfig then { pins.userConfig } else {}
 	end
-	return workspace.upwardOf(loaded.launchers, ctx.tools.env)
+	local launchers = schema.load.allClientLaunchers(ctx.run.root)
+	for id, launcher in loaded.launchers do
+		launchers[id] = launcher
+	end
+	return workspace.upwardOf(launchers, ctx.tools.env)
 end
 
 -- What the run's setup made in the worktree, as its setup node pinned it.

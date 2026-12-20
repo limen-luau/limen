@@ -101,9 +101,9 @@ export type Launcher = {
 	slashes: "either"?,
 	-- Whether the client reports what it spent, in US dollars.
 	spend: boolean,
-	-- The format of the client's output, when jig reads it: its
-	-- spend, turns, tool calls and the MCP servers it had.
-	reports: string?,
+	-- Program and arguments that read the client's output line by line, when
+	-- jig reads it; `{pack}` is the client pack's directory.
+	reader: { string }?,
 	-- What the client reads as instructions from its directory and every one above.
 	upward: { { name: string, what: string } }?,
 	-- The client's own configuration folder, `~` for the home directory.

@@ -4,7 +4,7 @@
 	"version": "0.1.0",
 	"layer": "socket",
 	"title": "Launcher",
-	"description": "How to start an agent client in a workspace: command template, hardening and unhardened argument lists, allowed-command formatting, spend and report capabilities, upward instruction files, and configuration directory.",
+	"description": "How to start an agent client in a workspace: command template, hardening and unhardened argument lists, allowed-command formatting, spend and reader capabilities, upward instruction files, and configuration directory.",
 	"type": "object",
 	"required": ["id", "command", "spend"],
 	"additionalProperties": false,
@@ -60,9 +60,11 @@
 			"type": "boolean",
 			"description": "Whether the client reports its spend in US dollars."
 		},
-		"reports": {
-			"$ref": "schema:/common.json#/$defs/id",
-			"description": "Identifier of the report reader that parses this client's output."
+		"reader": {
+			"type": "array",
+			"description": "Program and argument list that reads the client's output line by line; {pack} is the client pack's directory.",
+			"minItems": 1,
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		},
 		"upward": {
 			"type": "array",
