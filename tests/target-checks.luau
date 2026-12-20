@@ -5,8 +5,8 @@
 --     whose paths miss changed files, and stops on the first failure;
 --   * steps.checks runs target checks with relative cwd and env forwarding,
 --     skips unmatched paths, and captures tail output on failure;
---   * gates.commands runs a target's checks after Done when in the same
---     place with the target's environment, counts them apart in the summary,
+--   * gates.commands runs a target's checks after Done when in the worktree
+--     with the target's environment, counts them apart in the summary,
 --     lists each check in details, fails naming a failing check's id, skips
 --     checks whose paths the attempt did not touch, and still fails when the
 --     brief names no Done when command;
