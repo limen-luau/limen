@@ -55,6 +55,9 @@ they can. The last column says what code outside `src/runtime/` sees instead.
 - **Lute has no stderr writer.** `eprint` writes to stdout on Lute, so
   capturing standard error on unexpected non-zero exits from external gate
   commands requires a runtime that supports writing to standard error.
+- **Lute cannot spawn streaming subprocesses.** External stream readers require
+  a runtime capable of spawning subprocesses, so Lute cannot launch reader
+  processes or run clients through `--launcher`.
 
 ## Type checking
 

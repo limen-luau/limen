@@ -2,10 +2,11 @@
 
 An agent working as one role sees only that role's context, injected from this
 repository or from a project's own `.jig/` folder, for any target, without
-changing the orchestrator. This repository holds shared context—the `base`
-pack of role charters, policies, templates, workflows and launchers, validated
-against schemas—alongside `jig`'s own target and pack and the sprint workflow
-tools that run them. External project repositories declare themselves inside
+changing the orchestrator. This repository holds shared context, including the
+`base` pack of role charters, policies, templates and workflows, standalone
+client packs for supported agent clients, `jig`'s own target and pack, and the
+sprint workflow tools that run them, all validated against schemas. External
+project repositories declare themselves inside their own checkout at
 their own checkout at `.jig/jig.json` beside a local pack, with no external
 project targets or packs stored in jig itself.
 
@@ -18,7 +19,7 @@ project targets or packs stored in jig itself.
 | `src/scope/` | Ownership and boundaries: a glob matcher, the owner of every tracked file, and `reads`, which resolves what a role may read in a target. |
 | `src/markdown/` | A Markdown block parser used for brief processing; exports only `parse(source)`, returning the title, frontmatter map, ordered blocks with line numbers, and code fences with language tags (prose-stripping, tokenization, sentence-splitting, and prose-block helpers are not exported). |
 | `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
-| `src/harness/` | The harness interface, its Claude Code implementation, and the readers of a client's reports that a launcher names, Claude Code's, Gemini CLI's and Antigravity CLI's. |
+| `src/harness/` | The harness interface, its in-process Claude Code implementation, the subprocess stream reader runner (`openReader`), and `programs`, which gathers client executables from registered harnesses and all client pack launchers. |
 | `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file; plus the shared helper that runs ordered target setup steps and standing checks with environment forwarding and glob path filtering. |
 | `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, which a client works in it, `handoff`, which a client condenses a change into for a receiver, `commit`, which commits from a client's plan and verifies branch commits and worktree cleanliness, and `integrate`; the packet a client reads; the workspace a role works in, `silo.luau`; and `register`, which adds every node a sprint uses. |
 | `src/notes/` | Notes: the reasons behind code, kept in the target's planning and anchored to a path, a glob or a symbol; the comments of Rust and Luau files, read line by line; and shared comment-policy helpers used by pack validation, baseline tools, and comment checking. |
@@ -29,7 +30,7 @@ project targets or packs stored in jig itself.
 | `src/imports/` | What a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts can be shown to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
-| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend (holding the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI), and `jig`, this repository's own pack holding the roles that own files in `jig`, plus its sprint workflow override and guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
+| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher and optional stream reader; and `jig`, this repository's own pack holding the roles that own files in `jig`, plus its sprint workflow override and guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository—currently only `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
 | `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, and their fixtures, among them a scripted client in `fixtures/pull/`. |
@@ -156,7 +157,7 @@ Every node has one kind:
 
 | Kind | What it is | What it is given |
 | :--- | :--- | :--- |
-| `deterministic` | Code. | The run's shared state, its inputs, and tools that refuse to start any program a harness drives. |
+| `deterministic` | Code. | The run's shared state, its inputs, and tools that refuse to start any program driven by a registered harness or a client pack launcher. |
 | `gate` | Code or an external command that passes or fails with findings and changes nothing. | Before any gate runs, a version-1 JSON gate snapshot is written outside the worktree. Built-in gates receive the same context as a deterministic node; command-list gates receive only their expanded command arguments (`{jig}`, `{snapshot}`) and the worktree environment, with no internal run state or engine tools. |
 | `agent` | Work by an agent: the run pauses at it for a client, as it pauses at a `human` node for a person. | A workspace and a packet per attempt, its `budget`, and the feedback of whatever failed its last attempt. |
 | `human` | A question with named answers. | Nothing: the run waits for a person, or for its policy. |
@@ -710,7 +711,7 @@ layers or base graphs during composition.
 | Pack manifest (v`0.2.0`) | `id`, `version`, `extends`, `roles` | `checks`, `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `checks`, `review` lists, and `remove.roles` (`idList`) must be non-empty when set. Each `checks` entry requires `id` (identifier), `claim` (non-empty string), and `run` (non-empty array of non-empty strings), and duplicate check identifiers within one manifest are rejected. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists remain valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
-| Client launcher | `id`, `command`, `spend` | `allow`, `config`, `description`, `hardening`, `matches` (`glob` or `regex`), `reports` (valid identifier), `slashes` (`either`), `stdin`, `unhardened`, `upward` (`name`, `what`). `spend` must be boolean. `command` arrays must be non-empty; each item in `command`, `hardening`, or `unhardened` is a non-empty string or a non-empty string list; `hardening`, `unhardened`, and `upward` arrays may be empty. `allow` lists must be non-empty with every entry containing `{command}` |
+| Client launcher | `id`, `command`, `spend` | `allow`, `config`, `description`, `hardening`, `matches` (`glob` or `regex`), `reader` (non-empty array of non-empty strings), `slashes` (`either`), `stdin`, `unhardened`, `upward` (`name`, `what`). `spend` must be boolean. `command` arrays must be non-empty; each item in `command`, `hardening`, or `unhardened` is a non-empty string or a non-empty string list; `hardening`, `unhardened`, and `upward` arrays may be empty. `allow` lists must be non-empty with every entry containing `{command}` |
 | Policy | `id`, `version`, `source`, `rules` | Closed top-level object with semantic `version` and optional `remove` (`idList`, omitted when unset). `rules` may be empty; each rule requires `id`, accepts optional `check` and boolean `off` (both omitted when unset), and stays open to arbitrary extra properties so each policy kind's evaluator can define kind-specific fields and Lua patterns |
 | Workflow (standalone) | `id`, `version`, `start`, `nodes` | Standalone branch of a top-level exclusive union separating standalone graphs from override documents before composition. Optional `description`, `inputs`, `limits`, `report`, and `finally` are omitted when unset. `nodes` is a non-empty array of typed nodes (`deterministic`, `gate`, `agent` with `retries` `0` through `2` and safe relative `inputs`, or `human` with chained policy); `gate` `run` accepts either a workflow identifier string or a non-empty array of non-empty command strings, while `deterministic` and `agent` nodes require identifier strings; optional non-empty `claim` strings are allowed exclusively on `gate` nodes; `history` accepts only literal `none`. Workflow identifiers allow consecutive or trailing hyphens, and `limits.visits` allows fractional numbers of at least `1`, matching runtime validator verdicts |
 | Workflow (override) | `extends` | Override branch of the top-level exclusive union; disallows `nodes` so `extends` cannot mix with a standalone node array. Optional `id`, `version`, `description`, `inputs`, `start`, `finally`, `limits`, `report`, `patch` (map of partial node updates with dedicated partial patch definitions for nested `budget`, `handoff`, and chained policy updates, allowing `run` as a command argument list and optional non-empty `claim` strings exclusively on gate nodes), `add` (node array), and `remove` (id array) are omitted when unset; `patch`, `add`, and `remove` may be empty |
@@ -1399,15 +1400,37 @@ Nothing depends on a client following its packet:
 What this does not hold: a workspace keeps a client from finding what is not
 in it, not from opening a path elsewhere on the machine, which only an
 operating system's sandbox can refuse. The `paths` gate audits the paths a
-client's tool calls named, so it audits only a client whose launcher reads its
-reports, and says so when it audited nothing.
+client's tool calls named, so it audits only a client whose launcher configures
+a `reader` to parse its output, and says so when it audited nothing.
 
 #### Launchers
 
-A launcher starts one client in a node's workspace. It is data: a file a pack
-names in `launchers`, so the person's layer or a project's pack can add one or
-replace one of base's by id. Base has `claude-code`, `codex`, `gemini` and
-`antigravity`.
+A launcher starts one client in a node's workspace. It is data declared in a
+pack's `launchers` map. Supported agent clients ship as standalone client packs
+(`antigravity`, `claude-code`, `codex`, and `gemini`) that each declare a
+launcher matching their pack identifier, while `base` declares no launchers.
+Because launch flags and stream formats change on each client's own release
+schedule rather than jig's, keeping each client in a self-contained pack
+decouples client maintenance from `base`.
+
+Client pack discovery searches the workspace `packs/` directory and jig's
+built-in `packs/` directory, recognizing a pack as a client pack only when its
+manifest declares a launcher matching its directory name. Installing or loading
+client packs from arbitrary locations outside those two directories is not
+built yet.
+
+When `--launcher <id>` resolves a launcher, jig checks the brief target's
+composed pack (including the personal layer) first, checks the personal layer
+directly when a run has no brief, and falls back to the matching standalone
+client pack, preferring workspace packs over built-in packs. That order lets a
+project pack or personal layer override a client's command or reader without
+editing built-in client packs, while every bundled client pack stays selectable
+by default, including in runs with no brief.
+
+Every visible client pack also contributes to cross-client safety checks.
+Deterministic workflow steps refuse executables from every client pack launcher
+alongside registered in-process harnesses (gathered by `harness.programs`), and
+upward instruction checks aggregate instruction files across all client packs.
 
 ```json
 {
@@ -1416,7 +1439,7 @@ replace one of base's by id. Base has `claude-code`, `codex`, `gemini` and
   "allow": ["Bash({command})", "PowerShell({command})"],
   "hardening": ["--restricted", "--strict-mcp-config", "--disable-slash-commands"],
   "spend": true,
-  "reports": "claude-code"
+  "reader": ["lune", "run", "{pack}/reader.luau"]
 }
 ```
 
@@ -1428,9 +1451,9 @@ replace one of base's by id. Base has `claude-code`, `codex`, `gemini` and
 | `matches` | How the client matches a command against an allowed one: `glob`, the default, where `*` matches anything and each allowed command is given as written, with every path it names in double quotes, and in single quotes, or `regex`, where each allowed command fills `{command}` as a regular expression: its text literal, each path it names (a word with a slash) bare or in single or double quotes, its other double quotes optional, and each `*` any run of characters but those that end a command, chain another or substitute one, such as `;`, `|`, `&` and `$(` |
 | `slashes` | `either` for a client that may rewrite a path's separators, so each `/` in an allowed command stands for `\` too |
 | `spend` | Whether the client reports what it spent. Dollars count toward a budget only when it does |
-| `reports` | The format of the client's output, when jig reads it, for its spend, its turns, its tool calls and the MCP servers it had. There are `claude-code`, `gemini` and `antigravity`; Gemini CLI's and Antigravity CLI's output names no MCP servers, so their records say they were not reported |
+| `reader` | Optional non-empty array of non-empty strings specifying the stream reader executable and arguments that parse client output for spend, turns, tool calls, and MCP servers. `{pack}` expands to the declaring pack directory, and a leading `lune` under a Lune host runtime substitutes the active Lune executable path. Omitting `reader` leaves client output unparsed |
 | `stdin` | What the client reads on its standard input, a template like `command`'s words |
-| `upward`, `config` | What the client reads as instructions from its directory and every one above, and its own configuration folder, so a worktree with such a file above it is refused |
+| `upward`, `config` | What the client reads as instructions from its directory and every one above, and its own configuration folder. Upward instruction checks aggregate these entries across all client packs, so a worktree or workspace with any client's instruction file above it is refused |
 
 `jig run --launcher <id>` starts a client for each agent node the run reaches
 and waits for it. A client still running when the node's wall time runs out
@@ -1443,8 +1466,8 @@ all the same. The record names each client a launcher started: the launcher,
 the MCP servers it had, what it spent, its turns, how it ended, and the tools
 it said it had when it started.
 
-A client whose output ends in an error before it took a turn, as each format's
-reader tells from its client's result, never worked, so nothing it left is
+A client whose output ends in an error before it took a turn, as its stream
+reader tells from the client's result, never worked, so nothing it left is
 judged: its session is recorded with the client's message, no check runs and
 no next attempt opens, and the node waits on the same attempt, as after a
 timeout, for `jig run --resume <id> --launcher <id>`. A client that errs after
@@ -1455,8 +1478,9 @@ so it goes to that launcher's `{model}` alone. A resume with another launcher
 asks its client for none, so the client uses its default, unless the resume
 gives one with `--input model=<name>`; no client's name for a model is guessed
 from another's. The record says which model each session asked for, and why.
-On Lute, which cannot stop a child process it starts, `jig run --launcher` is
-refused; `jig work` works on both runtimes.
+On Lute, which cannot spawn streaming subprocesses or stop a child process it
+starts, `jig run --launcher` and external stream readers are refused;
+`jig work` works on both runtimes.
 
 The `gemini` launcher runs Gemini CLI headless with `--approval-mode yolo`,
 which runs every tool call without asking. That is how it works unattended,
@@ -1486,6 +1510,57 @@ left out: on Windows it keeps PowerShell and `jig` from starting, and still
 lets a command write outside the workspace. It reads `AGENTS.md`, `GEMINI.md`,
 `.agents/` and `.agent/` from every folder up to the repository's root, and
 `~/.gemini/GEMINI.md` wherever it runs.
+
+#### Stream readers
+
+A pack supplies a stream parser through `launcher.reader` without registering
+code in jig's core harness. Expanding `{pack}` to the declaring pack directory
+lets any pack bundle its reader beside its launcher manifest, and substituting
+the active Lune executable when a command starts with `lune` under a Lune host
+runtime keeps bundled Luau readers portable across installations.
+
+For a launcher that declares `reader`, each session spawns one isolated
+long-lived reader subprocess running in lock-step over standard input and
+standard output. Keeping one subprocess per session preserves stateful tracking
+across lines (such as Antigravity tool calls and Gemini turn counts) while
+isolating sessions from one another. Every line the client prints to standard
+output is written to the reader's standard input, and the reader must answer
+with exactly one standard output line containing a JSON array of normalized
+event objects (an empty array when no events apply). At session end, jig closes
+the reader's standard input so it can shut down cleanly.
+
+Both answering an input line and shutting down after standard input closes are
+bounded by a per-line timeout defaulting to 10 seconds before forced
+termination, stopping stalled or broken readers from hanging a run. If a reader
+cannot start, exits early, outputs malformed or non-array data, or misses the
+per-line timeout, jig aborts the session with a message naming that reader,
+records the unsuccessful session, and leaves the workflow node open so work can
+continue once the problem is resolved. External stream readers require a
+runtime capable of spawning subprocesses, so runtimes lacking process spawn
+support (such as Lute) cannot launch reader processes.
+
+Among the bundled client packs, `antigravity`, `claude-code`, and `gemini` ship
+with stream readers targeting Antigravity CLI 1.5, Claude Code stream-JSON, and
+Gemini CLI 0.36 respectively, while `codex` omits `reader` and leaves output
+unparsed. Upstream client format revisions require updating the corresponding
+client pack's reader. Antigravity and Gemini stream outputs omit monetary spend
+and MCP server listings (so their records note those values as unreported), and
+Antigravity streams do not emit tool calls executed inside nested subagents.
+
+In-process agent nodes depend on the registered in-process Claude Code harness
+in `src/harness/` because launcher definitions and external stream readers do
+not yet provide the confinement switches and direct session startup semantics
+those nodes require.
+
+| Interface | Signature / Contract | Default and behavior |
+| :--- | :--- | :--- |
+| `launcher.reader` | Optional array of one or more non-empty strings specifying the reader executable and arguments | Omitted by default (client output stays unparsed); `{pack}` expands to the declaring pack directory, and a leading `lune` substitutes the active Lune executable under Lune |
+| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`), each declaring a launcher matching its pack identifier | Discovered from the workspace `packs/` directory and jig's built-in `packs/` directory; `antigravity`, `claude-code`, and `gemini` include stream readers while `codex` leaves output unparsed |
+| `--launcher` | CLI option selecting a launcher identifier | No default (must be supplied to launch a client session); resolves from the brief target's composed pack and personal layer first, checks the personal layer directly when no brief exists, and falls back to the matching client pack (workspace packs before built-in packs) |
+| Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of event objects out; closing stdin ends the reader | 10-second per-line response and shutdown timeout; start failures, early exits, non-array or malformed output, and timeouts abort the session naming the reader, record the failure, and keep the node open |
+| `launch.Options.readerTimeout` | Optional positive number of seconds allowed for a reader subprocess to answer each line during a driven session | Defaults to 10 seconds |
+| `harness.openReader` | Starts a stream reader subprocess from a command array and optional settings (`name`, `timeout`, `cwd`, `env`), returning a reader handle (`read`, `close`) or an error reason | `timeout` defaults to 10 seconds (`harness.READER_TIMEOUT`); `name` defaults to the joined command |
+| `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from registered in-process harnesses and all client pack launchers, optionally for a custom packs directory | Uses the built-in `packs/` directory and caches the resulting set |
 
 ### Integration
 
@@ -1843,7 +1918,7 @@ What `jig init` writes inside `<repository>/.jig/`:
 
 This repository is the only target hosted centrally, at `targets/jig.json`
 (pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside the shared
-`packs/base/` pack. Every other project keeps its target and pack in its own
+`packs/base/` pack and the bundled client packs. Every other project keeps its target and pack in its own
 checkout's `.jig/`. `jig`'s standing `checks` are its analyzer, import check and tests,
 its pack overrides `sprint` to run the four guardrail plugs (`layers`,
 `neutrality`, `schema-conventions`, and `ownership-coverage`) as
