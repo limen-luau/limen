@@ -18,11 +18,17 @@ local fixtures = require("./fixtures/sprint/fixture")
 local harness = require("@harness")
 local runs = require("./fixtures/pull/runs")
 local runtime = require("@runtime")
+local schema = require("@schema")
 local workflow = require("@workflow")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local UNSTARTED = `{fixtures.ROOT}/tests/fixtures/pull/antigravity-unstarted.jsonl`
+
+local function readerFor(client: string): { string }
+	local pack = schema.load.pack(`{fixtures.ROOT}/packs/{client}`, { person = false }) :: schema.LoadedPack
+	return pack.launchers[client].reader :: { string }
+end
 
 local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
@@ -44,17 +50,26 @@ local function asks(args: { string }): string?
 	return if at then args[at + 1] else nil
 end
 
--- The done event a reader of `format` gives for these lines.
-local function doneOf(format: string, lines: { string }): any
-	local read = harness.report(format) :: (string) -> { harness.Event }
+-- The done event a client pack's reader process gives for these lines.
+local function doneOf(client: string, lines: { string }): any
+	local reader, openErr = harness.openReader(readerFor(client))
+	if not reader then
+		error(openErr :: string)
+	end
 	local done: any = nil
 	for _, line in lines do
-		for _, event in read(line) do
+		local found, readErr = reader:read(line)
+		if readErr then
+			reader:close()
+			error(readErr)
+		end
+		for _, event in found :: { harness.Event } do
 			if event.kind == "done" then
 				done = event
 			end
 		end
 	end
+	reader:close()
 	return done
 end
 
@@ -108,7 +123,7 @@ end
 -- A client that ends in an error before its first turn is not judged.
 local function unstarted(report: Report)
 	local f, file, child = runs.setup()
-	fixtures.launcher(f, { id = "unstarted", command = { runtime.executable, "run", runs.REPLAY, UNSTARTED, "1" }, spend = false, reports = "antigravity" })
+	fixtures.launcher(f, { id = "unstarted", command = { runtime.executable, "run", runs.REPLAY, UNSTARTED, "1" }, spend = false, reader = readerFor("antigravity") })
 	local started = child({ file, "--input", `brief={f.brief}`, "--launcher", "unstarted" })
 	local dir = runs.only(f)
 	local view = workflow.read(dir)
@@ -159,7 +174,7 @@ local function unstarted(report: Report)
 		`{g.base}/errored.jsonl`,
 		'{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":3,"total_cost_usd":0.1,"result":"stopped"}\n'
 	)
-	fixtures.launcher(g, { id = "errored", command = { runtime.executable, "run", runs.REPLAY, `{g.base}/errored.jsonl`, "1" }, spend = true, reports = "claude-code" })
+	fixtures.launcher(g, { id = "errored", command = { runtime.executable, "run", runs.REPLAY, `{g.base}/errored.jsonl`, "1" }, spend = true, reader = readerFor("claude-code") })
 	gChild({ gFile, "--input", `brief={g.brief}`, "--launcher", "errored" })
 	local gDir = runs.only(g)
 	local judged = runs.implements(gDir)[1]
@@ -175,7 +190,7 @@ end
 local function models(report: Report)
 	local f, file, child = runs.setup()
 	for _, id in { "first", "second" } do
-		fixtures.launcher(f, { id = id, command = { runtime.executable, "run", runs.REPLAY, runs.PRICED, "0", { "--model", "{model}" } }, spend = true, reports = "claude-code" })
+		fixtures.launcher(f, { id = id, command = { runtime.executable, "run", runs.REPLAY, runs.PRICED, "0", { "--model", "{model}" } }, spend = true, reader = readerFor("claude-code") })
 	end
 	child({ file, "--input", `brief={f.brief}`, "--input", "model=x", "--launcher", "first" })
 	local dir = runs.only(f)
@@ -214,11 +229,11 @@ local function models(report: Report)
 end
 
 return function(report: Report)
-	readers(report)
 	if runtime.lacks.spawn then
-		runtime.print(`skip  clients that never start, and models per launcher: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
+		runtime.print(`skip  readers, clients that never start, and models per launcher: {runtime.name} cannot run a reader or stop a client it starts, so this runs on Lune`)
 		return
 	end
+	readers(report)
 	unstarted(report)
 	models(report)
 end

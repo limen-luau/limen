@@ -116,7 +116,7 @@ function delivery.handoff(report: Report): number
 	runtime.writeFile(file, runtime.jsonEncode(wf))
 	local implementations = workflow.implementations()
 	work.register(implementations)
-	local launcher = ((schema.load.pack(`{context}/packs/example`, { person = false }) :: schema.LoadedPack).launchers)["claude-code"]
+	local launcher = ((schema.load.pack(`{root()}/packs/claude-code`, { person = false }) :: schema.LoadedPack).launchers)["claude-code"]
 	local created = workflow.create({
 		file = file,
 		root = context,

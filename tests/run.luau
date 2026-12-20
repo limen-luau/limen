@@ -66,7 +66,7 @@ end
 
 -- Packs and targets that must validate.
 local inlineStart = runtime.clock()
-for _, dir in { "packs/base", "packs/jig", FIXTURES .. "/valid/full-pack" } do
+for _, dir in { "packs/base", "packs/jig", "packs/antigravity", "packs/claude-code", "packs/codex", "packs/gemini", FIXTURES .. "/valid/full-pack" } do
 	local loaded, issues = schema.load.pack(dir)
 	report(loaded ~= nil, dir .. " validates", if loaded then "valid" else table.concat(issues, "; "))
 end
@@ -119,6 +119,7 @@ timed("environment", require("./environment"))
 timed("silos", require("./silos"))
 timed("gemini", require("./gemini"))
 timed("antigravity", require("./antigravity"))
+timed("reader-process", require("./reader-process"))
 timed("any-path", require("./any-path"))
 timed("escapes", require("./escapes"))
 timed("recheck", require("./recheck"))

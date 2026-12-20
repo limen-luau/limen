@@ -273,7 +273,7 @@ local EVERY_LAUNCHER: schema.Launcher = {
 	matches = "regex",
 	slashes = "either",
 	spend = true,
-	reports = "example-client",
+	reader = { "lune", "run", "{pack}/reader.luau" },
 	upward = {
 		{ name = "INSTRUCTIONS.md", what = "instruction file read from ancestor directories" },
 	},
@@ -859,7 +859,8 @@ local function launcherEdgeCases(): { Case }
 		{ label = "edge:bad-matches", value = { id = "bad", command = { "tool" }, matches = "exact", spend = false } },
 		{ label = "edge:bad-slashes", value = { id = "bad", command = { "tool" }, slashes = "posix", spend = false } },
 		{ label = "edge:missing-spend", value = { id = "bad", command = { "tool" } } },
-		{ label = "edge:bad-reports", value = { id = "bad", command = { "tool" }, spend = false, reports = "Bad_Id" } },
+		{ label = "edge:empty-reader", value = { id = "bad", command = { "tool" }, spend = false, reader = {} } },
+		{ label = "edge:empty-reader-arg", value = { id = "bad", command = { "tool" }, spend = false, reader = { "" } } },
 		{ label = "edge:upward-missing-what", value = { id = "bad", command = { "tool" }, spend = false, upward = { { name = "AGENTS.md" } } } },
 	}
 end

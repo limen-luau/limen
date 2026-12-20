@@ -59,7 +59,7 @@ local function setup(ids: { string }, plan: { [string]: any }): Setup
 		id = "fixture",
 		command = { runtime.executable, "run", CLIENT, file, "{run}", "{prompt}" },
 		spend = false,
-		reports = "antigravity",
+		reader = { runtime.executable, "run", `{fixtures.ROOT}/packs/antigravity/reader.luau` },
 	})
 	local wf = shared.implementOnlyWorkflow(
 		f,

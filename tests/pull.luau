@@ -23,6 +23,7 @@
 local compare = require("./fixtures/pull/compare")
 local fixtures = require("./fixtures/sprint/fixture")
 local launch = require("@workflow/launch")
+local lookup = require("@planning/lookup")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local shared = require("./fixtures/sprint/shared")
@@ -104,11 +105,13 @@ return function(report: Report)
 
 	-- Launchers: the template filled, groups dropped, hardening left off when asked.
 	local base = schema.load.pack(`{ROOT}/packs/base`, { person = false })
-	local claude = base and base.launchers["claude-code"]
+	local claudePack = schema.load.pack(`{ROOT}/packs/claude-code`, { person = false })
+	local codexPack = schema.load.pack(`{ROOT}/packs/codex`, { person = false })
+	local claude = claudePack and claudePack.launchers["claude-code"]
 	report(
-		base ~= nil and claude ~= nil and base.launchers.codex ~= nil,
-		"the base pack validates with a Claude Code and a Codex launcher",
-		if base then "claude-code, codex" else "it does not validate"
+		base ~= nil and next(base.launchers) == nil and claude ~= nil and codexPack ~= nil and codexPack.launchers.codex ~= nil,
+		"the base pack declares no launchers, and the claude-code and codex client packs validate with theirs",
+		if base and claudePack and codexPack then "claude-code, codex" else "validation failed"
 	)
 	if claude then
 		local values: launch.Values = { prompt = "PROMPT", workspace = "/w", run = "/r", usd = 1, turns = 20, allow = { "lune run build.luau", "/jig work done /r" } }
@@ -151,11 +154,12 @@ return function(report: Report)
 	local pack = runtime.jsonDecode(runtime.readFile(`{broken.root}/packs/example/pack.json`)) :: any
 	pack.launchers.broken = nil
 	runtime.writeFile(`{broken.root}/packs/example/pack.json`, runtime.jsonEncode(pack))
-	local layered = schema.load.pack(`{broken.root}/packs/example`, { person = false })
+	local resolvedClaude = lookup.launcher(broken.root, "claude-code", { brief = broken.brief })
+	local resolvedCodex = lookup.launcher(broken.root, "codex", { brief = broken.brief })
 	report(
-		layered ~= nil and layered.launchers["claude-code"].description == "The fixture's own." and layered.launchers.codex ~= nil,
-		"a later layer's launcher of an id replaces the lower layer's, and the rest are kept",
-		if layered then tostring(layered.launchers["claude-code"].description) else "it does not validate"
+		resolvedClaude ~= nil and resolvedClaude.description == "The fixture's own." and resolvedCodex ~= nil and resolvedCodex.id == "codex",
+		"a composed pack's launcher of an id wins over the client pack's, and other client packs stay available",
+		if resolvedClaude then tostring(resolvedClaude.description) else "it does not validate"
 	)
 	workspace.remove(runtime, broken.base)
 

@@ -25,14 +25,23 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 local PULL = `{ROOT}/tests/fixtures/pull`
 
-local function events(file: string): { harness.Event }
-	local read = harness.report("antigravity") :: (string) -> { harness.Event }
+local function events(readerCommand: { string }, file: string): { harness.Event }
+	local reader, openErr = harness.openReader(readerCommand)
+	if not reader then
+		error(openErr :: string)
+	end
 	local found: { harness.Event } = {}
 	for line in string.gmatch(runtime.readFile(`{PULL}/{file}`), "[^\r\n]+") do
-		for _, event in read(line) do
+		local produced, readErr = reader:read(line)
+		if readErr then
+			reader:close()
+			error(readErr)
+		end
+		for _, event in produced :: { harness.Event } do
 			table.insert(found, event)
 		end
 	end
+	reader:close()
 	return found
 end
 
@@ -50,11 +59,11 @@ local function trim(text: string): string
 end
 
 return function(report: Report)
-	local base = schema.load.pack(`{ROOT}/packs/base`, { person = false })
-	local agy = base and base.launchers.antigravity
+	local agyPack = schema.load.pack(`{ROOT}/packs/antigravity`, { person = false })
+	local agy = agyPack and agyPack.launchers.antigravity
 	report(
-		agy ~= nil and agy.spend == false and agy.reports == "antigravity" and agy.matches == "regex",
-		"the base pack holds an Antigravity CLI launcher that reports no spend, is read as antigravity, and matches allowed commands by regular expression",
+		agy ~= nil and agy.spend == false and agy.reader ~= nil and agy.matches == "regex",
+		"the antigravity client pack holds an Antigravity CLI launcher that reports no spend, names its reader, and matches allowed commands by regular expression",
 		if agy then agy.id else "missing"
 	)
 	if not agy then
@@ -106,7 +115,8 @@ return function(report: Report)
 		"without its hardening it skips every permission instead, so a bare client still works unattended",
 		table.concat(bare, " ")
 	)
-	local claude = (base :: schema.LoadedPack).launchers["claude-code"]
+	local claudePack = schema.load.pack(`{ROOT}/packs/claude-code`, { person = false }) :: schema.LoadedPack
+	local claude = claudePack.launchers["claude-code"]
 	local _, claudeArgs = launch.argv(claude, values)
 	report(
 		table.find(claudeArgs, "Bash(lune run jig work done /r *)") ~= nil,
@@ -129,8 +139,14 @@ return function(report: Report)
 		description
 	)
 
-	-- The reader, on what the client printed.
-	local ran = events("antigravity-stream.jsonl")
+	if runtime.lacks.spawn then
+		runtime.print(`skip  the Antigravity reader process and self-timing client: {runtime.name} cannot run a reader or stop a client it starts, so this runs on Lune`)
+		return
+	end
+
+	-- The reader, run as a process, on what the client printed.
+	local readerCmd = agy.reader :: { string }
+	local ran = events(readerCmd, "antigravity-stream.jsonl")
 	local init = first(ran, "init")
 	local call = first(ran, "call")
 	local done = first(ran, "done")
@@ -164,7 +180,7 @@ return function(report: Report)
 		"the end is read as a success with the turns the client counted, its response as the output, and no spend",
 		if done then `{done.turns} turn(s), {runtime.jsonEncode(done.output)}` else "no end"
 	)
-	local refused = events("antigravity-refused.jsonl")
+	local refused = events(readerCmd, "antigravity-refused.jsonl")
 	local refusedEnd = first(refused, "done")
 	local failed = nil
 	for _, event in refused do
@@ -185,17 +201,12 @@ return function(report: Report)
 		"a session refused a command it was not allowed ends unsuccessful, saying so, though the client calls it a success",
 		if refusedEnd then tostring(refusedEnd.reason) else "no end"
 	)
-	local stopped = first(events("antigravity-timeout.jsonl"), "done")
+	local stopped = first(events(readerCmd, "antigravity-timeout.jsonl"), "done")
 	report(
 		stopped ~= nil and not stopped.ok and stopped.timedOut == true and string.find(stopped.reason or "", "print timeout", 1, true) ~= nil,
 		"a session that stopped at its own time limit is read as timed out",
 		if stopped then tostring(stopped.reason) else "no end"
 	)
-
-	if runtime.lacks.spawn then
-		runtime.print(`skip  a client that stops itself at its wall time: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
-		return
-	end
 
 	-- A client that stops itself at the limit its launcher gave it is recorded
 	-- as timed out, and the run waits on the same attempt to resume.
@@ -204,7 +215,7 @@ return function(report: Report)
 		id = "self-timing",
 		command = { runtime.executable, "run", `{PULL}/replay.luau`, `{PULL}/antigravity-timeout.jsonl`, "3", { "--print-timeout", "{seconds}s" } },
 		spend = false,
-		reports = "antigravity",
+		reader = readerCmd,
 	})
 	fixtures.fastScripted(f, "scripted", "good")
 	local override = shared.implementOnlyWorkflow(

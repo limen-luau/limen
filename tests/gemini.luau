@@ -17,9 +17,13 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 return function(report: Report)
-	local base = schema.load.pack(`{ROOT}/packs/base`, { person = false })
-	local gemini = base and base.launchers.gemini
-	report(gemini ~= nil and gemini.spend == false and gemini.reports == "gemini", "the base pack holds a Gemini CLI launcher that reports no spend and is read as gemini", if gemini then gemini.id else "missing")
+	local pack = schema.load.pack(`{ROOT}/packs/gemini`, { person = false })
+	local gemini = pack and pack.launchers.gemini
+	report(
+		gemini ~= nil and gemini.spend == false and gemini.reader ~= nil,
+		"the gemini client pack holds a Gemini CLI launcher that reports no spend and names its reader",
+		if gemini then gemini.id else "missing"
+	)
 	if not gemini then
 		return
 	end
@@ -49,14 +53,27 @@ return function(report: Report)
 		gemini.description or ""
 	)
 
-	local read = harness.report("gemini") :: (string) -> { harness.Event }
-	local again = harness.report("gemini") :: (string) -> { harness.Event }
+	if runtime.lacks.spawn then
+		runtime.print(`skip  the Gemini reader process: {runtime.name} cannot run a reader process, so this runs on Lune`)
+		return
+	end
+
+	local readerCmd = gemini.reader :: { string }
+	local reader = harness.openReader(readerCmd) :: harness.Reader
+	local again = harness.openReader(readerCmd) :: harness.Reader
 	local events: { harness.Event } = {}
 	for line in string.gmatch(runtime.readFile(`{ROOT}/tests/fixtures/pull/gemini-stream.jsonl`), "[^\r\n]+") do
-		for _, event in read(line) do
+		local produced, readErr = reader:read(line)
+		if readErr then
+			reader:close()
+			again:close()
+			error(readErr)
+		end
+		for _, event in produced :: { harness.Event } do
 			table.insert(events, event)
 		end
 	end
+	reader:close()
 	local init, done, calls = nil, nil, {}
 	for _, event in events do
 		if event.kind == "init" then
@@ -83,6 +100,11 @@ return function(report: Report)
 		"the end is read as a success of three turns, each a reply of the model, with its last reply as the output and no spend",
 		if finished then `{finished.turns} turns, output {finished.output}` else "no result"
 	)
-	local fresh = again('{"type":"result","status":"success","stats":{}}')
-	report(#fresh == 1 and (fresh[1] :: any).turns == 0, "each session gets a reader of its own, so turns never carry from one to the next", `{#fresh} event(s)`)
+	local fresh, freshErr = again:read('{"type":"result","status":"success","stats":{}}')
+	again:close()
+	report(
+		freshErr == nil and fresh ~= nil and #fresh == 1 and (fresh[1] :: any).turns == 0,
+		"each session gets a reader of its own, so turns never carry from one to the next",
+		if fresh then `{#fresh} event(s)` else tostring(freshErr)
+	)
 end

@@ -30,8 +30,8 @@ local function back(path: string): string
 end
 
 return function(report: Report)
-	local base = schema.load.pack(`{fixtures.ROOT}/packs/base`, { person = false }) :: schema.LoadedPack
-	local agy = base.launchers.antigravity
+	local agyPack = schema.load.pack(`{fixtures.ROOT}/packs/antigravity`, { person = false }) :: schema.LoadedPack
+	local agy = agyPack.launchers.antigravity
 	local allow = { SHOW, DONE, `{DONE} *`, FILES, `{FILES} *`, 'lune run jig notes for t.json "*" --checkout c' }
 	local _, args = launch.argv(agy, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = allow })
 	local settings = runtime.jsonDecode(args[#args]) :: any
@@ -112,7 +112,8 @@ return function(report: Report)
 	report(chained == 0 and regex.matches(regex.inside(liveRules[1]), "lune --version now"), "a command chained to an allowed one whose * takes any words is refused, quoted or not", `{chained} chained command(s) matched`)
 
 	-- A client that matches commands as written is given each quoted form.
-	local claude = base.launchers["claude-code"]
+	local claudePack = schema.load.pack(`{fixtures.ROOT}/packs/claude-code`, { person = false }) :: schema.LoadedPack
+	local claude = claudePack.launchers["claude-code"]
 	local _, claudeArgs = launch.argv(claude, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW } })
 	local forms = { `Bash({SHOW})`, `Bash(lune run "{JIG}" work show "{RUN}")`, `Bash(lune run '{JIG}' work show '{RUN}')`, `PowerShell(lune run "{JIG}" work show "{RUN}")` }
 	local missing = {}

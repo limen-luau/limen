@@ -59,8 +59,8 @@ if data and not string.find(string.lower(path), "agy", 1, true) then
 	ENV.PATH = `{data}\\agy\\bin;{path}`
 end
 
-local base = schema.load.pack(`{ROOT}/packs/base`, { person = false }) :: schema.LoadedPack
-local agy = base.launchers.antigravity
+local agyPack = schema.load.pack(`{ROOT}/packs/antigravity`, { person = false }) :: schema.LoadedPack
+local agy = agyPack.launchers.antigravity
 
 local scratch = `{runtime.tempDir()}/jig-agy-live-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}`
 
@@ -129,7 +129,6 @@ do
 	local working = workflow.read(runDir).checkpoint.working :: workflow.Working
 	local packet = runtime.jsonDecode(runtime.readFile(`{runDir}/{(working.packet :: any).data}`)) :: any
 	local allow = { packet.show, packet.done, `{packet.done} *`, packet.files, `{packet.files} *`, (string.gsub(packet.notesFor, "<path>", "*")) }
-	local read = harness.report("antigravity") :: (string) -> { harness.Event }
 	type Call = { command: string, text: string, isError: boolean }
 	-- A session in the writer's workspace: the calls it made whose command
 	-- names `verb`, each with its result, and whether any call was refused.
@@ -139,8 +138,14 @@ do
 		local commands: { [string]: string } = {}
 		local found: { Call } = {}
 		local refused = false
+		local reader = harness.openReader(agy.reader :: { string }) :: harness.Reader
 		for line in string.gmatch(result.stdout, "[^\r\n]+") do
-			for _, event in read(line) do
+			local produced, readErr = reader:read(line)
+			if readErr then
+				reader:close()
+				error(readErr)
+			end
+			for _, event in produced :: { harness.Event } do
 				if event.kind == "call" then
 					commands[event.id] = tostring(event.input.command or "")
 				elseif event.kind == "result" then
@@ -152,6 +157,7 @@ do
 				end
 			end
 		end
+		reader:close()
 		return found, refused
 	end
 	local jigPath = string.match(packet.show, "^%S+ run (%S+)") :: string

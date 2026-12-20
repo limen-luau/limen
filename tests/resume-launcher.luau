@@ -67,7 +67,7 @@ return function(report: Report)
 		id = "fixture",
 		command = { runtime.executable, "run", REPLAY, UNSTARTED, "1" },
 		spend = false,
-		reports = "antigravity",
+		reader = { runtime.executable, "run", `{fixtures.ROOT}/packs/antigravity/reader.luau` },
 	})
 	local file = shared.implementOnlyWorkflow(
 		f,

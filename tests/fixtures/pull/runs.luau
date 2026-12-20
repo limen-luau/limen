@@ -32,7 +32,7 @@ function runs.setup(): (fixtures.Fixture, string, (args: { string }) -> runtime.
 		id = "priced",
 		command = { runtime.executable, "run", runs.REPLAY, runs.PRICED, "0" },
 		spend = true,
-		reports = "claude-code",
+		reader = { runtime.executable, "run", `{fixtures.ROOT}/packs/claude-code/reader.luau` },
 	})
 	fixtures.fastScripted(f, "scripted", "good")
 	local file = shared.implementOnlyWorkflow(

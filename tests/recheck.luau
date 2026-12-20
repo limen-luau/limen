@@ -226,7 +226,7 @@ return function(report: Report)
 		id = "exhausted",
 		command = { runtime.executable, "run", `{ROOT}/tests/fixtures/pull/replay.luau`, `{ROOT}/tests/fixtures/pull/claude-exhausted.jsonl`, "0" },
 		spend = true,
-		reports = "claude-code",
+		reader = { runtime.executable, "run", `{ROOT}/packs/claude-code/reader.luau` },
 	})
 	local hFile = shared.implementOnlyWorkflow(h, { implement = { retries = 0, checks = { "ownership", "paths", "plan" } } })
 	child(h, hFile, "run", { hFile, "--input", `brief={h.brief}`, "--launcher", "exhausted" })
