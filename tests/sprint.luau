@@ -254,13 +254,8 @@ return function(report: Report)
 	local wt = workspace.addWorktree(runtime :: any, { checkout = f.repo, base = "main", dir = `{f.base}/example-runs/gates`, branch = "jig/gates", env = workspace.envFor({ EXAMPLE_MARK = "{worktree}/mark" }, `{f.base}/example-runs/gates`) }) :: any
 	local state: { [string]: any } = { worktree = wt, brief = parsed }
 
-	local none = gates.commitsExist(gateCtx(f, state))
-	report(not none.ok, "commits-exist fails when no commit was made", none.summary)
-
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, world\n")
 	runtime.writeFile(`{wt.dir}/stray.txt`, "left behind\n")
-	local dirty = gates.treeClean(gateCtx(f, state))
-	report(not dirty.ok and string.find(dirty.summary, "stray.txt", 1, true) ~= nil, "tree-clean fails on a file left uncommitted", dirty.summary)
 
 	local outside = gates.ownership(gateCtx(f, state))
 	report(not outside.ok and string.find(outside.summary, "stray.txt", 1, true) ~= nil, "ownership fails on a file changed outside what the role owns", outside.summary)
@@ -388,8 +383,12 @@ return function(report: Report)
 		"a clean commit plan is committed in order, each commit from its own files, and .jig/ is in none",
 		made.summary
 	)
-	report(gates.commitsExist(gateCtx(f, state)).ok, "commits-exist passes once a commit is made", gates.commitsExist(gateCtx(f, state)).summary)
-	report(gates.treeClean(gateCtx(f, state)).ok, "tree-clean passes with only the commit plan's own folder left", gates.treeClean(gateCtx(f, state)).summary)
+	local statusAfterCommit = git(wt.dir, { "status", "--short" }).stdout
+	report(
+		made.ok and statusAfterCommit == "",
+		"the commit step leaves a clean worktree with only .jig/ ignored",
+		if statusAfterCommit == "" then "clean" else statusAfterCommit
+	)
 	local owned = gates.ownership(gateCtx(f, state))
 	report(owned.ok, "ownership passes when every changed file is the role's", owned.summary)
 	-- The target's branch moving does not change what ownership compares against.

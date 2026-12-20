@@ -33,9 +33,7 @@ shared.IMPLEMENT_ONLY_REMOVE = table.freeze({
 	"document-paths",
 	"document-plan",
 	"commit-docs",
-	"commits-exist",
 	"commit-rules",
-	"tree-clean",
 })
 
 -- Nodes removed when preflight and implement commands/comments/plan are not

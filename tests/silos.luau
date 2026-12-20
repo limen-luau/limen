@@ -190,7 +190,7 @@ local function checkOf(entry: workflow.NodeRecord?, id: string): any
 	return found
 end
 
-local WITHOUT = { "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
+local WITHOUT = { "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" }
 
 local function start(f: Fixture, implementations: workflow.Implementations): string
 	local file = `{f.base}/silo-sprint.json`

@@ -23,7 +23,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
 
-local WITHOUT = { "comments", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
+local WITHOUT = { "comments", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" }
 
 local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))

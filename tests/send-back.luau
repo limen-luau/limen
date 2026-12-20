@@ -28,7 +28,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
 local NOTE = "remove embellishing language from the guide"
-local GATES = { "commit-docs", "commits-exist", "commit-rules", "tree-clean" }
+local GATES = { "commit-docs", "commit-rules" }
 
 local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
@@ -88,7 +88,7 @@ return function(report: Report)
 
 	-- Refused, each naming why, and the run waits where it did.
 	local engineCases: { { answer: string, to: string, says: string, label: string } } = {
-		{ answer = "revise", to = "commits-exist", says = "commits-exist is a gate node, and only an agent node's work is sent back", label = "a gate" },
+		{ answer = "revise", to = "commit-rules", says = "commit-rules is a gate node, and only an agent node's work is sent back", label = "a gate" },
 		{ answer = "revise", to = "integrate", says = "integrate comes after review", label = "a node after the question" },
 		{ answer = "accept", to = "document", says = "accept does not send the run back, so it takes no --to; review sends the run back with revise", label = "accept" },
 	}

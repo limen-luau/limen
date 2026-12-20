@@ -161,17 +161,17 @@ return function(report: Report)
 	runs.cleanup(g, gDir)
 
 	-- A node another node passed after: the writer's failed plan check sends
-	-- the run on to the gates, which pass, before review.
-	local h, hFile = setup({ document = { retries = 0 }, ["document-plan"] = { onFail = "commits-exist" } })
+	-- the run on to commit-rules, which passes, before review.
+	local h, hFile = setup({ document = { retries = 0 }, ["document-plan"] = { onFail = "commit-rules" } })
 	local hDir = toFailedDocument(h, hFile)
 	local later, laterErr = workflow.resume({ dir = hDir, retry = { node = "document", note = NOTE, by = "Fixture", commit = "abc1234" }, implementations = impl })
-	local gate = visits(hDir, "commits-exist")[1]
+	local gate = visits(hDir, "commit-rules")[1]
 	report(
 		gate ~= nil
 			and gate.status == "passed"
 			and waitsOn(hDir) == "review#0"
 			and later == nil
-			and string.find(laterErr or "", "commits-exist passed since document failed", 1, true) ~= nil,
+			and string.find(laterErr or "", "commit-rules passed since document failed", 1, true) ~= nil,
 		"a retry of a node another passed after is refused, naming the node that passed",
 		laterErr or "accepted"
 	)

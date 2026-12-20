@@ -103,18 +103,15 @@ return function(report: Report)
 		if commitDocs then `{commitDocs.status}: {commitDocs.summary}; head same {tostring(headAfter == headBefore)}; plan removed {tostring(planRemoved)}` else "no commit-docs visit"
 	)
 
-	local gatesPassed = true
-	local gateStates = {}
-	for _, id in { "commits-exist", "commit-rules", "tree-clean" } do
-		local entry = visit(dir, id)
-		local ok = entry ~= nil and entry.status == "passed"
-		gatesPassed = gatesPassed and ok
-		table.insert(gateStates, `{id} {if entry then entry.status else "missing"}`)
-	end
+	local commitRulesVisit = visit(dir, "commit-rules")
 	report(
-		gatesPassed and waitsOn(dir) == "review",
-		"the post-commit gates pass and the run reaches review",
-		`{table.concat(gateStates, ", ")}; waits on {waitsOn(dir)}`
+		commitDocs ~= nil
+			and commitDocs.status == "passed"
+			and commitRulesVisit ~= nil
+			and commitRulesVisit.status == "passed"
+			and waitsOn(dir) == "review",
+		"commit-docs and commit-rules pass and the run reaches review",
+		`commit-docs {if commitDocs then commitDocs.status else "missing"}, commit-rules {if commitRulesVisit then commitRulesVisit.status else "missing"}; waits on {waitsOn(dir)}`
 	)
 
 	local accepted, acceptProblem = workflow.resume({ dir = dir, answer = "accept", implementations = impl })

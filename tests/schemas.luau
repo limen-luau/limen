@@ -729,8 +729,8 @@ return function(report: Report)
 			required = { "id", "glob", "layer" },
 			additionalProperties = false,
 			properties = {
-				id = { ["$ref"] = "schema:/sockets/check.json#/$defs/id" },
-				glob = { ["$ref"] = "../sockets/check.json#/$defs/glob" },
+				id = { ["$ref"] = "schema:/common.json#/$defs/id" },
+				glob = { ["$ref"] = "../common.json#/$defs/glob" },
 				layer = { ["$ref"] = "../glossary.json#/$defs/layer" },
 			},
 		}

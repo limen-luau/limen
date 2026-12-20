@@ -403,7 +403,7 @@ return function(report: Report)
 	report(naming(twice, "has a node called record already"), "adding a node the base already has is an error", table.concat(twice, "; "))
 	write(`{work}/rewired.json`, {
 		extends = sprint,
-		patch = { ["tree-clean"] = { next = "lint" } },
+		patch = { ["commit-rules"] = { next = "lint" } },
 		add = { { id = "lint", kind = "gate", run = "commands", next = "review", onFail = "review" } },
 	})
 	local rewired, rewiredIssues = workflow.load(`{work}/rewired.json`, nil, ROOT)
@@ -426,7 +426,7 @@ return function(report: Report)
 	write(`{work}/remove-unknown.json`, { extends = sprint, remove = { "pathz" } })
 	local _, removeUnknown = workflow.load(`{work}/remove-unknown.json`, nil, ROOT)
 	report(naming(removeUnknown, "workflow.remove[1]:") and naming(removeUnknown, "has no node called pathz"), "removing a node id the base does not have is an error, naming it", table.concat(removeUnknown, "; "))
-	write(`{work}/dangling.json`, { extends = sprint, patch = { ["tree-clean"] = { next = "nowhere" } } })
+	write(`{work}/dangling.json`, { extends = sprint, patch = { ["commit-rules"] = { next = "nowhere" } } })
 	local _, dangling = workflow.load(`{work}/dangling.json`, nil, ROOT)
 	report(naming(dangling, "no node is called nowhere"), "the composed workflow is validated: a rewired next naming no node fails", table.concat(dangling, "; "))
 	workspace.remove(runtime, work)
