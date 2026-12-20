@@ -14,8 +14,6 @@
 --   the brief      a run that stops, is answered stop or fails a gate leaves
 --                  its brief in queued/ byte for byte and no record under
 --                  its id, so the brief checks again at once
---   the alias      a target's setup under its oracles still runs, and
---                  jig validate warns that it has moved
 --
 -- Run from tests/run. No harness session.
 
@@ -410,30 +408,6 @@ return function(report: Report)
 		dirtySetup ~= nil and dirtySetup.status == "failed" and string.find(dirtySetup.summary, "stray.txt", 1, true) ~= nil,
 		"a setup that leaves a file git does not ignore stops the run, since every gate would count it as the work's",
 		if dirtySetup then dirtySetup.summary else "no setup node"
-	)
-
-	-- The deprecated alias still runs, and is warned about.
-	-- Reuse inTree (whose brief was returned to queued/) with oracles.setup.
-	local aliasTarget = runtime.jsonDecode(runtime.readFile(`{inTree.root}/targets/example.json`)) :: any
-	aliasTarget.setup = nil
-	aliasTarget.oracles = { setup = SETUP, gates = { { id = "noop", cwd = ".", run = { "true" } } } }
-	runtime.writeFile(`{inTree.root}/targets/example.json`, runtime.jsonEncode(aliasTarget))
-	local aliasPreflight = visit(workflow.read(start(inTree, implementations)), "preflight")
-	local validated = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", "targets/example.json" }, { cwd = inTree.root, env = { JIG_PERSON = "" } })
-	report(
-		aliasPreflight ~= nil and aliasPreflight.status == "passed" and validated.ok
-			and string.find(validated.stdout, "warning: target.oracles.setup is deprecated: move it to target.setup", 1, true) ~= nil,
-		"a target's setup under oracles.setup still runs in a run's worktree, and jig validate warns that it has moved",
-		trim(validated.stdout .. validated.stderr)
-	)
-	local twice = runtime.jsonDecode(runtime.readFile(`{inTree.root}/targets/example.json`)) :: any
-	twice.setup = SETUP
-	runtime.writeFile(`{inTree.root}/targets/example.json`, runtime.jsonEncode(twice))
-	local doubled = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", "targets/example.json" }, { cwd = inTree.root, env = { JIG_PERSON = "" } })
-	report(
-		not doubled.ok and string.find(doubled.stdout .. doubled.stderr, "the setup is given twice", 1, true) ~= nil,
-		"a target giving its setup both ways is refused",
-		trim(doubled.stdout .. doubled.stderr)
 	)
 
 	cleanup(made)

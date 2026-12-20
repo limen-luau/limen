@@ -4,14 +4,14 @@
 -- an instruction file is refused; removing one that holds the only copy of a
 -- commit is refused unless forced; and the session node pauses the run for a
 -- client in the worktree, its packet giving the allow list and keeping the
--- environment, and closes on what a launcher reports. A target's oracles run with
+-- environment, and closes on what a launcher reports. A target's checks run with
 -- its environment, and a step with paths only when the work touches them.
 -- Run from tests/run.
 
 local harness = require("@harness")
-local oracle = require("@oracle")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local steps = require("@workspace/steps")
 local work = require("@work")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
@@ -50,62 +50,57 @@ return function(report: Report)
 		"targets/dew.json validates with a worktree target directory and one build job",
 		table.concat(dewIssues, "; ")
 	)
-	local rustGates: { string } = {}
-	for _, gate in if dew and dew.oracles then dew.oracles.gates else {} do
-		if gate.run[1] == "cargo" then
-			table.insert(rustGates, `{gate.id}:{table.concat(gate.run, " ")}`)
+	local rustChecks: { string } = {}
+	for _, check in if dew and dew.checks then dew.checks else {} do
+		if check.run[1] == "cargo" then
+			table.insert(rustChecks, `{check.id}:{table.concat(check.run, " ")}`)
 		end
 	end
 	report(
 		dew ~= nil
 			and dew.env ~= nil
 			and dew.env.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER == "rust-lld"
-			and table.concat(rustGates, ", ") == "host-test:cargo test -p dew-host, host-clippy:cargo clippy -p dew-host --all-targets -- -D warnings",
-		"targets/dew.json gates Rust with dew-host's tests and clippy, and links with the toolchain's own rust-lld",
-		table.concat(rustGates, ", ")
+			and table.concat(rustChecks, ", ") == "host-test:cargo test -p dew-host, host-clippy:cargo clippy -p dew-host --all-targets -- -D warnings",
+		"targets/dew.json checks Rust with dew-host's tests and clippy, and links with the toolchain's own rust-lld",
+		table.concat(rustChecks, ", ")
 	)
 
-	-- Oracles: every step gets the environment; a step with paths runs only
-	-- when the work changed a file they match.
+	-- Setup and checks: every step gets the environment; a step with paths runs
+	-- only when the work changed a file they match.
 	local calls: { { program: string, env: { [string]: string }? } } = {}
 	local fake = {
 		run = function(program: string, _args: { string }, options: { cwd: string?, env: { [string]: string }? }?)
 			table.insert(calls, { program = program, env = options and options.env })
 			return { ok = true, code = 0, stdout = "", stderr = "" }
 		end,
-		writeFile = function() end,
-		isDir = function()
-			return true
-		end,
 	}
-	local steps: schema.Oracles = {
-		setup = { { cwd = ".", run = { "install" } } },
-		gates = {
-			{ id = "docs", cwd = ".", run = { "docs-check" } },
-			{ id = "rust", cwd = ".", run = { "cargo" }, paths = { "host/**", "Cargo.toml" } },
-		},
+	local setupList: { schema.Command } = { { cwd = ".", run = { "install" } } }
+	local checkList: { schema.Check } = {
+		{ id = "docs", cwd = ".", run = { "docs-check" } },
+		{ id = "rust", cwd = ".", run = { "cargo" }, paths = { "host/**", "Cargo.toml" } },
 	}
-	local onDocs = oracle.run(fake :: any, "/copy", steps, false, { env = { MARK = "set" }, changed = { "docs/page.md" } })
+	local _, setupFailed = steps.setup(fake :: any, "/copy", setupList, { env = { MARK = "set" }, changed = { "docs/page.md" } })
+	local onDocs = steps.checks(fake :: any, "/copy", checkList, { env = { MARK = "set" }, changed = { "docs/page.md" } })
 	local statuses: { string } = {}
-	for _, gate in onDocs.gates do
-		table.insert(statuses, `{gate.id} {gate.status}`)
+	for _, item in onDocs do
+		table.insert(statuses, `{item.id} {item.status}`)
 	end
 	local everyEnv = #calls == 2
 	for _, call in calls do
 		everyEnv = everyEnv and call.env ~= nil and call.env.MARK == "set"
 	end
 	report(
-		onDocs.ok and table.concat(statuses, ", ") == "docs passed, rust skipped" and everyEnv,
-		"an oracle gate whose paths the change misses is skipped, and every step that runs gets the target's environment",
+		setupFailed == nil and table.concat(statuses, ", ") == "docs passed, rust skipped" and everyEnv,
+		"a target check whose paths the change misses is skipped, and every step that runs gets the target's environment",
 		`{table.concat(statuses, ", ")}; {#calls} call(s)`
 	)
 	table.clear(calls)
-	local onHost = oracle.run(fake :: any, "/copy", steps, false, { changed = { "host/src/main.rs" } })
-	local unknown = oracle.run(fake :: any, "/copy", steps, true)
+	local onHost = steps.checks(fake :: any, "/copy", checkList, { changed = { "host/src/main.rs" } })
+	local unknown = steps.checks(fake :: any, "/copy", checkList)
 	report(
-		onHost.gates[2].status == "passed" and unknown.gates[2].status == "passed",
-		"a gate runs when the change touches its paths, and when what changed is not known",
-		`{onHost.gates[2].status}, {unknown.gates[2].status}`
+		onHost[2].status == "passed" and unknown[2].status == "passed",
+		"a check runs when the change touches its paths, and when what changed is not known",
+		`{onHost[2].status}, {unknown[2].status}`
 	)
 
 	local base = scratch("work")

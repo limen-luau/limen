@@ -197,10 +197,8 @@ local EVERY_TARGET: schema.Target = {
 		{ cwd = ".", run = { "tool", "install" }, paths = { "src/**", "manifest.toml" } },
 	},
 	environment = { "toolchain.toml", ".config/**" },
-	oracles = {
-		gates = {
-			{ id = "unit-tests", cwd = "sub", run = { "tool", "test" }, paths = { "sub/**" } },
-		},
+	checks = {
+		{ id = "unit-tests", cwd = "sub", run = { "tool", "test" }, paths = { "sub/**" } },
 	},
 	worktrees = "../{id}-runs",
 	fetch = "origin",
@@ -213,21 +211,7 @@ local EVERY_TARGET: schema.Target = {
 	},
 	integrate = "branch",
 	record = "record",
-	review = { "Verify the generated oracle commands before enabling." },
-}
-
-local EVERY_TARGET_ORACLE_SETUP: schema.Target = {
-	id = "example-target-legacy",
-	path = "../example-target",
-	pack = "example-pack@0.1.0",
-	oracles = {
-		setup = {
-			{ cwd = ".", run = { "tool", "install" }, paths = { "src/**" } },
-		},
-		gates = {
-			{ id = "unit-tests", cwd = ".", run = { "tool", "test" } },
-		},
-	},
+	review = { "Verify the generated check commands before enabling." },
 }
 
 local EVERY_PACK: schema.Pack = {
@@ -624,14 +608,12 @@ end
 local function targetEdgeCases(): { Case }
 	return {
 		{
-			label = "edge:setup-given-twice",
+			label = "edge:oracles-refused",
 			value = {
-				id = "dup",
-				path = "../dup",
+				id = "bad",
+				path = "../bad",
 				pack = "base@0.1.0",
-				setup = { { cwd = ".", run = { "echo" } } },
 				oracles = {
-					setup = { { cwd = ".", run = { "echo" } } },
 					gates = { { id = "check", cwd = ".", run = { "echo" } } },
 				},
 			},
@@ -673,8 +655,8 @@ local function targetEdgeCases(): { Case }
 			value = { id = "bad", path = ".", pack = "base@0.1.0", integrate = "rebase" },
 		},
 		{
-			label = "edge:empty-gates",
-			value = { id = "bad", path = ".", pack = "base@0.1.0", oracles = { gates = {} } },
+			label = "edge:empty-checks",
+			value = { id = "bad", path = ".", pack = "base@0.1.0", checks = {} },
 		},
 		{
 			label = "edge:empty-environment",
@@ -958,8 +940,7 @@ local FORMATS: { Format } = {
 		files = targetFiles,
 		cases = targetEdgeCases,
 		everyFields = {
-			{ label = "target (top-level setup)", value = EVERY_TARGET },
-			{ label = "target (deprecated oracles.setup)", value = EVERY_TARGET_ORACLE_SETUP },
+			{ label = "target", value = EVERY_TARGET },
 		},
 		luauOnly = {},
 	},

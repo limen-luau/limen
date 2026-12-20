@@ -479,9 +479,9 @@ return function(report: Report)
 	end
 	local drafted = jig({ "init", repo, "--out", out })
 	local target = if runtime.isFile(`{out}/targets/sample-app.json`) then runtime.jsonDecode(runtime.readFile(`{out}/targets/sample-app.json`)) :: any else {}
-	local gateIds = {}
-	for _, gate in (target.oracles or {}).gates or {} do
-		table.insert(gateIds, `{gate.id}:{gate.cwd}:{table.concat(gate.run, " ")}`)
+	local checkIds = {}
+	for _, item in target.checks or {} do
+		table.insert(checkIds, `{item.id}:{item.cwd}:{table.concat(item.run, " ")}`)
 	end
 	local setups = {}
 	for _, step in target.setup or {} do
@@ -493,11 +493,11 @@ return function(report: Report)
 		(string.gsub(drafted.stdout .. drafted.stderr, "%s+$", ""))
 	)
 	report(
-		table.concat(gateIds, " ") == "cargo-test:.:cargo test site-test:site:pnpm run test site-build:site:pnpm run build"
+		table.concat(checkIds, " ") == "cargo-test:.:cargo test site-test:site:pnpm run test site-build:site:pnpm run build"
 			and table.concat(setups, " ") == ".:rokit install site:pnpm install"
-			and (target.oracles or {}).setup == nil,
-		"its oracles are detected from Cargo.toml, rokit.toml and a package.json's scripts, with the package manager its lockfile names, and its setup at the target's top level",
-		`gates {table.concat(gateIds, " ")}; setup {table.concat(setups, " ")}`
+			and target.oracles == nil,
+		"its checks are detected from Cargo.toml, rokit.toml and a package.json's scripts, with the package manager its lockfile names, and its setup at the target's top level",
+		`checks {table.concat(checkIds, " ")}; setup {table.concat(setups, " ")}`
 	)
 	local packValid = jig({ "validate", "packs/sample-app" })
 	local targetValid = jig({ "validate", "targets/sample-app.json" })
