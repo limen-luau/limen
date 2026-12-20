@@ -14,7 +14,7 @@ export type Role = types.Role
 export type Pack = types.Pack
 export type Target = types.Target
 export type Planning = types.Planning
-export type Oracles = types.Oracles
+export type Check = types.Check
 export type Command = types.Command
 export type Policy = types.Policy
 export type PolicyRule = types.PolicyRule
@@ -34,7 +34,6 @@ export type CheckerOptions = checker.Options
 
 local merge = require("@self/merge")
 local person = require("@self/person")
-local target = require("@self/target")
 
 return table.freeze({
 	checker = checker,
@@ -43,5 +42,4 @@ return table.freeze({
 	load = load,
 	merge = merge,
 	person = person,
-	target = target,
 })

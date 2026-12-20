@@ -1,22 +1,13 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/target.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Target",
-	"description": "A target repository declaration: where its checkout lives, the pinned pack version it uses, optional setup and environment files, worktree and integration settings, planning layout, and oracle gates.",
+	"description": "A target repository declaration: where its checkout lives, the pinned pack version it uses, optional setup and environment files, worktree and integration settings, planning layout, and standing checks.",
 	"type": "object",
 	"required": ["id", "path", "pack"],
 	"additionalProperties": false,
-	"not": {
-		"required": ["setup", "oracles"],
-		"properties": {
-			"oracles": {
-				"type": "object",
-				"required": ["setup"]
-			}
-		}
-	},
 	"properties": {
 		"id": {
 			"$ref": "schema:/common.json#/$defs/id",
@@ -32,7 +23,7 @@
 		},
 		"setup": {
 			"type": "array",
-			"description": "Ordered commands that prepare a checkout before commands or oracles run.",
+			"description": "Ordered commands that prepare a checkout before commands or checks run.",
 			"items": { "$ref": "#/$defs/setupStep" }
 		},
 		"environment": {
@@ -85,24 +76,11 @@
 			"minItems": 1,
 			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		},
-		"oracles": {
-			"type": "object",
-			"description": "Checks run on a disposable copy of the target.",
-			"additionalProperties": false,
-			"required": ["gates"],
-			"properties": {
-				"setup": {
-					"type": "array",
-					"description": "Deprecated place for setup steps when top-level setup is omitted.",
-					"items": { "$ref": "#/$defs/setupStep" }
-				},
-				"gates": {
-					"type": "array",
-					"description": "Ordered oracle gate commands; each passes on exit 0.",
-					"minItems": 1,
-					"items": { "$ref": "#/$defs/gate" }
-				}
-			}
+		"checks": {
+			"type": "array",
+			"description": "Ordered standing check commands for the target; each passes on exit 0.",
+			"minItems": 1,
+			"items": { "$ref": "#/$defs/check" }
 		}
 	},
 	"$defs": {
@@ -125,9 +103,9 @@
 				}
 			}
 		},
-		"gate": {
+		"check": {
 			"type": "object",
-			"description": "One named oracle gate command.",
+			"description": "One named standing check command.",
 			"required": ["id", "cwd", "run"],
 			"additionalProperties": false,
 			"properties": {

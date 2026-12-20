@@ -157,15 +157,14 @@ export type Target = {
 	pack: PackRef,
 	-- What a checkout of the target needs before its commands run, such as
 	-- installing dependencies: run in order wherever work happens, in a run's
-	-- worktree before its first agent node and in a copy before its oracles.
+	-- worktree before its first agent node and before `jig checks`.
 	setup: { Command }?,
 	-- Files a workspace needs for its commands to run, apart from what a
 	-- role may read, such as a toolchain file: every workspace gets them, no
 	-- role may change them, and they are never part of a role's context.
 	environment: { Glob }?,
-	-- The target's own checks, run on a copy of it holding a produced page
-	-- before anything compares that page.
-	oracles: Oracles?,
+	-- Standing commands that must pass on any change to the target.
+	checks: { Check }?,
 	-- Where a run's worktrees of the target go, relative to its checkout;
 	-- `{id}` is the target's id. "../{id}-runs" when absent.
 	worktrees: string?,
@@ -201,9 +200,9 @@ export type Planning = {
 	notes: string?,
 }
 
--- A command run in a directory of the target's copy.
+-- A command run in a directory of the target's checkout.
 export type Command = {
-	-- Relative to the copy's root; "." for the root itself.
+	-- Relative to the checkout's root; "." for the root itself.
 	cwd: string,
 	run: { string },
 	-- Globs of the target's paths: when given, the step runs only when the
@@ -211,13 +210,15 @@ export type Command = {
 	paths: { Glob }?,
 }
 
-export type Oracles = {
-	-- Deprecated: the target's `setup`, which this still stands for when the
-	-- target declares none.
-	setup: { Command }?,
-	-- Each gate passes when its command exits 0. They run in order, and the
-	-- first that fails stops the run.
-	gates: { { id: string, cwd: string, run: { string }, paths: { Glob }? } },
+-- A named standing check command run in a directory of the target's checkout.
+export type Check = {
+	id: string,
+	-- Relative to the checkout's root; "." for the root itself.
+	cwd: string,
+	run: { string },
+	-- Globs of the target's paths: when given, the check runs only when the
+	-- work changed a file one of them matches, as a CI job's path filter does.
+	paths: { Glob }?,
 }
 
 -- One uncommitted change from `git status --porcelain=v1 -z`.

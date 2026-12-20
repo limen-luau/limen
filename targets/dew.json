@@ -9,24 +9,22 @@
 		{ "cwd": ".", "run": ["git", "checkout", "--", "dashboard/pesde.lock", "quickpanel/pesde.lock"], "paths": ["host/**", "crates/**", "dashboard/**", "quickpanel/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] }
 	],
 	"environment": ["rust-toolchain.toml", ".cargo/**"],
-	"oracles": {
-		"gates": [
-			{ "id": "lint-docs", "cwd": "site", "run": ["pnpm", "lint:docs"] },
-			{ "id": "build", "cwd": "site", "run": ["pnpm", "build"] },
-			{
-				"id": "host-test",
-				"cwd": ".",
-				"run": ["cargo", "test", "-p", "dew-host"],
-				"paths": ["host/**", "crates/**", "dashboard/**", "quickpanel/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
-			},
-			{
-				"id": "host-clippy",
-				"cwd": ".",
-				"run": ["cargo", "clippy", "-p", "dew-host", "--all-targets", "--", "-D", "warnings"],
-				"paths": ["host/**", "crates/**", "dashboard/**", "quickpanel/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
-			}
-		]
-	},
+	"checks": [
+		{ "id": "lint-docs", "cwd": "site", "run": ["pnpm", "lint:docs"] },
+		{ "id": "build", "cwd": "site", "run": ["pnpm", "build"] },
+		{
+			"id": "host-test",
+			"cwd": ".",
+			"run": ["cargo", "test", "-p", "dew-host"],
+			"paths": ["host/**", "crates/**", "dashboard/**", "quickpanel/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+		},
+		{
+			"id": "host-clippy",
+			"cwd": ".",
+			"run": ["cargo", "clippy", "-p", "dew-host", "--all-targets", "--", "-D", "warnings"],
+			"paths": ["host/**", "crates/**", "dashboard/**", "quickpanel/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+		}
+	],
 	"worktrees": "../{id}-runs",
 	"env": {
 		"CARGO_TARGET_DIR": "{worktree}/target",

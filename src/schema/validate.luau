@@ -206,7 +206,14 @@ local SetupStep = check.record({
 	paths = { check = check.array(check.stringWhere(glob), true), optional = true },
 })
 
-local TargetFields = check.record({
+local Check = check.record({
+	id = { check = Id },
+	cwd = { check = Directory },
+	run = { check = check.array(Text, true) },
+	paths = { check = check.array(check.stringWhere(glob), true), optional = true },
+})
+
+local Target = check.record({
 	id = { check = Id },
 	path = { check = Sibling },
 	pack = { check = PackRef },
@@ -230,34 +237,8 @@ local TargetFields = check.record({
 	integrate = { check = check.oneOf({ "branch", "fast-forward", "pull-request" }), optional = true },
 	record = { check = Id, optional = true },
 	review = { check = check.array(Text, true), optional = true },
-	oracles = {
-		optional = true,
-		check = check.record({
-			setup = { check = check.array(SetupStep), optional = true },
-			gates = {
-				check = check.array(
-					check.record({
-						id = { check = Id },
-						cwd = { check = Directory },
-						run = { check = check.array(Text, true) },
-						paths = { check = check.array(check.stringWhere(glob), true), optional = true },
-					}),
-					true
-				),
-			},
-		}),
-	},
+	checks = { check = check.array(Check, true), optional = true },
 })
-
--- A target's setup is declared once: at its top level, or, deprecated, as
--- its oracles' setup.
-local function Target(value: unknown, path: string, issues: Issues)
-	TargetFields(value, path, issues)
-	local given = value :: any
-	if typeof(given) == "table" and given.setup ~= nil and typeof(given.oracles) == "table" and given.oracles.setup ~= nil then
-		table.insert(issues, `{path}.oracles.setup: the setup is given twice; keep {path}.setup alone`)
-	end
-end
 
 -- One argument of a launcher's command: a word, or a group of words dropped
 -- whole when a placeholder in it has no value.
