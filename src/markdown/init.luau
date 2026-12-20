@@ -6,7 +6,7 @@
 -- Three sites' conventions are normalized here:
 --   - A title is front matter `title`, or a leading H1 (Roblox and Stripe repeat
 --     the title as an H1). It is not a heading of the body.
---   - Every quote is a callout. Dew writes `> [!NOTE]`, Roblox `> **Info:**` and
+--   - Every quote is a callout. Alert syntax writes `> [!NOTE]`, Roblox `> **Info:**` and
 --     Stripe `> #### Title` or a bare quote; none of the three quotes anything
 --     else. The label is dropped from the callout's prose.
 --   - Stripe's export writes a glossary term's tooltip inline, as

@@ -25,7 +25,7 @@
 				{ "pattern": "[Cc]o%-[Aa]uthored%-[Bb]y:.*noreply@openai", "detail": "a trailer naming a tool" },
 				{ "pattern": "[Gg]enerated with", "detail": "a generated-by footer" },
 				{ "pattern": "[Cc]laude [Cc]ode", "detail": "a tool's name" },
-				{ "pattern": "claude%.com", "detail": "a tool's link" },
+				{ "pattern": "[Cc]laude%.com", "detail": "a tool's link" },
 				{ "pattern": "[Aa][Ii]%-generated", "detail": "a generated-by note" }
 			]
 		},

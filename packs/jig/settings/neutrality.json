@@ -37,8 +37,64 @@
 	"exampleMarks": ["for example", "such as", "e.g."],
 	"commentPrefixes": ["--"],
 	"against": "main",
+	"groups": [
+		{
+			"id": "projects",
+			"names": ["dew", "aether", "rally"],
+			"scope": ["**"],
+			"exclude": ["README.md", "docs/"],
+			"exampleMarks": []
+		},
+		{
+			"id": "clients",
+			"names": ["antigravity", "claude", "claude-code", "codex", "gemini", "agy"],
+			"scope": ["**"],
+			"exclude": ["README.md", "docs/"],
+			"allowed": ["packs/{name}/"],
+			"allowedFor": {
+				"agy": ["packs/antigravity/"],
+				"claude": ["packs/claude-code/"],
+				"gemini": ["packs/antigravity/"]
+			},
+			"exampleMarks": []
+		},
+		{
+			"id": "toolchains",
+			"names": [
+				"vide",
+				"vello",
+				"roblox",
+				"rust",
+				"rustc",
+				"rustup",
+				"rustfmt",
+				"cargo",
+				"clippy",
+				"crates",
+				"pesde",
+				"wally",
+				"rokit",
+				"selene",
+				"stylua",
+				"pnpm",
+				"npm",
+				"npx",
+				"yarn",
+				"node_modules",
+				"python",
+				"pip",
+				"poetry",
+				"gradle",
+				"maven",
+				"typescript",
+				"javascript",
+				"astro"
+			],
+			"scope": ["src", "workflows", "schemas", "packs/base", "plugs"]
+		}
+	],
 	"baseline": {
-		"src/markdown/init.luau": { "dew": 1, "roblox": 2 },
+		"src/markdown/init.luau": { "roblox": 2 },
 		"src/notes/comments.luau": { "python": 1, "rust": 11 },
 		"src/notes/init.luau": { "rust": 1 },
 		"src/runtime/lune.luau": { "rokit": 2 }

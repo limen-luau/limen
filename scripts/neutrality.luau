@@ -31,8 +31,7 @@ local function repoRoot(): string
 end
 
 type LoadedSettings = {
-	names: { string },
-	scope: { string },
+	groups: { core.Group },
 	strip: { string },
 	marks: { string },
 	config: core.Config,
@@ -46,21 +45,24 @@ local function loadSettings(): LoadedSettings
 	end
 	local settingsFile = `{repoRoot()}/{SETTINGS_REL}`
 	local decoded = runtime.jsonDecode(runtime.readFile(settingsFile)) :: { [string]: any }
-	local names = table.freeze(decoded.names :: { string })
-	local scope = table.freeze(decoded.scope :: { string })
 	local strip = table.freeze((decoded.strip or {}) :: { string })
 	local marks = table.freeze((decoded.exampleMarks or core.DEFAULT_EXAMPLE_MARKS) :: { string })
+	local config: core.Config = {
+		names = decoded.names,
+		groups = decoded.groups,
+		scope = decoded.scope,
+		exclude = decoded.exclude,
+		allowed = decoded.allowed,
+		allowedFor = decoded.allowedFor,
+		strip = strip,
+		exampleMarks = marks,
+		commentPrefixes = decoded.commentPrefixes,
+	}
 	local loaded: LoadedSettings = {
-		names = names,
-		scope = scope,
+		groups = core.groups(config),
 		strip = strip,
 		marks = marks,
-		config = {
-			names = names,
-			strip = strip,
-			exampleMarks = marks,
-			commentPrefixes = decoded.commentPrefixes,
-		},
+		config = config,
 	}
 	cachedSettings = loaded
 	return loaded
@@ -81,25 +83,50 @@ neutrality.encode = core.encodeBaseline
 
 -- Every file in this repository's scope under `root`, by its path relative to it.
 function neutrality.files(root: string): { File }
-	local out: { File } = {}
-	local function walk(dir: string)
-		for _, name in runtime.listDir(`{root}/{dir}`) do
-			local path = `{dir}/{name}`
-			if runtime.isDir(`{root}/{path}`) then
-				walk(path)
-			else
-				table.insert(out, { path = path, text = runtime.readFile(`{root}/{path}`) })
+	local groups = loadSettings().groups
+	local normalizedRoot = normalizePath(root)
+	local candidates: { string } = {}
+	local listed = runtime.run("git", { "-C", normalizedRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard" })
+	if listed.ok then
+		for path in string.gmatch(listed.stdout, "[^%z]+") do
+			if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".jig/local/" then
+				table.insert(candidates, path)
 			end
 		end
+	else
+		local function walk(dir: string)
+			local full = if dir == "" then normalizedRoot else `{normalizedRoot}/{dir}`
+			for _, name in runtime.listDir(full) do
+				local path = if dir == "" then name else `{dir}/{name}`
+				if name == ".git" or path == ".jig/local" then
+					continue
+				end
+				if runtime.isDir(`{normalizedRoot}/{path}`) then
+					walk(path)
+				else
+					table.insert(candidates, path)
+				end
+			end
+		end
+		walk("")
 	end
-	for _, dir in loadSettings().scope do
-		if runtime.isDir(`{root}/{dir}`) then
-			walk(dir)
+	table.sort(candidates)
+	local out: { File } = {}
+	for _, path in candidates do
+		if path == SETTINGS_REL or not runtime.isFile(`{normalizedRoot}/{path}`) then
+			continue
+		end
+		local needed = false
+		for _, group in groups do
+			if core.inScope(group, path) then
+				needed = true
+				break
+			end
+		end
+		if needed then
+			table.insert(out, { path = path, text = runtime.readFile(`{normalizedRoot}/{path}`) })
 		end
 	end
-	table.sort(out, function(a: File, b: File): boolean
-		return a.path < b.path
-	end)
 	return out
 end
 
@@ -139,17 +166,67 @@ function neutrality.encodeSettings(settings: { [string]: any }, baseline: Counts
 		end
 		return `[\n{table.concat(lines, ",\n")}\n{indent}]`
 	end
+	local function encodeGroup(group: { [string]: any }, indent: string): string
+		local inner = indent .. "\t"
+		local fields = {}
+		if typeof(group.id) == "string" and group.id ~= "" then
+			table.insert(fields, `{inner}"id": {string.format("%q", group.id)}`)
+		end
+		table.insert(fields, `{inner}"names": {stringList(group.names, inner)}`)
+		if group.scope ~= nil then
+			table.insert(fields, `{inner}"scope": {stringList(group.scope, inner)}`)
+		end
+		if group.exclude ~= nil then
+			table.insert(fields, `{inner}"exclude": {stringList(group.exclude, inner)}`)
+		end
+		if group.allowed ~= nil then
+			table.insert(fields, `{inner}"allowed": {stringList(group.allowed, inner)}`)
+		end
+		if typeof(group.allowedFor) == "table" then
+			local keys = {}
+			for key in group.allowedFor do
+				table.insert(keys, key)
+			end
+			table.sort(keys)
+			local mapLines = {}
+			for _, key in keys do
+				table.insert(mapLines, `{inner}\t{string.format("%q", key)}: {stringList(group.allowedFor[key], inner .. "\t")}`)
+			end
+			if #mapLines == 0 then
+				table.insert(fields, `{inner}"allowedFor": \{\}`)
+			else
+				table.insert(fields, `{inner}"allowedFor": \{\n{table.concat(mapLines, ",\n")}\n{inner}\}`)
+			end
+		end
+		if group.exampleMarks ~= nil then
+			table.insert(fields, `{inner}"exampleMarks": {stringList(group.exampleMarks, inner)}`)
+		end
+		return `\{\n{table.concat(fields, ",\n")}\n{indent}\}`
+	end
 	local baselineBlock = string.gsub(core.encodeBaseline(baseline), "\n$", "")
 	baselineBlock = string.gsub(baselineBlock, "\n", "\n\t") :: string
-	local parts = {
-		`\t"names": {stringList(settings.names, "\t")}`,
-		`\t"scope": {stringList(settings.scope, "\t")}`,
-		`\t"strip": {stringList(settings.strip, "\t")}`,
-		`\t"exampleMarks": {stringList(settings.exampleMarks, "\t")}`,
-		`\t"commentPrefixes": {stringList(settings.commentPrefixes, "\t")}`,
-	}
-	if typeof(settings.against) == "string" and settings.against ~= "" then
-		table.insert(parts, `\t"against": {string.format("%q", settings.against)}`)
+	local parts = {}
+	if typeof(settings.groups) == "table" then
+		table.insert(parts, `\t"strip": {stringList(settings.strip, "\t")}`)
+		table.insert(parts, `\t"exampleMarks": {stringList(settings.exampleMarks, "\t")}`)
+		table.insert(parts, `\t"commentPrefixes": {stringList(settings.commentPrefixes, "\t")}`)
+		if typeof(settings.against) == "string" and settings.against ~= "" then
+			table.insert(parts, `\t"against": {string.format("%q", settings.against)}`)
+		end
+		local encodedGroups = {}
+		for _, group in settings.groups do
+			table.insert(encodedGroups, `\t\t{encodeGroup(group, "\t\t")}`)
+		end
+		table.insert(parts, `\t"groups": [\n{table.concat(encodedGroups, ",\n")}\n\t]`)
+	else
+		table.insert(parts, `\t"names": {stringList(settings.names, "\t")}`)
+		table.insert(parts, `\t"scope": {stringList(settings.scope, "\t")}`)
+		table.insert(parts, `\t"strip": {stringList(settings.strip, "\t")}`)
+		table.insert(parts, `\t"exampleMarks": {stringList(settings.exampleMarks, "\t")}`)
+		table.insert(parts, `\t"commentPrefixes": {stringList(settings.commentPrefixes, "\t")}`)
+		if typeof(settings.against) == "string" and settings.against ~= "" then
+			table.insert(parts, `\t"against": {string.format("%q", settings.against)}`)
+		end
 	end
 	table.insert(parts, `\t"baseline": {baselineBlock}`)
 	return `\{\n{table.concat(parts, ",\n")}\n\}\n`

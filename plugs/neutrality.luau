@@ -50,14 +50,14 @@ local function parseArgs(): ({ string }, string?)
 	return positional, against
 end
 
-local function resolveTarget(positional: { string }): (string, string?, string?)
+local function resolveTarget(positional: { string }): (string, string?, string?, { [string]: any }?)
 	local arg1 = positional[1]
 	local arg2 = positional[2]
 	if arg1 == nil or arg1 == "" then
-		return normalizePath(runtime.cwd()), nil, nil
+		return normalizePath(runtime.cwd()), nil, nil, nil
 	end
 	if runtime.isDir(arg1) then
-		return normalizePath(arg1), if typeof(arg2) == "string" and arg2 ~= "" then arg2 else nil, nil
+		return normalizePath(arg1), if typeof(arg2) == "string" and arg2 ~= "" then arg2 else nil, nil, nil
 	end
 	if not runtime.isFile(arg1) then
 		die(`snapshot or directory does not exist: {arg1}`)
@@ -75,7 +75,7 @@ local function resolveTarget(positional: { string }): (string, string?, string?)
 		die("no worktree: a worktree node runs before any gate")
 	end
 	local base = if typeof(snapshot.base) == "string" and snapshot.base ~= "" then snapshot.base else nil
-	return normalizePath(worktree), if typeof(arg2) == "string" and arg2 ~= "" then arg2 else nil, base
+	return normalizePath(worktree), if typeof(arg2) == "string" and arg2 ~= "" then arg2 else nil, base, snapshot
 end
 
 local function stringArray(value: unknown, label: string): { string }
@@ -95,36 +95,154 @@ local function stringArray(value: unknown, label: string): { string }
 	return out
 end
 
-local function collectFiles(root: string, scope: { string }): { neutrality.File }
+local function allowedForMap(value: unknown, label: string): { [string]: { string } }?
+	if value == nil then
+		return nil
+	end
+	if typeof(value) ~= "table" then
+		die(`{label}: expected an object mapping names to arrays of paths`)
+	end
+	local out: { [string]: { string } } = {}
+	for key, paths in value :: { [unknown]: unknown } do
+		if typeof(key) ~= "string" then
+			die(`{label}: expected string keys`)
+		end
+		out[string.lower(key :: string)] = stringArray(paths, `{label}.{key}`)
+	end
+	return out
+end
+
+local function parseGroups(settings: { [string]: unknown }): { neutrality.Group }
+	if settings.groups ~= nil then
+		if typeof(settings.groups) ~= "table" then
+			die("settings.groups: expected an array of group objects")
+		end
+		local out: { neutrality.Group } = {}
+		for index, item in settings.groups :: { unknown } do
+			if typeof(item) ~= "table" then
+				die(`settings.groups[{index}]: expected an object`)
+			end
+			local tbl = item :: { [string]: unknown }
+			local id: string? = nil
+			if tbl.id ~= nil then
+				if typeof(tbl.id) ~= "string" then
+					die(`settings.groups[{index}].id: expected a string`)
+				end
+				id = tbl.id :: string
+			end
+			local group: neutrality.Group = {
+				id = id,
+				names = stringArray(tbl.names, `settings.groups[{index}].names`),
+				scope = if tbl.scope ~= nil then stringArray(tbl.scope, `settings.groups[{index}].scope`) else nil,
+				exclude = if tbl.exclude ~= nil then stringArray(tbl.exclude, `settings.groups[{index}].exclude`) else nil,
+				allowed = if tbl.allowed ~= nil then stringArray(tbl.allowed, `settings.groups[{index}].allowed`) else nil,
+				allowedFor = allowedForMap(tbl.allowedFor, `settings.groups[{index}].allowedFor`),
+				strip = if tbl.strip ~= nil then stringArray(tbl.strip, `settings.groups[{index}].strip`) else nil,
+				exampleMarks = if tbl.exampleMarks ~= nil then stringArray(tbl.exampleMarks, `settings.groups[{index}].exampleMarks`) else nil,
+				commentPrefixes = if tbl.commentPrefixes ~= nil then stringArray(tbl.commentPrefixes, `settings.groups[{index}].commentPrefixes`) else nil,
+			}
+			table.insert(out, group)
+		end
+		return out
+	end
+	return {
+		{
+			names = stringArray(settings.names, "settings.names"),
+			scope = if settings.scope ~= nil then stringArray(settings.scope, "settings.scope") else nil,
+			exclude = if settings.exclude ~= nil then stringArray(settings.exclude, "settings.exclude") else nil,
+			allowed = if settings.allowed ~= nil then stringArray(settings.allowed, "settings.allowed") else nil,
+			allowedFor = allowedForMap(settings.allowedFor, "settings.allowedFor"),
+		},
+	}
+end
+
+local function relativeToRepo(repoRoot: string, settingsPath: string, settingsFile: string): string?
+	if not isAbsolute(settingsPath) then
+		local rel = string.gsub(settingsPath, "\\", "/")
+		rel = string.gsub(rel, "^%./", "") :: string
+		return rel
+	end
+	local absRoot = if isAbsolute(repoRoot) then repoRoot else normalizePath(`{normalizePath(runtime.cwd())}/{repoRoot}`)
+	local normFile = normalizePath(settingsFile)
+	local prefix = absRoot .. "/"
+	if string.lower(string.sub(normFile, 1, #prefix)) == string.lower(prefix) then
+		return string.sub(normFile, #prefix + 1)
+	end
+	return nil
+end
+
+local function listCandidatePaths(root: string, snapshot: { [string]: any }?): { string }
+	local set: { [string]: boolean } = {}
+	local listed = runtime.run("git", { "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard" })
+	if listed.ok then
+		for path in string.gmatch(listed.stdout, "[^%z]+") do
+			if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".jig/local/" then
+				set[path] = true
+			end
+		end
+		if snapshot and typeof(snapshot.changed) == "table" then
+			for _, entry in snapshot.changed do
+				if typeof(entry) == "table" then
+					local row = entry :: { [string]: unknown }
+					if typeof(row.path) == "string" and row.path ~= "" then
+						local path = string.gsub(row.path :: string, "\\", "/")
+						if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".jig/local/" then
+							set[path] = true
+						end
+					end
+				end
+			end
+		end
+	else
+		local function walk(dir: string)
+			local full = if dir == "" then root else `{root}/{dir}`
+			for _, name in runtime.listDir(full) do
+				local path = if dir == "" then name else `{dir}/{name}`
+				if name == ".git" or path == ".jig/local" then
+					continue
+				end
+				if runtime.isDir(`{root}/{path}`) then
+					walk(path)
+				else
+					set[path] = true
+				end
+			end
+		end
+		walk("")
+	end
+	local out: { string } = {}
+	for path in set do
+		if runtime.isFile(`{root}/{path}`) then
+			table.insert(out, path)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+local function collectFiles(root: string, groups: { neutrality.Group }, skipRel: string?, snapshot: { [string]: any }?): { neutrality.File }
+	local candidates = listCandidatePaths(root, snapshot)
 	local out: { neutrality.File } = {}
-	local function walk(dir: string)
-		for _, name in runtime.listDir(`{root}/{dir}`) do
-			local path = `{dir}/{name}`
-			if runtime.isDir(`{root}/{path}`) then
-				walk(path)
-			else
-				table.insert(out, { path = path, text = runtime.readFile(`{root}/{path}`) })
+	for _, path in candidates do
+		if skipRel and path == skipRel then
+			continue
+		end
+		local needed = false
+		for _, group in groups do
+			if neutrality.inScope(group, path) then
+				needed = true
+				break
 			end
 		end
-	end
-	for _, entry in scope do
-		if entry ~= "" then
-			local full = `{root}/{entry}`
-			if runtime.isDir(full) then
-				walk(entry)
-			elseif runtime.isFile(full) then
-				table.insert(out, { path = entry, text = runtime.readFile(full) })
-			end
+		if needed then
+			table.insert(out, { path = path, text = runtime.readFile(`{root}/{path}`) })
 		end
 	end
-	table.sort(out, function(a: neutrality.File, b: neutrality.File): boolean
-		return a.path < b.path
-	end)
 	return out
 end
 
 local positional, cliAgainst = parseArgs()
-local repoRoot, settingsArg, snapshotBase = resolveTarget(positional)
+local repoRoot, settingsArg, snapshotBase, snapshot = resolveTarget(positional)
 
 if settingsArg == nil then
 	runtime.print("no settings given: 0 name(s) and 0 path(s) configured; nothing project-specific checked")
@@ -142,8 +260,7 @@ if not okSettings or typeof(decodedSettings) ~= "table" then
 end
 local settings = decodedSettings :: { [string]: unknown }
 
-local names = stringArray(settings.names, "settings.names")
-local scope = stringArray(settings.scope, "settings.scope")
+local groups = parseGroups(settings)
 local strip = stringArray(settings.strip, "settings.strip")
 local exampleMarks: { string }? = if settings.exampleMarks ~= nil
 	then stringArray(settings.exampleMarks, "settings.exampleMarks")
@@ -185,9 +302,10 @@ if againstRef and not isAbsolute(settingsPath) then
 	end
 end
 
-local files = collectFiles(repoRoot, scope)
+local settingsRel = relativeToRepo(repoRoot, settingsPath, settingsFile)
+local files = collectFiles(repoRoot, groups, settingsRel, snapshot)
 local hits = neutrality.scan(files, {
-	names = names,
+	groups = groups,
 	strip = strip,
 	exampleMarks = exampleMarks,
 	commentPrefixes = commentPrefixes,
