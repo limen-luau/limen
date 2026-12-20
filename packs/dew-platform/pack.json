@@ -1,6 +1,0 @@
-{
-	"id": "dew-platform",
-	"version": "0.1.0",
-	"extends": [],
-	"roles": ["roles/platform-engineer.json", "roles/release-and-infrastructure.json"]
-}
