@@ -32,9 +32,8 @@ so ignored files (`.artifacts/`, `target/`, `node_modules/`) are not counted.
 
 ## Where roles live: project-local configuration
 
-External project targets and packs have been removed from this central
-repository, leaving only `targets/jig.json`, the shared `packs/base/` pack, and
-`packs/jig/`. Each external project now owns its target manifest
+jig's repository holds only its own target, `targets/jig.json`, the shared
+`packs/base/` pack and `packs/jig/`. Each project owns its target manifest
 (`.jig/jig.json`) and local pack (extending `base`) inside its own checkout,
 drafted by `jig init <repository>`.
 

@@ -109,7 +109,7 @@ lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
 
 The CLI is invoked as `lune run jig`. Top-level CLI commands accept only six single-value
 named options (`--checkout`, `--files`, `--id`, `--notes`, `--pack`,
-`--target`; the former `--out` option on `jig init` has been removed); switch flags without values and repeated option keys are handled
+`--target`); switch flags without values and repeated option keys are handled
 only inside `run`, `work`, and `queue`. Unknown or removed commands and options
 exit with usage guidance.
 
@@ -1668,8 +1668,7 @@ repository's hidden `.jig/` folder, from what git tracks in it:
 lune run jig init <repository> [--id <identifier>]
 ```
 
-The `--out` option has been removed and is no longer accepted; drafted files
-are always placed inside `<repository>/.jig/`. `--id` defaults to a lowercase
+Drafted files are always placed inside `<repository>/.jig/`. `--id` defaults to a lowercase
 hyphenated slug of the repository directory name.
 
 Initialization requires both a valid git working tree (where git can inspect
@@ -1706,9 +1705,8 @@ What `jig init` writes inside `<repository>/.jig/`:
 
 This repository is the only target hosted centrally, at `targets/jig.json`
 (pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside the shared
-`packs/base/` pack (external project targets and packs have been removed from
-this repository so each project owns its configuration inside its own
-checkout). `jig`'s standing `checks` are its analyzer, import check and tests,
+`packs/base/` pack. Every other project keeps its target and pack in its own
+checkout's `.jig/`. `jig`'s standing `checks` are its analyzer, import check and tests,
 its pack overrides `sprint` to run the four guardrail plugs (`layers`,
 `neutrality`, `schema-conventions`, and `ownership-coverage`) as
 post-implementation gates on `implement` using jig's bundled settings (routing
@@ -1767,7 +1765,7 @@ CLI commands that run without a brief accept a project directory containing
 | `.jig/jig.json` | Project-local target JSON document (target schema `0.3.0`) placed in a checkout's `.jig` folder | Optional; when absent upward, jig falls back to its `targets/` folder by identifier |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (resolved from the enclosing directory), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
 | `target.pack` | Either an `id@version` pack reference or a `./`-prefixed relative path under `.jig` | Required; no default |
-| `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository directory name; writes `.jig/jig.json` (omitting `path` and using a relative local pack reference) and a local pack extending the installed `base` pack inside `<repository>/.jig/`, appends a `.jig/` exclusion to the repository's local git exclude list without touching tracked ignore files, and refuses to overwrite existing drafted files; `--out` has been removed |
+| `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository directory name; writes `.jig/jig.json` (omitting `path` and using a relative local pack reference) and a local pack extending the installed `base` pack inside `<repository>/.jig/`, appends a `.jig/` exclusion to the repository's local git exclude list without touching tracked ignore files, and refuses to overwrite existing drafted files |
 | `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; directories lacking a direct `.jig/jig.json` are validated as packs without walking upward. Pack validation resolves central targets from jig's installation root and tolerates a missing central `targets/` folder |
 | `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Checks only every central target file in jig's `targets/` folder (resolved from jig's installation root, currently `targets/jig.json`) when omitted and does not scan external project checkouts |
 | `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
@@ -1898,13 +1896,7 @@ sibling checkouts. Full verification of pack layering, person-layer
 composition, commit and comment policies, scope boundaries, target checks, and
 repository-local `jig init` (drafting `.jig/jig.json` and a local pack,
 updating the local git exclude list without touching tracked ignore files, and
-refusing overwrites or invalid git trees) runs on neutral fixtures. External
-project targets and packs have been removed from this repository along with two
-checks bound strictly to removed external projects (a standalone suite
-verifying one removed project pack only bound base roles, and an optional brief
-check against a sibling checkout). Auditing remaining test fixtures outside the
-updated suites for neutral naming and widening the automated neutrality scan
-remain deferred to follow-up work.
+refusing overwrites or invalid git trees) runs on neutral fixtures.
 
 Fixture coverage is preserved with lower runtime through:
 
