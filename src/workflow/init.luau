@@ -10,7 +10,8 @@
 -- refuse to start any program a harness drives. scripts/check-imports also
 -- fails any deterministic or gate module whose requires reach src/harness/.
 --
--- An agent node starts harness sessions. It may name gate or deterministic
+-- An agent node pauses the run for a client through a pulled implementation,
+-- reached through a launcher or `jig work`. It may name gate or deterministic
 -- nodes as its checks: after each attempt they run in order, and the first to
 -- fail sends its findings back to the agent for another attempt, at most
 -- `retries` more times. Each check's last outcome is recorded in its own place
@@ -79,6 +80,13 @@ function workflow.register(implementations: Implementations, kind: "deterministi
 	local registered = (implementations :: any)[kind]
 	if registered[name] ~= nil then
 		error(`a {kind} implementation called {name} is registered already`, 2)
+	end
+	if kind == "agent" then
+		if typeof(fn) ~= "table" then
+			error(`an agent implementation ({name}) must be a pulled table with open, render and close, not a {typeof(fn)}`, 2)
+		elseif typeof(fn.open) ~= "function" or typeof(fn.render) ~= "function" or typeof(fn.close) ~= "function" then
+			error(`an agent implementation ({name}) must provide open, render and close functions`, 2)
+		end
 	end
 	registered[name] = fn
 end
@@ -217,7 +225,6 @@ type Drive = {
 	run: Run & { dir: string },
 	byId: { [string]: Node },
 	implementations: Implementations,
-	harness: harness.Harness?,
 	tools: Tools,
 	say: (string) -> (),
 	-- Whether the client that works the attempts this drive opens reports what
@@ -556,103 +563,6 @@ local function unresolvedBudget(node: Node): (NodeRecord, Result)
 	return unresolved, { ok = false, summary = unresolved.summary }
 end
 
-local function visitAgent(d: Drive, declared: Node): (NodeRecord, Result)
-	local began = os.clock()
-	local cp = d.view.checkpoint
-	local node: Node = resolve.node(declared, cp.state, d.run.inputs)
-	if typeof(node.budget) == "string" then
-		return unresolvedBudget(node)
-	end
-	local checkNodes = checksOf(d, node)
-	local limits = d.run.workflow.limits
-	local ceiling = limits and limits.usd
-	local budget: number = if node.budget then node.budget.usd else 0
-	local state, given = scope(d, node)
-	local history = if node.history == "none" then {} else table.clone(d.view.records)
-	-- Attempts are numbered after every earlier visit's, so none shares a number.
-	local before = lastAttempt(d.view.records, node.id)
-	local attempts, feedback, checks, cost = before, {}, {}, 0
-	local result: Result = { ok = false, summary = "no harness was given to the run" }
-	-- Each check's result on the latest attempt, with its seconds.
-	local last: { [string]: { result: Result, seconds: number } } = {}
-	local failedCheck: Node? = nil
-	while d.harness and attempts - before < 1 + (node.retries or 0) do
-		-- Each attempt may spend its whole budget, so none starts that could
-		-- take the run past its ceiling.
-		if ceiling and cp.cost + cost + budget > ceiling then
-			result = {
-				ok = false,
-				summary = string.format("stopped before attempt %d: $%.4f spent, and up to $%.4f more would pass the ceiling of $%.4f", attempts + 1, cp.cost + cost, budget, ceiling),
-			}
-			failedCheck = nil
-			table.clear(last)
-			d.say(`  {node.id}: {result.summary}`)
-			break
-		end
-		attempts += 1
-		failedCheck = nil
-		table.clear(last)
-		local ctx: AgentContext = table.freeze({
-			state = state,
-			inputs = d.run.inputs,
-			run = d.run,
-			node = node,
-			tools = d.tools,
-			handoffs = given,
-			history = history,
-			harness = d.harness,
-			attempt = attempts,
-			feedback = feedback,
-		})
-		result = checkHandoff(d, node, attempt(d.implementations.agent[node.run :: string] :: any, ctx))
-		cost += result.cost or 0
-		if result.ok then
-			local failing, told = runChecks(d, node, checkNodes, state, result, attempts, checks, last)
-			if failing then
-				failedCheck, feedback = failing, told :: { string }
-			end
-		end
-		if result.ok and not failedCheck then
-			break
-		end
-		if not failedCheck then
-			feedback = result.feedback or feedback
-			d.say(`  {node.id}: attempt {attempts} failed: {result.summary}`)
-		end
-	end
-	for key, value in if node.receives then state else {} do
-		cp.state[key] = value
-	end
-	local made = attempts - before
-	local summary = result.summary
-	if failedCheck then
-		summary = `{made} attempt(s); the last failed {failedCheck.id}, so {whither(d, failedCheck)}`
-	elseif result.ok and made > 1 then
-		summary = `{summary}; attempt {attempts}, after {made - 1} failed`
-	end
-	holdChecks(cp, checkNodes, last)
-	local entry: NodeRecord = {
-		n = 0,
-		id = node.id,
-		kind = node.kind,
-		-- A node its checks failed on its last attempt failed, however its client ended.
-		status = statusOf(result.ok and not failedCheck),
-		summary = summary,
-		seconds = os.clock() - began,
-		attempts = if made > 0 then attempts else 0,
-		first = if made > 0 and before > 0 then before + 1 else nil,
-		checks = if #checks > 0 then checks else nil,
-		details = result.details,
-		cost = if cost > 0 then cost else nil,
-	}
-	return entry, result
-end
-
--- An implementation the run pauses for, rather than one that starts its own sessions.
-local function isPulled(implementation: unknown): boolean
-	return typeof(implementation) == "table"
-end
-
 -- What an attempt of `node` may add to the run's spend, as the dollar ceiling
 -- counts it: its budget's dollars, or nothing for a client its launcher says
 -- reports no spend, whose dollars nobody can count. Such an attempt is bounded
@@ -661,7 +571,7 @@ end
 -- budget counts as it always has. True when the attempt is not priced.
 local function projected(d: Drive, node: Node, budget: unknown): (number, string?, boolean)
 	local usd: number = if typeof(budget) == "table" then (budget :: any).usd else 0
-	if d.spend ~= false or node.kind ~= "agent" or not isPulled(d.implementations.agent[node.run :: string]) then
+	if d.spend ~= false or node.kind ~= "agent" then
 		return usd, nil, false
 	end
 	local given: any = budget
@@ -725,12 +635,11 @@ local function committedBy(records: { NodeRecord }, id: string): { { sha: string
 	return out
 end
 
--- An agent node the run pauses for. On arrival it opens its first attempt: the
--- implementation prepares a workspace and the packet's data, the packet is
--- rendered from that data into packets/, and the run waits for a client.
--- Closed, the attempt is judged by its checks as an in-process attempt is; a
--- failed one opens the next attempt with the feedback, while retries remain.
--- Returns nothing while the run waits on a client.
+-- An agent node: on arrival it opens its first attempt, preparing a workspace
+-- and the packet's data, rendering the packet into packets/, and pausing for
+-- a client. Closed, the attempt is judged by its checks; a failed one opens
+-- the next attempt with the feedback while retries remain. Returns nothing
+-- while the run waits on a client.
 local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (NodeRecord?, Result?)
 	local cp, dir = d.view.checkpoint, d.view.dir
 	local node: Node = resolve.node(declared, cp.state, d.run.inputs)
@@ -785,7 +694,6 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 			tools = d.tools,
 			handoffs = given,
 			history = if node.history == "none" then {} else table.clone(d.view.records),
-			harness = nil,
 			attempt = working.attempt,
 			feedback = working.feedback,
 			told = working.told,
@@ -980,7 +888,7 @@ end
 -- send-back answer, one that leads back to the question; and `to` an agent
 -- node a client works that comes before the question and has run, passed or
 -- failed. A node earlier than the workflow's own is the person's choice.
-local function sendBack(view: View, implementations: Implementations, question: string, answer: string, to: string): string?
+local function sendBack(view: View, question: string, answer: string, to: string): string?
 	local byId: { [string]: Node } = {}
 	for _, node in view.run.workflow.nodes do
 		byId[node.id] = node
@@ -1006,9 +914,6 @@ local function sendBack(view: View, implementations: Implementations, question: 
 	end
 	if node.kind ~= "agent" then
 		return `{to} is a {node.kind} node, and only an agent node's work is sent back`
-	end
-	if not isPulled(implementations.agent[node.run :: string]) then
-		return `{to} starts its own sessions, so no client can be given a new attempt of it`
 	end
 	for _, entry in view.records do
 		if entry.id == to and not entry.asCheck then
@@ -1137,7 +1042,7 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			d.say(`{entry.status}  {node.id} (human): {entry.summary}`)
 		else
 			local result
-			if node.kind == "agent" and isPulled(d.implementations.agent[node.run :: string]) then
+			if node.kind == "agent" then
 				local visited, outcome = visitPulled(d, node, closing)
 				closing = nil
 				if visited == nil then
@@ -1145,9 +1050,6 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 					break
 				end
 				entry, result = visited, outcome :: Result
-			elseif node.kind == "agent" then
-				cp.checked = {}
-				entry, result = visitAgent(d, node)
 			else
 				entry, result = visitCode(d, node)
 			end
@@ -1303,10 +1205,10 @@ local function recheck(d: Drive, request: RecheckRequest): (boolean?, string?)
 		return nil, `{request.node}'s attempt {attempt} failed no check ({last.summary}), so a recheck has nothing to judge again`
 	end
 	local implementation = d.implementations.agent[declared.run :: string]
-	if not isPulled(implementation) or not (implementation :: types.Pulled).fingerprint then
+	if not implementation or not implementation.fingerprint then
 		return nil, `{request.node} keeps no record of its workspace, so whether it changed cannot be told`
 	end
-	local pulled = implementation :: types.Pulled
+	local pulled = implementation
 	local node: Node = resolve.node(declared, cp.state, d.run.inputs)
 	local state, given = scope(d, node)
 	local ctx: AgentContext = table.freeze({
@@ -1317,7 +1219,6 @@ local function recheck(d: Drive, request: RecheckRequest): (boolean?, string?)
 		tools = d.tools,
 		handoffs = given,
 		history = {},
-		harness = nil,
 		attempt = attempt,
 		feedback = {},
 	})
@@ -1419,9 +1320,6 @@ local function retry(d: Drive, request: RetryRequest): string?
 	if not declared or declared.kind ~= "agent" then
 		return `{request.node} is not an agent node of {d.run.workflow.id}`
 	end
-	if not isPulled(d.implementations.agent[declared.run :: string]) then
-		return `{request.node} starts its own sessions, so no client can be given a new attempt of it`
-	end
 	-- Its last visit, and where that is in the record.
 	local found: NodeRecord?, at = nil, 0
 	for index, entry in d.view.records do
@@ -1501,9 +1399,7 @@ export type CreateOptions = {
 	runs: string?,
 	inputs: { [string]: any },
 	policy: Mode?,
-	-- The harness agent nodes will be given, pinned in run.json.
-	harness: harness.Harness?,
-	-- What a launcher pins of the client it will start, in place of a harness.
+	-- What a launcher pins of the client it will start.
 	client: types.HarnessPins?,
 	implementations: Implementations,
 }
@@ -1560,13 +1456,6 @@ function workflow.create(options: CreateOptions): View
 			runtime.makeDir(path)
 		end
 	end
-	local h = options.harness
-	local pins: types.HarnessPins? = options.client
-	if h then
-		local identity = h:identity()
-		local pinned: types.HarnessPins = { id = identity.harness, version = identity.version, upward = h.upward, userConfig = h:userConfig(runtime.env), fileTools = h.fileTools }
-		pins = pinned
-	end
 	local run: Run = {
 		id = id,
 		workflow = wf,
@@ -1576,7 +1465,7 @@ function workflow.create(options: CreateOptions): View
 		inputs = options.inputs,
 		policy = policy,
 		runtime = runtime.name,
-		harness = pins,
+		harness = options.client,
 		started = os.date("!%Y-%m-%dT%H:%M:%SZ") :: string,
 		pins = {},
 	}
@@ -1611,7 +1500,6 @@ export type ResumeOptions = {
 	-- Whether the client that will work any attempt this resume opens reports
 	-- what it spends, as its launcher says; nil when no launcher starts one.
 	spend: boolean?,
-	harness: harness.Harness?,
 	implementations: Implementations,
 	-- Receives one line per node as it finishes.
 	log: ((string) -> ())?,
@@ -1652,7 +1540,6 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 			run = table.freeze(run),
 			byId = byId,
 			implementations = options.implementations,
-			harness = options.harness,
 			tools = workflow.tools(say),
 			say = say,
 			spend = options.spend,
@@ -1725,7 +1612,7 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 				return nil, `{options.answer} is not an answer {awaiting.node} takes; it takes {table.concat(options_, ", ")}`
 			end
 			if options.to ~= nil then
-				local refused = sendBack(view, options.implementations, awaiting.node, options.answer :: string, options.to)
+				local refused = sendBack(view, awaiting.node, options.answer :: string, options.to)
 				if refused then
 					return nil, refused
 				end
@@ -1751,7 +1638,6 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		run = table.freeze(run),
 		byId = byId,
 		implementations = options.implementations,
-		harness = options.harness,
 		tools = workflow.tools(say),
 		say = say,
 		spend = options.spend,
@@ -1782,11 +1668,11 @@ function workflow.packet(dir: string, implementations: Implementations): (string
 		end
 	end
 	local implementation = implementations.agent[(node :: Node).run :: string]
-	if not isPulled(implementation) then
+	if not implementation then
 		return nil, `{working.node} runs no implementation a client works`
 	end
 	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{working.packet.data}`)) :: any
-	local text = (implementation :: types.Pulled).render(data)
+	local text = implementation.render(data)
 	if runtime.sha256(text) ~= working.packet.sha256 then
 		return nil, `{working.node}'s packet renders differently from the one recorded, {working.packet.sha256}`
 	end
@@ -1807,7 +1693,7 @@ function workflow.ready(dir: string, implementations: Implementations): { string
 			implementation = implementations.agent[node.run :: string]
 		end
 	end
-	if not isPulled(implementation) or not implementation.ready then
+	if not implementation or not implementation.ready then
 		return {}
 	end
 	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{working.packet.data}`)) :: any
@@ -1832,7 +1718,7 @@ function workflow.files(dir: string, implementations: Implementations, folder: s
 		end
 	end
 	local implementation = implementations.agent[(declared :: Node).run :: string]
-	if not isPulled(implementation) or not (implementation :: types.Pulled).files then
+	if not implementation or not implementation.files then
 		return nil, `{working.node} cannot tell which files its role may read`
 	end
 	local node: Node = resolve.node(declared :: Node, working.state or cp.state, view.run.inputs)
@@ -1850,12 +1736,11 @@ function workflow.files(dir: string, implementations: Implementations, folder: s
 		tools = workflow.tools(function(_line: string) end),
 		handoffs = given,
 		history = {},
-		harness = nil,
 		attempt = working.attempt,
 		feedback = working.feedback,
 	})
 	local packet = runtime.jsonDecode(runtime.readFile(`{dir}/{working.packet.data}`)) :: any
-	local list = (implementation :: types.Pulled).files :: (AgentContext, { [string]: any }, string?) -> ({ string }?, string?)
+	local list = implementation.files :: (AgentContext, { [string]: any }, string?) -> ({ string }?, string?)
 	return list(ctx, packet, folder)
 end
 

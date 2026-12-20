@@ -2,7 +2,7 @@
 -- A person's layer: the rules one person holds every repository they work in
 -- to, whoever's project it is. It sits between the framework's defaults and a
 -- product, as git's global config sits between the system's and a
--- repository's, and Claude Code's user settings beneath a project's:
+-- repository's, and user settings sit beneath a project's:
 --
 --   base, then the person, then the product, then the target
 --

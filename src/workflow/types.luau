@@ -117,11 +117,11 @@ export type Tools = {
 	read executable: string,
 }
 
--- What the harness that a run's agent nodes are given looked like when the
--- run began, so nodes without a harness can plan around it.
+-- What the launcher a run started with pinned about its client, so nodes can
+-- plan around what it reads from above its directory.
 export type HarnessPins = {
 	id: string,
-	-- The harness's version; nil for a launcher, which names a command, not a version.
+	-- The client's version, when recorded; nil for a launcher.
 	version: string?,
 	upward: { harnessTypes.Upward },
 	userConfig: string?,
@@ -176,9 +176,6 @@ export type AgentContext = {
 	read handoffs: { [string]: unknown },
 	-- Every earlier node's record, unless the node's history is "none".
 	read history: { NodeRecord },
-	-- The harness an in-process implementation starts sessions with; nil for
-	-- one the run pauses for, whose client comes from outside.
-	read harness: harnessTypes.Harness?,
 	-- The attempt's number, counted across every visit of the run to the
 	-- node: 1 on its first visit's first attempt.
 	read attempt: number,
@@ -444,9 +441,8 @@ export type View = {
 export type Implementations = {
 	deterministic: { [string]: (ctx: DeterministicContext) -> Result },
 	gate: { [string]: (ctx: DeterministicContext) -> Result },
-	-- A function starts its own sessions in the run's process; a Pulled table
-	-- pauses the run for a client.
-	agent: { [string]: ((ctx: AgentContext) -> Result) | Pulled },
+	-- Pulled implementations that pause the run for a client.
+	agent: { [string]: Pulled },
 	-- Report renderers, by name: report.md from a run directory alone.
 	report: { [string]: (view: View) -> string },
 }

@@ -9,7 +9,7 @@
 --   lune run jig scope check [target]        map every tracked file of a target,
 --                                            or of every target, to its one owner
 --   lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained]
---                    [--harness <id>]        run a workflow from workflows/, or from a
+--                    [--launcher <id> [--bare]] run a workflow from workflows/, or from a
 --                                            file, into runs/<id>/
 --   lune run jig run --resume <id> [--answer <option> [--note <text>]] [--launcher <id> | none]
 --                                            continue a run that stopped mid-node or

@@ -17,7 +17,6 @@
 -- what comes next; `resume` continues a run that waits on a person or
 -- stopped mid-way.
 
-local harness = require("@harness")
 local runtime = require("@runtime")
 local schema = require("@schema")
 
@@ -29,8 +28,6 @@ local command = {}
 export type Options = {
 	-- Where run directories go; root/runs by default.
 	runs: string?,
-	-- A harness to use in place of the one named, for tests.
-	harness: harness.Harness?,
 	-- The file of a workflow named by id, given the run's inputs as written,
 	-- in place of workflows/<id>.json: an override a target's pack holds.
 	resolve: ((name: string, inputs: { [string]: string }) -> string?)?,
@@ -50,7 +47,7 @@ export type Options = {
 }
 
 command.USAGE = {
-	"lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained] [--harness <id>] [--launcher <id> [--bare]]",
+	"lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained] [--launcher <id> [--bare]]",
 	"lune run jig run --resume <id> [--answer <option> [--to <node>] [--note <text>]] [--launcher <id> | none] [--bare] [--input model=<name>]",
 	"lune run jig run --resume <id> --stop [--note <why>]",
 	"lune run jig run --resume <id> --recheck <node> --note <why> [--launcher <id> | none] [--bare]",
@@ -68,7 +65,7 @@ command.WORK_USAGE = {
 	"lune run jig work resume <run> [--answer <option> [--note <text>]]",
 }
 
-local VALUES = { input = true, policy = true, harness = true, resume = true, answer = true, note = true, launcher = true, recheck = true, retry = true, to = true, ["pid-file"] = true }
+local VALUES = { input = true, policy = true, resume = true, answer = true, note = true, launcher = true, recheck = true, retry = true, to = true, ["pid-file"] = true }
 local FLAGS = { bare = true, stop = true }
 
 -- A path as given, made absolute against the working directory, so a run
@@ -184,16 +181,6 @@ local function parse(args: { string }, flags: { [string]: boolean }): ({ string 
 	return positional, named, inputs, nil
 end
 
--- Whether any of a workflow's agent nodes starts its own sessions, and so needs a harness.
-local function inProcess(wf: workflow.Workflow, implementations: workflow.Implementations): boolean
-	for _, node in wf.nodes do
-		if node.kind == "agent" and typeof(implementations.agent[node.run :: string]) == "function" then
-			return true
-		end
-	end
-	return false
-end
-
 -- What a launcher pins about the client it starts, for nodes that check what
 -- a client reads from above its directory.
 local function pinsOf(launcher: schema.Launcher): any
@@ -263,9 +250,6 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 	local function dirOf(id: string): string?
 		local dir = if runtime.isDir(id) then id else `{runs}/{id}`
 		return if runtime.isFile(`{dir}/run.json`) then dir else nil
-	end
-	local function harnessFor(id: string?): harness.Harness?
-		return (options and options.harness) or (id and harness.get(id)) or nil
 	end
 	local function launcherFor(id: string?, given: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
 		if not id or id == "none" then
@@ -387,7 +371,6 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		if named.to ~= nil and named.answer == nil then
 			return refuse("jig run: --to says where a send-back answer sends the run, so it goes with --answer")
 		end
-		local pinned = before.run.harness
 		local framework = (options and options.framework) or root
 		local view, refused = workflow.resume({
 			dir = dir,
@@ -400,7 +383,6 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			recheck = if named.recheck then { node = named.recheck, note = named.note or "", by = asker(root), commit = commitOf(framework) } else nil,
 			retry = if named.retry then { node = named.retry, note = named.note or "", by = asker(root), commit = commitOf(framework) } else nil,
 			spend = if launcher then launcher.spend else nil,
-			harness = harnessFor(pinned and pinned.id),
 			implementations = implementations,
 			log = runtime.print,
 		})
@@ -445,20 +427,12 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		if named.launcher and not none and not launcher then
 			return refuse(why :: string)
 		end
-		local h: harness.Harness? = nil
-		if inProcess(wf, implementations) then
-			h = harnessFor(named.harness or "claude-code")
-			if not h then
-				return refuse(`no harness is called {named.harness}; there are {table.concat(harness.ids(), ", ")}`)
-			end
-		end
 		local createOptions: workflow.CreateOptions = {
 			file = file,
 			root = root,
 			runs = runs,
 			inputs = values,
 			policy = named.policy :: any,
-			harness = h,
 			client = if launcher then pinsOf(launcher) else nil,
 			implementations = implementations,
 		}
@@ -471,7 +445,6 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		local resumed, refused = workflow.resume({
 			dir = view.dir,
 			spend = if launcher then launcher.spend else nil,
-			harness = h,
 			implementations = implementations,
 			log = runtime.print,
 		})
