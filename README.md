@@ -20,7 +20,7 @@ project targets or packs stored in jig itself.
 | `src/scope/` | Ownership and boundaries: a glob matcher, the owner of every tracked file, and `reads`, which resolves what a role may read in a target. |
 | `src/markdown/` | A Markdown block parser used for brief processing; exports only `parse(source)`, returning the title, frontmatter map, ordered blocks with line numbers, and code fences with language tags (prose-stripping, tokenization, sentence-splitting, and prose-block helpers are not exported). |
 | `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
-| `src/harness/` | The harness interface, its in-process Claude Code implementation, the subprocess stream reader runner (`openReader`), and `programs`, which gathers client executables from registered harnesses and all client pack launchers. |
+| `src/harness/` | The event and session types every reader reports, the runner that starts a client pack's reader as its own process (`openReader`), and `programs`, which gathers client executables from every client pack launcher. |
 | `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file; plus the shared helper that runs ordered target setup steps and standing checks with environment forwarding and glob path filtering. |
 | `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, which a client works in it, `handoff`, which a client condenses a change into for a receiver, `commit`, which commits from a client's plan and verifies branch commits and worktree cleanliness, and `integrate`; the packet a client reads; the workspace a role works in, `silo.luau`; and `register`, which adds every node a sprint uses. |
 | `src/notes/` | Notes: the reasons behind code, kept in the target's planning and anchored to a path, a glob or a symbol; the comments of Rust and Luau files, read line by line; and shared comment-policy helpers used by pack validation, baseline tools, and comment checking. |
@@ -90,10 +90,8 @@ lune run jig notes baseline jig       # planning references in the target's comm
                                       # doc comments, module documentation and implementation comments apart
 lune run tests/run                    # self-contained fixture suite with per-module timing report
 lune run tests/run --live             # and the confinement canary, which starts a session
-lune run tests/canary                 # minimal read confinement with zero MCP servers; fails if any MCP server or extra tool is exposed
-lune run tests/canary --ablate        # each confinement flag left off in turn
-lune run tests/canary --write         # a write session in a worktree builds, leaves a commit plan, and tries each escape
-lune run tests/canary --write --ablate # each write switch left off in turn (or --with <switch>)
+lune run tests/canary                 # a session through a launcher, claude-code by default, must not reach a file outside its workspace
+lune run tests/canary --launcher <id> # the same through another client pack's launcher; --bare runs it without the launcher's hardening
 lune run tests/canary --handoff       # the sprint workflow live: the writer gets the handoff alone
 lune run tests/pull-live              # the sprint worked by the scripted client and by Claude Code
                                       # without its hardening: the records differ only by client
@@ -1547,7 +1545,7 @@ by default, including in runs with no brief.
 
 Every visible client pack also contributes to cross-client safety checks.
 Deterministic workflow steps refuse executables from every client pack launcher
-alongside registered in-process harnesses (gathered by `harness.programs`), and
+(gathered by `harness.programs`), and
 upward instruction checks aggregate instruction files across all client packs.
 
 ```json
@@ -1665,10 +1663,8 @@ client pack's reader. Antigravity and Gemini stream outputs omit monetary spend
 and MCP server listings (so their records note those values as unreported), and
 Antigravity streams do not emit tool calls executed inside nested subagents.
 
-In-process agent nodes depend on the registered in-process Claude Code harness
-in `src/harness/` because launcher definitions and external stream readers do
-not yet provide the confinement switches and direct session startup semantics
-those nodes require.
+Every agent node reaches its client through a launcher and that client pack's
+reader; an agent implementation registered as a plain function is refused.
 
 | Interface | Signature / Contract | Default and behavior |
 | :--- | :--- | :--- |
@@ -1678,7 +1674,7 @@ those nodes require.
 | Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of event objects out; closing stdin ends the reader | 10-second per-line response and shutdown timeout; start failures, early exits, non-array or malformed output, and timeouts abort the session naming the reader, record the failure, and keep the node open |
 | `launch.Options.readerTimeout` | Optional positive number of seconds allowed for a reader subprocess to answer each line during a driven session | Defaults to 10 seconds |
 | `harness.openReader` | Starts a stream reader subprocess from a command array and optional settings (`name`, `timeout`, `cwd`, `env`), returning a reader handle (`read`, `close`) or an error reason | `timeout` defaults to 10 seconds (`harness.READER_TIMEOUT`); `name` defaults to the joined command |
-| `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from registered in-process harnesses and all client pack launchers, optionally for a custom packs directory | Uses the built-in `packs/` directory and caches the resulting set |
+| `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from every client pack launcher, optionally for a custom packs directory | Uses the built-in `packs/` directory and caches the resulting set |
 
 ### Integration
 
