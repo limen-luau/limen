@@ -30,7 +30,20 @@ names, inside its boundary, minus its forbidden paths.
 Tracked means `git ls-files` in the target's checkout, never a directory walk,
 so ignored files (`.artifacts/`, `target/`, `node_modules/`) are not counted.
 
-## Where roles live: one pack per product
+## Where roles live: project-local configuration
+
+External project targets and packs have been removed from this central
+repository, leaving only `targets/jig.json`, the shared `packs/base/` pack, and
+`packs/jig/`. Each external project now owns its target manifest
+(`.jig/jig.json`) and local pack (extending `base`) inside its own checkout,
+drafted by `jig init <repository>`.
+
+> Historical record: the sections below preserve the original product-specific
+> ownership decisions from when `packs/dew`, `packs/aether`, and
+> `packs/dew-platform` were hosted centrally in this repository before layering
+> over `packs/base/` and project-local `.jig/` folders were introduced.
+
+### Original per-product pack layout (historical)
 
 `packs/dew`, `packs/aether` and `packs/dew-platform`, each holding every role
 that owns something in its target. `extends` stays empty. A role id that appears
