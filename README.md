@@ -1,11 +1,14 @@
 # jig
 
 An agent working as one role sees only that role's context, injected from this
-repository, for any target, without changing the orchestrator. This repository
-holds that context: packs of role charters, authoring guides, policies,
-templates, workflows and launchers, validated against schemas, and the sprint
-workflow tools that run them. Target repositories stay clean and declare at
-most which pack version they use.
+repository or from a project's own `.jig/` folder, for any target, without
+changing the orchestrator. This repository holds shared context—packs of role
+charters, authoring guides, policies, templates, workflows and launchers,
+validated against schemas—and the sprint workflow tools that run them. Target
+repositories can either stay completely separate (configured from this
+repository's `targets/` and `packs/` folders) or declare themselves inside
+their own checkout at `.jig/jig.json` beside a local pack, with nothing stored
+in jig itself.
 
 ## Layout
 
@@ -29,7 +32,7 @@ most which pack version they use.
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs: `base`, which every project's pack can extend and which holds the launchers for Claude Code, Codex, Gemini CLI and Antigravity CLI, and one per product, `dew` (whose `guides/` folder holds its technical writer's voice and content-flow guides), `aether`, `dew-platform` and `jig`, each holding every role that owns something in its target (`jig` also bundles its sprint workflow override and guardrail plug settings). |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with Dew's pack. |
-| `targets/` | One file per target: where its checkout is, the pack version it is pinned to, its setup, the files its commands need, its standing checks, and how its accepted work is integrated. |
+| `targets/` | Standalone target files (one per target): where its checkout is, the pack version it is pinned to, its setup, the files its commands need, its standing checks, and how its accepted work is integrated. Projects may alternatively declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
 | `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, and their fixtures, among them a scripted client in `fixtures/pull/`. |
 | `docs/` | `runtimes.md` (the measured runtime matrix), `probes.md` (historical transport, confinement, and delivery measurements), `decisions.md` (who owns what, and why), and `conformance.md` (each frontier standard, with its evidence). |
 
@@ -42,8 +45,9 @@ Run from the repository root. Lune is the primary runtime; see
 rokit install                         # Lune, Lute and luau-lsp, at the pinned versions
 lune run jig validate packs/dew       # validate a pack, every file it names, and its roles' boundaries
 lune run jig validate targets/dew.json
-lune run jig scope check              # every tracked file in every target has exactly one owner
-lune run jig scope check dew          # the same, for one target
+lune run jig validate ../project      # validate a project directory containing .jig/jig.json
+lune run jig scope check              # every tracked file in every target in targets/ has one owner
+lune run jig scope check dew          # the same, for one target id, target file, or project directory
 lune run jig run <workflow> --input <name>=<value>
                                       # run a workflow into runs/<id>/; see Workflows below
 lune run jig run --resume <id> [--answer <option> [--to <node>] [--note <text>]] [--launcher <id> | none] [--input model=<name>]
@@ -122,13 +126,22 @@ inside the neutrality settings JSON.
 
 `lune setup` and `lute setup` write the type definitions the analyzer reads.
 
-`jig validate <pack-directory-or-target>` and `jig scope check` read each
-target's checkout at the path in its target file, so Dew, Aether and
-dew-platform are expected as sibling checkouts. Both commands also take
+`jig validate <pack-folder | target-json | project-folder>` and `jig scope check`
+read each target's checkout at the path resolved from its target file (or the
+enclosing project directory when `.jig/jig.json` omits `path`). Passing a
+directory to `jig validate` treats it as a target only when `.jig/jig.json`
+sits directly inside that directory; any directory lacking a direct
+`.jig/jig.json` is validated as a pack without walking upward. With no target
+argument, `jig scope check` checks only targets listed in jig's own `targets/`
+folder (so Dew, Aether, and dew-platform are expected as sibling checkouts) and
+does not scan external project checkouts. Both commands also take
 `--files <list>`, a file of paths standing in for `git ls-files`, and
-`scope check` takes `--pack <dir>` in place of the pinned pack; the test suite
-is self-contained on fixtures and no longer inspects sibling project checkouts
-(see [Test suite](#test-suite)).
+`scope check` takes `--pack <dir>` in place of the target's pack; the test
+suite is self-contained on fixtures and no longer inspects sibling project
+checkouts (see [Test suite](#test-suite)). `jig brief check`,
+`jig commits check`, `jig checks`, `jig notes`, and `jig queue run` likewise
+accept a target id, a standalone target file, or a project directory containing
+`.jig/jig.json` (see [Project-local targets](#project-local-targets)).
 
 ## Workflows
 
@@ -382,7 +395,13 @@ visit, so one that failed and was then retried counts as its retry went.
 
 `--resume <id>` on a run whose process ended mid-run continues at the first
 node it did not finish. Nodes it finished are not run again, and what they put
-in the shared state, such as the worktree path and pins, is kept.
+in the shared state, such as the worktree path, resolved target location, and
+pins, is kept. Because a run records its resolved target location during brief
+intake (rather than re-discovering from a worktree, where git-ignored `.jig/`
+directories are absent), resuming stops with an error naming that location if
+it has been moved or removed instead of falling back to jig's `targets/`
+folder; legacy runs created before target locations were stored still fall back
+to `targets/` by target identifier.
 
 A resume that names no launcher drives the run on the launcher it last ran,
 and says which. That is the launcher of the last client session the run
@@ -416,7 +435,8 @@ oldest first, and keeps up to `--parallel` runs going. Each run is a
 `jig run` process of its own, started with the launcher `--launcher` names, so
 one run that crashes takes down only itself. `--policy` is passed to each run
 it starts; leave it out and each run is interactive. `--target` takes target
-ids or target files, one after another or repeated.
+ids, target files, or project directories containing `.jig/jig.json`, one after
+another or repeated (at least one `--target` is required).
 
 The queue ends when no brief is queued and none of its runs can go on. It
 prints a line for each brief, with where its record is, then how many were
@@ -602,7 +622,7 @@ of load order.
 Published under these rules (layer `socket`) are the canonical glossary,
 `schemas/handoffs/change-facts.json`, a shared common primitives schema, and
 six authoring and configuration format schemas covering targets (version
-`0.2.0`), pack manifests, roles (complete charters and partial layer overlays),
+`0.3.0`), pack manifests, roles (complete charters and partial layer overlays),
 client launchers, policies, and workflows (standalone graphs and override
 documents) (all others at version `0.1.0`; see [Authoring and configuration
 format schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
@@ -621,7 +641,7 @@ roles (both complete charters and partial layer overlays), client launchers,
 policies, and workflows (both standalone graphs and override documents as
 written on disk before inheritance composition). All six format schemas and one
 shared common primitives library are published in the `socket` layer: the
-target schema is at version `0.2.0`, and the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
+target schema is at version `0.3.0`, and the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
 project-neutral (omitting checkout, product, and project names), declare no
 schema-level defaults, and stay inside the lookaround-free ECMA-262 regular
 expression subset supported internally. Most format schemas reject undeclared
@@ -682,7 +702,7 @@ layers or base graphs during composition.
 
 | Format | Required fields | Optional fields and notable constraints |
 | :--- | :--- | :--- |
-| Target (v`0.2.0`) | `id`, `pack`, `path` | `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, and `planning` objects may be empty |
+| Target (v`0.3.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere still require an explicit `path`), `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, and `planning` objects may be empty |
 | Pack manifest | `id`, `version`, `extends`, `roles` | `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `review` lists and `remove.roles` (`idList`) must be non-empty when set. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists remain valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
@@ -784,8 +804,10 @@ runtime-only invariants.
 
 A project refines what jig gives it without copying it. A pack names
 the packs it extends, lowest first, each at a version, as
-`"extends": ["base@0.2.0"]`; each is found beside it in `packs/`, and composed
-with whatever it extends in turn. Every pack is composed in this order:
+`"extends": ["base@0.2.0"]`; each extended pack is resolved against jig's
+`packs/` folder (including when the extending pack lives locally inside a
+project's `.jig/` folder), and composed with whatever it extends in turn. Every
+pack is composed in this order:
 
 1. `base`, what every project starts from: an `engineer` and a
    `technical-writer` role, the base commit policy and the default record
@@ -845,13 +867,18 @@ JIG_PERSON=examples/person lune run jig validate packs/dew
 
 ### A target's layer
 
-A target file names one pack. When one target of a product needs roles,
-rules or workflow overrides of its own, give it a pack that extends the
-product's, and pin that pack in the target file. A target file never holds
-overrides itself. This is how Kustomize builds an overlay: an overlay is a
-kustomization like its base, naming the base it refines, so every layer is the
-same kind of thing, composed by the same rules, and checked by the same
-`jig validate`.
+A target file names one pack—either an `id@version` reference resolved from
+jig's `packs/` folder or, for a project-local target in `.jig/jig.json`, a
+`./`-prefixed relative path to a local pack under `.jig` (see
+[Project-local targets](#project-local-targets)). When one target of a product
+needs roles, rules or workflow overrides of its own, give it a pack that
+extends the product's (or `base`), and reference that pack in the target file.
+A target file never holds overrides itself. This is how Kustomize builds an
+overlay: an overlay is a kustomization like its base, naming the base it
+refines, so every layer is the same kind of thing, composed by the same rules,
+and checked by the same `jig validate`. Project-local `./` packs do not enforce
+a version pin on the target itself, though any `extends` declarations inside
+them are still resolved and version-checked against jig's `packs/` folder.
 
 `jig validate` on a pack checks its schema, composed layers, policies, roles
 and boundaries, and prints its identity, version and role count.
@@ -992,8 +1019,8 @@ implementing node's budget from the brief's `budget`: `usd` caps what its
 client spends, and `turns`, when given, caps its turns too.
 `jig brief validate` names whatever is missing.
 
-`jig brief check <brief> --target <id>` reads the brief against its target
-without starting a run. A relative path names a file below the working
+`jig brief check <brief> --target <id, target file, or project directory>` reads
+the brief against its target without starting a run. A relative path names a file below the working
 directory, so `jig brief check queued/x.md` from the planning folder reads the
 brief there, as `jig run` and `jig work start` do. It fails when the brief
 names another target, a role the target's pack lacks or one that owns nothing
@@ -1026,7 +1053,7 @@ should have git ignore its planning root.
 
 | Node | Does |
 | :--- | :--- |
-| `brief` | Reads the brief and moves it to `active/` |
+| `brief` | Reads the brief, resolves the target (walking upward from the brief for the closest `.jig/jig.json` and falling back to `targets/` by id), verifies its `id` matches the brief's `target`, records the resolved target location on the run, and moves the brief to `active/` |
 | `worktree` | Adds a worktree of the target at the brief's base, on a `jig/<id>` branch for the run; for a target that names a `fetch` remote, at the remote's commit for the base, fetched first |
 | `setup` | Runs the target's setup in the worktree, and notes what it made for every workspace of the run |
 | `preflight` | Runs each `Done when` command on the unchanged base, in the workspace the brief's role will work in, and stops the run before any client when one does not do what the brief expects (target standing checks do not run during preflight) |
@@ -1333,9 +1360,12 @@ per-run state lives under `.jig/local/run/` (holding the commit plan
 `commits.json`, completion marker, outgoing handoff, and incoming `handoffs/`
 folder). Everything
 under `.jig/` is git-ignored and skipped by status fingerprints, commits,
-gates, silo sync, and `jig work remove`. At present, `.jig/` is created only
-inside run worktrees and workspaces rather than a repository's primary
-checkout.
+gates, silo sync, and `jig work remove`. A project's primary checkout may also
+hold `.jig/jig.json` and a project-local pack under `.jig/`; run-time `.jig/`
+folders inside worktrees and workspaces have no `jig.json` and are skipped
+during upward target discovery, and because git-ignored `.jig/` folders are
+absent from worktrees, target discovery never walks upward from a worktree and
+reuses the target location captured at brief intake.
 
 When its work is done, a client writes `.jig/local/run/commits.json` in its
 workspace, where its packet says:
@@ -1647,16 +1677,92 @@ when none are found): `cargo test` for a `Cargo.toml`, the `test`, `build` and
 package manager its lockfile names, and `rokit install` in `setup` before them
 for a `rokit.toml`. Each file lists what a person should check in `review`,
 which `jig validate` prints. `jig init` never writes over a target or a pack
-that exists.
+that exists. It continues to scaffold standalone target files rather than
+generating `.jig/jig.json` inside a project checkout.
 
 This repository is a target of its own, `targets/jig.json` (pinned to
 `jig@0.2.0`), with its pack in `packs/jig/`: its standing `checks` are its
-analyzer, import check and tests (all built-in targets adopt target schema
-version `0.2.0`), its pack overrides `sprint` to run the four guardrail plugs
+analyzer, import check and tests, its pack overrides `sprint` to run the four
+guardrail plugs
 (`layers`, `neutrality`, `schema-conventions`, and `ownership-coverage`) as
 post-implementation gates on `implement` using jig's bundled settings (routing
 failures to `review`; see [Guardrail plugs](#guardrail-plugs)), its writer may
 not read its source, and its planning is in its own ignored `.artifacts/`.
+
+### Project-local targets
+
+Projects can declare themselves inside their own checkout at `.jig/jig.json`
+beside a project-local pack, with nothing stored in jig itself. The target JSON
+schema is at version `0.3.0` to support optional `path` and `./`-prefixed local
+pack paths:
+
+- **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
+  directory enclosing `.jig`, and resolved relative to that directory when
+  present). Omitting `path` is valid only inside `.jig/jig.json`; standalone
+  target files stored elsewhere still require an explicit `path` property.
+- **`target.pack`:** Required, with no default. Accepts either an `id@version`
+  reference resolved from jig's `packs/` folder or a `./`-prefixed relative
+  path under `.jig`. A local pack value must begin with `./`, use forward
+  slashes only, and specify non-empty segments after `./` with no `.`, `..`,
+  backslash, trailing slash, or Windows drive-letter prefix. Local packs
+  referenced with `./` do not enforce a version pin on the target itself,
+  allowing a project to keep custom roles, policies, and launchers next to
+  `.jig/jig.json`, while any `extends` declarations inside those local packs
+  still resolve and are version-checked against jig's `packs/` folder.
+
+#### Discovery and run persistence
+
+Starting from a brief or a supplied project directory, jig walks upward through
+parent folders for the closest `.jig/jig.json`, falling back to jig's
+`targets/` folder by identifier when none exists above:
+
+- Upward traversal skips any `.jig` folder that has no `jig.json` file inside
+  it, so per-run metadata folders created inside worktrees never mask an
+  ancestor project configuration.
+- At brief intake, jig verifies that the discovered `.jig/jig.json`'s declared
+  `id` matches the brief's `target`. If they differ, both workflow intake and
+  launcher lookup refuse the mismatch and report both identifiers.
+- Jig stores the resolved target location on the run at brief intake so every
+  later step, check, launcher lookup, and resumed execution reuses it instead
+  of searching from a worktree, because git-ignored `.jig` directories are
+  absent from worktrees.
+- If a run's stored target location is moved or removed before resuming,
+  resuming stops with an error naming that missing location rather than
+  falling back to jig's `targets/` folder. Legacy runs created without a stored
+  target location still fall back by target identifier.
+
+#### CLI target resolution
+
+CLI commands that run without a brief accept a project directory containing
+`.jig/jig.json` alongside target identifiers and standalone target files:
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `.jig/jig.json` | Project-local target JSON document (target schema `0.3.0`) placed in a checkout's `.jig` folder | Optional; when absent upward, jig falls back to its `targets/` folder by identifier |
+| `target.path` | Relative path string; optional inside `.jig/jig.json` (resolved from the enclosing directory), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
+| `target.pack` | Either an `id@version` pack reference or a `./`-prefixed relative path under `.jig` | Required; no default |
+| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; directories lacking a direct `.jig/jig.json` are validated as packs without walking upward |
+| `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Checks only every target file in jig's `targets/` folder when omitted and does not scan external project checkouts |
+| `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
+| `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
+| `jig checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; passing a project directory still refuses running directly inside the project's main checkout |
+| `jig notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
+| `jig queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
+
+#### Deferred project-folder work
+
+- Moving existing production project targets and their packs out of jig's
+  repository into project checkouts is deferred.
+- Additional project-folder features—lockfiles, multi-seat directories, local
+  state folders, and nesting a separate git repository under `.jig`—remain
+  deferred, as does separating role definitions into distinct charter and scope
+  artifacts.
+- `jig init` still writes standalone target files rather than generating
+  `.jig/jig.json` inside a project checkout, and `jig scope check` with no
+  argument does not discover seated projects.
+- Running `jig validate` on a subdirectory beneath a seated project still
+  routes to pack validation instead of climbing to the enclosing
+  `.jig/jig.json`.
 
 ### A target's setup, environment and checks
 
@@ -1719,8 +1825,10 @@ glob `paths` filtering:
   lune run jig checks dew --checkout ../dew-runs/<worktree>
   ```
 
-  Both `<target>` and `--checkout <directory>` are required, and `jig checks`
-  refuses to run inside the target's primary checkout. The target must declare
+  Both `<id, target file, or project directory>` and `--checkout <directory>`
+  are required, and `jig checks` refuses to run directly inside the target's
+  primary checkout (including when targeting a project directory containing
+  `.jig/jig.json`), requiring a separate worktree directory. The target must declare
   at least one setup step or standing check; setup runs before checks and halts
   without running checks if any setup step fails. Because no changed-file set
   is available during manual runs, `paths` filters do not skip checks and every
