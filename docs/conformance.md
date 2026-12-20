@@ -1,20 +1,20 @@
 # Conformance with frontier practice
 
-Each standard this repository holds itself to, the system it comes from, the
-command that produces the evidence, and what that command gave on 2026-10-15.
-A row with nothing built behind it says so; it is not met.
+Each standard jig holds itself to, the system it comes from, the command that
+produces the evidence, and what that command reports. Run any command from the
+repository root to see the evidence for yourself. A row with nothing built
+behind it says so; it is not met.
 
 | Standard | Exemplar | Command | Result | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| Context served on demand over MCP, not pasted | Stripe Toolshed, Uber MCP Gateway | none (removed) | Historically verified with the MCP Inspector and `ctx serve`, which has since been removed; session isolation now relies on workspace materialization and siloed Git repositories, and workers receive context and notes through work packets and `jig notes` commands | Removed |
-| Harness-neutral execution | Spotify Xirp | Criterion 6: the Surfaces run with a second harness | One harness is implemented, Claude Code. The interface in `src/harness/` is built for a second, and nothing outside it names Claude Code | Not built yet |
-| Deterministic and agentic nodes, separated | Stripe blueprints, Shopify Roast | `lune run scripts/check-imports`; `lune run tests/run` | "checked 1 deterministic and gate node module(s): none reaches a harness", exit 0. The tests pass: a deterministic node's context has no harness, its tools refuse to start `claude`, a gate module requiring the harness fails `check-imports`, and an agent node declaring 3 retries is refused, so the cap is 2 | Met |
-| Validation before judgement | Google migrations, Airbnb | `lune run tests/only target-checks` | A target's `checks` run on every sprint in the `commands` gate, right after the brief's `Done when` commands, and any non-zero exit sends the run to review; `jig checks` runs setup and checks by hand outside the target's own checkout | Met |
-| Feedback that an optimizer can use | DSPy GEPA | none (removed) | No automated prose metric; a project's voice rules are guides in its own pack | Removed |
-| Layered, pinned context | Kiro steering, Renovate presets, Kustomize | none yet | A target pins a pack version, and every pack declares `extends`, empty in all three. Nothing composes base, product and target, so no test shows a target's override winning | Not built yet |
-| Portable packaging | Agent Skills | none yet | Nothing exports pack guides or role charters as a skill folder | Not built yet |
-| Ownership as data | Backstage, CODEOWNERS | `lune run jig scope check` | Every tracked file of a target maps to exactly one role: 0 unmapped, 0 owned twice, exit 0, for jig and for each project from its own `.jig/` | Met |
+| Client-neutral execution | Spotify Xirp | `lune run tests/only clients`; `lune run scripts/check-neutrality` | Every client is a pack with a launcher and an optional stream reader that runs as its own process. Four ship with jig: `antigravity`, `claude-code`, `codex` and `gemini`. The neutrality check refuses a client's name anywhere outside its own pack | Met |
+| Deterministic and agentic nodes, separated | Stripe blueprints, Shopify Roast | `lune run scripts/check-imports`; `lune run tests/run` | Deterministic nodes, gates and conventions may not reach a client: the `deterministic-and-gates` layer rule refuses the import, and the check reports no violations. An agent node is capped at two retries | Met |
+| Validation before judgement | Google migrations, Airbnb | `lune run tests/only target-checks` | A target's standing `checks` run on every sprint in the `commands` gate, after the brief's `Done when` commands and over the whole worktree, and any failure sends the attempt back before review | Met |
+| Layered, pinned context | Kiro steering, Renovate presets, Kustomize | `lune run tests/only layering` | A project's pack extends `base` at a pinned version, a person's layer and a target's layer compose over it, and the tests show an upper layer's rule winning and a removal taking effect | Met |
+| Ownership as data | Backstage, CODEOWNERS | `lune run jig scope check jig` | Every tracked file maps to exactly one role: 0 unmapped, 0 owned twice | Met |
+| Context served on demand over MCP | Stripe Toolshed, Uber MCP Gateway | none | Not adopted. A session receives its context in a work packet built for its role, and notes through `jig notes`, so what a role may not read never reaches it | Not adopted |
+| Feedback an optimizer can use | DSPy GEPA | none | Not adopted. A project's voice rules are guides in its own pack, given to the roles that write | Not adopted |
+| Portable packaging | Agent Skills | none | Nothing exports a pack's guides or role charters as a skill folder | Not built |
 
-Three of eight rows are met by active checks, two were removed with the MCP
-context service and prose calibration stack, and three remain unbuilt in this
-snapshot.
+Five of eight rows are met by commands anyone can run, two describe
+practices jig does not adopt and why, and one is not built.
