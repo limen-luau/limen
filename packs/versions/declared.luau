@@ -286,4 +286,11 @@ function declared.readAll(worktree: string, settings: Settings): ({ DeclaredVers
 	return versions, findings
 end
 
+function declared.sameVersion(scheme: schemes.Scheme, a: DeclaredVersion, b: DeclaredVersion): boolean
+	if scheme == "cargo-build" then
+		return schemes.compare(scheme, a.parsed, b.parsed) == 0
+	end
+	return a.raw == b.raw
+end
+
 return table.freeze(declared)

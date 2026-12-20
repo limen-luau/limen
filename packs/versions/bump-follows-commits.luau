@@ -151,7 +151,7 @@ end
 
 local first = entries[1]
 for i = 2, #entries do
-	if entries[i].raw ~= first.raw then
+	if not declared.sameVersion(settings.scheme, entries[i], first) then
 		runtime.print(
 			`declared versions disagree across {#entries} file(s): {first.file} ({first.key}) has {first.raw}, {entries[i].file} ({entries[i].key}) has {entries[i].raw}`
 		)

@@ -1,7 +1,7 @@
 --!strict
 -- Pure Luau version schemes for the versions pack: `semver` (SemVer 2.0.0 with
 -- prerelease support) and `cargo-build` (a semver core with a fourth numeric
--- build part `+N`, compared on the core only).
+-- dotted build part `major.minor.patch.build`, compared on the core only).
 
 export type Scheme = "semver" | "cargo-build"
 export type Impact = "none" | "patch" | "minor" | "major"
@@ -67,6 +67,9 @@ function schemes.parse(scheme: Scheme, raw: string): (Version?, string?)
 	local build: (number | string)? = nil
 	local plusAt = string.find(raw, "+", 1, true)
 	if plusAt then
+		if scheme == "cargo-build" then
+			return nil, `cargo-build version "{raw}" uses a dotted fourth build part (major.minor.patch.build), not "+" build metadata`
+		end
 		mainPart = string.sub(raw, 1, plusAt - 1)
 		local buildStr = string.sub(raw, plusAt + 1)
 		if buildStr == "" then
@@ -75,20 +78,12 @@ function schemes.parse(scheme: Scheme, raw: string): (Version?, string?)
 		if string.find(buildStr, "+", 1, true) then
 			return nil, `version "{raw}" has more than one "+"`
 		end
-		if scheme == "cargo-build" then
-			local buildNum = parseNonNegInt(buildStr)
-			if buildNum == nil then
-				return nil, `cargo-build build part "{buildStr}" must be a non-negative integer without leading zeros`
+		for _, seg in splitStrict(buildStr, ".") do
+			if seg == "" or not string.match(seg, "^[0-9A-Za-z%-]+$") then
+				return nil, `invalid build identifier "{seg}" in "{raw}"`
 			end
-			build = buildNum
-		else
-			for _, seg in splitStrict(buildStr, ".") do
-				if seg == "" or not string.match(seg, "^[0-9A-Za-z%-]+$") then
-					return nil, `invalid build identifier "{seg}" in "{raw}"`
-				end
-			end
-			build = buildStr
 		end
+		build = buildStr
 	end
 
 	local corePart = mainPart
@@ -117,7 +112,11 @@ function schemes.parse(scheme: Scheme, raw: string): (Version?, string?)
 	end
 
 	local parts = splitStrict(corePart, ".")
-	if #parts ~= 3 then
+	if scheme == "cargo-build" then
+		if #parts ~= 3 and #parts ~= 4 then
+			return nil, `cargo-build version "{corePart}" must have major.minor.patch or major.minor.patch.build`
+		end
+	elseif #parts ~= 3 then
 		return nil, `version core "{corePart}" must have major.minor.patch`
 	end
 	local major = parseNonNegInt(parts[1])
@@ -125,6 +124,13 @@ function schemes.parse(scheme: Scheme, raw: string): (Version?, string?)
 	local patch = parseNonNegInt(parts[3])
 	if major == nil or minor == nil or patch == nil then
 		return nil, `version core "{corePart}" must use non-negative integers without leading zeros`
+	end
+	if scheme == "cargo-build" and #parts == 4 then
+		local buildNum = parseNonNegInt(parts[4])
+		if buildNum == nil then
+			return nil, `cargo-build fourth part "{parts[4]}" must be a non-negative integer without leading zeros`
+		end
+		build = buildNum
 	end
 
 	return {
@@ -145,19 +151,32 @@ function schemes.parseTag(scheme: Scheme, tag: string): (Version?, string?)
 	return schemes.parse(scheme, stripped)
 end
 
+local function formatPrerelease(prerelease: { PrereleaseId }): string
+	local ids: { string } = {}
+	for _, id in prerelease do
+		table.insert(ids, tostring(id))
+	end
+	return table.concat(ids, ".")
+end
+
 function schemes.formatCore(ver: Version): string
 	local base = `{ver.major}.{ver.minor}.{ver.patch}`
 	if #ver.prerelease == 0 then
 		return base
 	end
-	local ids: { string } = {}
-	for _, id in ver.prerelease do
-		table.insert(ids, tostring(id))
-	end
-	return `{base}-{table.concat(ids, ".")}`
+	return `{base}-{formatPrerelease(ver.prerelease)}`
 end
 
 function schemes.format(ver: Version): string
+	if ver.scheme == "cargo-build" then
+		local base = if ver.build ~= nil
+			then `{ver.major}.{ver.minor}.{ver.patch}.{tostring(ver.build)}`
+			else `{ver.major}.{ver.minor}.{ver.patch}`
+		if #ver.prerelease == 0 then
+			return base
+		end
+		return `{base}-{formatPrerelease(ver.prerelease)}`
+	end
 	local core = schemes.formatCore(ver)
 	if ver.build ~= nil then
 		return `{core}+{tostring(ver.build)}`

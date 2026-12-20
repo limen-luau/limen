@@ -8,6 +8,7 @@
 
 local declared = require("./declared")
 local runtime = require("@runtime")
+local schemes = require("./schemes")
 
 local worktree, settings = declared.loadContext()
 local entries, findings = declared.readAll(worktree, settings)
@@ -22,8 +23,12 @@ end
 
 local first = entries[1]
 local mismatch: declared.DeclaredVersion? = nil
+local allSameRaw = true
 for i = 2, #entries do
 	if entries[i].raw ~= first.raw then
+		allSameRaw = false
+	end
+	if not declared.sameVersion(settings.scheme, entries[i], first) then
 		mismatch = entries[i]
 		break
 	end
@@ -39,5 +44,6 @@ if mismatch then
 	runtime.exit(1)
 end
 
-runtime.print(`{#entries} declared file(s) agree on {first.raw} ({settings.scheme})`)
+local agreed = if allSameRaw then first.raw else schemes.formatCore(first.parsed)
+runtime.print(`{#entries} declared file(s) agree on {agreed} ({settings.scheme})`)
 runtime.exit(0)
