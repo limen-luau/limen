@@ -42,7 +42,7 @@ local summary = require("@self/summary")
 local queue = {}
 
 queue.USAGE = {
-	"lune run jig queue run --target <id | file>... --parallel <n> --launcher <id> [--policy interactive | chained]",
+	"lune run jig queue run --target <id | file | dir>... --parallel <n> --launcher <id> [--policy interactive | chained]",
 	"                       [--retries <n>] [--min-free <GB>] [--queue <name>]",
 	"lune run jig queue summary [<queue>]",
 }
@@ -108,13 +108,6 @@ type Place = { target: schema.Target, checkout: string, queued: string, active: 
 local function refuse(message: string): number
 	runtime.eprint(message)
 	return 2
-end
-
-local function join(dir: string, path: string): string
-	if string.match(path, "^%a:") or string.match(path, "^/") then
-		return path
-	end
-	return `{dir}/{path}`
 end
 
 -- A path as a key: `/`-separated, lowercase, so two spellings of one file match.
@@ -280,12 +273,12 @@ function queue.command(args: { string }, root: string, options: Options): number
 	-- The targets, each with its checkout and planning folders.
 	local places: { Place } = {}
 	for _, item in given do
-		local file = if runtime.isFile(item) then item else `{root}/targets/{item}.json`
+		local file = schema.locate.target(root, item)
 		local target, issues = schema.load.target(file)
 		if not target then
 			return refuse(`jig queue run: target {item}: {table.concat(issues, "; ")}`)
 		end
-		local checkout = workspace.normalize(join(root, target.path))
+		local checkout = schema.locate.checkout(target, file, root)
 		local dirs = planning.briefs(checkout, planning.layout(target))
 		table.insert(places, { target = target, checkout = checkout, queued = dirs.queued, active = dirs.active })
 	end

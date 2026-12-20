@@ -87,12 +87,12 @@ local workspace = require("@workspace")
 local TARGETS = "targets"
 
 local function usage(): never
-	runtime.eprint("usage: lune run jig validate <pack directory | target file> [--files <list>]")
+	runtime.eprint("usage: lune run jig validate <pack directory | target file | project directory> [--files <list>]")
 	runtime.eprint("       lune run jig scope check [target] [--files <list>] [--pack <dir>]")
 	runtime.eprint("       lune run jig brief validate <brief>")
-	runtime.eprint("       lune run jig brief check <brief> --target <id>")
+	runtime.eprint("       lune run jig brief check <brief> --target <id | file | dir>")
 	runtime.eprint("       lune run jig checks <target> --checkout <dir>")
-	runtime.eprint("       lune run jig commits check <range> --target <id>")
+	runtime.eprint("       lune run jig commits check <range> --target <id | file | dir>")
 	runtime.eprint("       lune run jig init <repo> [--id <id>] [--out <dir>]")
 	runtime.eprint("       lune run jig notes for <target> <path> [--notes <dir>]")
 	runtime.eprint("       lune run jig notes check <target> [--notes <dir>]")
@@ -149,16 +149,57 @@ local function fail(issues: { string }, subject: string): never
 	return runtime.exit(1)
 end
 
+-- This repository's root, from where this script is: target files and the
+-- paths in them resolve against it, so a server started from any directory
+-- finds its targets.
+local function root(): string
+	local source = string.gsub(debug.info(1, "s"), "\\", "/")
+	return string.match(source, "^(.*)/[^/]*$") or "."
+end
+
+-- This repository's root as an absolute path.
+local function absoluteRoot(): string
+	local here = root()
+	if not string.match(here, "^%a:") and not string.match(here, "^/") then
+		here = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{here}`
+	end
+	here = string.gsub(here, "/%./", "/") :: string
+	here = string.gsub(here, "/%.$", "") :: string
+	return here
+end
+
+-- The context root for CLI target ids: the working directory when it holds
+-- both `targets/` and `packs/` (such as a fixture root or this repository),
+-- else this repository's root.
+local function cliRoot(): string
+	if runtime.isDir(TARGETS) and runtime.isDir("packs") then
+		return schema.locate.absolute(".")
+	end
+	return absoluteRoot()
+end
+
+-- Pack-loading options for a target loaded from `targetFile`.
+local function packOptions(targetFile: string): schema.PackForOptions
+	local own = absoluteRoot()
+	if schema.locate.isSeat(targetFile) then
+		return { root = own, targetFile = targetFile, packs = `{own}/packs` }
+	end
+	local normFile = schema.locate.absolute(targetFile)
+	local base = string.match(normFile, "^(.*)/targets/[^/]+$") or cliRoot()
+	return { root = base, targetFile = targetFile, packs = `{own}/packs` }
+end
+
 -- A target's files: the `--files` list when given, else what git tracks.
-local function filesOf(target: schema.Target): ({ string }?, string?)
+local function filesOf(target: schema.Target, targetFile: string?): ({ string }?, string?)
 	if options.files then
 		return scope.listed(options.files)
 	end
-	return scope.tracked(target.path)
+	local checkout = if targetFile then schema.locate.checkout(target, targetFile, cliRoot()) else target.path
+	return scope.tracked(checkout)
 end
 
 -- Boundary issues for `roles` in each of `targets`, and a line per target checked.
-local function boundaries(roles: { schema.Role }, targets: { schema.Target }): ({ string }, { string })
+local function boundaries(roles: { schema.Role }, targets: { schema.Target }, targetFile: string?): ({ string }, { string })
 	if #targets == 0 then
 		return {}, {}
 	end
@@ -168,7 +209,7 @@ local function boundaries(roles: { schema.Role }, targets: { schema.Target }): (
 	end
 	local issues, lines = scope.targetsNamed(roles, ids), {}
 	for _, target in targets do
-		local files, problem = filesOf(target)
+		local files, problem = filesOf(target, targetFile)
 		if not files then
 			table.insert(issues, `target {target.id}: {problem}`)
 		else
@@ -185,14 +226,6 @@ local function implementations(): workflow.Implementations
 	local registry = workflow.implementations()
 	work.register(registry)
 	return registry
-end
-
--- This repository's root, from where this script is: target files and the
--- paths in them resolve against it, so a server started from any directory
--- finds its targets.
-local function root(): string
-	local source = string.gsub(debug.info(1, "s"), "\\", "/")
-	return string.match(source, "^(.*)/[^/]*$") or "."
 end
 
 -- What a composed pack is made of, a line each, and what a person is to check.
@@ -239,7 +272,7 @@ local function describeLayers(loaded: schema.LoadedPack): { string }
 end
 
 local function validatePack(dir: string)
-	local loaded, issues = schema.load.pack(dir)
+	local loaded, issues = schema.load.pack(dir, { packs = `{absoluteRoot()}/packs` })
 	if not loaded then
 		fail(issues, dir)
 		return
@@ -297,18 +330,19 @@ local function validatePack(dir: string)
 	end
 end
 
-local function validateTarget(file: string)
+local function validateTarget(subject: string)
+	local file = schema.locate.target(cliRoot(), subject)
 	local target, issues = schema.load.target(file)
 	if not target then
 		fail(issues, file)
 		return
 	end
-	local loaded, packIssues = scope.packFor(target)
+	local loaded, packIssues = scope.packFor(target, nil, packOptions(file))
 	if not loaded then
 		fail(packIssues, file)
 		return
 	end
-	local found, lines = boundaries(loaded.roles, { target })
+	local found, lines = boundaries(loaded.roles, { target }, file)
 	if #found > 0 then
 		fail(found, file)
 		return
@@ -326,15 +360,15 @@ local function validateTarget(file: string)
 end
 
 -- Prints one target's ownership and returns whether it has no gap and no overlap.
-local function check(target: schema.Target): boolean
-	local loaded, issues = scope.packFor(target, options.pack)
+local function check(target: schema.Target, targetFile: string): boolean
+	local loaded, issues = scope.packFor(target, options.pack, packOptions(targetFile))
 	if not loaded then
 		for _, issue in issues do
 			runtime.print(`{target.id}: {issue}`)
 		end
 		return false
 	end
-	local files, problem = filesOf(target)
+	local files, problem = filesOf(target, targetFile)
 	if not files then
 		runtime.print(`{target.id}: {problem}`)
 		return false
@@ -353,15 +387,15 @@ local function check(target: schema.Target): boolean
 end
 
 local function scopeCheck(subject: string?)
-	local targets: { schema.Target } = {}
+	local entries: { { target: schema.Target, file: string } } = {}
 	if subject then
-		local file = if runtime.isFile(subject) then subject else `{TARGETS}/{subject}.json`
+		local file = schema.locate.target(cliRoot(), subject)
 		local target, issues = schema.load.target(file)
 		if not target then
 			fail(issues, file)
 			return
 		end
-		table.insert(targets, target)
+		table.insert(entries, { target = target, file = file })
 	else
 		if options.files or options.pack then
 			-- One file list or pack cannot stand in for every target at once.
@@ -373,11 +407,14 @@ local function scopeCheck(subject: string?)
 			fail(issues, TARGETS)
 			return
 		end
-		targets = all
+		local base = cliRoot()
+		for _, target in all do
+			table.insert(entries, { target = target, file = schema.locate.target(base, target.id) })
+		end
 	end
 	local ok = true
-	for _, target in targets do
-		ok = check(target) and ok
+	for _, entry in entries do
+		ok = check(entry.target, entry.file) and ok
 	end
 	if not ok then
 		runtime.print("every tracked file must have exactly one owning role")
@@ -385,36 +422,22 @@ local function scopeCheck(subject: string?)
 	end
 end
 
--- This repository's root as an absolute path.
-local function absoluteRoot(): string
-	local here = root()
-	if not string.match(here, "^%a:") and not string.match(here, "^/") then
-		here = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{here}`
-	end
-	here = string.gsub(here, "/%./", "/") :: string
-	here = string.gsub(here, "/%.$", "") :: string
-	return here
-end
-
--- A target by id or file, its checkout, and its notes: the --notes folder,
--- else the target's own. A target file's path is relative to the root it
--- belongs to, the folder above its targets/.
-local function notesOf(subject: string): (schema.Target, string, { notes.Note })
-	local given = runtime.isFile(subject)
-	local file = if given then subject else `{TARGETS}/{subject}.json`
+-- A target by id, file or project directory, its checkout, its notes and its
+-- target file.
+local function notesOf(subject: string): (schema.Target, string, { notes.Note }, string)
+	local file = schema.locate.target(cliRoot(), subject)
 	local loaded, issues = schema.load.target(file)
 	if not loaded then
 		fail(issues, file)
 	end
 	local target = loaded :: schema.Target
-	local base = if given then string.match(string.gsub(file, "\\", "/"), "^(.*)/[^/]+/[^/]+$") or "." else root()
-	local checkout = if string.match(target.path, "^%a:") or string.match(target.path, "^/") then target.path else `{base}/{target.path}`
+	local checkout = schema.locate.checkout(target, file, cliRoot())
 	local dir = options.notes or notes.dir(checkout, target)
 	local found, problems = notes.load(runtime, dir)
 	if #problems > 0 then
 		fail(problems, dir)
 	end
-	return target, checkout, found
+	return target, checkout, found, file
 end
 
 local function notesFor(subject: string, path: string)
@@ -455,7 +478,7 @@ local function notesCheck(subject: string)
 end
 
 local function notesBaseline(subject: string)
-	local target, checkout = notesOf(subject)
+	local target, checkout, _, targetFile = notesOf(subject)
 	local tracked, problem = scope.tracked(checkout)
 	if not tracked then
 		fail({ problem :: string }, target.id)
@@ -504,10 +527,7 @@ local function notesBaseline(subject: string)
 	for _, top in tops do
 		runtime.print(`  {top}/  {byTop[top]} line(s)`)
 	end
-	-- The pack beside the target file, as notesOf finds the checkout.
-	local given = runtime.isFile(subject)
-	local base = if given then string.match(string.gsub(subject, "\\", "/"), "^(.*)/[^/]+/[^/]+$") or "." else root()
-	local loaded = scope.packFor(target, `{base}/packs/{string.match(target.pack, "^([^@]+)@")}`)
+	local loaded = scope.packFor(target, nil, packOptions(targetFile))
 	local limit: number? = if loaded then sourceComments.limit(loaded.policies.comments) else nil
 	local bands = { { 1, 1 }, { 2, 3 }, { 4, 6 }, { 7, 10 }, { 11, 20 }, { 21, math.huge } }
 	for _, kind in { "doc", "module", "implementation" } do
@@ -559,13 +579,13 @@ local function commitsCheck(range: string)
 		usage()
 		return
 	end
-	local file = if runtime.isFile(id) then id else `{TARGETS}/{id}.json`
+	local file = schema.locate.target(cliRoot(), id)
 	local target, issues = schema.load.target(file)
 	if not target then
 		fail(issues, file)
 		return
 	end
-	local loaded, packIssues = scope.packFor(target, options.pack)
+	local loaded, packIssues = scope.packFor(target, options.pack, packOptions(file))
 	if not loaded then
 		fail(packIssues, file)
 		return
@@ -575,12 +595,13 @@ local function commitsCheck(range: string)
 		fail({ problem :: string }, target.id)
 		return
 	end
-	local args = { "-C", target.path }
+	local checkout = schema.locate.checkout(target, file, cliRoot())
+	local args = { "-C", checkout }
 	local logArgs = commitRules.logArgs(range)
 	table.move(logArgs, 1, #logArgs, 3, args)
 	local log = runtime.run("git", args)
 	if not log.ok then
-		fail({ `git log {range} in {target.path}: {(string.gsub(log.stderr, "%s+$", ""))}` }, target.id)
+		fail({ `git log {range} in {checkout}: {(string.gsub(log.stderr, "%s+$", ""))}` }, target.id)
 		return
 	end
 	local checked, broken = commitRules.log(policy, log.stdout)
@@ -824,8 +845,8 @@ end
 
 -- A launcher by id, from the layers of the pack of the target a run's brief
 -- is for, the person's layer among them.
-local function launcherFor(id: string, inputs: { [string]: any }): (schema.Launcher?, string?)
-	return lookup.launcher(absoluteRoot(), id, inputs)
+local function launcherFor(id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
+	return lookup.launcher(absoluteRoot(), id, inputs, pins)
 end
 
 -- The workflow a brief names.
@@ -844,7 +865,7 @@ local function checksRun(subject: string)
 	if not dir then
 		usage()
 	end
-	local file = if runtime.isFile(subject) then subject else `{TARGETS}/{subject}.json`
+	local file = schema.locate.target(cliRoot(), subject)
 	local target, issues = schema.load.target(file)
 	if not target then
 		fail(issues, file)
@@ -859,8 +880,7 @@ local function checksRun(subject: string)
 	if not runtime.isDir(at) then
 		fail({ `{at} is not a directory` }, t.id)
 	end
-	local here = if runtime.isFile(subject) then (string.match(workspace.normalize(file), "^(.*)/targets/[^/]+$") or absoluteRoot()) else absoluteRoot()
-	local own = workspace.normalize(if string.match(t.path, "^%a:") or string.match(t.path, "^/") then t.path else `{here}/{t.path}`)
+	local own = schema.locate.checkout(t, file, cliRoot())
 	if string.lower(at) == string.lower(own) then
 		fail({ `{at} is {t.id}'s own checkout: run the checks in a worktree of it, such as a run's` }, t.id)
 	end
@@ -911,15 +931,11 @@ local function briefCheck(file: string)
 		fail(parseIssues, file)
 	end
 	local b = parsed :: brief.Brief
-	-- A target named by its file resolves against the root that holds it, as
-	-- its path, pack and workflows do; one named by id, against this repository.
 	local own = absoluteRoot()
-	local named = runtime.isFile(id)
-	local targetFile = if named then workspace.normalize(id) else `{own}/{TARGETS}/{id}.json`
-	if named and not string.match(targetFile, "^%a:") and not string.match(targetFile, "^/") then
-		targetFile = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{targetFile}`
-	end
-	local here = if named then (string.match(targetFile, "^(.*)/targets/[^/]+$") or own) else own
+	local targetFile = schema.locate.target(cliRoot(), id)
+	local here = if schema.locate.isSeat(targetFile)
+		then own
+		else (string.match(schema.locate.absolute(targetFile), "^(.*)/targets/[^/]+$") or own)
 	local target, targetIssues = schema.load.target(targetFile)
 	if not target then
 		fail(targetIssues, targetFile)
@@ -934,12 +950,12 @@ local function briefCheck(file: string)
 	if t.integrate == "pull-request" then
 		table.insert(issues, `{t.id} integrates by pull request, which no run does: publishing is the user's to allow`)
 	end
-	local checkout = workspace.normalize(if string.match(t.path, "^%a:") or string.match(t.path, "^/") then t.path else `{here}/{t.path}`)
+	local checkout = schema.locate.checkout(t, targetFile, cliRoot())
 	lines[1] = `front matter: {b.id}, as {b.role} in {t.id} from {b.base}, by the {b.workflow} workflow, within ${b.budget.usd}`
 		.. (if b.budget.turns then ` and {b.budget.turns} turn(s)` else "")
 	table.insert(lines, `title: {b.title}`)
 
-	local loaded, packIssues = scope.packFor(t, `{here}/packs/{string.match(t.pack, "^([^@]+)@")}`)
+	local loaded, packIssues = scope.packFor(t, nil, packOptions(targetFile))
 	if not loaded then
 		table.move(packIssues, 1, #packIssues, #issues + 1, issues)
 	else
@@ -1063,10 +1079,11 @@ elseif command == "commits" and positional[2] == "check" and #positional == 3 th
 elseif command == "init" and #positional == 2 then
 	init(positional[2])
 elseif command == "validate" and #positional == 2 and options.pack == nil then
-	if runtime.isDir(positional[2]) then
-		validatePack(positional[2])
+	local subject = positional[2]
+	if runtime.isDir(subject) and not schema.locate.hasSeat(subject) then
+		validatePack(subject)
 	else
-		validateTarget(positional[2])
+		validateTarget(subject)
 	end
 elseif command == "notes" and positional[2] == "for" and #positional == 4 then
 	notesFor(positional[3], positional[4])
