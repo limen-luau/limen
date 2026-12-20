@@ -37,33 +37,15 @@ end
 
 -- Loads the target and its composed pack when the run names one.
 local function packOf(run: types.Run, state: { [string]: any }, shared: { [string]: any }): (schema.Target?, schema.LoadedPack?)
-	local brief = state.brief or shared.brief
-	local targetId = (typeof(brief) == "table" and brief.target)
-		or (run.pins and run.pins.target)
-		or run.inputs.target
-	if typeof(targetId) ~= "string" or targetId == "" then
-		return nil, nil
-	end
-	local targetFile = `{run.root}/targets/{targetId}.json`
-	if not runtime.isFile(targetFile) then
+	local targetFile = schema.locate.forRun(run, state, shared)
+	if not targetFile or not runtime.isFile(targetFile) then
 		return nil, nil
 	end
 	local target = schema.load.target(targetFile)
 	if not target then
 		return nil, nil
 	end
-	local packId, packVersion = string.match(target.pack, "^([^@]+)@(.+)$")
-	if not packId then
-		return target, nil
-	end
-	local packDir = `{run.root}/packs/{packId}`
-	if not runtime.isFile(`{packDir}/pack.json`) then
-		return target, nil
-	end
-	local loaded = schema.load.pack(packDir)
-	if not loaded or loaded.pack.id ~= packId or loaded.pack.version ~= packVersion then
-		return target, nil
-	end
+	local loaded = schema.load.packFor(target, { root = run.root, targetFile = targetFile })
 	return target, loaded
 end
 

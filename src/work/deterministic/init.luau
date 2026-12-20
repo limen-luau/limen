@@ -58,19 +58,21 @@ local function git(ctx: Ctx, dir: string, args: { string }): (string?, string?)
 	return (string.gsub(result.stdout, "%s+$", "")), nil
 end
 
-local function targetOf(ctx: Ctx): (schema.Target?, string)
-	local id = (ctx.state.brief and ctx.state.brief.target) or (ctx.run.pins and ctx.run.pins.target) or ctx.inputs.target
-	local target, issues = schema.load.target(`{ctx.run.root}/targets/{id}.json`)
-	return target, `target {id}: {table.concat(issues, "; ")}`
+local function targetOf(ctx: Ctx): (schema.Target?, string, string?)
+	local targetFile, id = schema.locate.forRun(ctx.run, ctx.state, nil, ctx.inputs)
+	if not targetFile then
+		return nil, `target {tostring(id)}: no target named`, nil
+	end
+	local target, issues = schema.load.target(targetFile)
+	return target, `target {tostring(id)}: {table.concat(issues, "; ")}`, targetFile
 end
 
 local function policyOf(ctx: Ctx): (commitRules.Policy?, string?)
-	local target, problem = targetOf(ctx)
-	if not target then
+	local target, problem, targetFile = targetOf(ctx)
+	if not target or not targetFile then
 		return nil, problem
 	end
-	local id = string.match(target.pack, "^([^@]+)@") :: string
-	local loaded, issues = scope.packFor(target, `{ctx.run.root}/packs/{id}`)
+	local loaded, issues = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	if not loaded then
 		return nil, `pack for {target.id}: {table.concat(issues, "; ")}`
 	end
@@ -82,8 +84,8 @@ end
 -- as instructions. A worktree that fails that check is removed again.
 function nodes.worktree(ctx: Ctx): Result
 	local run, tools = ctx.run, ctx.tools
-	local target, problem = targetOf(ctx)
-	if not target then
+	local target, problem, targetFile = targetOf(ctx)
+	if not target or not targetFile then
 		return fail(problem)
 	end
 	local checkout = workspace.normalize(join(run.root, target.path))
@@ -122,8 +124,7 @@ function nodes.worktree(ctx: Ctx): Result
 	if pins then
 		upward, configs = pins.upward, if pins.userConfig then { pins.userConfig } else {}
 	else
-		local id = string.match(target.pack, "^([^@]+)@") :: string
-		local loaded = scope.packFor(target, `{run.root}/packs/{id}`)
+		local loaded = scope.packFor(target, nil, { root = run.root, targetFile = targetFile })
 		if loaded then
 			upward, configs = workspace.upwardOf(loaded.launchers, tools.env)
 		end
@@ -174,9 +175,8 @@ local function statusOf(ctx: Ctx, dir: string): ({ string }, { string })
 end
 
 -- The node's role, in the target's composed pack, or nil and why.
-local function roleOf(ctx: Ctx, target: schema.Target): (schema.Role?, { schema.Role }, string?)
-	local id = string.match(target.pack, "^([^@]+)@") :: string
-	local loaded, issues = scope.packFor(target, `{ctx.run.root}/packs/{id}`)
+local function roleOf(ctx: Ctx, target: schema.Target, targetFile: string): (schema.Role?, { schema.Role }, string?)
+	local loaded, issues = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	if not loaded then
 		return nil, {}, `pack for {target.id}: {table.concat(issues, "; ")}`
 	end
@@ -201,8 +201,8 @@ function nodes.setup(ctx: Ctx): Result
 	if typeof(worktree) ~= "table" then
 		return fail("no worktree: a worktree node runs before setup")
 	end
-	local target, problem = targetOf(ctx)
-	if not target then
+	local target, problem, targetFile = targetOf(ctx)
+	if not target or not targetFile then
 		return fail(problem)
 	end
 	local setupSteps = target.setup or {}
@@ -211,7 +211,7 @@ function nodes.setup(ctx: Ctx): Result
 	end
 	local changeable: { string }? = nil
 	if ctx.node.role then
-		local role, _, why = roleOf(ctx, target)
+		local role, _, why = roleOf(ctx, target, targetFile)
 		if not role then
 			return fail(why :: string)
 		end
@@ -284,11 +284,11 @@ function nodes.preflight(ctx: Ctx): Result
 	if #commands == 0 then
 		return fail("the brief names no Done when command, so nothing would judge the work")
 	end
-	local target, problem = targetOf(ctx)
-	if not target then
+	local target, problem, targetFile = targetOf(ctx)
+	if not target or not targetFile then
 		return fail(problem)
 	end
-	local role, roles, why = roleOf(ctx, target)
+	local role, roles, why = roleOf(ctx, target, targetFile)
 	if not role then
 		return fail(why :: string)
 	end

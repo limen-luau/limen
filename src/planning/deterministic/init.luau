@@ -46,10 +46,13 @@ local function lower(path: string): string
 end
 
 -- The target a brief names, its checkout and its planning layout.
-local function placeOf(ctx: Ctx, id: string): (schema.Target?, string, planning.Layout?)
-	local target, issues = schema.load.target(`{ctx.run.root}/targets/{id}.json`)
+local function placeOf(ctx: Ctx, file: string, expectedId: string?): (schema.Target?, string, planning.Layout?)
+	local target, issues = schema.load.target(file)
 	if not target then
-		return nil, `target {id}: {table.concat(issues, "; ")}`, nil
+		return nil, `target {expectedId or file}: {table.concat(issues, "; ")}`, nil
+	end
+	if expectedId and target.id ~= expectedId then
+		return nil, `{file} is for target {target.id}, not {expectedId} as the brief names`, nil
 	end
 	return target, workspace.normalize(join(ctx.run.root, target.path)), planning.layout(target)
 end
@@ -69,7 +72,8 @@ function nodes.brief(ctx: Ctx): Result
 	if not parsed then
 		return fail(`the brief is malformed: {table.concat(issues, "; ")}`, { issues = issues })
 	end
-	local target, checkout, layout = placeOf(ctx, parsed.target)
+	local targetFile = schema.locate.target(ctx.run.root, parsed.target, path)
+	local target, checkout, layout = placeOf(ctx, targetFile, parsed.target)
 	if not target or not layout then
 		return fail(checkout)
 	end
@@ -99,19 +103,18 @@ function nodes.brief(ctx: Ctx): Result
 	state.task = string.match(body, "^%s*(.-)%s*$")
 	ctx.state.brief = state
 	-- Whether the run's pack was composed with a person's layer, and which.
-	local loaded = scope.packFor(target, `{ctx.run.root}/packs/{string.match(target.pack, "^([^@]+)@")}`)
+	local loaded = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	local person = if loaded and loaded.person then `{loaded.person.id}@{loaded.person.version}` else "none"
 	return {
 		ok = true,
 		summary = `{parsed.id} for {target.id}, as {parsed.role} from {parsed.base}, now in active/`,
-		pins = { brief = parsed.id, target = target.id, person = person },
+		pins = { brief = parsed.id, target = target.id, targetFile = targetFile, person = person },
 	}
 end
 
 -- The template the target names, from its composed pack.
-local function templateOf(ctx: Ctx, target: schema.Target): (string?, string?)
-	local packId = string.match(target.pack, "^([^@]+)@") :: string
-	local loaded, issues = scope.packFor(target, `{ctx.run.root}/packs/{packId}`)
+local function templateOf(ctx: Ctx, target: schema.Target, targetFile: string): (string?, string?)
+	local loaded, issues = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	if not loaded then
 		return nil, `pack for {target.id}: {table.concat(issues, "; ")}`
 	end
@@ -132,7 +135,11 @@ function nodes.record(ctx: Ctx): Result
 	if typeof(parsed) ~= "table" then
 		return fail("no brief: the record has nothing to fold in")
 	end
-	local target, checkout, layout = placeOf(ctx, parsed.target)
+	local targetFile, targetId = schema.locate.forRun(ctx.run, ctx.state, nil, ctx.inputs)
+	if not targetFile then
+		return fail(`target {tostring(targetId or parsed.target)}: no target file found`)
+	end
+	local target, checkout, layout = placeOf(ctx, targetFile, parsed.target)
 	if not target or not layout then
 		return fail(checkout)
 	end
@@ -146,7 +153,7 @@ function nodes.record(ctx: Ctx): Result
 		local queued, kept = planning.release(ctx.tools, checkout, layout, parsed.id)
 		said = if queued then `the brief is back in {queued}` else `the brief was not returned: {kept}`
 	end
-	local source, problem = templateOf(ctx, target)
+	local source, problem = templateOf(ctx, target, targetFile)
 	if not source then
 		return fail(if said then `{problem}; {said}` else problem :: string)
 	end

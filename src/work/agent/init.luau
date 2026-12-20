@@ -121,19 +121,21 @@ local function lines(text: string): { string }
 	return out
 end
 
--- The run's target: the brief's, else the one the run pinned.
-local function targetOf(ctx: Ctx): (schema.Target?, string?)
-	local id = (ctx.state.brief and ctx.state.brief.target) or (ctx.run.pins and ctx.run.pins.target) or ctx.inputs.target
-	if typeof(id) ~= "string" then
-		return nil, nil
+-- The run's target: the recorded target file, else located by id.
+local function targetOf(ctx: Ctx): (schema.Target?, string?, string?, string?)
+	local targetFile, id = schema.locate.forRun(ctx.run, ctx.state, nil, ctx.inputs)
+	if not targetFile then
+		return nil, id, nil, nil
 	end
-	local target = schema.load.target(`{ctx.run.root}/targets/{id}.json`)
-	return target, id
+	local target, issues = schema.load.target(targetFile)
+	if not target then
+		return nil, id, targetFile, `target {tostring(id)}: {table.concat(issues, "; ")}`
+	end
+	return target, target.id, targetFile, nil
 end
 
-local function packOf(ctx: Ctx, target: schema.Target): (schema.LoadedPack?, string?)
-	local id = string.match(target.pack, "^([^@]+)@") :: string
-	local loaded, issues = scope.packFor(target, `{ctx.run.root}/packs/{id}`)
+local function packOf(ctx: Ctx, target: schema.Target, targetFile: string): (schema.LoadedPack?, string?)
+	local loaded, issues = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	if not loaded then
 		return nil, `pack for {target.id}: {table.concat(issues, "; ")}`
 	end
@@ -447,10 +449,13 @@ end
 local session = {}
 
 function session.open(ctx: Ctx): Opened
-	local state, node, tools, run = ctx.state, ctx.node, ctx.tools, ctx.run
-	local target, targetId = targetOf(ctx)
+	local state, node, tools = ctx.state, ctx.node, ctx.tools
+	local target, targetId, targetFile, targetProblem = targetOf(ctx)
+	if targetProblem then
+		return { ok = false, summary = targetProblem }
+	end
 	local worktree = worktreeOf(ctx, target)
-	if typeof(worktree) ~= "table" or not target then
+	if typeof(worktree) ~= "table" or not target or not targetFile then
 		return { ok = false, summary = "no worktree: a worktree node runs before a session" }
 	end
 	-- A check of this node reads the worktree from the state it is given.
@@ -463,7 +468,7 @@ function session.open(ctx: Ctx): Opened
 	if not node.budget then
 		return { ok = false, summary = `{node.id} has no budget, and a session never runs without one` }
 	end
-	local loaded, problem = packOf(ctx, target)
+	local loaded, problem = packOf(ctx, target, targetFile)
 	if not loaded then
 		return { ok = false, summary = problem :: string }
 	end
@@ -551,7 +556,7 @@ function session.open(ctx: Ctx): Opened
 	packet.handoffs = tools.jsonArray(handoffs)
 	packet.commands = tools.jsonArray(commands)
 	packet.notes = tools.jsonArray(notesOn(ctx, target, worktree.checkout, readable, worktree.dir))
-	packet.notesFor = command(ctx, { "notes", "for", `{run.root}/targets/{targetId}.json`, "<path>", "--checkout", at })
+	packet.notesFor = command(ctx, { "notes", "for", targetFile, "<path>", "--checkout", at })
 	packet.plan = if profile == "write" then `{at}/{PLAN}` else nil
 	packet.remove = if profile == "write" then command(ctx, { "work", "remove", ctx.run.dir }) else nil
 	if profile == "write" then
@@ -670,9 +675,12 @@ local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.
 end
 
 function session.close(ctx: Ctx, _closing: workflow.Closing, packet: Packet): Result
-	local target = targetOf(ctx)
+	local target, _, _, targetProblem = targetOf(ctx)
+	if targetProblem then
+		return fail(targetProblem)
+	end
 	local worktree = worktreeOf(ctx, target)
-	if typeof(worktree) ~= "table" then
+	if typeof(worktree) ~= "table" or not target then
 		return fail("no worktree: the session's worktree is gone")
 	end
 	ctx.state.worktree = worktree
@@ -780,11 +788,14 @@ function session.files(ctx: Ctx, packet: Packet, folder: string?): ({ string }?,
 	if not wanted then
 		return nil, outside
 	end
-	local target = targetOf(ctx)
-	if not target then
+	local target, _, targetFile, targetProblem = targetOf(ctx)
+	if targetProblem then
+		return nil, targetProblem
+	end
+	if not target or not targetFile then
 		return nil, "the run names no target, so what its roles may read cannot be told"
 	end
-	local loaded, problem = packOf(ctx, target)
+	local loaded, problem = packOf(ctx, target, targetFile)
 	if not loaded then
 		return nil, problem
 	end

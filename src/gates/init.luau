@@ -58,25 +58,25 @@ local function worktreeOf(ctx: Ctx): any
 	return worktree
 end
 
--- The run's target: the brief's, else the run's input.
-local function targetOf(ctx: Ctx): schema.Target
-	-- A node that receives handoffs has no brief in its state; the run pinned its target.
-	local id = (ctx.state.brief and ctx.state.brief.target) or (ctx.run.pins and ctx.run.pins.target) or ctx.inputs.target
-	local target, issues = schema.load.target(`{ctx.run.root}/targets/{id}.json`)
-	if not target then
-		error(`target {id}: {table.concat(issues, "; ")}`, 0)
+-- The run's target: the recorded target file, else located by id.
+local function targetOf(ctx: Ctx): (schema.Target, string)
+	local targetFile, id = schema.locate.forRun(ctx.run, ctx.state, nil, ctx.inputs)
+	if not targetFile then
+		error(`target {tostring(id)}: no target named`, 0)
 	end
-	return target
+	local target, issues = schema.load.target(targetFile)
+	if not target then
+		error(`target {tostring(id)}: {table.concat(issues, "; ")}`, 0)
+	end
+	return target, targetFile
 end
 
-local function packOf(ctx: Ctx, target: schema.Target): (schema.LoadedPack, string)
-	local id = string.match(target.pack, "^([^@]+)@") :: string
-	local dir = `{ctx.run.root}/packs/{id}`
-	local loaded, issues = scope.packFor(target, dir)
+local function packOf(ctx: Ctx, target: schema.Target, targetFile: string): schema.LoadedPack
+	local loaded, issues = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	if not loaded then
 		error(`pack for {target.id}: {table.concat(issues, "; ")}`, 0)
 	end
-	return loaded, dir
+	return loaded
 end
 
 local function roleOf(loaded: schema.LoadedPack, id: string?): schema.Role
@@ -114,11 +114,11 @@ end
 -- the preflight built its own, from the worktree's files as they stand, the
 -- work's included. Returns the directory, whether it is a silo to remove
 -- after, or nil and why.
-local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target): (string?, boolean, string?)
+local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targetFile: string): (string?, boolean, string?)
 	if not ctx.node.role then
 		return worktree.dir, false, nil
 	end
-	local loaded = packOf(ctx, target)
+	local loaded = packOf(ctx, target, targetFile)
 	local role = roleOf(loaded, ctx.node.role)
 	local tools = ctx.tools :: any
 	local base, baseProblem = silo.plan(tools, target, role, loaded.roles, worktree.dir)
@@ -156,8 +156,8 @@ function gates.commands(ctx: Ctx): Result
 	if #commands == 0 then
 		return fail("the brief names no Done when command, so nothing was run")
 	end
-	local target = targetOf(ctx)
-	local at, siloed, problem = workspaceOf(ctx, worktree, target)
+	local target, targetFile = targetOf(ctx)
+	local at, siloed, problem = workspaceOf(ctx, worktree, target, targetFile)
 	if not at then
 		return fail(`the Done when commands could not be given a silo of what {tostring(ctx.node.role)} may read: {problem}`)
 	end
@@ -281,8 +281,8 @@ end
 
 function gates.ownership(ctx: Ctx): Result
 	local worktree = worktreeOf(ctx)
-	local target = targetOf(ctx)
-	local loaded = packOf(ctx, target)
+	local target, targetFile = targetOf(ctx)
+	local loaded = packOf(ctx, target, targetFile)
 	local role = roleOf(loaded, ctx.node.role)
 	local owns = role.owns[target.id] or {}
 	local outside = {}

@@ -34,9 +34,9 @@ export type Options = {
 	-- The file of a workflow named by id, given the run's inputs as written,
 	-- in place of workflows/<id>.json: an override a target's pack holds.
 	resolve: ((name: string, inputs: { [string]: string }) -> string?)?,
-	-- The launcher of an id, for a run with these inputs, from the layers of
-	-- its target's pack; or nil and why.
-	launcher: ((id: string, inputs: { [string]: any }) -> (schema.Launcher?, string?))?,
+	-- The launcher of an id, for a run with these inputs (and recorded pins on
+	-- resume), from the layers of its target's pack; or nil and why.
+	launcher: ((id: string, inputs: { [string]: any }, pins: { [string]: any }?) -> (schema.Launcher?, string?))?,
 	-- The workflow a brief names.
 	workflowOf: ((brief: string) -> string?)?,
 	-- The directory `jig work` was run from, for a client that names no run.
@@ -267,7 +267,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 	local function harnessFor(id: string?): harness.Harness?
 		return (options and options.harness) or (id and harness.get(id)) or nil
 	end
-	local function launcherFor(id: string?, given: { [string]: any }): (schema.Launcher?, string?)
+	local function launcherFor(id: string?, given: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
 		if not id or id == "none" then
 			return nil, nil
 		end
@@ -275,7 +275,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		if not find then
 			return nil, "no launchers are known here"
 		end
-		local launcher, why = find(id :: string, given)
+		local launcher, why = find(id :: string, given, pins)
 		if not launcher then
 			return nil, why or `no launcher is called {id}`
 		end
@@ -363,7 +363,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			end
 			model = pair[2]
 		end
-		local launcher, why = launcherFor(id, before.run.inputs)
+		local launcher, why = launcherFor(id, before.run.inputs, before.run.pins)
 		if id and id ~= "none" and not launcher then
 			local given = if guessed then `; it is the launcher the run last ran: name another with --launcher, or give --launcher none to wait for a client` else ""
 			return refuse((why :: string) .. given)
