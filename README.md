@@ -826,6 +826,7 @@ Later layers win, by id:
 | A role | A role of an id a lower layer has is laid over that role as a JSON merge patch, so it can set `owns` and `reads` and keep base's label and forbidden words. The composed role must be whole |
 | A policy | Patched rule by rule: a rule that names a `check` adds a rule or replaces the one of its id, a rule without one patches the fields it names, and `"off": true` turns one off. Patching an id no lower layer has is an error |
 | A template, workflow override or launcher | Replaced by a later layer's of the same name |
+| A pack file in `reads.pack` | Replaced by a later layer's file at the same pack-relative location |
 
 A layer can also take out what a lower layer has. In `pack.json`,
 `"remove": { "roles": ["engineer"] }` removes a role; in a policy file,
@@ -835,8 +836,12 @@ that no lower layer has, or one the same layer also gives, is an error, so a
 typo never passes silently. A rule a layer only wants to suspend can be set
 `"off": true` instead, and a later layer can turn it back on.
 
-Roles can also read plain Markdown authoring guides stored in their pack as
-plain Markdown authoring references without automated prose measurement.
+Roles can list pack-relative file entries or wildcard patterns (`*`, `?`) in
+`reads.pack` (defaulting to an empty list) to include plain Markdown authoring
+guides without automated prose measurement. Matching Markdown guides (`.md` or
+`.markdown`, case-insensitive) resolve across the active pack's layers—including
+project-local packs, with higher layers overriding lower ones—and are embedded
+directly in the role's agent packets (see [Embedded guides](#embedded-guides)).
 
 A layer that cannot be found is an error, and what depended on it is named
 too: a role field it gave, or a rule a later layer patches.
@@ -1142,7 +1147,8 @@ lune run <jig>/jig.luau work show <run>
 ```
 
 The packet is plain Markdown for an agent to read: its role, its workspace,
-the brief's sections, the notes on the files it may read, the handoff it was
+the brief's sections, the notes on the files it may read, any Markdown guides
+resolved from its role's `reads.pack` list, the handoff it was
 given, the commands it may run, the checks its work will meet (supporting both
 built-in gates and command-list gates: using a gate node's declared `claim`
 when present, built-in claims exclusively for built-in gates, and a generic
@@ -1185,6 +1191,45 @@ gate's to judge, as it is for a file the client edits.
 `jig work resume <run>` continues a run that waits on a person
 (`--answer <option>`) or whose process ended mid-way.
 
+#### Embedded guides
+
+Because agents work inside isolated workspaces where external pack directories
+may be inaccessible, agent packets embed Markdown guides declared in a role's
+`reads.pack` list directly in context rather than linking to pack files:
+
+- **Layer resolution and wildcards:** Before creating a packet or launching a
+  session, each entry in the role's `reads.pack` array (defaulting to an empty
+  list, which embeds no guides) resolves across the active pack's layers,
+  including project-local packs, with higher layers overriding lower ones for
+  the same pack-relative location. Both literal pack-relative paths and
+  wildcard patterns using `*` or `?` are supported. Matches inside a single
+  wildcard sort lexicographically, and duplicate matches across entries or
+  wildcards appear once in encounter order.
+- **Existence checks and Markdown filtering:** Every literal entry in
+  `reads.pack` must exist in at least one active pack layer, and every wildcard
+  pattern must match at least one file across those layers. Any missing entry
+  or unmatched wildcard fails node opening immediately—before any packet is
+  written or session begins—naming the role, pack, and unresolved entry. Only
+  resolved files whose names end with `.md` or `.markdown` (case-insensitive)
+  are embedded; non-Markdown entries (such as structured metadata or role
+  definition files) stay validated for existence but are excluded from
+  rendering.
+- **Rendering and normalization:** Each resolved Markdown guide is inserted
+  whole with no character limit or truncation. During rendering, line breaks
+  are converted from CRLF to LF and trailing blank lines are stripped. Embedded
+  guides appear under a level-2 `Guides` heading placed between the task
+  section and the handed-over section, with a level-3 heading per guide naming
+  its pack-relative location followed by its complete normalized text. When
+  zero Markdown files resolve, both the `Guides` section and the packet's
+  `guides` field are omitted.
+- **Clearance interaction:** Including a guide in a receiver role's packet does
+  not cause `clearance` validation to reject a handoff that avoids repeating
+  restricted terms from that guide.
+- **Deferred work:** On-demand guide loading (fetching guides only as needed
+  rather than upfront in full) and enforcing a maximum byte or token budget on
+  embedded guides remain deferred, so large guides expand packet size
+  proportionally.
+
 #### Packet rules and versioning
 
 Rendered agent work packets surface two enforcement rules directly in client-agnostic,
@@ -1219,24 +1264,29 @@ the active rule values rather than hardcoded copies:
   overridden workflows that replace a clearance check suppress the rule cleanly; during
   fallback rendering, membership is checked by check identifier and claim text.
 
-Packet format version `nodes.PACKET` rises from `4` to `5`. Newly opened packets record
-both `noteForbids` (the active `launch.ANYTHING` pattern) and, on handoff nodes,
-`handoff.clearance` (`clearance.RUN` when guarded by `clearance`, or `false` when
-unchecked). `nodes.render` preserves exact replay fidelity for historical version 1
-through 4 packets: stored version 1 through 4 packets omit both new rules unless
-`noteForbids` or `handoff.clearance` is explicitly present on the packet object.
-Version 5 and unversioned packets fall back to current defaults when those fields are
-absent (`launch.ANYTHING` for `noteForbids`, and `clearance.RUN` for
+Packet format version `nodes.PACKET` is `6` (incremented from `4` to `5` for
+`noteForbids` and `handoff.clearance`, and from `5` to `6` for embedded guide
+support). Newly opened packets record `noteForbids` (the active
+`launch.ANYTHING` pattern), `handoff.clearance` on handoff nodes
+(`clearance.RUN` when guarded by `clearance`, or `false` when unchecked), and
+an optional `guides` array of guide records when Markdown guides resolve from
+`reads.pack` (omitted when zero Markdown guides resolve). `nodes.render`
+preserves exact replay fidelity for historical packet records: stored version 1
+through 4 packets omit both rules unless `noteForbids` or `handoff.clearance`
+is explicitly present on the packet object, while version 5, version 6, and
+unversioned packets fall back to current defaults when those fields are absent
+(`launch.ANYTHING` for `noteForbids`, and `clearance.RUN` for
 `handoff.clearance` unless checks are listed without `clearance`).
 
 | Interface | Type / Signature | Default and behavior |
 | :--- | :--- | :--- |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING` when `pattern` is omitted; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`) when `run` is omitted; emits singular wording for `1` and plural wording for any other count |
-| `nodes.PACKET` | `number` | Current packet format version (`5`) |
+| `nodes.PACKET` | `number` | Current packet format version (`6`) |
 | `nodes.render` | `(packet: Packet) -> string` | Packet is required; renders packet data to Markdown using version-gated fallback defaults |
-| `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5 and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
-| `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when a clearance check applies and `false` when absent; version 5 and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
+| `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
+| `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when a clearance check applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
+| `Packet.guides` | optional array of guide records | Optional array stored in packet data when Markdown guides resolve from `reads.pack`, each record carrying a pack-relative location string and a text string; omitted when zero Markdown guides resolve |
 
 #### What holds whatever the client does
 
@@ -1471,7 +1521,7 @@ since a packet names no client and some patterns name one.
 | `ownership` | A file changed since the base is outside what the role owns |
 | `commit-rules` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when every non-merge commit since `base` satisfies the composed commit policy, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Shares one pure commit convention evaluator with `jig commits check` and the `commit` step so all agree on every commit range, naming each broken rule |
 | `paths` | A tool call a client reported reached a path outside its worktree or workspace, refused or not. A file tool's path outside always does. A shell's word outside does when a redirect writes to it, when it names a file or folder that exists, when it names a new one in a folder that exists, when a wildcard in it reaches into a folder that exists, or when the gate cannot resolve it; a null device (`/dev/null`, `NUL`) never does, nor does a word, such as a search pattern, that names nothing in no folder that exists |
-| `clearance` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Inspects the judged attempt's pending handoff before falling back to a previously accepted handoff, and treats every tracked file outside the receiver's readable scope as a restricted source whenever no sender input manifest (`seen`) was captured. Fails when a handoff carries a path or term its receiver is forbidden, or 8 words in a row copied from anything its sender saw that the receiver may not read: the brief, each file's part of the diff, a transcript or a file, as its sender's recorded `inputs` say |
+| `clearance` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Inspects the judged attempt's pending handoff before falling back to a previously accepted handoff, and treats every tracked file outside the receiver's readable scope as a restricted source whenever no sender input manifest (`seen`) was captured. Fails when a handoff carries a path or term its receiver is forbidden, or 8 words in a row copied from anything its sender saw that the receiver may not read: the brief, each file's part of the diff, a transcript or a file, as its sender's recorded `inputs` say. Including a guide in a receiver role's packet does not cause clearance validation to reject a handoff that avoids repeating restricted terms from that guide |
 | `comments` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with findings per stdout line on violations, or `2` if snapshot inputs are invalid or `git` fails). Fails when a newly added comment line in a supported language (Rust or Luau) relative to `base` names a milestone, sprint, step or ADR, or matches the commit policy's `planning-references` rule; or when an added implementation comment sits in a block longer than the composed pack's comment policy allows (with no length cap when the composed pack omits an `implementation-lines` rule). Doc comments (`///`, `//!`, `/** */` and `/*! */` in Rust, `---` in Luau) are API documentation, and a file's opening comment block, before any code, is its module documentation; neither has a length limit. Pre-existing comments and `.jig/` are left untouched |
 | `plan`, `document-plan` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when file coverage and flag answers pass, `1` with summary and findings on stdout when refused, or `2` with stderr diagnostics on execution failure). Ignores `.jig/`, accepts an empty commit list only with a non-empty `nothing` reason against a clean worktree, checks that every changed file belongs to exactly one commit and every brief flag is answered, and leaves commit message policy enforcement to the `commit` step and `commit-rules` check. Passing summaries report commit count, single-commit file coverage, and answered flag count without claiming that planned messages satisfy commit policy |
 
