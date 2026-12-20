@@ -55,9 +55,11 @@ they can. The last column says what code outside `src/runtime/` sees instead.
 - **Lute has no stderr writer.** `eprint` writes to stdout on Lute, so
   capturing standard error on unexpected non-zero exits from external gate
   commands requires a runtime that supports writing to standard error.
-- **Lute cannot spawn streaming subprocesses.** External stream readers require
-  a runtime capable of spawning subprocesses, so Lute cannot launch reader
-  processes or run clients through `--launcher`.
+- **Lute cannot spawn streaming subprocesses.** External stream readers and
+  client pack tests that exercise reader processes or self-timing launchers
+  require a runtime capable of spawning subprocesses, so Lute cannot launch
+  reader processes, cannot run clients through `--launcher`, and skips those
+  client pack test checks.
 - **Lute has no TOML decoder.** `runtime.tomlDecode` decodes TOML text into
   plain Luau tables on Lune (where `runtime.lacks.toml` is absent), whereas the
   `Capability` union includes `toml`, Lute records a diagnostic string in

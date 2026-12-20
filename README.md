@@ -31,10 +31,10 @@ project targets or packs stored in jig itself.
 | `src/imports/` | What a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts can be shown to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, one brief's work from its worktree to its record. |
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
-| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher and optional stream reader; seatable check packs such as `versions`; and `jig`, this repository's own pack holding the roles that own files in `jig`, plus its sprint workflow override and guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
+| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher, optional stream reader, and pack-owned tests and recorded stream fixtures; seatable check packs such as `versions`; and `jig`, this repository's own pack holding the roles that own files in `jig`, plus its sprint workflow override and guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository—currently only `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
-| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one test module), the confinement and handoff canaries, and their fixtures, among them a scripted client in `fixtures/pull/`. |
+| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only` (runs one core test suite or installed pack's test suite), the confinement and handoff canaries, and their fixtures, among them a scripted client in `fixtures/pull/`. |
 | `docs/` | `runtimes.md` (the measured runtime matrix), `probes.md` (historical transport, confinement, and delivery measurements), `decisions.md` (who owns what, and why), and `conformance.md` (each frontier standard, with its evidence). |
 
 ## Commands
@@ -88,13 +88,18 @@ lune run jig notes for jig <path>     # the notes anchored to a file, each namin
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
                                       # doc comments, module documentation and implementation comments apart
-lune run tests/run                    # self-contained fixture suite with per-module timing report
+lune run tests/run                    # self-contained fixture suite and installed client pack tests with per-module timing report
+lune run tests/only <suite | pack>    # one core test suite or installed client pack's tests
 lune run tests/run --live             # and the confinement canary, which starts a session
-lune run tests/canary                 # a session through a launcher, claude-code by default, must not reach a file outside its workspace
-lune run tests/canary --launcher <id> # the same through another client pack's launcher; --bare runs it without the launcher's hardening
-lune run tests/canary --handoff       # the sprint workflow live: the writer gets the handoff alone
-lune run tests/pull-live              # the sprint worked by the scripted client and by Claude Code
-                                      # without its hardening: the records differ only by client
+lune run tests/canary [--launcher <id>] [--model <model>] [--bare]
+                                      # a session through a launcher (first installed client pack alphabetically,
+                                      # client default model) must not reach a file outside its workspace;
+                                      # --bare leaves the launcher's hardening off
+lune run tests/canary --handoff [--launcher <id>] [--model <model>]
+                                      # the sprint workflow live: the writer gets the handoff alone
+lune run tests/pull-live [--launcher <id>] [--model <model>] [--bare]
+                                      # the sprint worked by the scripted client and by a live client
+                                      # (hardening on unless --bare is passed): the records differ only by client
 lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers plug with jig settings:
                                       # no runtime modules outside src/runtime/; no deterministic node,
                                       # gate node, or external check script reaches a harness; pure shared
@@ -103,8 +108,8 @@ lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers p
 lune run scripts/analyze              # luau-lsp analyze, strict, on every file
 lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
                                       # thin wrapper delegating to the neutrality plug with jig settings:
-                                      # no project, language or toolchain named in src/, plugs, workflows/,
-                                      # schemas/ or packs/base/ beyond a baseline that only shrinks
+                                      # isolates project and client references repository-wide and bounds
+                                      # toolchain names in core areas to a baseline that only shrinks
 ```
 
 The CLI is invoked as `lune run jig`. Top-level CLI commands accept only six single-value
@@ -113,14 +118,14 @@ named options (`--checkout`, `--files`, `--id`, `--notes`, `--pack`,
 only inside `run`, `work`, and `queue`. Unknown or removed commands and options
 exit with usage guidance.
 
-`scripts/check-imports` and `scripts/check-neutrality` keep their entry names
-as thin wrappers over the reusable `layers` and `neutrality` guardrail plugs
-using jig's settings (see [Guardrail plugs](#guardrail-plugs)). Under jig's
-neutrality settings, `rally` joins the forbidden terms and the plugs folder
-joins the scanned scope, while only the configured standalone self-name `jig`
-is stripped before case-insensitive whole-word scanning, so standalone
-occurrences of `dew` or `rally` in source code or unmarked comments are
-reported as violations; `--prune` shrinks stale baseline entries directly
+`scripts/check-imports` and `scripts/check-neutrality` are thin wrappers over
+the reusable `layers` and `neutrality` guardrail plugs using jig's settings
+(see [Guardrail plugs](#guardrail-plugs)). Jig's neutrality settings organize
+rules into `projects`, `clients`, and `toolchains` groups: `projects` and
+`clients` scan the repository outside `README.md` and `docs/` with an empty
+baseline and allow client names only inside their owning client packs, while
+`toolchains` scans core framework, workflow, schema, base pack, and plug areas
+against a shrinking baseline. `--prune` shrinks stale baseline entries directly
 inside the neutrality settings JSON.
 
 `lune setup` and `lute setup` write the type definitions the analyzer reads.
@@ -1888,26 +1893,69 @@ an optional settings JSON file:
 | Plug | Settings and flags | Defaults and behavior |
 | :--- | :--- | :--- |
 | `layers` | Optional settings JSON with `skip` (directory names), `extensions` (file extensions), and `rules` (`files` globs, optional `exclude`, `forbidAliases`, `forbidReach`, `exceptReach`, `allowReach`, `id`, and `reason`) | Defaults to checking the current directory with zero rules and exiting `0` (noting in its first output line that no settings were provided). In settings, `skip` defaults to Git metadata, `extensions` default to Luau and Lua, `rules` defaults to empty, and omitted rule `id` values get a numbered fallback; configuring zero rules in a settings file also causes `layers` to exit `0` without running checks. Inspects imports through the shared specifier parser rather than raw line matching, so forbidden alias findings catch both bare aliases and subpaths while omitting source line numbers. Under jig's layering settings, the local workspace state folder (`.jig`) is skipped alongside version-control, scratch, and runs folders |
-| `neutrality` | Optional settings JSON with `scope` paths, forbidden `names`, `strip` words, `commentPrefixes`, `exampleMarks`, fallback `against` ref, and `baseline` counts, plus optional `--against <ref>` Git-reference flag | Defaults to checking the current directory with empty rules and exiting `0` (empty lists and baseline, double-dash `--` comments, example phrases `e.g.`, `for example`, and `such as`, and no `against` ref). Normalizes Windows carriage-return line endings before scanning, strips configured standalone self-names first, matches configured forbidden terms as case-insensitive whole words, and ignores comment lines carrying configured example phrases. Baseline counts must be non-negative integers; violations occur when matches exceed the baseline, when stale baseline counts exceed actual matches, or when the baseline increases relative to the comparison Git reference. Resolves the comparison Git reference in order: CLI `--against` flag first, snapshot base commit second, and the settings `against` field last. Evaluates baseline growth against that Git reference only when the settings path is relative; if an absolute settings path is supplied or the reference commit lacks a valid baseline, growth checking is skipped silently. Under jig's neutrality settings, the former standalone baseline is consolidated into the neutrality settings JSON, `rally` is included among forbidden terms, and the plugs folder joins the scanned scope (alongside `src/`, `workflows/`, `schemas/`, and `packs/base/`), while `jig` stays stripped so standalone mentions of `dew` or `rally` fail |
+| `neutrality` | Optional settings JSON with `groups` (or flat single-group `names`, `scope`, `exclude`, `allowed`, `allowedFor`), `strip` words, `commentPrefixes`, `exampleMarks`, fallback `against` ref, and `baseline` counts, plus optional `--against <ref>` Git-reference flag | Defaults to checking the current directory with empty rules and exiting `0` (empty lists and baseline, double-dash `--` comments, example phrases `e.g.`, `for example`, and `such as`, and no `against` ref). Scans tracked files, untracked non-ignored files, and snapshot-listed changes in Git repositories (or walks directories outside Git), skipping Git metadata, local runtime folders, and the active settings file when its resolved location lies inside the scanned repository root. Normalizes Windows carriage-return line endings before scanning, strips configured standalone self-names first, matches configured words as case-insensitive whole words bounded around alphanumeric and underscore characters, and ignores comment lines carrying configured example phrases unless disabled for a group. Baseline counts must be non-negative integers; violations occur when matches exceed the baseline, when stale baseline counts exceed actual matches, or when the baseline increases relative to the comparison Git reference. Resolves the comparison Git reference in order: CLI `--against` flag first, snapshot base commit second, and the settings `against` field last. Evaluates baseline growth against that Git reference only when the settings path is relative; if an absolute settings path is supplied or the reference commit lacks a valid baseline, growth checking is skipped silently. |
 | `schema-conventions` | Optional settings JSON with `dir` naming the published schema folder to validate against published schema conventions and its glossary | Defaults to checking the current directory with no schema folder (exiting `0` with a no-settings notice); omitting or emptying `dir` in settings also skips checks. Treats a missing configured schema directory as a rule violation (exit `1`) rather than a configuration error (`2`) |
 | `ownership-coverage` | Optional settings JSON with `pack` (pack folder path) and optional `target` identifier | Defaults to checking the current directory with no pack configured (exiting `0` with a no-settings notice); omitting or emptying `pack` in settings skips validation and exits `0`. Loads packs without person-layer composition, exits `1` if pack loading fails, and defaults `target` to the loaded pack identifier when omitted. Inspects git-tracked files and, when given a version-1 snapshot containing pending worktree changes, adds newly created untracked files and removes missing deleted files before verifying that every file belongs to a single role |
 
+### Neutrality groups and repository settings
+
+Different categories of terms need different repository scopes, path
+exemptions, and baseline rules. Neutrality settings accept a `groups` array so
+one settings file can isolate project names, client names, and toolchain names
+under separate rules. Flat single-list settings stay supported and evaluate as
+a single group derived from top-level `names`, `scope`, `exclude`, `allowed`,
+and `allowedFor`.
+
+| Field | Default | Rules |
+| :--- | :--- | :--- |
+| `groups` | Single group from top-level `names`, `scope`, `exclude`, `allowed`, and `allowedFor` | Optional array of group objects, each holding `id`, `names`, and optional `scope`, `exclude`, `allowed`, `allowedFor`, `strip`, `commentPrefixes`, and `exampleMarks` |
+| `group.scope` | All candidate files | Optional list of file, directory, or glob patterns restricting scanned locations |
+| `group.exclude` | Empty list | Optional list of file, directory, or glob patterns omitted from scanning |
+| `group.allowed` | Empty list | Optional list of location or glob patterns permitting matched words, expanding `{name}` to the matched word |
+| `group.allowedFor` | Empty map | Optional map from word (case-insensitive) to a list of location or glob patterns permitting that word, supporting `{name}` |
+| `group.exampleMarks` | Inherits top-level `exampleMarks`, falling back to built-in example markers | Optional list of phrases exempting comment lines as examples; an empty list disables comment exemptions for the group |
+
+Matching is case-insensitive and bounded to whole words around alphanumeric and
+underscore characters, so substrings inside unrelated identifiers do not
+trigger false matches. The `allowedFor` map complements generic `{name}`
+allowances for cases where a client alias, executable name, or cross-brand
+internal folder legitimately lives inside an owning client pack whose directory
+name differs from the matched word. Because the active neutrality settings file
+enumerates forbidden words, the scanner excludes it automatically whenever its
+resolved location lies inside the scanned repository root.
+
+Jig's own neutrality settings define three groups:
+
+- **`projects` and `clients`:** Scan the repository outside `README.md` and
+  `docs/`, set `exampleMarks` to an empty list so forbidden names cannot appear
+  even in example comments, and require an empty baseline. The `clients` group
+  permits each client's names and aliases only inside its owning client pack.
+- **`toolchains`:** Scans `src/`, plugs, `workflows/`, `schemas/`, and
+  `packs/base/` with a shrinking baseline.
+
 ### Shared neutrality module, wrappers, and sprint override
 
-- **Shared pure neutrality convention module:** Core neutrality scanning,
-  counting, comparison, baseline validation, pruning, and encoding live in a
-  shared pure convention module—isolated from runtime I/O and harness code—and
-  reused across the `neutrality` plug, wrapper helpers, and tests. It exposes:
-  - Pure functions: `scan`, `count`, `compare`, `prune`, `validateBaseline`
-    (treating `nil` as empty), and `encodeBaseline`.
-  - Defaults: `DEFAULT_COMMENT_PREFIXES` (covering double-dash `--` comments)
-    and `DEFAULT_EXAMPLE_MARKS` (covering `e.g.`, `for example`, and
-    `such as`).
-  - Types: `File`, `Hit`, `Counts`, and `Config`.
+Core neutrality scanning, counting, comparison, baseline validation, pruning,
+and encoding live in a shared pure convention module isolated from runtime I/O
+and harness code, reused across the `neutrality` plug, wrapper helpers, and
+tests. It exports defaults `DEFAULT_COMMENT_PREFIXES` (covering `--` comments)
+and `DEFAULT_EXAMPLE_MARKS` (covering `e.g.`, `for example`, and `such as`),
+types `File`, `Hit`, `Counts`, `Config`, and `Group`, baseline helpers `count`,
+`compare`, `prune`, `validateBaseline` (treating `nil` as empty), and
+`encodeBaseline`, and the group and scanning interfaces below:
+
+| Interface | Signature | Behavior |
+| :--- | :--- | :--- |
+| `neutrality.matchesPath` | `(pattern: string, path: string) -> boolean` | Tests whether a file path matches a single file, directory, or glob pattern |
+| `neutrality.matchesAny` | `(patterns: optional list of strings, path: string) -> boolean` | Tests whether a file path matches any pattern in the list |
+| `neutrality.groups` | `(config: Config) -> list of Group` | Resolves configured `groups` or wraps flat top-level settings as one group |
+| `neutrality.inScope` | `(group: Group, path: string) -> boolean` | Checks whether a candidate file path falls within a group's `scope` and outside its `exclude` list |
+| `neutrality.scan` | `(files: list of File, config: Config) -> list of Hit` | Scans candidate files across all resolved groups and returns every unpermitted whole-word hit |
+| `neutrality.encodeSettings` | `(settings: table, baseline: Counts) -> string` | Serializes a neutrality settings table and baseline counts into deterministic JSON |
+
 - **Entry wrapper scripts:** `scripts/check-imports` and
-  `scripts/check-neutrality` keep their entry names as thin wrappers delegating
-  to the `layers` and `neutrality` plugs so existing commands and workflows
-  stay compatible:
+  `scripts/check-neutrality` are thin wrappers delegating to the `layers` and
+  `neutrality` plugs:
   - `scripts/check-imports` accepts an optional target repository directory
     (defaulting to the current working directory) and invokes the `layers` plug
     with local jig layer settings inside the inspected directory when present,
@@ -1917,13 +1965,13 @@ an optional settings JSON file:
     reference (defaulting to `main`), and an optional `--prune` flag (disabled
     by default), preferring local jig neutrality settings inside the inspected
     directory when present and falling back to the framework installation's
-    bundled settings otherwise. Baseline pruning via `--prune` is supported
-    only on the wrapper—not directly on the `neutrality` plug—and rewrites the
-    full neutrality settings JSON with deterministic formatting before
-    delegating to the plug. The legacy neutrality script helper no longer
-    exports static `NAMES` or `SCOPE` lists (reading them lazily from jig's
-    neutrality settings instead), and its baseline decoder accepts either a
-    full settings object or a bare count map with integer validation.
+    bundled settings otherwise. Baseline pruning via `--prune` runs on the
+    wrapper rather than directly on the `neutrality` plug, rewriting the full
+    neutrality settings JSON with deterministic formatting via
+    `neutrality.encodeSettings` before delegating to the plug. Its helper reads
+    configured names and scopes lazily from jig's neutrality settings, and its
+    baseline decoder accepts either a full settings object or a bare count map
+    with integer validation.
 - **Jig sprint workflow override:** Registered in the `jig` pack manifest to
   extend `sprint`, appending `layers`, `neutrality`, `schema-conventions`, and
   `ownership-coverage` gate nodes to `implement` checks with verification
@@ -1946,6 +1994,11 @@ an optional settings JSON file:
 - Forbidden alias violations reported by the `layers` plug omit source line
   numbers because checking uses the shared import specifier parser rather than
   line scanning.
+- Removing out-of-place project and client references from `README.md` and
+  `docs/` is deferred, so those documentation files stay excluded from jig's
+  `projects` and `clients` neutrality groups.
+- Extending toolchain neutrality enforcement beyond core framework, workflow,
+  schema, base pack, and plug areas is not built yet.
 
 ## Notes
 
@@ -2209,8 +2262,9 @@ that may not read them still build with the pinned toolchain.
 
 ## Test suite
 
-`lune run tests/run` runs the full suite; `lune run tests/only <module>` runs a
-single test module.
+`lune run tests/run` runs the full suite, including automatically discovered
+tests from installed client packs. `lune run tests/only <name>` runs one core
+test suite or one installed pack's test suite (with no default target).
 
 ### Output, timing report, and failure summary
 
@@ -2231,7 +2285,15 @@ sibling checkouts. Full verification of pack layering, person-layer
 composition, commit and comment policies, scope boundaries, target checks, and
 repository-local `jig init` (drafting `.jig/jig.json` and a local pack,
 updating the local git exclude list without touching tracked ignore files, and
-refusing overwrites or invalid git trees) runs on neutral fixtures.
+refusing overwrites or invalid git trees) runs on neutral fixtures. Shared
+framework tests use neutral fixture client packs, passthrough readers, and
+dynamically loaded neutrality lists to verify launcher templating, pack
+override precedence, quoting safety, reader lifecycle, and withholding without
+hardcoding real client or project names. Client-specific tests (launcher,
+quoting, program-refusal, upward-file, and reader checks) and recorded stream
+fixtures reside inside their owning client packs and are discovered
+automatically by `tests/run` and `tests/only` whenever an installed pack
+directory follows the pack test convention.
 
 Fixture coverage is preserved with lower runtime through:
 
@@ -2256,26 +2318,42 @@ Fixture coverage is preserved with lower runtime through:
   immediately after verifying lock refusal. Behavioral timeouts under
   verification, such as wall-clock session termination limits, remain unchanged.
 
-### Runtime coverage and unchanged suites
+### Runtime coverage, pack tests, and live runners
 
 Flag-answering workflow checks run in memory on both Lune and Lute instead of
 skipping when subprocess control is absent. Launcher, budget-ceiling, and retry
-checks that require spawning and stopping external client processes still skip
-on runtimes lacking subprocess termination support, such as Lute.
+checks that require spawning and stopping external client processes skip on
+runtimes lacking subprocess termination support, such as Lute. Client pack
+tests that exercise reader processes or self-timing launchers likewise require
+process-spawning support from the host runtime and skip those checks when
+spawning is unavailable.
 
-A registered `guards` test suite—included automatically in every full
-`lune run tests/run` execution and runnable standalone via
-`lune run tests/only guards`—exercises all four guardrail plugs on fixtures,
-default no-settings behavior, worktree settings resolution, this repository,
-the `check-imports` and `check-neutrality` wrappers, and the `jig` sprint
-workflow override. Whole-tree published schema convention checks—glossary
-validation and full-directory schema validation formerly in the schema test
-suite, along with whole-tree format schema and shared-primitive glossary
-validation formerly in the agreement test suite—also now live in `guards`.
-Schema-checker unit tests stay in the schema test suite, and validator parity
-tests stay in the agreement test suite (which now resolves repository base
-workflows when checking overrides). The dedicated check socket test suite has
-been removed along with the Check socket schema and check converter module,
-while the opt-in live harness suites (`tests/run --live`, `tests/canary`, and
-`tests/pull-live`) remain unchanged. Running Lune and Lute concurrently, and
-any future removal of hand-written schema validation suites, remain deferred.
+The `guards` test suite runs automatically in every `lune run tests/run`
+execution and standalone via `lune run tests/only guards`. It exercises all
+four guardrail plugs on fixtures, default no-settings behavior, worktree
+settings resolution, this repository, the `check-imports` and
+`check-neutrality` wrappers, the `jig` sprint workflow override, and whole-tree
+published schema and glossary checks. Schema-checker unit tests live in the
+`schema` suite, and validator parity tests live in the `agreement` suite (which
+resolves repository base workflows when checking overrides). Installed client
+packs with test modules following the pack test convention run automatically in
+`tests/run` and individually through `tests/only <pack-id>`.
+
+Live client integration checks (`tests/run --live`, `tests/canary`, and
+`tests/pull-live`) are opt-in and do not run in the default suite. Omitting
+`--launcher` selects the alphabetically first installed client pack and leaves
+model selection to that client. The live pull witness does not inject any
+client installer directory into `PATH`, so the chosen client binary must
+already be reachable on `PATH`, and callers who need a specific client, a
+lower-cost model, or a custom binary location pass flags or configure `PATH`
+manually.
+
+| Runner / Interface | Signature or flags | Default |
+| :--- | :--- | :--- |
+| `tests/only` | `only <name>` accepting a core test suite name or an installed pack identifier | None |
+| `tests/canary` (`confinement.run`) | `(report: Report, options?: { launcher?, model?, bare? }) -> number`; CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` flags | First installed client pack alphabetically, client default model (`model` omitted), and hardening enabled (`bare = false`) |
+| `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` flags | First installed client pack alphabetically and client default model (`options` omitted) |
+| `tests/pull-live` | CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` flags | First installed client pack alphabetically, client default model, and hardening enabled (pass `--bare` explicitly to disable hardening) |
+
+Running Lune and Lute concurrently, and replacing the hand-written schema
+validation suites, remain deferred.
