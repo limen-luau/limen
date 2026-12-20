@@ -163,6 +163,8 @@ export type DeterministicContext = {
 	read handoffs: { [string]: unknown },
 	-- For a check, the agent node and the attempt it judges.
 	read judging: { node: string, attempt: number }?,
+	-- For a gate node, the snapshot file written before it ran.
+	read snapshot: string?,
 }
 
 export type AgentContext = {

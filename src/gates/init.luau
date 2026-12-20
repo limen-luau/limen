@@ -23,6 +23,18 @@ local workflow = require("@workflow/types")
 type Ctx = workflow.DeterministicContext
 type Result = workflow.Result
 
+type SeatedResult = {
+	seat: string,
+	id: string,
+	claim: string,
+	ok: boolean,
+	status: string,
+	code: number?,
+	summary: string,
+	findings: { any },
+	settings: string,
+}
+
 -- What the commit node leaves in the worktree, and no commit or gate counts.
 local OWN = ".jig/"
 
@@ -48,6 +60,65 @@ local function lines(text: string): { string }
 		table.insert(out, line)
 	end
 	return out
+end
+
+local function nonEmptyLines(text: string): { string }
+	local out: { string } = {}
+	local normalized = string.gsub(text, "\r\n", "\n")
+	for line in string.gmatch(normalized .. "\n", "([^\n]*)\n") do
+		if string.match(line, "%S") ~= nil then
+			table.insert(out, line)
+		end
+	end
+	return out
+end
+
+local function parseStdout(stdout: string): (string, { string })
+	local normalized = string.gsub(stdout, "\r\n", "\n")
+	local first = string.match(normalized, "^([^\n]*)") or ""
+	local rest = string.match(normalized, "^[^\n]*\n(.*)$") or ""
+	return first, nonEmptyLines(rest)
+end
+
+local function makeDirs(tools: workflow.Tools, dir: string)
+	local norm = string.gsub(string.gsub(dir, "\\", "/"), "/+$", "")
+	if norm == "" or tools.isDir(norm) then
+		return
+	end
+	local parent = string.match(norm, "^(.*)/[^/]+$")
+	if parent and parent ~= "" and not string.match(parent, "^%a:$") then
+		makeDirs(tools, parent)
+	end
+	if not tools.isDir(norm) then
+		tools.makeDir(norm)
+	end
+end
+
+-- Returns an absolute snapshot path for seated checks, writing a minimal
+-- snapshot beside the run's snapshots when called outside the workflow runner.
+local function snapshotFor(ctx: Ctx, worktree: any): string
+	if typeof(ctx.snapshot) == "string" and ctx.snapshot ~= "" then
+		return schema.locate.absolute(ctx.snapshot)
+	end
+	local attempt = if ctx.judging then ctx.judging.attempt else 1
+	local snapDir = schema.locate.absolute(`{ctx.run.dir}/snapshots`)
+	makeDirs(ctx.tools, snapDir)
+	local path = `{snapDir}/{ctx.node.id}-{attempt}.json`
+	if not ctx.tools.isFile(path) then
+		local data = {
+			version = 1,
+			run = ctx.run.id,
+			node = ctx.node.id,
+			attempt = attempt,
+			worktree = worktree.dir,
+			base = worktree.commit,
+			changed = ctx.tools.jsonArray({}),
+			paths = ctx.tools.jsonArray({}),
+			policies = {},
+		}
+		ctx.tools.writeFile(path, ctx.tools.jsonEncode(data) .. "\n")
+	end
+	return path
 end
 
 local function worktreeOf(ctx: Ctx): any
@@ -145,11 +216,10 @@ local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targe
 	return at, true, nil
 end
 
--- Every Done when command, followed by the target's standing checks, where the
--- preflight ran: in the worktree, or for a role that may not read all of it,
--- in a silo of what it may read as the work left it. A Done when command
--- marked no-worse is judged by the count its output ends with; each target
--- check exits 0 and runs only when its paths match the attempt's changes.
+-- Every Done when command, followed by the target's standing checks and every
+-- seated pack's checks: Done when and target checks run where preflight ran,
+-- while seated checks run in key order from the worktree with settings written
+-- beside the snapshot.
 function gates.commands(ctx: Ctx): Result
 	local worktree = worktreeOf(ctx)
 	local commands = (ctx.state.brief and ctx.state.brief.commands) or {}
@@ -157,6 +227,18 @@ function gates.commands(ctx: Ctx): Result
 		return fail("the brief names no Done when command, so nothing was run")
 	end
 	local target, targetFile = targetOf(ctx)
+	local loadedSeats: { schema.LoadedSeat } = {}
+	if target.seats and next(target.seats) ~= nil then
+		local seats, seatIssues = schema.load.seats(target, { root = ctx.run.root })
+		if not seats then
+			return fail(
+				table.concat(seatIssues, "; "),
+				{ issues = seatIssues, seated = ctx.tools.jsonArray({}) } :: any,
+				seatIssues
+			)
+		end
+		loadedSeats = seats
+	end
 	local at, siloed, problem = workspaceOf(ctx, worktree, target, targetFile)
 	if not at then
 		return fail(`the Done when commands could not be given a silo of what {tostring(ctx.node.role)} may read: {problem}`)
@@ -213,10 +295,129 @@ function gates.commands(ctx: Ctx): Result
 	if siloed then
 		pcall(ctx.tools.removeDir, at)
 	end
-	local details = { workspace = where, commands = ran, checks = ctx.tools.jsonArray(checkResults) }
+	local seatedResults: { SeatedResult } = {}
+	local seatedFeedback: { string } = {}
+	local seatedFailedNames: { string } = {}
+	local seatedFailed = 0
+	local hasSeatedChecks = false
+	for _, loadedSeat in loadedSeats do
+		if #loadedSeat.pack.checks > 0 then
+			hasSeatedChecks = true
+			break
+		end
+	end
+	if hasSeatedChecks then
+		local snapshotPath = snapshotFor(ctx, worktree)
+		local snapDir = schema.locate.parentDir(snapshotPath)
+		local snapName = string.match(snapshotPath, "([^/]+)$") or `{ctx.node.id}.json`
+		local snapStem = string.gsub(snapName, "%.json$", "")
+		makeDirs(ctx.tools, snapDir)
+		local runOptions: workflow.RunOptions = { cwd = worktree.dir, env = worktree.env }
+		for _, loadedSeat in loadedSeats do
+			local seatSlug = string.gsub(loadedSeat.key, "/", "-")
+			for _, check in loadedSeat.pack.checks do
+				local settingsPath = `{snapDir}/{snapStem}-{seatSlug}-{check.id}.settings.json`
+				ctx.tools.writeFile(settingsPath, ctx.tools.jsonEncode(loadedSeat.seat.settings) .. "\n")
+				local argv: { string } = {}
+				for _, part in check.run do
+					local expanded = string.gsub(part, "{pack}", function()
+						return check.dir
+					end)
+					expanded = string.gsub(expanded, "{snapshot}", function()
+						return snapshotPath
+					end)
+					expanded = string.gsub(expanded, "{settings}", function()
+						return settingsPath
+					end)
+					table.insert(argv, expanded)
+				end
+				local program = argv[1]
+				local args: { string } = {}
+				table.move(argv, 2, #argv, 1, args)
+				local runOk, ranResult = pcall(ctx.tools.run, program, args, runOptions)
+				if not runOk then
+					local why = tostring(ranResult)
+					local summary = "the check could not run"
+					seatedFailed += 1
+					table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
+					table.insert(seatedResults, {
+						seat = loadedSeat.key,
+						id = check.id,
+						claim = check.claim,
+						ok = false,
+						status = "error",
+						summary = summary,
+						findings = ctx.tools.jsonArray({ why }),
+						settings = settingsPath,
+					})
+					table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id}: {summary}: {why}`)
+				else
+					local outcome = ranResult :: { ok: boolean, code: number, stdout: string, stderr: string }
+					if outcome.code == 0 then
+						local first, findings = parseStdout(outcome.stdout)
+						local summary = if first ~= "" then first else `{check.id} passed`
+						table.insert(seatedResults, {
+							seat = loadedSeat.key,
+							id = check.id,
+							claim = check.claim,
+							ok = true,
+							status = "passed",
+							code = 0,
+							summary = summary,
+							findings = ctx.tools.jsonArray(findings),
+							settings = settingsPath,
+						})
+					elseif outcome.code == 1 then
+						local first, findings = parseStdout(outcome.stdout)
+						local summary = if first ~= "" then first else `{check.id} failed`
+						seatedFailed += 1
+						table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
+						table.insert(seatedResults, {
+							seat = loadedSeat.key,
+							id = check.id,
+							claim = check.claim,
+							ok = false,
+							status = "failed",
+							code = 1,
+							summary = summary,
+							findings = ctx.tools.jsonArray(findings),
+							settings = settingsPath,
+						})
+						local body = if #findings > 0 then `\n{table.concat(findings, "\n")}` else ""
+						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id} failed: {summary}{body}`)
+					else
+						local stderrLines = nonEmptyLines(outcome.stderr)
+						local summary = "the check could not run"
+						seatedFailed += 1
+						table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
+						table.insert(seatedResults, {
+							seat = loadedSeat.key,
+							id = check.id,
+							claim = check.claim,
+							ok = false,
+							status = "error",
+							code = outcome.code,
+							summary = summary,
+							findings = ctx.tools.jsonArray(stderrLines),
+							settings = settingsPath,
+						})
+						local body = if #stderrLines > 0 then `\n{table.concat(stderrLines, "\n")}` else ""
+						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id}: {summary} (exit {outcome.code}){body}`)
+					end
+				end
+			end
+		end
+	end
+	local details = {
+		workspace = where,
+		commands = ran,
+		checks = ctx.tools.jsonArray(checkResults),
+		seated = ctx.tools.jsonArray(seatedResults),
+	}
 	local feedback: { string } = {}
 	table.move(doneFeedback, 1, #doneFeedback, 1, feedback)
 	table.move(checkFeedback, 1, #checkFeedback, #feedback + 1, feedback)
+	table.move(seatedFeedback, 1, #seatedFeedback, #feedback + 1, feedback)
 	local said = if siloed then `, in a silo of what {ctx.node.role} may read` else ""
 	local function checksSummary(): string
 		local skipped = if checksSkipped > 0 then `, {checksSkipped} skipped` else ""
@@ -228,25 +429,45 @@ function gates.commands(ctx: Ctx): Result
 		end
 		return `{#checkResults} target check(s) passed`
 	end
+	local function seatedSummary(): string
+		if seatedFailed > 0 then
+			return `{seatedFailed} of {#seatedResults} seated check(s) failed ({table.concat(seatedFailedNames, ", ")})`
+		end
+		return `{#seatedResults} seated check(s) passed`
+	end
 	if #feedback > 0 then
 		local first = string.match(feedback[1], "^[^\n]*") :: string
-		if #checkResults == 0 then
+		if #checkResults == 0 and #seatedResults == 0 then
 			return fail(`{#doneFeedback} of {#commands} Done when command(s) failed{said}: {first}`, details :: any, feedback)
 		end
 		local donePart = if #doneFeedback > 0
 			then `{#doneFeedback} of {#commands} Done when command(s) failed`
 			else `{#commands} Done when command(s) passed`
-		return fail(`{donePart}, {checksSummary()}{said}: {first}`, details :: any, feedback)
+		local parts = { donePart }
+		if #checkResults > 0 then
+			table.insert(parts, checksSummary())
+		end
+		if #seatedResults > 0 then
+			table.insert(parts, seatedSummary())
+		end
+		return fail(`{table.concat(parts, ", ")}{said}: {first}`, details :: any, feedback)
 	end
-	local checksPart = if #checkResults > 0 then `; {checksSummary()}` else ""
+	local extraParts = {}
+	if #checkResults > 0 then
+		table.insert(extraParts, checksSummary())
+	end
+	if #seatedResults > 0 then
+		table.insert(extraParts, seatedSummary())
+	end
+	local extraSuffix = if #extraParts > 0 then `; {table.concat(extraParts, "; ")}` else ""
 	if #compared > 0 then
 		return {
 			ok = true,
-			summary = `{#commands} Done when command(s) passed{said}, {#commands - #compared} exiting 0 and {#compared} no worse than the base: {table.concat(compared, "; ")}{checksPart}`,
+			summary = `{#commands} Done when command(s) passed{said}, {#commands - #compared} exiting 0 and {#compared} no worse than the base: {table.concat(compared, "; ")}{extraSuffix}`,
 			details = details :: any,
 		}
 	end
-	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0{checksPart}`, details = details :: any }
+	return { ok = true, summary = `{#commands} Done when command(s){said}, each exited 0{extraSuffix}`, details = details :: any }
 end
 
 -- The files an attempt changed: those still in the worktree, and those in

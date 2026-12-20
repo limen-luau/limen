@@ -389,7 +389,7 @@ local function visitCode(d: Drive, declared: Node): (NodeRecord, Result)
 		if typeof(node.run) == "table" then
 			result = checkHandoff(d, node, runGateCommand(d, node, snapshotPath, state))
 		else
-			local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given })
+			local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given, snapshot = snapshotPath })
 			result = checkHandoff(d, node, attempt(d.implementations.gate[node.run :: string], ctx))
 		end
 	else
@@ -463,6 +463,7 @@ local function runChecks(
 					tools = d.tools,
 					handoffs = judged,
 					judging = { node = node.id, attempt = attempts },
+					snapshot = snapshotPath,
 				})
 				checkResult = attempt(d.implementations.gate[checkNode.run :: string], checkCtx)
 			end
