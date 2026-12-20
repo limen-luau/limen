@@ -1,0 +1,267 @@
+# Schemas
+
+`src/schema/` provides a standalone JSON Schema Draft 2020-12 validator, an
+ECMA-262 regular expression engine, and loaders for published schemas under
+`schemas/`. Neither the validator nor the regex matcher uses external packages,
+and both behave identically on Lune and Lute.
+
+The validator is fail-closed. Before validating any value, it compiles and
+audits the entire schema graph, including unreferenced `$defs` entries, so a
+schema cannot silently carry unenforced rules. Schema defects and data failures
+never mix: when a schema fails audit, `schema.checker.check` skips data
+validation and returns `nil` for value issues alongside explicit schema errors.
+Any keyword outside the supported Draft 2020-12 set is refused anywhere in the
+schema, and root metadata (`$id`, `$schema`, `layer`, `version`) is refused
+inside subschemas, naming both location and keyword.
+
+## Supported keywords and Luau values
+
+| Keyword | Behavior |
+| :--- | :--- |
+| `type` | Accepts `object`, `array`, `string`, `number`, `integer`, `boolean`, `null`, or a list of types. `number` and `integer` reject `NaN` and infinite values |
+| `const`, `enum` | Structural JSON value equality |
+| `minLength`, `maxLength` | Non-negative integer UTF-8 code-point bounds for strings; malformed UTF-8 input is rejected |
+| `pattern` | Unanchored match using the ECMA-262 regex subset below |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | Finite numeric bounds for numbers and integers (inclusive or strict); reject `NaN` and positive or negative infinity even when `type` is omitted |
+| `minItems`, `maxItems`, `items`, `uniqueItems` | Array length bounds, item validation, and boolean uniqueness check using structural JSON value equality (matching `const` and `enum`, so equivalent numbers such as `1` and `1.0`, nested structures, and objects with differently ordered keys count as duplicates) |
+| `properties`, `required`, `additionalProperties`, `minProperties`, `maxProperties`, `propertyNames`, `patternProperties` | Object key-count bounds (non-negative integers), key validation (`propertyNames`), regex-keyed value rules (`patternProperties`, compiled with the same engine as `pattern`), and member validation. Pattern-matched keys also satisfy `additionalProperties`, and extra disallowed properties report a uniform not-allowed message |
+| `allOf`, `anyOf`, `oneOf`, `not` | Logical composition over booleans or subschemas (`allOf`, `anyOf`, and `oneOf` require non-empty arrays: every branch, at least one branch, or exactly one branch must pass; `not` passes when its subschema fails) |
+| `if`, `then`, `else` | Conditional branching over booleans or subschemas (`then` runs when `if` passes, `else` when `if` fails). A bare `if` without `then` or `else`, or a standalone `then` or `else` without `if`, is refused as a schema error |
+| `$ref` | Non-empty URI or fragment reference resolving local JSON Pointers, glossary references, and cross-document schemas by full URI or relative URI (relative references require a base `$id` on the referring document). Never performs network requests; sibling keywords and structural recursion work |
+| `$defs`, `title`, `description` | Local definitions (all audited, used or not) and annotations |
+| `$id`, `$schema`, `layer`, `version` | Root-only metadata; rejected inside any subschema |
+
+Boolean subschemas (`true` to allow unconditionally, `false` to forbid) work in
+every subschema position: `items`, `additionalProperties`, `propertyNames`,
+`patternProperties` values, logical combinators, and conditional branches.
+Keyword arguments are validated upfront during audit (non-negative integers for
+`minLength`, `minProperties`, and `maxProperties`; finite numbers for numeric
+bounds; booleans for `uniqueItems`; non-empty arrays of booleans or schema
+objects for `allOf`, `anyOf`, and `oneOf`). Refusing standalone `if` and orphan
+`then` or `else` clauses is stricter than the JSON Schema specification so
+authoring mistakes fail early instead of turning into silent no-ops.
+
+Cross-document `$ref` targets resolve strictly from the active document, the
+glossary, and the schema map supplied by the caller or directory loader,
+indexed by full schema URI or relative key. Missing targets, missing base `$id`
+values for relative references, dangling pointers, and non-object targets fail
+audit. Unguarded reference loops that return to the same schema node directly
+or solely through logical or conditional combinators without stepping into an
+object property or array element are rejected statically during compilation.
+Valid structural recursion is guarded at runtime by tracking active
+value-schema pairs so mutually recursive schemas terminate safely even on
+cyclic tables.
+
+Diagnostics are deterministic: reported array indices and composition branch
+positions are 1-based, and object `properties` and `patternProperties` keys are
+checked in sorted alphabetical order. Nested composition failures tag issues
+with branch identifiers joined with `/`, and `oneOf` failures report the exact
+match count and matching branch names.
+
+Deferred Draft 2020-12 keywords are refused as schema errors naming both
+keyword and location: anchors (`$anchor`, `$dynamicRef`), defaults and formats
+(`default`, `format`), dependencies (`dependentSchemas`, `dependentRequired`),
+array containment and positional checks (`contains`, `prefixItems`), and
+unevaluated-member guards (`unevaluatedItems`, `unevaluatedProperties`).
+
+After JSON decoding in Luau, an empty array and an empty object share the same
+empty table. The validator accepts an empty table for both array and object
+schemas and rejects it for primitives, while non-empty arrays, string-keyed
+objects, and mixed or sparse tables never cross-match. Declaring `type`
+disambiguates whether array rules (such as `minItems`) or object rules (such as
+`required`) run on an empty table. In `oneOf`, an empty table matches both
+unconstrained array and object branches unless an enclosing `type` settles its
+kind or branch rules distinguish them; the validator propagates an inferred
+array-or-object kind from enclosing `type` declarations (direct, via `$ref`,
+`allOf`, or a passing `if`) into nested composition checks so settled empty
+tables are not double-counted while genuinely ambiguous schemas stay flagged.
+
+## Regular expressions
+
+`pattern` and `patternProperties` keys use a pure-Luau unanchored Unicode
+ECMA-262 subset rather than Lua patterns, refusing unsupported syntax instead
+of falling back to loose matching. Supported syntax covers literals,
+non-newline `.`, `^` and `$` anchors, positive and negated character classes
+with ranges, digit/word/space shorthands, escapes, capturing and non-capturing
+groups, alternation, and greedy or lazy quantifiers. Single-character
+repetitions run iteratively, and zero-width group repeats stop once the minimum
+count is met, avoiding stack overflow on long strings and infinite recursion
+on nullable repeated groups.
+
+Unsupported or malformed syntax (lookarounds, named captures, backreferences,
+octal escapes, word boundaries, Unicode properties, `\x`, `\u`, and `\c`
+escapes, quantified anchors, reversed ranges, and unclosed tokens) fails during
+schema audit as a schema error naming the pattern.
+
+## Published schemas and the glossary
+
+Published schemas under `schemas/` follow four root metadata conventions:
+
+- `$schema`: the official JSON Schema Draft 2020-12 meta-schema URI
+  (`schema.checker.DRAFT`).
+- `$id`: a lowercase ASCII `schema:/` URI (`schema.checker.ID_PREFIX`) matching
+  the schema's relative path, with no `..`, `//`, `#`, or standalone word
+  `jig`. Using `schema:/` keeps identifiers decoupled from the framework name
+  while giving nested schemas a valid base URI for relative glossary
+  references.
+- `version`: a three-part numeric version (`major.minor.patch`).
+- `layer`: a glossary layer (`socket`, `plug`, or `seat`, never `pack`).
+
+The canonical glossary (published at `schema.checker.GLOSSARY_ID`, version
+`0.1.0`, layer `socket`) exclusively defines the `layer` enum (`plug`, `seat`,
+`socket`) and the four core architectural term constants (`pack`, `plug`,
+`seat`, `socket`) in its `$defs`. Other published schemas reference it for
+layer validation and are refused if they redefine any of those five terms,
+including when validated with a caller-supplied schema map.
+
+`schema.load.schemas` reads all published schemas in a directory in a first
+pass before validating each schema against the full collection in a second
+pass, so sibling references and mutually recursive published schemas resolve
+regardless of load order.
+
+Published under these rules in the `socket` layer are the canonical glossary,
+`schemas/handoffs/change-facts.json`, a shared common primitives schema, and
+six authoring and configuration format schemas covering targets (version
+`0.4.0`), pack manifests (version `0.2.0`), roles (complete charters and
+partial layer overlays), client launchers, policies, and workflows (standalone
+graphs and override documents), with the remaining schemas at version `0.1.0`.
+Packaging layers for plugs, seats, and packs, along with run-side formats
+(briefs, plans, and run records), are not built yet. Runtime execution relies
+exclusively on the hand-written Luau validators in `src/schema/`; the published
+schemas are not read at runtime, and an agreement test suite wired into
+`tests/run` (and invocable alone as `agreement`) verifies parity between the
+published format schemas and their Luau validators.
+
+## Authoring and configuration format schemas
+
+External JSON Schema Draft 2020-12 validators can check six authoring and
+configuration formats without running `jig`: targets, pack manifests, roles
+(both complete charters and partial layer overlays), client launchers,
+policies, and workflows (both standalone graphs and override documents as
+written on disk before inheritance composition). All six format schemas and one
+shared common primitives library are published in the `socket` layer: the
+target schema is at version `0.4.0`, the pack manifest schema is at version
+`0.2.0`, and the remaining schemas are at version `0.1.0`.
+
+They stay vendor-neutral and project-neutral, declare no schema-level defaults,
+and stay inside the lookaround-free ECMA-262 regular expression subset
+supported internally. Most format schemas reject undeclared properties at both
+top and nested levels, while policy rule objects stay open to arbitrary extra
+properties so each policy kind's runtime evaluator can define its own rule
+parameters and Lua pattern strings (the top-level policy object remains
+closed). Disallowed path prefixes, forbidden wildcard characters, and invalid
+double-star placement are expressed with negation subschemas (`not`) rather
+than regex lookarounds so third-party Draft 2020-12 validators and the internal
+checker evaluate them identically.
+
+### Common primitives
+
+The published format schemas reference one shared primitives definition library
+(version `0.1.0`, layer `socket`) via cross-schema `$ref` so shared value rules
+are defined once and stay aligned across formats (`idList` and
+`nonNegativeNumber` are reused across the pack, policy, and workflow schemas).
+Its thirteen reusable shapes carry no default values.
+
+| Primitive | Rule |
+| :--- | :--- |
+| `nonEmptyString` | Any string with at least one character |
+| `id` | Lowercase ASCII segments starting with a letter and joined by single hyphens |
+| `idList` | Non-empty array of `id` entries (at least one entry) |
+| `nonNegativeNumber` | Any finite numeric value zero or above |
+| `version` | Three dot-separated unsigned integers |
+| `packRef` | An identifier and a version joined with `@` |
+| `relativePath` | Forbids leading or trailing slashes, empty segments, drive-letter prefixes, backslashes, and bare `.` or `..` components, while allowing dotfiles |
+| `relativeFile` | Follows `relativePath` rules and excludes wildcards |
+| `jsonFile` | Follows `relativeFile` rules and must end with `.json` |
+| `directory` | Accepts either a single `.` for the root or a valid `relativePath` |
+| `siblingPath` | Permits upward `..` traversal while refusing backslashes, drive prefixes, and leading separators |
+| `glob` | Follows `relativePath` rules while forbidding brace expansions, character-class brackets, and `**` attached to other characters in a segment (`**` is valid only as a whole segment). Keeping globs to `*`, `?`, and whole-segment `**` with no `..` or absolute paths ensures every role's `reads` glob selects files deterministically and stays inside its root when materializing a workspace |
+| `targetGlobs` | Maps valid target identifiers (`id`) to non-empty `glob` arrays |
+
+The workflow schema defines its own dedicated workflow identifier primitive
+instead of reusing the stricter common `id`, permitting consecutive or trailing
+hyphens to preserve exact verdict parity with the runtime workflow validator.
+
+### Format contracts
+
+None of the object contracts declare schema-level defaults; omitted fields in
+the partial role overlay and workflow override definitions defer to lower
+layers or base graphs during composition.
+
+| Format | Required fields | Optional fields and notable constraints |
+| :--- | :--- | :--- |
+| Target (v`0.4.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere require an explicit `path`), `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `seats`, `setup`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `seats` maps `jig/<pack-id>` keys (lowercase hyphenated pack identifiers under the `jig` namespace) to objects requiring a three-part semantic `version` and a JSON object `settings` with optional non-empty `notes`; empty `seats` maps and empty `settings` objects are allowed. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, `seats` maps, and `planning` objects may be empty |
+| Pack manifest (v`0.2.0`) | `id`, `version`, `extends`, `roles` | `checks`, `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `checks`, `review` lists, and `remove.roles` (`idList`) must be non-empty when set. Each `checks` entry requires `id` (identifier), `claim` (non-empty string), and `run` (non-empty array of non-empty strings), and duplicate check identifiers within one manifest are rejected. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
+| Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists are valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
+| Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
+| Client launcher | `id`, `command`, `spend` | `allow`, `config`, `description`, `hardening`, `matches` (`glob` or `regex`), `reader` (non-empty array of non-empty strings), `slashes` (`either`), `stdin`, `unhardened`, `upward` (`name`, `what`). `spend` must be boolean. `command` arrays must be non-empty; each item in `command`, `hardening`, or `unhardened` is a non-empty string or a non-empty string list; `hardening`, `unhardened`, and `upward` arrays may be empty. `allow` lists must be non-empty with every entry containing `{command}` |
+| Policy | `id`, `version`, `source`, `rules` | Closed top-level object with semantic `version` and optional `remove` (`idList`, omitted when unset). `rules` may be empty; each rule requires `id`, accepts optional `check` and boolean `off` (both omitted when unset), and stays open to arbitrary extra properties so each policy kind's evaluator can define kind-specific fields and Lua patterns |
+| Workflow (standalone) | `id`, `version`, `start`, `nodes` | Standalone branch of a top-level exclusive union separating standalone graphs from override documents before composition. Optional `description`, `inputs`, `limits`, `report`, and `finally` are omitted when unset. `nodes` is a non-empty array of typed nodes (`deterministic`, `gate`, `agent` with `retries` `0` through `2` and safe relative `inputs`, or `human` with chained policy); `gate` `run` accepts either a workflow identifier string or a non-empty array of non-empty command strings, while `deterministic` and `agent` nodes require identifier strings; optional non-empty `claim` strings are allowed exclusively on `gate` nodes; `history` accepts only literal `none`. Workflow identifiers allow consecutive or trailing hyphens, and `limits.visits` allows fractional numbers of at least `1`, matching runtime validator verdicts |
+| Workflow (override) | `extends` | Override branch of the top-level exclusive union; disallows `nodes` so `extends` cannot mix with a standalone node array. Optional `id`, `version`, `description`, `inputs`, `start`, `finally`, `limits`, `report`, `patch` (map of partial node updates with dedicated partial patch definitions for nested `budget`, `handoff`, and chained policy updates, allowing `run` as a command argument list and optional non-empty `claim` strings exclusively on gate nodes), `add` (node array), and `remove` (id array) are omitted when unset; `patch`, `add`, and `remove` may be empty |
+
+### Validator agreement and Luau-only rules
+
+An extensible, format-driven parity test suite runs inside `tests/run` and
+standalone as `lune run tests/only agreement`. Driven by a declarative table of
+format descriptors covering all six published authoring and configuration
+formats, it runs parity, witness, all-field, extra-key, and recursive
+field-omission checks (loading repository workflows when resolving overrides).
+Whole-tree format schema and shared primitive glossary validation run in the
+dedicated `guards` test suite (see [tests.md](tests.md)).
+
+- **Parity checks** hold every published schema and its runtime Luau validator
+  to identical accept or refuse verdicts across repository documents, invalid
+  fixtures, composed pack roles, and edge cases.
+- **Drift and omission checks** run typed all-field fixtures (two partial-role
+  fixtures for full and sparse overlays, and complete fixtures covering every
+  field of the authoring formats), injected extra-key checks, and recursive
+  removals of required and optional properties so both checkers agree on every
+  declared property, unknown key, and field omission. The omission walker
+  traverses matching exclusive union (`oneOf`) branches and honors declared
+  optional omissions that deliberately exercise registered validator-only
+  rules, verifying that intentional graph breaks are accepted by the schema and
+  rejected by the validator.
+- **Validator-only rules** catalog constraints that single-document Draft
+  2020-12 schemas cannot express, each paired with a concrete witness that
+  passes schema checks while failing runtime validation:
+  - *Pack filesystem and cross-layer invariants:* confirming that listed files
+    exist on disk and validating cross-layer identifier, removal, or extension
+    integrity.
+  - *Complete role target-key coupling:* ensuring every dynamic target key
+    present in `owns` also appears under `reads.targets`.
+  - *Policy evaluator and multi-layer composition rules:* validating Lua pattern
+    syntax in `forbid` rules, confirming evaluator `check` names and
+    kind-specific rule fields, and checking unique per-layer rule ids,
+    lower-layer targets for patches omitting `check`, and valid non-overlapping
+    removals.
+  - *Workflow graph, registry, and cross-file invariants:* verifying unique
+    node ids, existing edge targets, full reachability from `start` or
+    `finally`, visit limits on directed cycles, exclusive `gate` or
+    `deterministic` targets for agent `checks`, alignment of human options with
+    transitions and chained policy choices, symmetric ordered handoffs,
+    registered node implementations for built-in string `run` names or report
+    renderers, disk presence of handoff schemas, and runtime resolution of
+    braced `role` and `budget` placeholders.
+  - *Workflow override composition invariants:* verifying acyclic existing base
+    targets, valid disjoint `patch` and `remove` ids, non-renaming patches,
+    non-colliding additions, and composed graph validity.
+
+Reading published schemas at runtime instead of hand-written Luau validators is
+not built yet; even with schema-driven runtime validation, cross-file,
+filesystem, registry, Lua pattern, and graph composition invariants require
+runtime checks.
+
+## Interfaces
+
+| Interface | Role |
+| :--- | :--- |
+| `schema.checker.check(schema, value, options?)` | Audits `schema` first; returns `(nil, schemaErrors)` if refused, otherwise `(valueIssues, {})`. `options` (`schema.CheckerOptions`: `glossary`, `path`, `published`, `root`, `schemaRoot`, `schemas`) defaults to `root = "value"`, `schemaRoot = "schema"`, `published = false`, and `schemas` omitted (resolving only the root schema and glossary). Callers checking schemas with external `$ref`s directly must supply the decoded schema collection in `options.schemas` (indexed by full schema URI or relative key), because automatic directory discovery is performed only by `load.schemas` |
+| `schema.checker.validateSchema(schema, options?)` | Audits a schema document alone without checking any data value; accepts the same `options` including optional `schemas` |
+| `schema.checker.validatePublished(schema, glossary, relPath?, schemas?)` | Audits a published schema against root metadata conventions, `$id` path matching, glossary layers, and reserved term ownership, returning a list of schema error strings (`relPath` omitted labels root as `"schema"`; `schemas` omitted resolves only self and glossary) |
+| `schema.checker.validateGlossary(glossary)` | Audits the glossary itself for published conventions plus the required `$defs` entries (`layer`, `pack`, `plug`, `seat`, `socket`) |
+| `schema.regex.compile(pattern)` / `test(pattern, text)` | Compiles an ECMA-262 subset pattern to `(matcher?, err?)`, or compiles and tests `text`, returning `(nil, err)` when refused |
+| `schema.load.glossary(dir)` / `schemas(dir)` | Loads and audits the glossary in a schemas directory, or loads the glossary and all JSON schemas under `dir` in two passes (loading every file before validating each against the full collection), returning `(schemas?, issues)` |
+| Pack loader | Composes a pack with its layer chain and optional person layer (`nil` when absent), returning the pack definition, layer chain, optional person layer, composed roles, policies, templates, workflow overrides, and launchers |
+| Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, and `snapshot`; authoritative at execution time while published JSON Schemas are checked by tests |
+| `schema.validate.snapshot(value, root?)` | Runtime validator accepting an unknown value and optional root label (default `"snapshot"`), returning a validated version-1 gate snapshot object or `nil` together with any validation issues; accepts only version `1`, forbids unknown properties, and rejects empty strings for `plan`, `flags` entries, or `seen` input directory as well as invalid `receiver` node identifiers |
+| `handoff.check(schema, value, glossary?)` | Checks a handoff payload through the shared schema validator with value root `"handoff"`, returning schema errors or value issues |

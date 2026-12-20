@@ -1,0 +1,350 @@
+# Workflows
+
+A workflow is a graph of typed nodes in a JSON file, such as
+`workflows/sprint.json`. `jig run` drives a workflow and writes every piece of
+run state into its own directory under `runs/`, allowing a run to pause at any
+node and resume later in a fresh process from that directory alone.
+
+## Node kinds and execution
+
+Every node declares one of four kinds.
+
+| Kind | What it is | What it is given |
+| :--- | :--- | :--- |
+| `deterministic` | Code. | The run's shared state, its inputs, and tools that refuse to start any program driven by a registered harness or a client pack launcher. |
+| `gate` | Code or an external command that passes or fails with findings and changes nothing. | Before any gate runs, a version-1 JSON gate snapshot is written outside the worktree. Built-in gates receive the same context as a deterministic node; command-list gates receive only their expanded command arguments (`{jig}`, `{snapshot}`) and the worktree environment, with no internal run state or engine tools. |
+| `agent` | Work by an agent: the run pauses at it for a client, just as it pauses at a `human` node for a person. | A workspace and a packet per attempt, its `budget`, and the feedback of whatever failed its last attempt. |
+| `human` | A question with named answers. | Nothing: the run waits for a person, or for its policy. |
+
+Each node advances to its `next` node, and a node without `next` ends the run.
+A `human` node branches through `on`, which maps each offered answer to the
+next node. An `agent` node lists gate or deterministic nodes in `checks` that
+judge each attempt in order. The first failing check sends its findings to a
+new attempt, up to `retries` additional attempts and never more than twice. A
+check that also sits on the workflow path is recorded there with its latest
+outcome. If a check fails after attempts are exhausted, the agent node is
+recorded as failed and the run follows that check's failure route. Any node
+that fails for good routes to its `onFail` node when set, or stops the run
+otherwise.
+
+An agent node numbers its attempts monotonically across every visit during the
+run. A second visit, such as after a person answers `revise`, continues from
+the previous visit's last attempt so no attempt's packet, transcript, inputs,
+or workspace overwrites an earlier one. If a file already exists where an
+attempt needs to write, the node stops and names that file. If a run directory
+lacks saved attempt counters, numbering continues past the highest attempt
+recorded in its node files. Whenever a run stops for any reason, it passes
+through the workflow's `finally` node when one is declared.
+
+Two limits keep every run finite. `limits.visits` caps how many times any one
+node can be visited, and every workflow whose edges form a cycle must set it.
+`limits.usd` stops the run before starting a node or next attempt whose budget
+would push total spending past the ceiling. An attempt worked by a client whose
+launcher declares `"spend": false` adds zero dollars toward `limits.usd`
+because spend is unreported, and the record notes that dollars were not
+reported; its node's `turns` or `seconds` cap bounds it instead, and an attempt
+whose node names neither is refused with the missing bound named. A client that
+no launcher started has unknown spend reporting, so its attempt counts at its
+budget's full dollar amount.
+
+A node's `role` and `budget` can reference values from shared run state, such
+as `"{brief.role}"` and `"{brief.budget}"`, resolved when the node runs. A
+budget expression that resolves to nothing fails the node before any session
+starts. Nodes can also return pins (facts the run fixes in place, such as the
+base commit, the person layer, or the commits created), which are merged into
+`run.json`.
+
+A node can pass a typed handoff value to a later node. The sender declares
+`"handoff": { "to": "<node>", "schema": "<id>" }` and returns a value validated
+against `schemas/handoffs/<id>.json` through the shared JSON Schema validator
+(see [schemas.md](schemas.md)). Handoff workflows audit the handoff schema
+before opening work so an invalid schema fails before any client starts. The
+receiver lists the sender in `receives` and receives that handoff value alone,
+without shared run state, and with `"history": "none"` receives no records of
+earlier nodes either.
+
+An agent node declares what its sessions read in `inputs`: `"brief"`, `"diff"`,
+`"transcripts"` of earlier sessions, or target file globs. A node that
+condenses a handoff receives exactly those inputs, and the run stores a copy in
+`inputs/` so gates can verify what the sender handed on against what it saw.
+
+`jig run` validates the workflow graph before executing any node. Validation
+checks that node ids are unique; every `start`, `next`, `onFail`, `on`, check,
+and `finally` names an existing node; every node is reachable; every cycle has
+a visit limit; agent retries do not exceed 2; every human answer leads
+somewhere and every non-interactive mode has a policy for it; every `gate`
+node's `run` is either a registered built-in identifier or a non-empty array of
+non-empty command strings while `deterministic` and `agent` nodes name
+registered built-in implementations; an optional non-empty `claim` string
+appears solely on `gate` nodes; and every handoff targets a later node that
+receives it with an existing schema.
+
+## External gate commands
+
+A `gate` node requires `run` with no default value. It accepts either a
+registered built-in workflow identifier string or a non-empty array of
+non-empty command strings that invoke an external check. Command-list execution
+is valid exclusively on `gate` nodes and gate override `patch` entries;
+`deterministic` and `agent` nodes require registered built-in implementations,
+and empty command arrays or blank argument strings fail validation.
+
+A `gate` node, or a gate node override `patch`, also accepts an optional
+non-empty `claim` string stating what passing guarantees. Validation rejects
+`claim` on `deterministic`, `agent`, and `human` nodes, and rejects empty
+`claim` strings on `gate` nodes.
+
+Before any gate runs, whether built-in or external, jig writes a
+schema-verified version-1 JSON snapshot in a run-level folder outside the
+worktree so uncommitted-change detection, `git status`, clean-tree checks, and
+ownership checks never mistake the snapshot for worktree edits. External check
+commands are isolated to the snapshot file with no access to internal run
+state, engine tools, or any agent harness. Import checks permit runtime helpers
+and shared libraries while forbidding direct or transitive dependencies on
+harness implementations beyond type definitions. Any check that inspects git
+history runs `git` directly against the worktree path recorded in the snapshot.
+
+For command-list gates, jig expands two optional placeholders wherever they
+appear inside each argument, passing arguments without placeholders verbatim,
+and launches the command in the active worktree with worktree environment
+variables applied (or in the run directory when no worktree exists).
+
+| Placeholder | Expands to |
+| :--- | :--- |
+| `{jig}` | `jig`'s installation root directory |
+| `{snapshot}` | The absolute path of the generated version-1 gate snapshot file |
+
+### Gate snapshot format
+
+The version-1 snapshot is a closed, schema-verified JSON object. Only version
+`1` is accepted, unknown properties are forbidden, and empty strings for
+`plan`, `flags` entries, or `seen`'s input directory, as well as invalid
+receiving node identifiers in `receiver`, are rejected. `changed` and `paths`
+default to empty arrays, `policies` defaults to an empty object, and optional
+fields are omitted when not applicable.
+
+| Field | Required | Contents |
+| :--- | :--- | :--- |
+| `version` | Yes | Schema version (`1`; only version `1` is accepted) |
+| `run` | Yes | Run identifier |
+| `node` | Yes | Gate node identifier |
+| `attempt` | Yes | Attempt number (`>= 1`) |
+| `changed` | Yes | Array of status-code and unquoted relative-name pairs from NUL-delimited porcelain `git status` output (shared with commit-plan checking), omitting jig's private `.jig/` worktree folder, preserving spaces, quotation marks, and non-ASCII characters unquoted, and reporting only the new destination for renames and copies |
+| `paths` | Yes | Sorted, unique list of recorded tool-call paths |
+| `policies` | Yes | Composed pack policies map |
+| `worktree`, `base`, `head` | No | Active worktree directory, base commit, and `HEAD` commit (omitted when not applicable) |
+| `role`, `brief`, `handoff` | No | Optional role, brief, and handoff context fields (omitted when not applicable). `handoff` prefers the judged attempt's pending packet handoff before falling back to any previously accepted handoff |
+| `plan` | No | Non-empty string locating the session commit plan (omitted when the run has no active worktree) |
+| `flags` | No | Array of non-empty strings listing brief questions the judged session must answer (omitted when no brief questions apply or the checked agent receives handoffs instead of the brief) |
+| `receiver` | No | Object holding the receiving node identifier, resolved role scope, declared inputs list, all target-resolved pack roles, and optional target identifier (omitted when no active handoff targets a node with a role) |
+| `seen` | No | Object holding the recorded input directory and relative file list for the handoff sender (omitted when no sender input manifest was captured) |
+
+Several version-1 snapshot fields (`role`, `paths`, `head`, and pack policies
+other than `comments` and `commits`) are emitted for forward compatibility even
+when no bundled external check script reads them.
+
+### Exit status and output protocol
+
+External gate commands communicate strictly through exit codes and plain
+non-blank lines on standard output or standard error; structured JSON findings
+output is not supported.
+
+| Exit code | Outcome | Summary and feedback |
+| :--- | :--- | :--- |
+| `0` | Pass | First line of stdout is the summary; empty stdout produces a generated pass message naming the gate node |
+| `1` | Fail | First line of stdout is the summary, and later non-blank stdout lines become findings and agent feedback; empty stdout produces a generated fail message naming the gate node |
+| Any other | Fail | Emits `"the check could not run"` as summary with non-blank stderr lines as feedback; empty stderr reports the numeric exit status |
+
+Capturing standard error on unexpected non-zero exits requires a runtime that
+supports writing to standard error (see [runtimes.md](runtimes.md)).
+
+Built-in claim lookups apply solely to the three built-in gates (`commands`,
+`ownership`, and `paths`), whose verbatim claims live in the built-in gates
+module's `CLAIMS` table. Command-list gates provide their run-record and
+agent-packet descriptions through the gate node's optional `claim` string; a
+script gate that omits `claim` receives a generic exit-zero fallback naming the
+gate node rather than inheriting a built-in claim by identifier. In
+`workflows/sprint.json`, the five external script gates (`comments`, `plan`,
+`document-plan`, `clearance`, and `commit-rules`) declare explicit `claim`
+strings for record continuity, including `plan` and `document-plan`, whose
+declared claim mentions policy-compliant messages while commit message
+validation runs in the `commit` step and `commit-rules` check.
+
+## Overrides
+
+A project refines a workflow without copying it by declaring an override that
+names the base workflow, patches nodes by id, and adds or removes nodes.
+
+```json
+{
+  "extends": "sprint",
+  "patch": { "implement": { "retries": 1 }, "commit-rules": { "next": "lint" } },
+  "add": [{ "id": "lint", "kind": "gate", "run": "commands", "next": "review", "onFail": "review" }]
+}
+```
+
+Each entry in `patch` applies over the matching node as a JSON merge patch:
+named fields are replaced, rewired (`next`, `on`, `onFail`), or added, while
+unnamed fields remain untouched. Top-level workflow fields (`id`, `version`,
+`description`, `inputs`, `start`, `finally`, `limits`, and `report`) can be
+patched in the same way. `"remove": ["paths"]` deletes nodes by id in the same
+way Kustomize uses `$patch: delete`; any node still referencing a removed id
+(such as an `implement` node listing it in `checks`) must be patched to update
+that reference. Patching or removing an unknown id, adding an id that already
+exists, or both patching and removing the same id is an error. The composed
+graph undergoes full workflow validation.
+
+`extends` names a workflow in `workflows/` or a path relative to the override
+file. A pack registers its overrides in `workflows` keyed by the id of the
+overridden workflow, so running `jig run sprint` with a brief for that pack's
+target runs the pack's override in place of `workflows/sprint.json`.
+
+## The run directory
+
+Run directories live under `runs/`, which git ignores. Before any gate runs,
+jig also writes a version-1 JSON gate snapshot into a run-level folder under
+the run directory, separate from the worktree.
+
+| File | Holds |
+| :--- | :--- |
+| `run.json` | The workflow as validated, the inputs, the policy, the harness or launcher used to start it, and the pins nodes returned. Rewritten atomically through a temporary file and rename whenever a node returns pins. |
+| `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, and every handoff. Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
+| `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. |
+| `handoffs/<node>.json` | Each value a node handed on. |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a `.json` file holding the data it renders from. Attempts are numbered across all visits to the node. |
+| `sessions/<node>-<attempt>-<n>.txt` | The output of each client started by a launcher, along with how it was started. |
+| `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
+| `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
+| `record.json` | The run's record as structured data, once a `record` node writes it. |
+| `report.md` | What ran, in order, and how the run ended, rendered from the files above. |
+
+## Running a workflow
+
+```sh
+lune run jig run sprint --input brief=<brief> --launcher claude-code
+lune run jig run <workflow> --policy chained
+lune run jig run --resume <id>
+lune run jig run --resume <id> --answer accept
+lune run jig run show <id>
+lune run jig run diff <id> <id>
+```
+
+A workflow is specified by its name in `workflows/` or by a file path. Each
+`--input name=value` sets one declared input; inputs of type `list` accept
+`--input` once per item.
+
+Runs are interactive by default. At a `human` node, jig writes `awaiting.json`,
+prints the question, its answers, and the resume command, and exits with status
+`0` without blocking on stdin. An `agent` node pauses the same way, writing its
+packet, printing the workspace and starter prompt, and exiting with `0`, unless
+`--launcher` names a launcher to start the client automatically. Resuming with
+`--resume <id> --answer <option>` continues past the question; an unlisted
+answer is refused and the run stays waiting. Supplying `--note "<text>"` saves
+the reviewer's note beside the answer in the record with who gave it, and when
+the answer routes to an agent node (such as `revise`), the note appears in
+every packet of that visit under any gate feedback, naming who gave it.
+
+With `--policy chained`, each human node is answered automatically by its
+policy object, `{ "when": <condition>, "choose": <answer>, "else": <answer> }`,
+and the visit records the mode, the condition, and whether it held. Supported
+conditions are `always` and `all-gates-passed`, which holds when every node and
+check passed according to its latest recorded visit (so a retried node counts
+by its retry outcome).
+
+Resuming a run whose process exited mid-way with `--resume <id>` continues at
+the first unfinished node without repeating completed nodes, preserving shared
+state such as the worktree path, resolved target location, and pins. Because a
+run records its resolved target location during brief intake (avoiding upward
+discovery from a worktree, where git-ignored `.jig/` folders are absent),
+resuming fails with an error naming that path if the target has moved or been
+removed rather than falling back to jig's `targets/` folder. Runs whose state
+omits a stored target location fall back to `targets/` by target identifier.
+
+A resume that omits `--launcher` drives the run with the launcher recorded on
+the run's last client session and prints which launcher it chose, regardless of
+how the run originally started. Passing `--launcher none` waits for a manual
+client instead, as does resuming a run that no launcher ever worked. The same
+launcher rule applies with `--answer`, `--to`, and `--retry`. While a process
+started by a queue is still active on a run, a resume that would take over its
+launcher is refused so two clients never work the same attempt.
+
+`jig run show <id>` prints a run summary from its directory.
+`jig run diff <id> <id>` places two runs' visits side by side, marks visits
+that differ, and names the differing nodes. `--resume <id> --stop` ends a
+waiting run through its `finally` node so a record is written, recording that a
+person stopped the run or quoting `--note "<why>"`.
+
+`jig run` exits with `0` when a run completes or pauses for a person, `1` when
+it stops at a failure or limit, and `2` when the command is refused.
+
+## Running a queue
+
+```sh
+lune run jig queue run --target ../project --target jig --parallel 2 --launcher claude-code --policy chained
+lune run jig queue run --target ../project jig --parallel 2 --launcher claude-code \
+    --retries 3 --min-free 10 --queue night
+```
+
+`jig queue run` works queued briefs from each target's `queued/` folder, oldest
+first, running up to `--parallel` runs concurrently. Each run executes in its
+own `jig run` process with `--launcher`, isolating crashes to one run.
+`--policy` forwards to every started run; omitting it runs interactively.
+`--target` is required and accepts target ids, standalone target files, or
+project directories containing `.jig/jig.json`, passed sequentially or
+repeated.
+
+A queue finishes when no brief remains queued and no active run can proceed. It
+prints a line per brief showing its record path, followed by accepted, stopped,
+and waiting totals. Runs paused for human answers remain waiting and can be
+answered individually with `jig run --resume`.
+
+```sh
+lune run jig queue summary
+lune run jig queue summary night
+```
+
+`jig queue summary` reports on the most recently started queue unless a name is
+given. It groups briefs into accepted, stopped, waiting, and otherwise (waiting
+on a client, unfinished, or unstarted) with each brief's spend and the queue
+total. Any client attempt with unrecorded spend is listed explicitly so the
+total is not misread; clients whose launcher sets `"spend": false` cost $0 and
+are not flagged as missing spend. Unanswered brief flags appear at the end,
+grouped by brief. All figures are computed live from the run records listed in
+the queue file, so re-running summary reflects later changes.
+
+Restarting the same queue command after a crash or reboot resumes cleanly
+because moving a brief from `queued/` to `active/` claims it and each run's
+checkpoint holds its state:
+
+- Each brief in `active/` matches the latest run naming it and resumes with the
+  same launcher unless finished or waiting on a person.
+- A brief never starts twice in one queue; a run that stops without integrating
+  returns its brief to `queued/`, and the same queue skips it.
+
+Two files in `runs/` coordinate queue state.
+
+| File | Holds |
+| :--- | :--- |
+| `runs/queue.lock` | The runner's process id and every child run process id it started. A second runner is refused while the first is alive; a lock left by a dead runner is taken over, while live child runs are left undisturbed. |
+| `runs/queues/<name>.json` | Every brief claimed by the queue and its assigned run ids. `--queue` sets the name (defaulting to the queue start timestamp, preserved across lock takeover). Run records remain the source of truth. |
+
+If a client never starts, such as when given an unknown model name, the queue
+retries resuming it after 30 seconds, then 60, then 120, up to `--retries`
+times (default `3`), and then stops it with the reason in its record before
+moving on. All other failures follow the workflow's own retries and `onFail`
+routing without queue-level retries.
+
+Before starting or resuming any run, the runner checks free disk space on both
+the target checkout's drive and the `runs/` drive. When free space falls below
+`--min-free` gigabytes (default `10`), it prints the reason once, starts no new
+runs, leaves active runs untouched, and checks again later. When free space
+cannot be measured, nothing starts unless `--min-free 0` is passed.
+
+Each child run writes its process id to the file named by `--pid-file <path>`
+so the queue runner can track liveness. Queues require Lune, just as launchers
+do.
+
+The workflow engine in `src/workflow/` names no workflow and no client. Modules
+defining nodes register them by name (as `src/work/` does through
+`work.register`), and `jig` passes the registry to the engine. Workflows can
+name a registered report renderer in `report`; otherwise the engine writes its
+own report.

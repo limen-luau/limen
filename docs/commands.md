@@ -1,0 +1,146 @@
+# Commands
+
+Run commands from the jig repository root unless a command targets a project
+directory directly. Lune is the primary runtime; see
+[runtimes.md](runtimes.md) for runtime capabilities and Lute limitations.
+
+## Command reference
+
+```sh
+rokit install                         # Lune, Lute and luau-lsp, at the pinned versions
+lune run jig validate packs/jig       # validate a pack, every file it names, and its roles' boundaries
+lune run jig validate targets/jig.json
+lune run jig validate ../project      # validate a project directory containing .jig/jig.json
+lune run jig scope check              # every tracked file in every central target in targets/ has one owner
+lune run jig scope check jig          # the same, for one target id, target file, or project directory
+lune run jig run <workflow> --input <name>=<value>
+                                      # run a workflow into runs/<id>/; see workflows.md
+lune run jig run --resume <id> [--answer <option> [--to <node>] [--note <text>]] [--launcher <id> | none] [--input model=<name>]
+                                      # with no launcher named, resumes on the one the run last ran
+lune run jig run --resume <id> --stop [--note <why>]
+                                      # end a run where it waits, through its record
+lune run jig run --resume <id> --recheck <node> --note <why> # judge a failed agent node again
+lune run jig run --resume <id> --retry <node> --note <why> [--launcher <id> | none]
+                                      # try a failed agent node again, from the question it led to
+lune run jig run <workflow> --input <name>=<value> --launcher claude-code
+                                      # start a client for each agent node; --bare leaves
+                                      # the launcher's hardening off
+lune run jig run show <id>
+lune run jig run diff <id> <id>
+lune run jig queue run --target ../project --parallel 2 --launcher claude-code --policy chained
+                                      # work every brief queued on the targets, n runs at a time;
+                                      # see workflows.md
+lune run jig queue summary [<queue>]  # what a queue did: counts, cost, flags left unanswered
+lune run jig work start <brief>       # a run from a brief, and its first packet; see sprint.md
+lune run jig work show [<run>]        # the packet the run waits on, again
+lune run jig work done [<run>] [--note <text>]
+                                      # close that node, judge it, and say what comes next
+lune run jig work files <run> [<folder>]
+                                      # the files that node's role may read, in its workspace
+lune run jig work remove <run> <path>...
+                                      # delete files or folders in that node's workspace
+lune run jig work resume <run> [--answer <option>]
+lune run jig brief validate <brief>   # every field and section a brief needs, named when missing
+lune run jig brief check <brief> --target jig
+                                      # the brief against its target, without a run
+lune run jig checks jig --checkout <worktree>
+                                      # the target's setup and standing checks in a worktree of it
+lune run jig commits check <range> --target jig
+                                      # each commit in the range against the target's commit policy
+lune run jig init ../project          # draft .jig/jig.json and a local pack inside a git repository
+lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
+lune run jig notes check jig          # every note's anchors name something
+lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
+                                      # doc comments, module documentation and implementation comments apart
+lune run tests/run                    # self-contained fixture suite and installed client pack tests with per-module timing report
+lune run tests/only <suite | pack>    # one core test suite or installed client pack's tests
+lune run tests/run --live             # and the confinement canary, which starts a session
+lune run tests/canary [--launcher <id>] [--model <model>] [--bare]
+                                      # a session through a launcher (first installed client pack alphabetically,
+                                      # client default model) must not reach a file outside its workspace;
+                                      # --bare leaves the launcher's hardening off
+lune run tests/canary --handoff [--launcher <id>] [--model <model>]
+                                      # the sprint workflow live: the writer gets the handoff alone
+lune run tests/pull-live [--launcher <id>] [--model <model>] [--bare]
+                                      # the sprint worked by the scripted client and by a live client
+                                      # (hardening on unless --bare is passed): the records differ only by client
+lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers plug with jig settings:
+                                      # no runtime modules outside src/runtime/; no deterministic node,
+                                      # gate node, or external check script reaches a harness; pure shared
+                                      # commit convention logic reaches neither runtime helpers nor any harness;
+                                      # the engine reaches no workflow
+lune run scripts/analyze              # luau-lsp analyze, strict, on every file
+lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
+                                      # thin wrapper delegating to the neutrality plug with jig settings:
+                                      # isolates project and client references repository-wide and bounds
+                                      # toolchain names in core areas to a baseline that only shrinks
+```
+
+## CLI conventions and target resolution
+
+The CLI is invoked as `lune run jig`. Top-level CLI commands accept only six
+single-value named options (`--checkout`, `--files`, `--id`, `--notes`,
+`--pack`, and `--target`). Switch flags without values and repeated option keys
+are handled only inside `run`, `work`, and `queue`. Unknown commands and
+options exit with usage guidance.
+
+`scripts/check-imports` and `scripts/check-neutrality` are thin wrappers over
+the reusable `layers` and `neutrality` guardrail plugs using jig's settings
+(see [plugs.md](plugs.md)). Jig's neutrality settings organize rules into
+`projects`, `clients`, and `toolchains` groups: `projects` and `clients` scan
+the repository outside `README.md` and `docs/` with an empty baseline and allow
+client names only inside their owning client packs, while `toolchains` scans
+core framework, workflow, schema, base pack, and plug areas against a shrinking
+baseline. Passing `--prune` shrinks stale baseline entries directly inside the
+neutrality settings JSON.
+
+Running `lune setup` and `lute setup` writes the type definitions that
+`luau-lsp` reads during `scripts/analyze`.
+
+`jig validate <pack-folder | target-json | project-folder>` and
+`jig scope check` read each target's checkout at the path resolved from its
+target file, or the enclosing project directory when `.jig/jig.json` omits
+`path`. Passing a directory to `jig validate` treats it as a target only when
+`.jig/jig.json` sits directly inside that directory; any directory lacking a
+direct `.jig/jig.json` is validated as a pack without walking upward. Pack
+validation and all-target `jig scope check` resolve central targets from jig's
+installation root rather than the caller's current working directory, and pack
+validation tolerates a missing central `targets/` folder. With no target
+argument, `jig scope check` checks only central targets listed in jig's own
+`targets/` folder (`targets/jig.json`) and does not scan external project
+checkouts.
+
+Both `jig validate` and `jig scope check` accept `--files <list>`, a file of
+paths standing in for `git ls-files`, and `jig scope check` also accepts
+`--pack <dir>` in place of the target's pack. The test suite runs on neutral
+fixtures and does not inspect sibling project checkouts (see
+[tests.md](tests.md)). `jig brief check`, `jig commits check`, `jig checks`,
+`jig notes`, and `jig queue run` likewise accept a target id, a standalone
+target file, or a project directory containing `.jig/jig.json` (see
+[targets.md#project-local-targets](targets.md#project-local-targets)).
+
+## Repository layout
+
+| Path | Holds |
+| :--- | :--- |
+| `src/runtime/` | The single interface to the Luau runtime, with an implementation for Lune and one for Lute. Nothing else may require a runtime's own modules. |
+| `src/schema/` | Schema v0 types, runtime validators, and a loader for packs and targets that composes a pack over the packs it extends; plus the standalone JSON Schema Draft 2020-12 validator, ECMA-262 regex matcher, and published-schema loader. |
+| `src/scope/` | Ownership and boundaries: a glob matcher, the owner of every tracked file, and `reads`, which resolves what a role may read in a target. |
+| `src/markdown/` | A Markdown block parser used for brief processing; exports only `parse(source)`, returning the title, frontmatter map, ordered blocks with line numbers, and code fences with language tags (prose-stripping, tokenization, sentence-splitting, and prose-block helpers are not exported). |
+| `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
+| `src/harness/` | The event and session types every reader reports, the runner that starts a client pack's reader as its own process (`openReader`), and `programs`, which gathers client executables from every client pack launcher. |
+| `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, those it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file; plus the shared helper that runs ordered target setup steps and standing checks with environment forwarding and glob path filtering. |
+| `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, `handoff`, `commit` (which commits from a client's plan and verifies branch commits and worktree cleanliness), and `integrate`; the packet a client reads; the workspace a role works in (`silo.luau`); and `register`, which adds every node a sprint uses. |
+| `src/notes/` | Notes explaining the reasons behind code, kept in the target's planning and anchored to a path, a glob, or a symbol; the comments of Rust and Luau files, read line by line; and shared comment-policy helpers used by pack validation, baseline tools, and comment checking. |
+| `src/brief/` | A brief representing one unit of work as a Markdown file, parsed and checked. |
+| `src/planning/` | A target's planning layout, a brief's path from `queued/` to `active/` to its record, and the record built from a run directory and rendered through a template. |
+| `src/template/` | Templates in a subset of Mustache, used for a pack's record template. |
+| `src/gates/` | The built-in gate library (`commands`, `ownership`, and `paths`), together with their built-in gate claims table (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
+| `src/imports/` | Analysis of what a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts are verified to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
+| `workflows/` | `sprint.json`, driving one brief's work from its worktree to its record. |
+| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), and handoff schemas under `handoffs/`, such as `change-facts`. |
+| `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher, optional stream reader, pack-owned tests, and recorded stream fixtures; seatable check packs such as `versions`; and `jig`, this repository's own pack holding the roles that own files in `jig`, its sprint workflow override, and its guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
+| `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
+| `targets/` | Central target manifests hosted in this repository: `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
+| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only`, the confinement and handoff canaries, and their fixtures, including a scripted client in `fixtures/pull/`. |
+| `docs/` | Reference documentation (`commands.md`, `workflows.md`, `schemas.md`, `packs.md`, `sprint.md`, `plugs.md`, `notes.md`, `targets.md`, `tests.md`), `runtimes.md` (the measured runtime matrix), and `conformance.md` (each frontier standard and its evidence). |

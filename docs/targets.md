@@ -1,0 +1,215 @@
+# Targets
+
+A target describes one repository that jig runs workflows against: its checkout
+path, pack, setup steps, standing checks, seated packs, planning layout, and
+integration strategy.
+
+## Initializing a new target
+
+`jig init` drafts a target manifest and a project-local pack directly inside a
+repository's hidden `.jig/` folder from the files git tracks there:
+
+```sh
+lune run jig init <repository> [--id <identifier>]
+```
+
+Drafted files always go inside `<repository>/.jig/`. `--id` defaults to a
+lowercase hyphenated slug derived from the repository directory name.
+
+Initialization requires both a valid git working tree (where git can list
+tracked files and resolve the repository's local git exclude path) and the
+shared `base` pack at jig's installation root; missing either fails
+initialization. Re-running `jig init` on an already initialized repository is
+refused without overwriting if either `.jig/jig.json` or the drafted local pack
+directory already exists.
+
+What `jig init` writes inside `<repository>/.jig/`:
+
+- **Target manifest (`.jig/jig.json`):** Declares `id`, a relative local `pack`
+  reference pointing to the drafted local pack named after the target id,
+  `integrate` defaulting to `branch`, detected `setup` steps and standing
+  `checks` (omitting `checks` when none are detected), and `review` notes.
+  Because the manifest lives inside the checkout itself, it omits `path`.
+  Detected commands include `cargo test` for a `Cargo.toml`, the `test`,
+  `build`, and `lint` scripts from a `package.json` at the root or one folder
+  down (using the package manager named by its lockfile), and `rokit install`
+  in `setup` before them for a `rokit.toml`.
+- **Local pack:** Extends the installed shared `base` pack version and outputs
+  only `id`, `version`, `extends`, `roles`, and `review`. Its roles partition
+  all tracked files so every tracked file has one owner, assigning `docs/` and
+  top-level Markdown files to `technical-writer` and remaining tracked files to
+  `engineer`. Each drafted file lists items for human review in `review`, which
+  `jig validate` prints.
+- **Local git exclude entry:** Appends a `.jig/` exclusion rule to the
+  repository's local git exclude file when no matching rule (with or without
+  leading or trailing slashes) is already present, inserting a leading newline
+  first if the file lacks a trailing newline. Tracked ignore files such as
+  `.gitignore` are never created or modified, keeping `git status` clean.
+
+Jig's own repository is the only target hosted centrally, at `targets/jig.json`
+(pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside `packs/base/`,
+bundled client packs, and seatable packs such as `versions`. External projects
+keep their target and pack inside their own `.jig/` folder. Jig's standing
+`checks` run its analyzer, import check, and tests; its pack overrides `sprint`
+to run the four guardrail plugs (`layers`, `neutrality`, `schema-conventions`,
+and `ownership-coverage`) on `implement` with failures routing to `review` (see
+[plugs.md](plugs.md)); its writer may not read source files; and its planning
+lives in its ignored `.artifacts/` directory.
+
+## Project-local targets
+
+Projects declare themselves inside their own checkout at `.jig/jig.json` beside
+a project-local pack, storing nothing in jig itself. Target schema version
+`0.4.0` supports optional `path`, `./`-prefixed local pack paths, and seated
+packs:
+
+- **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
+  directory enclosing `.jig`, and resolved relative to that directory when
+  set). Standalone target files stored elsewhere require an explicit `path`.
+- **`target.pack`:** Required with no default. Accepts either an `id@version`
+  reference resolved from jig's `packs/` folder or a `./`-prefixed relative
+  path under `.jig`. A local pack path must start with `./`, use forward
+  slashes only, and contain non-empty segments with no `.`, `..`, backslash,
+  trailing slash, or Windows drive-letter prefix. Local `./` packs do not pin a
+  version on the target manifest, though any `extends` entries inside them
+  resolve and version-check against jig's `packs/` folder.
+- **`target.seats`:** Optional map seating bundled packs from jig's `packs/`
+  catalog without copying pack files into the repository (see
+  [packs.md#seated-packs](packs.md#seated-packs)).
+
+### Discovery and run persistence
+
+Starting from a brief or supplied project directory, jig walks upward through
+parent folders for the closest `.jig/jig.json`, falling back to jig's
+`targets/` folder by identifier when none exists above:
+
+- Upward traversal skips any `.jig` folder lacking `jig.json`, so per-run
+  metadata folders inside worktrees never mask an ancestor project manifest.
+- At brief intake, jig checks that the discovered `.jig/jig.json`'s `id`
+  matches the brief's `target`, refusing mismatches and reporting both ids
+  during workflow intake and launcher lookup.
+- Jig records the resolved target location on the run at brief intake so later
+  nodes, checks, launcher lookups, and resumes reuse it without walking upward
+  from a worktree (where git-ignored `.jig` folders do not exist).
+- If a run's stored target location moves or disappears before resume, resuming
+  stops with an error naming that missing location rather than falling back to
+  `targets/`. Runs whose state omits a stored target location fall back to
+  `targets/` by target identifier.
+
+### CLI target resolution
+
+CLI commands run without a brief accept a project directory containing
+`.jig/jig.json` alongside target identifiers and standalone target files.
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `.jig/jig.json` | Project-local target JSON document (schema `0.4.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
+| `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
+| `target.pack` | `id@version` pack reference or `./`-prefixed relative path under `.jig` | Required; no default |
+| `target.seats` | Optional map keyed by `jig/<pack-id>` to `{ version, settings, notes? }` | Omitted or empty seats no packs; seated packs resolve from jig's `packs/` catalog without personal layers |
+| `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.jig/jig.json` and a local pack extending `base` inside `.jig/`, appends `.jig/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
+| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation loads every seat and rejects missing packs, unsupported namespaces, id mismatches, and version mismatches naming both versions |
+| `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in jig's `targets/` folder (`targets/jig.json`) and skips external project checkouts |
+| `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
+| `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
+| `jig checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; refuses running directly inside the project's primary checkout |
+| `jig notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
+| `jig queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
+
+Lockfiles, pack installation, local runtime state directories, nested git
+repositories under `.jig`, separate charter and scope files, automatic external
+project discovery in no-argument `jig scope check`, and upward `.jig/jig.json`
+lookup from subdirectories in `jig validate` are not built yet.
+
+## Setup, environment, fetch, and checks
+
+A target manifest's top-level `setup` (optional; omitted when no setup steps
+run) holds the steps a checkout needs before commands run, such as installing
+dependencies. Each setup step requires `cwd` and `run` with optional `paths`.
+A shared workspace helper in `src/workspace/` executes both setup and standing
+checks across sprint worktrees and manual `jig checks`, forwarding `env` (with
+`{worktree}` expanded to the worktree directory) and applying glob `paths`
+filtering.
+
+Setup steps run in order and halt on the first failure, capturing at most the
+trailing 40 lines of combined stdout and stderr. A setup step with `paths` runs
+only when those globs match a changed file (before changes exist in a sprint,
+any file the brief's role owns; during manual `jig checks`, nothing is skipped).
+Any setup step that leaves git-visible modifications stops the run so gates do
+not mistake setup edits for agent changes. Git-ignored artifacts created by
+setup, such as installed packages, copy into every workspace of the run that
+holds adjacent files rather than re-running setup in non-git workspaces.
+
+`environment` lists files that commands need inside a read-restricted role's
+workspace even though the role may not read them, such as toolchain manifests.
+They are copied into the workspace read-only: editing one fails the attempt,
+and they never appear in packets, notes, or `jig work files`.
+
+`fetch` names a git remote (such as `origin`) that a sprint fetches before
+creating its worktree, branching from and pinning the remote's commit for
+`base` rather than the checkout's local branch. Without `fetch`, the run
+branches from the checkout's local `base`.
+
+Top-level `checks` declares a target's standing verification commands. Omitting
+`checks` runs none; declaring an empty array fails validation. Each check
+requires `id` (identifier), `cwd` (relative directory or `.`), and `run`
+(non-empty string array), plus optional `paths` (non-empty glob array).
+
+- **Automatic execution in sprints:** On every sprint, the `commands` gate runs
+  brief `Done when` commands first (mandatory even when target `checks` or
+  `seats` exist). For a restricted role, `Done when` runs inside a temporary
+  silo of readable files, matching preflight and agent work, and jig deletes
+  that silo immediately afterward. Target standing `checks` then run against
+  the complete worktree with worktree environment variables, followed by every
+  check declared by seated packs in alphabetical seat-key order (see
+  [packs.md#seated-packs](packs.md#seated-packs)). Unrestricted roles and
+  roleless runs execute both stages directly in the worktree. A target check
+  with `paths` runs only when the attempt modified a matching file; checks
+  without `paths` always run. All applicable target checks run to completion,
+  pass strictly on exit `0` (baseline-relative modes are unsupported), and
+  capture at most the trailing 40 lines of combined stdout and stderr on
+  failure. Any non-zero exit fails `commands`, blocks commits, and routes the
+  sprint to `review` naming the failing check ids. Running target standing
+  checks during `preflight` is not built yet.
+- **Manual execution with `jig checks`:** Runs a target's setup and standing
+  checks in a separate worktree:
+
+  ```sh
+  lune run jig checks jig --checkout ../jig-runs/<worktree>
+  ```
+
+  Both target and `--checkout` are required, and `jig checks` refuses to run
+  inside the target's primary checkout (including project directories holding
+  `.jig/jig.json`). The target must declare at least one setup step or standing
+  check; setup runs first and halts before checks on failure. Because manual
+  runs have no changed-file set, `paths` filters skip nothing and every check
+  runs.
+
+For siloed roles, `commands` gate summaries label `Done when` outcomes with the
+silo and target and seated check outcomes with the worktree, separating failed
+clauses with semicolons so callers and reviewers can distinguish stages without
+comma ambiguity. Unrestricted roles and roleless runs omit location labels.
+
+| Interface / Field | Default | Role |
+| :--- | :--- | :--- |
+| `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }`, evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
+| `details.workspace` | `"worktree"` | Records where `Done when` commands ran (`"silo"` or `"worktree"`) |
+| `details.checksWorkspace` | `"worktree"` | Records where target standing checks and seated pack checks ran |
+
+### Environment and setup tips
+
+On Windows, linking a Rust target from Git Bash inside a Visual Studio
+developer environment can fail with `extra operand`: when `VCINSTALLDIR` is
+set, `rustc` selects the first `link.exe` on `PATH`, and Git Bash places
+coreutils `/usr/bin/link.exe` ahead of MSVC (whereas Git Bash without a
+developer environment locates MSVC via Visual Studio setup, and `cmd` puts MSVC
+first). Setting `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER` to `rust-lld` in
+`target.env` links reliably from every shell because `rust-lld` ships inside
+the `rustc` component and `rustc` places that directory first on the linker's
+`PATH`.
+
+Similarly, a target whose fresh worktrees require installed packages before
+building can run package installation in `setup`, restore any lockfiles whose
+line endings the installer rewrites so `git status` stays clean, and list
+toolchain pin files in `environment` so restricted roles still build against
+the pinned toolchain.

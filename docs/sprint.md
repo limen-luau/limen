@@ -1,0 +1,610 @@
+# A sprint
+
+A sprint executes one brief on one target through `workflows/sprint.json`:
+
+```sh
+lune run jig work start <brief> [--policy chained]
+lune run jig run sprint --input brief=<brief> --launcher claude-code [--input model=<model>] [--policy chained]
+```
+
+`jig work start` opens a run and prints the packet for its first agent node so
+any agent client can work it through `jig work`. `jig run sprint --launcher`
+starts a configured client automatically for each agent node.
+
+## The brief
+
+A brief is a Markdown file whose YAML front matter pins what the work runs
+against, with `budget` and `allow` written as JSON:
+
+```markdown
+---
+id: add-serving-scaler
+target: recipe-box
+role: engineer
+base: main
+workflow: sprint
+budget: { "usd": 1, "turns": 20 }
+allow: ["npm test"]
+milestone: 1_kitchen_tools
+---
+
+# Scale recipe servings automatically
+```
+
+The `# title` comes first after the front matter, and every brief requires one.
+`id` uniquely names one unit of work; a brief whose id already has a record is
+refused. Optional `milestone` groups completed records into a folder of that
+name.
+
+Every brief has six sections: `Read`, `Scope`, `Deferred`, `Traps`,
+`Done when`, and `Flag`. Every fenced `sh` block under `Done when` is a command
+the work must pass, executed with the target's environment in the role's
+workspace: directly in the worktree for unrestricted roles, or inside a silo of
+the files the role may read (which is a git repository containing only those
+files, so commands calling `git` work there too). Brief `Done when` commands
+are mandatory even when a target defines standing `checks`. Before any client
+starts, `preflight` runs each `Done when` command on the unchanged base (target
+standing checks do not run during preflight), where normal commands must pass.
+A command that only the change can make pass, such as a test for new behavior,
+uses `fail-to-pass` on its fence and must fail on the base instead:
+
+````markdown
+```sh fail-to-pass
+node -e "const { scale } = require('./src/scaler'); if (scale(2, 4) !== 4) process.exit(1)"
+```
+````
+
+A project with pre-existing findings, such as lint or type errors, can mark a
+command `no-worse` and print the finding count on the last line of standard
+output. Preflight records the base count, and the work passes when its count is
+no higher, regardless of exit code. Both numbers appear in the gate summary and
+run record. A `no-worse` command whose output does not end in a number stops
+the run at preflight:
+
+````markdown
+```sh no-worse
+grep -r TODO src | wc -l
+```
+````
+
+`Flag` lists questions the work must answer before finishing. Each bullet item
+(with any indented continuation lines) is one flag; a section with prose and no
+list counts as one flag; an empty section raises none. The implementing client
+answers each flag in its commit plan (see
+[The commit plan](#the-commit-plan)), and the record displays each answer under
+its flag.
+
+`allow` lists the only shell commands the client may run, forbidding any git
+command that writes. The packet lists them, and launchers that support command
+allow lists (such as Claude Code and Antigravity) enforce exact matching
+against them. The workflow fills the implementing node's budget from the
+brief's `budget`, capping spend with `usd` and optionally turns with `turns`.
+`jig brief validate` reports any missing field or section.
+
+`jig brief check <brief> --target <id, target file, or project directory>`
+validates a brief against its target without starting a run. Relative paths
+resolve from the working directory, matching `jig run` and `jig work start`. It
+fails when the brief names a different target, a role absent from the target's
+pack or owning nothing in the target, a base commit missing from the checkout,
+an invalid workflow, an empty or git-writing `Done when` block, or an `id`
+that already has a record. It also prints non-failing notices when a brief is
+not in `queued/` or `active/`, when a `Done when` command is absent from
+`allow`, when `budget` equals or exceeds the workflow ceiling, or when `base`
+will be fetched from a remote first.
+
+## Where briefs and records live
+
+Each target keeps its own planning directory inside its checkout, declared in
+its target manifest with these defaults.
+
+| Field | Default | Holds |
+| :--- | :--- | :--- |
+| `planning.root` | `.artifacts` | Root planning directory, relative to the checkout |
+| `planning.briefs` | `briefs` | `queued/` and `active/`, each holding briefs named `<id>.md` |
+| `planning.records` | `records` | Completed records as `<milestone>/<id>.md`, or `<id>.md` without a milestone |
+
+A brief starts in `queued/` and moves to `active/` when its run begins. A run
+that integrates consumes the brief and writes its record into `records/`,
+holding the brief verbatim. Any run that stops, fails, or is answered `stop`
+returns the brief unchanged to `queued/` and leaves its record in the run
+directory as `record.md` so the brief can run again. Projects should have git
+ignore their planning root.
+
+## The run
+
+| Node | Does |
+| :--- | :--- |
+| `brief` | Reads the brief, resolves the target (walking upward from the brief for the closest `.jig/jig.json` and falling back to `targets/` by id), verifies that the target `id` matches the brief's `target`, records the resolved target location on the run, and moves the brief to `active/` |
+| `worktree` | Creates a git worktree of the target at the brief's base on a `jig/<id>` branch; if the target declares a `fetch` remote, fetches first and branches from the remote's commit for `base` |
+| `setup` | Runs the target's setup steps in the worktree and records git-ignored outputs created by setup for reuse in role workspaces |
+| `preflight` | Runs each `Done when` command on the unchanged base in the brief role's workspace and stops before any client starts if expectations fail (target standing checks do not run during preflight) |
+| `implement` | Agent session as the brief's role with its `allow` list and `budget`; judged by `commands`, `ownership`, `paths`, `comments`, and `plan` |
+| `commit` | Commits from the client's commit plan (or accepts a clean `nothing` plan), deletes the spent plan, and verifies that at least one commit exists ahead of base on the run branch with no modified or untracked files outside `.jig/` |
+| `condense` | Agent session as the brief's role in a folder holding only its `inputs`, the diff, and the brief, producing a `change-facts` handoff judged by `clearance` |
+| `document` | Agent session as `technical-writer`, given the handoff and no earlier node records (`history: "none"`); judged by `paths` and `document-plan` |
+| `commit-docs` | Commits from the writer's plan (or accepts a clean `nothing` plan when an earlier commit exists on the run branch), deletes the spent plan, verifies branch commits and cleanliness outside `.jig/`, and routes to `commit-rules` on pass or `review` on failure |
+| `commit-rules` | Gate checking every non-merge commit ahead of base against the composed commit policy; routes to `review` on both pass and fail |
+| `review` | Human node to accept, revise, or stop; under `--policy chained`, accepts automatically when all gates passed |
+| `integrate` | Applies the target's integration strategy to move accepted work toward the target's base branch |
+| `record` | Writes the run record into the target's planning on integration, or into the run directory otherwise |
+
+Any node that fails for good routes to `review`. `record` is the workflow's
+`finally` node, guaranteeing every run ends with a record. Failed `setup` or
+`preflight` stops the run before any client spends money.
+`jig run --resume <id> --stop` closes a waiting run through `record` the same
+way.
+
+### Recheck, retry, and send-back
+
+`jig run --resume <id> --recheck <node> --note <why>` re-runs every check of a
+failed agent node on its workspace as it stands, with no new attempt, client,
+or spend. Use it when a check or environment was at fault rather than the
+agent's work. It is refused unless the run is paused, the node's last attempt
+failed a check (rather than timing out or exhausting budget), and the workspace
+matches how that attempt left it. Each attempt close records the workspace
+commit, changed files, and a hash of those changes; if an attempt record lacks
+a saved fingerprint, recheck compares the files its checks found changed and
+notes that in the record. If all checks pass, the run proceeds to the node's
+`next`; otherwise it stays paused. Either way, the record logs the recheck with
+who requested it, the note, the jig commit it ran at, and before-and-after
+check results.
+
+`jig run --resume <id> --retry <node> --note <why>` opens a new visit of a
+failed agent node from the question its failure led to, for work cut short by a
+denied command or transient error. Its first attempt numbers past the node's
+last attempt, carries the previous findings and the note (naming who gave it),
+and obeys visit limits, retry limits, and spend ceilings. Passing `--launcher`
+starts the client immediately. It is refused unless the run waits on a person,
+the node's last visit failed, and nothing other than that node's own checks
+passed afterward. The record logs the retry on the question entry with who
+asked, the note, the jig commit, and the opened attempt.
+
+`--answer <option> --to <node>` sends a run back from a human question to a
+specific earlier agent node that has already run, overriding the workflow's
+default target for that send-back answer (such as `revise`). The answer must be
+one that loops back to the question, and the run must wait on a person rather
+than a client. The chosen node opens a new visit with the reviewer's note in
+its packet, and every downstream node and gate runs again. Choosing a node
+earlier than the workflow's default can affect work built by later nodes; the
+record records the answer, target node, reviewer, and note (rendering as
+`revise to document, answered by ...`). Automated policies never send a run
+back.
+
+When a node opens after earlier visits already committed plans, its packet
+lists those commits under "Already committed" and instructs the agent to commit
+only new changes made on top of them. An empty `commits` list requires a
+non-empty `nothing` reason on a clean worktree (see
+[The commit plan](#the-commit-plan)).
+
+## Clients
+
+Agent nodes do not hardcode a client. Reaching an agent node, the run writes
+the node's packet and pauses, just as at a `human` node, so any client capable
+of editing files and running shell commands can work it with one universal
+prompt:
+
+```text
+Run this command, and do what it prints:
+
+lune run <jig>/jig.luau work show <run>
+```
+
+The packet is plain Markdown containing the role, workspace, brief sections,
+notes anchored to readable files, embedded Markdown guides from `reads.pack`,
+any incoming handoff, allowed commands, checks with their claims (using a gate
+node's declared `claim`, built-in claims for built-in gates, or a generic
+exit-zero fallback for script gates without `claim`), output file locations for
+the commit plan or handoff, and the finishing command. It names no client and
+no client-specific tools. Rendering deterministically from `packets/*.json`,
+`jig work show` emits identical bytes matching the hash in `awaiting.json`.
+
+`jig work done` closes the node: jig gathers what the client left, runs the
+node's checks, commits or validates outputs, records the visit, and advances
+the workflow. It then prints what comes next: the same node with feedback if a
+check failed and retries remain, the human question to answer, the final run
+status, or an instruction to stop when the next node belongs to a fresh client.
+An invalid handoff fails schema validation before closing, naming the field and
+keeping the node open. `--note "<text>"` attaches a note for reviewers; the
+packet's Commands section documents the flag and every character forbidden
+inside it.
+
+`jig work show` with no run argument finds the run whose open workspace matches
+the current working directory. `jig work files <run> [<folder>]` lists paths
+the node's role may read inside its workspace (never listing forbidden files,
+even read-only `environment` files present for builds).
+`jig work remove <run> <path>...` deletes files or folders inside the open
+workspace for write-capable nodes, providing deletion for hardened clients
+whose file tools only edit and write (moving a file is writing the new copy and
+removing the old path). It refuses paths leaving the workspace, absolute paths,
+`.git`, and `.jig` or anything inside it; ownership of removed paths is judged
+by the `ownership` gate. `jig work resume <run>` continues a run waiting on a
+person (`--answer <option>`) or interrupted mid-way.
+
+### Embedded guides
+
+Because agents work inside isolated workspaces where external pack folders may
+be inaccessible, packets embed Markdown guides listed in a role's `reads.pack`
+directly into context:
+
+- **Layer resolution and wildcards:** Before opening a packet or session, each
+  entry in `reads.pack` (defaulting to empty) resolves across active pack
+  layers, including project-local packs with higher layers overriding lower
+  ones at the same pack-relative path. Both literal paths and `*` / `?`
+  wildcards are supported. Matches within a wildcard sort lexicographically,
+  and duplicates across entries appear once in encounter order.
+- **Existence checks and Markdown filtering:** Every literal path must exist in
+  at least one active pack layer, and every wildcard must match at least one
+  file. Missing entries or unmatched wildcards fail node opening before writing
+  a packet or starting a session, naming the role, pack, and unresolved entry.
+  Only files ending in `.md` or `.markdown` (case-insensitive) are embedded;
+  non-Markdown entries are checked for existence and excluded from rendering.
+- **Rendering and normalization:** Each resolved Markdown guide is embedded
+  whole with no truncation. Line endings convert from CRLF to LF and trailing
+  blank lines are stripped. Guides appear under a level-2 `Guides` heading
+  between the task section and the handed-over section, each under a level-3
+  heading naming its pack-relative path. When zero Markdown files resolve, both
+  the `Guides` section and the packet's `guides` field are omitted.
+- **Clearance interaction:** Embedding a guide in a receiver role's packet does
+  not cause `clearance` to reject a handoff that avoids repeating restricted
+  terms from that guide.
+
+On-demand guide loading and enforcing a byte or token budget on embedded guides
+are not built yet.
+
+### Packet rules and versioning
+
+Packets express two validation rules in plain English derived directly from the
+modules owning the underlying limits (`launch.ANYTHING` and `clearance.RUN`,
+which is `8` words):
+
+- **Finishing command `--note` characters:** The Commands section documents
+  `--note` and lists every prohibited character computed from `launch.ANYTHING`
+  by `launch.forbids`. `launch.forbids` parses negated bracketed character
+  classes (returning an empty list and omitting the prohibited-character clause
+  if that syntax is absent). Matching pairs for parentheses, braces, angle
+  brackets, square brackets, and line breaks group under one name when both
+  members appear, while lone members keep individual names. Common punctuation
+  and escaped tab, newline, and carriage return characters map to English
+  labels, with unmapped characters rendered in double quotes. Hyphens and
+  non-whitespace escapes are treated as literals rather than regex ranges or
+  shorthands.
+- **Clearance verbatim-copy guidance:** Handoff nodes guarded by `clearance`
+  instruct the agent not to repeat `clearance.RUN` consecutive words from
+  material hidden from the recipient, generated by `clearance.copyRule` (using
+  singular wording for `1` and plural for any other count, with generic hidden
+  input examples). Non-handoff and unchecked handoff nodes omit this guidance.
+  At packet open, check membership inspects each configured check's runner name
+  for `clearance`, storing `false` explicitly when absent so workflow overrides
+  that remove `clearance` suppress the rule cleanly; fallback rendering checks
+  by check identifier and claim text.
+
+The packet format version (`nodes.PACKET`) is `6`. Opened packets record
+`noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
+handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
+absent), and optional `guides` when Markdown guides resolve. For replay
+fidelity, `nodes.render` omits both rule clauses on stored version 1 through 4
+packets unless `noteForbids` or `handoff.clearance` is explicitly present,
+while version 5, version 6, and unversioned packets fall back to active
+defaults (`launch.ANYTHING`, and `clearance.RUN` unless checks are listed
+without `clearance`).
+
+| Interface | Type / Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
+| `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
+| `nodes.PACKET` | `number` | Packet format version (`6`) |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults |
+| `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
+| `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
+| `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
+
+### What holds whatever the client does
+
+Correctness does not rely on a client obeying its packet:
+
+- **Writes** are checked after the node closes by `ownership` across all files
+  changed ahead of base, and committed strictly by the system from the commit
+  plan. Any commit a client makes directly is undone at close while keeping its
+  changes for gates and the plan.
+- **Reads** for restricted roles are confined by construction rather than by
+  client read allow rules, because tool-level read rules inside a working
+  directory do not stop a client from reading sibling files, and starting
+  inside a git repository exposes git status, branch names, recent commits, and
+  parent instruction files. Jig creates per-run temporary silos, handoff
+  workspaces, and commit message files under a `jig` folder in system temporary
+  storage outside any git repository, copying only the files the role may read
+  and refusing the workspace if any ancestor directory holds `.git` or a client
+  instruction file. On close, only files the role owns and its commit plan copy
+  back into the worktree; any other modified file is named and left behind,
+  failing the attempt.
+- **Closing** is enforced by the launcher if a client exits without running
+  `jig work done`, so checks always run.
+
+A materialized workspace prevents a client from discovering unlisted files in
+its working directory, not from opening an arbitrary path elsewhere on the
+machine (which requires an operating system sandbox). The `paths` gate audits
+every path named by tool calls, which requires a launcher with a configured
+`reader`; when no reader parses a session's output, `paths` notes that nothing
+was audited.
+
+### Launchers
+
+A launcher starts one client in a node's workspace and is defined as data in a
+pack's `launchers` map. Supported agent clients ship as standalone client packs
+(`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring a
+launcher matching its pack identifier, while `base` declares no launchers.
+Keeping each client in its own pack decouples client CLI flag and output format
+updates from `base`.
+
+Client pack discovery scans the workspace `packs/` directory and jig's built-in
+`packs/` directory, recognizing a pack as a client pack when its manifest
+declares a launcher matching its directory name. Installing or loading client
+packs from arbitrary locations outside those two directories is not built yet.
+
+When `--launcher <id>` resolves a launcher, jig checks the brief target's
+composed pack (including the personal layer) first, checks the personal layer
+directly when no brief exists, and falls back to the matching standalone client
+pack, preferring workspace packs over built-in packs. Project packs and
+personal layers can therefore override a client's flags or reader without
+editing bundled client packs, while bundled client packs stay available by
+default. Every visible client pack also feeds cross-client safety checks:
+deterministic nodes refuse executables from every client pack launcher
+(collected by `harness.programs`), and upward instruction checks aggregate
+instruction file lists across all client packs.
+
+```json
+{
+  "id": "claude-code",
+  "command": ["claude", "-p", "{prompt}", ["--max-turns", "{turns}"], "--allowedTools", "Edit", "Write", "{allow}"],
+  "allow": ["Bash({command})", "PowerShell({command})"],
+  "hardening": ["--restricted", "--strict-mcp-config", "--disable-slash-commands"],
+  "spend": true,
+  "reader": ["lune", "run", "{pack}/reader.luau"]
+}
+```
+
+| Field | Holds |
+| :--- | :--- |
+| `command` | Executable and arguments. Expands `{prompt}`, `{workspace}`, `{run}`, `{model}`, `{usd}`, `{turns}`, and `{seconds}`. A standalone `{allow}` element expands to one argument per allowed command across every template in `allow`; `{allowJson}` inside an argument expands to the JSON array of allowed commands. A nested string list is omitted whole when any placeholder inside it has no value |
+| `hardening` | Additional arguments narrowing what the client can reach; `jig run --bare` omits them |
+| `unhardened` | Replacement arguments used when `--bare` omits `hardening`, for clients whose hardening flags also enable non-interactive execution |
+| `matches` | Command allow-list matching mode: `glob` (default, where `*` matches anything and each allowed command is provided as written, with path arguments in double quotes, and in single quotes) or `regex` (literal text, path words bare or single/double quoted, other double quotes optional, and `*` excluding command separators and substitutions such as `;`, `|`, `&`, and `$(`) |
+| `slashes` | `either` for clients that rewrite path separators, allowing `/` in allowed commands to match `\` as well |
+| `spend` | Boolean indicating whether the client reports monetary spend toward `limits.usd` |
+| `reader` | Optional non-empty array of non-empty strings naming the stream reader command; `{pack}` expands to the declaring pack directory, and a leading `lune` substitutes the active Lune executable under Lune. Omitting `reader` leaves output unparsed |
+| `stdin` | Optional template string written to the client's standard input |
+| `upward`, `config` | Files and directories the client reads as instructions from its working directory and ancestors, plus its user configuration folder. Aggregated across all client packs so any worktree or workspace under any client's instruction file is refused |
+
+`jig run --launcher <id>` starts a client for each agent node and waits for it.
+If the client runs past the node's wall time, jig terminates it, records the
+session as timed out, and keeps the node open for resume. Wall time equals
+`budget.seconds`, else one minute per turn with a two-minute minimum, else one
+hour; a launcher passing `{seconds}` to the client gets a 30-second grace
+period to stop on its own, and still records a timeout if it does. The run
+record captures each launched session's launcher id, MCP servers, spend, turns,
+ending status, and initial tool list.
+
+If a client's stream ends in an error before taking a turn, jig records the
+error message, skips checks and retry advancement, and keeps the same attempt
+open for resume. A client that errors after taking turns is judged on what it
+left.
+
+A run's `model` input applies only to the launcher that started the run.
+Resuming with a different launcher omits `{model}` so the new client uses its
+default unless `--input model=<name>` is passed; jig never guesses model names
+across clients. The record logs which model each session requested and why. On
+Lute, which lacks streaming subprocess spawning and child termination,
+`jig run --launcher` and external stream readers are refused; `jig work` runs
+on both runtimes.
+
+#### Bundled client launcher notes
+
+- **`claude-code`:** Hardening enables `--restricted` (blocking user
+  auto-memory folders under `~/.claude/projects/`, user plugins, and file
+  writes outside the worktree), `--strict-mcp-config` (blocking account MCP
+  connectors), and `--disable-slash-commands` (blocking user skills and slash
+  commands). Because those flags do not disable parent instruction discovery
+  (`CLAUDE.md` and `AGENTS.md`), jig checks every directory above the workspace
+  or worktree; on Windows, the user's home `~/.claude` folder above the
+  temporary directory is reported rather than refused because the hardening
+  flags suppress its settings. Without `--restricted`, Claude Code creates an
+  auto-memory directory under `~/.claude/projects/` for the working directory.
+- **`gemini`:** Runs Gemini CLI headless with `--approval-mode yolo` for
+  unattended tool execution; gates serve as the boundary. Hardening disables
+  extensions (`-e none`) and allows only a nonexistent MCP server name. It
+  omits Gemini CLI's `--sandbox` container because that container hides `jig`
+  and the run directory, preventing the client from closing its node.
+- **`antigravity`:** Runs Antigravity CLI headless. Hardening uses
+  `accept-edits` mode (auto-approving edits while asking before commands, which
+  headless mode refuses unless matched by a regex allow rule covering either
+  path separator, optional quoting, and blocking `;`, `|`, `&`, and `$(` inside
+  `*`). Any disallowed or chained command ends the turn so gates judge what
+  was left. Unhardened mode uses `--dangerously-skip-permissions`. Neither mode
+  disables web search, subagents, scheduling, messaging, workflows, or external
+  reads; gates serve as the boundary. Its terminal sandbox is omitted because
+  on Windows it blocks PowerShell and `jig` from starting while failing to
+  block external writes. It reads `AGENTS.md`, `GEMINI.md`, `.agents/`, and
+  `.agent/` up to the repository root plus `~/.gemini/GEMINI.md`.
+
+### Stream readers
+
+A pack supplies a stream parser through `launcher.reader` without registering
+code in jig's core harness. Expanding `{pack}` lets packs bundle readers beside
+their launcher manifests, and substituting the active Lune binary for a leading
+`lune` under a Lune host keeps Luau readers portable across installations.
+
+For each session whose launcher declares `reader`, jig spawns one isolated
+long-lived reader subprocess running in lock-step over stdin and stdout,
+preserving stateful per-session tracking (such as Antigravity tool calls and
+Gemini turn counts) while isolating sessions. Each line of client stdout writes
+to the reader's stdin, and the reader replies with one stdout line containing a
+JSON array of normalized event objects (or `[]`). Closing the reader's stdin at
+session end signals clean shutdown.
+
+Both per-line replies and shutdown after stdin closes enforce a timeout
+defaulting to 10 seconds before forced termination. Start failures, early
+exits, malformed or non-array output, and timeouts abort the session naming the
+reader, record the failure, and keep the workflow node open. External stream
+readers require subprocess spawning and are unavailable on Lute.
+
+Among bundled client packs, `antigravity`, `claude-code`, and `gemini` ship
+stream readers targeting Antigravity CLI 1.5, Claude Code stream-JSON, and
+Gemini CLI 0.36 respectively, while `codex` leaves output unparsed. Antigravity
+and Gemini streams omit spend and MCP server lists (recorded as unreported),
+and Antigravity streams omit tool calls made inside nested subagents. Every
+agent node reaches its client through a launcher and its pack's reader; plain
+function agent implementations are refused.
+
+| Interface | Signature / Contract | Default and behavior |
+| :--- | :--- | :--- |
+| `launcher.reader` | Optional array of one or more non-empty strings specifying the reader command | Omitted by default (client output stays unparsed); `{pack}` expands to declaring pack directory; leading `lune` substitutes active Lune binary under Lune |
+| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers while `codex` leaves output unparsed |
+| `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching client pack (workspace before built-in) |
+| Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open |
+| `launch.Options.readerTimeout` | Optional positive number of seconds per reader response line | Defaults to 10 seconds |
+| `harness.openReader` | Starts a stream reader subprocess from command array and optional settings (`name`, `timeout`, `cwd`, `env`), returning `{ read, close }` or an error reason | `timeout` defaults to 10 seconds (`harness.READER_TIMEOUT`); `name` defaults to joined command |
+| `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from every client pack launcher, optionally for a custom packs directory | Uses built-in `packs/` directory and caches the resulting set |
+
+## Integration
+
+A target manifest's `integrate` field chooses how accepted work reaches its
+base branch.
+
+| Strategy | Does |
+| :--- | :--- |
+| `branch` | Default. Leaves the run's branch intact and prints the merge command without moving the target |
+| `fast-forward` | Fast-forwards the base branch to the run's head only when no worktree with `base` checked out (including the main checkout) holds tracked modifications; otherwise leaves the branch intact and notes why in the record |
+| `pull-request` | Declared in schema, refused at the run's first node because publishing is an outward action behind a human decision |
+
+## The commit plan
+
+Clients never commit directly. Per-run internal state inside a worktree or
+workspace lives under `.jig/local/run/`, holding the commit plan
+(`commits.json`), completion marker, outgoing handoff, and incoming
+`handoffs/<sender>.json` files. Everything under `.jig/` is git-ignored and
+skipped by status fingerprints, commits, gates, silo sync, and
+`jig work remove`. Run-time `.jig/` folders inside worktrees contain no
+`jig.json` and are ignored by upward target discovery; because git-ignored
+`.jig/` directories are absent from worktrees, workflows reuse the target
+location captured at brief intake.
+
+When work finishes, the client writes `.jig/local/run/commits.json`:
+
+```json
+{ "commits": [{ "message": "feat: add serving scaler", "files": ["src/scaler.js"] }] }
+```
+
+When a session has no edits to commit, it writes an empty `commits` list with a
+non-empty `nothing` reason:
+
+```json
+{ "commits": [], "nothing": "The existing documentation already covers this change." }
+```
+
+The `nothing` reason appears in the run record and is refused if the worktree
+contains changes. In the deterministic `commit` step, an empty `nothing` plan
+fails if the run branch has zero commits ahead of base (even on a clean tree)
+and succeeds only when an earlier commit already exists on the run branch with
+no modified or untracked files outside `.jig/`, allowing sprints where the
+documentation step needs no edits.
+
+When a brief raises flags, the brief-driven session answers every flag in its
+commit plan using `"version": 2` and an `answers` array matching the packet's
+flag numbers:
+
+```json
+{
+  "version": 2,
+  "commits": [{ "message": "feat: add serving scaler", "files": ["src/scaler.js"] }],
+  "answers": [
+    { "flag": 1, "found": "Only docs/scaling.md lists default serving counts.", "evidence": "grep -rn servings docs/ printed docs/scaling.md:3" }
+  ]
+}
+```
+
+`found` states what was discovered and `evidence` cites how (a file path and
+line, a command and output, or `"none found"` with the search run). Answering
+that work remains undone counts as a deferral and is recorded as written. The
+`plan` gate checks file coverage (ignoring `.jig/` and allowing an empty list
+only with a non-empty `nothing` reason on a clean tree) and refuses unanswered
+flags, granting another attempt. Commit message policy enforcement runs in the
+`commit` step and `commit-rules` gate; `plan`'s pass summary reports commit
+count, single-commit file coverage, and answered flag count without claiming
+message policy compliance. Brief flag answers displayed in run records are
+captured from the commit plan when a write-profile agent session closes on a
+brief-driven node. A plan omitting `version` is version 1 (no flag answers),
+valid when no flags exist, and `commit` accepts either version.
+
+Before creating any commit, the deterministic `commit` step validates every
+message against the composed commit policy, checks that every changed file
+belongs to exactly one commit, and rejects unchanged files. It then creates
+each commit in order from its listed files, deletes the spent plan, and
+verifies that at least one commit sits ahead of base with no modified or
+untracked files outside `.jig/`. Failing either post-commit check fails the
+step with details of remaining changes. The `commit` step, `commit-rules` gate,
+and `jig commits check` share one pure policy evaluator (see
+[packs.md](packs.md)).
+
+Changes left by a failed attempt remain in the worktree for the next attempt of
+the same node. The next attempt's packet lists them under "What earlier
+attempts left" with the attempt number, stating they are the attempt's to keep,
+revise, or undo and that its plan commits whatever remains changed. A failed
+attempt in an isolated silo leaves only files its role owns. Files committed by
+other nodes, pre-existing changes, and files the role may not read are omitted.
+Each packet records hashes of uncommitted files at open so subsequent packets
+identify which attempt left each file; if a prior packet lacks hashes, the next
+packet notes only that an earlier attempt left each file.
+
+A packet's "Committing" section renders dynamically from the target's composed
+commit policy, listing its layers, each rule in plain English with its reason,
+a compliant example message, and the nothing-to-commit option. Unmapped checks
+list their id and message, and forbidden patterns render by their `detail`
+field so packets never name specific clients.
+
+## The gates
+
+| Gate | Fails when |
+| :--- | :--- |
+| `commands` | Runs brief `Done when` commands first in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Next runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every check declared by packs in `seats` in alphabetical seat-key order in the same worktree and environment. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure. Seated checks resolve from jig's bundled `packs/` catalog without personal layers, reject missing packs or id/version mismatches naming both versions, and run unconditionally using a settings JSON file written beside the snapshot outside the worktree (see [packs.md#seated-packs](packs.md#seated-packs)). Fails on any failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries tally brief commands, target checks, and seated checks separately (omitting seated totals when none run); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `checks` array, and `seated` array (empty when none run) |
+| `ownership` | Any file changed ahead of base lies outside the role's `owns` globs |
+| `commit-rules` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when all non-merge commits ahead of base satisfy the composed commit policy, `1` with findings on stdout when violated, or `2` with stderr diagnostics on execution error). Shares the pure commit evaluator with `jig commits check` and `commit` |
+| `paths` | Any tool call reported by a client's stream reader (allowed or refused) named a path outside its worktree or workspace. Because allow-list wildcards over commands taking path flags (such as `-F <path>`, `--pathspec-from-file`, or `--manifest-path`) cannot block external reads on their own, `paths` inspects file tools, redirects, existing files or folders, new paths inside existing folders, wildcards reaching existing folders, flag values, quoted and unquoted command substitutions, and unresolvable paths. Null devices (`/dev/null`, `NUL`) and search patterns naming nothing in any existing folder do not fail |
+| `clearance` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` with stderr diagnostics on error). Inspects the judged attempt's pending handoff before falling back to a previously accepted handoff, treating every tracked file outside the receiver's readable scope as restricted whenever no sender input manifest (`seen`) was captured. Fails when a handoff carries a path or term forbidden to its receiver, or `8` consecutive words copied from restricted sender inputs (the brief, diff parts, transcripts, or files recorded in `inputs`). Because `condense` reads the brief, details written in the brief that are not forbidden paths, forbidden terms, or 8-word copies of restricted text can pass into the handoff. Embedding a guide in a receiver's packet does not cause `clearance` to reject a handoff that avoids restricted terms from that guide |
+| `comments` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` on invalid snapshot or `git` error). Fails when a newly added comment line in Rust or Luau ahead of base names a milestone, sprint, step, or ADR, matches the commit policy's `planning-references` rule, or sits in an added implementation comment block longer than the composed comment policy's `implementation-lines` limit. Doc comments (`///`, `//!`, `/** */`, `/*! */` in Rust; `---` in Luau) and a file's opening module comment block before any code have no length limit. Pre-existing comments and `.jig/` are untouched |
+| `plan`, `document-plan` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` on pass, `1` with stdout findings on refusal, or `2` with stderr diagnostics on error). Ignores `.jig/`, accepts an empty commit list only with a non-empty `nothing` reason on a clean worktree, verifies single-commit coverage of every changed file and answers for every brief flag, and leaves message policy checks to `commit` and `commit-rules` |
+
+Four sprint checks (`comments`, `plan`/`document-plan`, `commit-rules`, and
+`clearance`) run as standalone external scripts in `workflows/sprint.json` with
+explicit `claim` strings, backed by shared libraries (with pure shared commit
+convention logic carrying no runtime-helper or harness dependency). The
+built-in gate registry (`NAMES`) and its frozen claims table (`CLAIMS`, shared
+with planning records) hold three built-in gates (`commands`, `ownership`, and
+`paths`) to keep execution and boundary enforcement inside the engine. Branch
+commit existence and worktree cleanliness are verified by `commit` itself. The
+`jig` pack registers four reusable guardrail plugs as additional gates in its
+sprint override (see [plugs.md](plugs.md)).
+
+## The record
+
+`record` builds `record.json` in the run directory strictly from the run's
+files: the brief, inputs, pins, every visit, each gate's last result, agent
+claims extracted from final answers beside those results, handoffs, setup steps
+and preflight commands with results, brief flags paired with answers captured
+from the commit plan at write-profile session close, and every human answer
+with its note. It then renders `record.json` through the template named in
+`target.record` (defaulting to `record`) and writes the Markdown record into
+the target's planning directory on integration, or the run directory otherwise.
+
+`base`'s default template displays the outcome, inputs, work and commits,
+checks, flags and answers (or unanswered markers), claims, steps, setup and
+preflight, decisions, and the brief verbatim. Templates use a Mustache subset:
+`{{name}}` (escaped for Markdown tables), `{{{name}}}` (raw), and `{{#name}}`,
+`{{^name}}`, `{{/name}}` sections. A higher pack layer's template of the same
+name overrides `base`'s.
+
+The record date is pinned into `run.json` before rendering so `record.json` and
+the rendered Markdown regenerate byte for byte from the run directory. Gate
+descriptions use the gate node's declared `claim` when set, else look up
+`record.CLAIMS` exclusively for the three built-in gates (`commands`,
+`ownership`, and `paths`), and fall back to a generic exit-zero description for
+script gates omitting `claim`.
