@@ -133,40 +133,63 @@ return function(report: Report)
 
 	-- 1. Runtime TOML decoder on Lune and missing-capability reporting on Lute.
 	do
-		local decoded = runtime.tomlDecode('[workspace.package]\nversion = "0.1.0+4"\n') :: any
-		report(
-			runtime.lacks.toml == nil
-				and typeof(decoded) == "table"
-				and typeof(decoded.workspace) == "table"
-				and typeof(decoded.workspace.package) == "table"
-				and decoded.workspace.package.version == "0.1.0+4",
-			"runtime.tomlDecode decodes nested TOML tables on Lune and does not list toml in lacks",
-			runtime.jsonEncode(decoded)
-		)
+		if runtime.lacks.toml then
+			local ok, err = pcall(runtime.tomlDecode, 'version = "0.1.0"')
+			report(
+				typeof(runtime.lacks.toml) == "string"
+					and runtime.lacks.toml ~= ""
+					and ok == false
+					and contains(tostring(err), "unsupported"),
+				"Lute reports toml in runtime.lacks and raises unsupported from runtime.tomlDecode",
+				tostring(err)
+			)
+			runtime.print(`skip  runtime.tomlDecode: {runtime.name} has no TOML decoder, so TOML decoding runs on Lune`)
+		else
+			local decoded = runtime.tomlDecode('[workspace.package]\nversion = "0.1.0"\n') :: any
+			report(
+				runtime.lacks.toml == nil
+					and typeof(decoded) == "table"
+					and typeof(decoded.workspace) == "table"
+					and typeof(decoded.workspace.package) == "table"
+					and decoded.workspace.package.version == "0.1.0",
+				"runtime.tomlDecode decodes nested TOML tables on Lune and does not list toml in lacks",
+				runtime.jsonEncode(decoded)
+			)
 
-		local luteDir = `{base}/lute-probe`
-		write(`{luteDir}/.luaurc`, { aliases = { runtime = `{ROOT}/src/runtime` } })
-		local probeFile = `{luteDir}/check-toml.luau`
-		write(
-			probeFile,
-			table.concat({
-				'local runtime = require("@runtime")',
-				'local ok, err = pcall(runtime.tomlDecode, "version = \\"0.1.0\\"")',
-				'runtime.print(runtime.jsonEncode({ lacks = runtime.lacks.toml, ok = ok, err = tostring(err) }))',
-			}, "\n") .. "\n"
-		)
-		local luteRes = runtime.run("lute", { "run", probeFile }, { cwd = ROOT })
-		local luteOk, lutePayload = pcall(runtime.jsonDecode, trim(luteRes.stdout))
-		local payload: any = if luteOk and typeof(lutePayload) == "table" then lutePayload else {}
-		report(
-			luteRes.ok
-				and typeof(payload.lacks) == "string"
-				and payload.lacks ~= ""
-				and payload.ok == false
-				and contains(tostring(payload.err), "unsupported"),
-			"Lute reports toml in runtime.lacks and raises unsupported from runtime.tomlDecode",
-			trim(luteRes.stdout .. luteRes.stderr)
-		)
+			local luteDir = `{base}/lute-probe`
+			write(`{luteDir}/.luaurc`, { aliases = { runtime = `{ROOT}/src/runtime` } })
+			local probeFile = `{luteDir}/check-toml.luau`
+			write(
+				probeFile,
+				table.concat({
+					'local runtime = require("@runtime")',
+					'local ok, err = pcall(runtime.tomlDecode, "version = \\"0.1.0\\"")',
+					'runtime.print(runtime.jsonEncode({ lacks = runtime.lacks.toml, ok = ok, err = tostring(err) }))',
+				}, "\n") .. "\n"
+			)
+			local luteRes = runtime.run("lute", { "run", probeFile }, { cwd = ROOT })
+			local luteOk, lutePayload = pcall(runtime.jsonDecode, trim(luteRes.stdout))
+			local payload: any = if luteOk and typeof(lutePayload) == "table" then lutePayload else {}
+			report(
+				luteRes.ok
+					and typeof(payload.lacks) == "string"
+					and payload.lacks ~= ""
+					and payload.ok == false
+					and contains(tostring(payload.err), "unsupported"),
+				"Lute reports toml in runtime.lacks and raises unsupported from runtime.tomlDecode",
+				trim(luteRes.stdout .. luteRes.stderr)
+			)
+
+			local luteSuite = runtime.run("lute", { "run", "tests/only", "versions" }, { cwd = ROOT })
+			report(
+				luteSuite.ok
+					and contains(luteSuite.stdout, "skip  ")
+					and contains(luteSuite.stdout, "runs on Lune")
+					and contains(luteSuite.stdout, "all checks passed"),
+				"tests/versions passes on Lute and skips TOML-dependent checks saying they run on Lune",
+				trim(luteSuite.stdout .. luteSuite.stderr)
+			)
+		end
 	end
 
 	-- 2. packs/versions validates with no roles and declares both checks.
@@ -223,17 +246,19 @@ return function(report: Report)
 			{ scheme = "semver", current = "1.2.0-beta.2", impact = "major", expected = "2.0.0-beta.1" },
 			{ scheme = "semver", current = "1.2.3-alpha.1", impact = "minor", expected = "1.3.0-alpha.1" },
 			{ scheme = "semver", current = "1.2.3-alpha.1", impact = "major", expected = "2.0.0-alpha.1" },
-			-- cargo-build four-part (< 1.0.0, >= 1.0.0, prerelease, and tag without build)
-			{ scheme = "cargo-build", current = "0.1.0+12", impact = "none", build = 12, expected = "0.1.0+12" },
-			{ scheme = "cargo-build", current = "0.1.0+12", impact = "patch", build = 15, expected = "0.1.1+15" },
-			{ scheme = "cargo-build", current = "0.1.0+12", impact = "minor", build = 15, expected = "0.1.1+15" },
-			{ scheme = "cargo-build", current = "0.1.0+12", impact = "major", build = 15, expected = "0.2.0+15" },
-			{ scheme = "cargo-build", current = "1.2.3+12", impact = "patch", build = 20, expected = "1.2.4+20" },
-			{ scheme = "cargo-build", current = "1.2.3+12", impact = "minor", build = 20, expected = "1.3.0+20" },
-			{ scheme = "cargo-build", current = "1.2.3+12", impact = "major", build = 20, expected = "2.0.0+20" },
-			{ scheme = "cargo-build", current = "0.1.0-alpha.1+4", impact = "patch", build = 7, expected = "0.1.0-alpha.2+7" },
-			{ scheme = "cargo-build", current = "1.2.3-rc.1+4", impact = "minor", build = 9, expected = "1.3.0-rc.1+9" },
-			{ scheme = "cargo-build", current = "0.1.0", impact = "major", build = 5, expected = "0.2.0+5" },
+			-- cargo-build four-part dotted (< 1.0.0, >= 1.0.0, prerelease, and 3-part manifest)
+			{ scheme = "cargo-build", current = "0.1.0.12", impact = "none", build = 12, expected = "0.1.0.12" },
+			{ scheme = "cargo-build", current = "0.1.0.12", impact = "patch", build = 15, expected = "0.1.1.15" },
+			{ scheme = "cargo-build", current = "0.1.0.12", impact = "minor", build = 15, expected = "0.1.1.15" },
+			{ scheme = "cargo-build", current = "0.1.0.12", impact = "major", build = 15, expected = "0.2.0.15" },
+			{ scheme = "cargo-build", current = "1.2.3.12", impact = "patch", build = 20, expected = "1.2.4.20" },
+			{ scheme = "cargo-build", current = "1.2.3.12", impact = "minor", build = 20, expected = "1.3.0.20" },
+			{ scheme = "cargo-build", current = "1.2.3.12", impact = "major", build = 20, expected = "2.0.0.20" },
+			{ scheme = "cargo-build", current = "0.1.0.4-alpha.1", impact = "patch", build = 7, expected = "0.1.0.7-alpha.2" },
+			{ scheme = "cargo-build", current = "1.2.3.4-rc.1", impact = "minor", build = 9, expected = "1.3.0.9-rc.1" },
+			{ scheme = "cargo-build", current = "0.1.0", impact = "none", build = 5, expected = "0.1.0.5" },
+			{ scheme = "cargo-build", current = "0.1.0", impact = "major", build = 5, expected = "0.2.0.5" },
+			{ scheme = "cargo-build", current = "0.651.0.6510833", impact = "patch", build = 6510834, expected = "0.651.1.6510834" },
 		}
 
 		local mismatches: { string } = {}
@@ -253,25 +278,31 @@ return function(report: Report)
 				table.insert(mismatches, `{tc.scheme} {tc.current} +{tc.impact} (build={tostring(tc.build)}): expected {tc.expected}, got {formatted}`)
 			end
 		end
+		local rejectedPlus, rejectedPlusErr = schemes.parse("cargo-build", "0.1.0+5")
 		report(
-			#mismatches == 0,
-			`table of {#cases} next cases passes for semver (stable and prerelease) and cargo-build (four-part)`,
-			if #mismatches == 0 then `{#cases} cases matched` else table.concat(mismatches, "; ")
+			#mismatches == 0 and rejectedPlus == nil and rejectedPlusErr ~= nil,
+			`table of {#cases} next cases passes for semver (stable and prerelease) and cargo-build (dotted four-part), and cargo-build rejects "+" metadata`,
+			if #mismatches == 0 then `{#cases} cases matched; 0.1.0+5 rejected ({tostring(rejectedPlusErr)})` else table.concat(mismatches, "; ")
 		)
 
 		-- Scheme script JSON output for parse, compare, and next.
-		local parseRes = runPackScript("scheme.luau", { "cargo-build", "parse", "0.1.0+42" })
+		local parseRes = runPackScript("scheme.luau", { "cargo-build", "parse", "0.1.0.42" })
 		local parseJson: any = if parseRes.ok then runtime.jsonDecode(trim(parseRes.stdout)) else {}
 		local cmpSemverRes = runPackScript("scheme.luau", { "semver", "compare", "0.1.0-alpha.1", "0.1.0-alpha.2" })
 		local cmpSemverJson: any = if cmpSemverRes.ok then runtime.jsonDecode(trim(cmpSemverRes.stdout)) else {}
-		local cmpCoreRes = runPackScript("scheme.luau", { "cargo-build", "compare", "0.1.0+12", "0.1.0+99" })
+		local cmpCoreRes = runPackScript("scheme.luau", { "cargo-build", "compare", "0.1.0.12", "0.1.0.99" })
 		local cmpCoreJson: any = if cmpCoreRes.ok then runtime.jsonDecode(trim(cmpCoreRes.stdout)) else {}
-		local nextRes = runPackScript("scheme.luau", { "cargo-build", "next", "0.1.0+12", "major", "--build", "15" })
+		local cmpThreeFourRes = runPackScript("scheme.luau", { "cargo-build", "compare", "0.1.0", "0.1.0.12" })
+		local cmpThreeFourJson: any = if cmpThreeFourRes.ok then runtime.jsonDecode(trim(cmpThreeFourRes.stdout)) else {}
+		local nextRes = runPackScript("scheme.luau", { "cargo-build", "next", "0.1.0.12", "major", "--build", "15" })
 		local nextJson: any = if nextRes.ok then runtime.jsonDecode(trim(nextRes.stdout)) else {}
+		local appendRes = runPackScript("scheme.luau", { "cargo-build", "next", "0.1.0", "none", "--build", "5" })
+		local appendJson: any = if appendRes.ok then runtime.jsonDecode(trim(appendRes.stdout)) else {}
 
 		report(
 			parseRes.ok
 				and parseJson.scheme == "cargo-build"
+				and parseJson.version == "0.1.0.42"
 				and parseJson.major == 0
 				and parseJson.minor == 1
 				and parseJson.patch == 0
@@ -283,13 +314,26 @@ return function(report: Report)
 				and cmpCoreRes.ok
 				and cmpCoreJson.order == 0
 				and cmpCoreJson.relation == "eq"
+				and cmpThreeFourRes.ok
+				and cmpThreeFourJson.order == 0
+				and cmpThreeFourJson.relation == "eq"
 				and nextRes.ok
-				and nextJson.next == "0.2.0+15"
+				and nextJson.next == "0.2.0.15"
 				and nextJson.core == "0.2.0"
-				and nextJson.build == 15,
+				and nextJson.build == 15
+				and appendRes.ok
+				and appendJson.next == "0.1.0.5"
+				and appendJson.core == "0.1.0"
+				and appendJson.build == 5,
 			"scheme.luau prints JSON for parse, compare (including core-only cargo-build), and next",
-			`parse={trim(parseRes.stdout)}; cmpCore={trim(cmpCoreRes.stdout)}; next={trim(nextRes.stdout)}`
+			`parse={trim(parseRes.stdout)}; cmpCore={trim(cmpCoreRes.stdout)}; next={trim(nextRes.stdout)}; append={trim(appendRes.stdout)}`
 		)
+	end
+
+	if runtime.lacks.toml then
+		workspace.remove(runtime, base)
+		runtime.print(`skip  versions pack checks and seated sprint fixture: {runtime.name} has no TOML decoder, so these run on Lune`)
+		return
 	end
 
 	-- 4. versions-agree: fails when two files disagree, passes when they agree,
@@ -326,6 +370,24 @@ return function(report: Report)
 			agree.code == 0 and contains(agree.stdout, "agree on 0.1.0"),
 			"versions-agree passes (exit 0) when declared TOML and JSON files agree",
 			trim(agree.stdout .. agree.stderr)
+		)
+
+		-- Under cargo-build, a three-part Cargo.toml agrees with a four-part manifest sharing the same core.
+		write(`{repo}/manifest.json`, { version = "0.1.0.5" })
+		local cargoAgreeSettings = `{base}/cargo-agree-settings.json`
+		write(cargoAgreeSettings, {
+			scheme = "cargo-build",
+			build = "commits",
+			declared = {
+				{ file = "Cargo.toml", key = "workspace.package.version" },
+				{ file = "manifest.json", key = "version" },
+			},
+		})
+		local cargoAgree = runPackScript("versions-agree.luau", { snapPath, cargoAgreeSettings })
+		report(
+			cargoAgree.code == 0 and contains(cargoAgree.stdout, "agree on 0.1.0"),
+			"versions-agree passes under cargo-build when a three-part Cargo.toml and a four-part manifest share the same core",
+			trim(cargoAgree.stdout .. cargoAgree.stderr)
 		)
 
 		-- Dotted key into a TOML array of tables is refused with a clear finding.
@@ -452,18 +514,19 @@ return function(report: Report)
 			`stale=({footerStale.code}) {trim(footerStale.stdout)}; raised=({footerRaised.code}) {trim(footerRaised.stdout)}`
 		)
 
-		-- cargo-build with build="commits" and build="release-count": reports which it used and compares core only.
+		-- cargo-build with build="commits" and build="release-count": Cargo.toml
+		-- holds three parts, tags hold the four-part dotted form, reports which
+		-- build source it used, and compares on core only.
 		local cargoRepo = `{base}/cargo-build-repo`
 		initRepo(cargoRepo)
-		write(`{cargoRepo}/Cargo.toml`, '[workspace.package]\nversion = "0.1.0+1"\n')
+		write(`{cargoRepo}/Cargo.toml`, '[workspace.package]\nversion = "0.1.0"\n')
 		commitAll(cargoRepo, "chore: init")
-		git(cargoRepo, { "tag", "v0.1.0+1" })
+		git(cargoRepo, { "tag", "v0.1.0.1" })
 		git(cargoRepo, { "checkout", "-q", "-b", "other" })
 		commitAll(cargoRepo, "chore: other branch")
-		git(cargoRepo, { "tag", "v0.8.0+2" })
+		git(cargoRepo, { "tag", "v0.8.0.2" })
 		git(cargoRepo, { "checkout", "-q", "main" })
 		commitAll(cargoRepo, "fix: patch bug")
-		write(`{cargoRepo}/Cargo.toml`, '[workspace.package]\nversion = "0.1.1+99"\n')
 
 		local cargoSnap = writeSnapshot(`{base}/cargo-snap.json`, cargoRepo)
 		local commitsSettings = `{base}/cargo-commits.json`
@@ -478,15 +541,22 @@ return function(report: Report)
 			build = "release-count",
 			declared = { { file = "Cargo.toml", key = "workspace.package.version" } },
 		})
+		local cargoStale = runPackScript("bump-follows-commits.luau", { cargoSnap, commitsSettings })
+		write(`{cargoRepo}/Cargo.toml`, '[workspace.package]\nversion = "0.1.1"\n')
 		local commitsRes = runPackScript("bump-follows-commits.luau", { cargoSnap, commitsSettings })
 		local relRes = runPackScript("bump-follows-commits.luau", { cargoSnap, relSettings })
 		report(
-			commitsRes.code == 0
+			cargoStale.code == 1
+				and contains(cargoStale.stdout, "0.1.1.2")
+				and contains(cargoStale.stdout, "build=commits (2)")
+				and commitsRes.code == 0
+				and contains(commitsRes.stdout, "0.1.1.2")
 				and contains(commitsRes.stdout, "build=commits (2)")
 				and relRes.code == 0
+				and contains(relRes.stdout, "0.1.1.1")
 				and contains(relRes.stdout, "build=release-count (1)"),
-			"cargo-build reads build from commits or release-count (tags reached from HEAD), says which it used, and compares on core only",
-			`commits={trim(commitsRes.stdout)}; releaseCount={trim(relRes.stdout)}`
+			"cargo-build reads build from commits or release-count (tags reached from HEAD), appends the dotted fourth part, and compares three-part Cargo.toml on core only",
+			`stale=({cargoStale.code}) {trim(cargoStale.stdout)}; commits={trim(commitsRes.stdout)}; releaseCount={trim(relRes.stdout)}`
 		)
 	end
 
