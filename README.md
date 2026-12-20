@@ -624,10 +624,11 @@ of load order.
 Published under these rules (layer `socket`) are the canonical glossary,
 `schemas/handoffs/change-facts.json`, a shared common primitives schema, and
 six authoring and configuration format schemas covering targets (version
-`0.3.0`), pack manifests, roles (complete charters and partial layer overlays),
-client launchers, policies, and workflows (standalone graphs and override
-documents) (all others at version `0.1.0`; see [Authoring and configuration
-format schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
+`0.4.0`), pack manifests (version `0.2.0`), roles (complete charters and
+partial layer overlays), client launchers, policies, and workflows (standalone
+graphs and override documents), with the remaining schemas at version `0.1.0`
+(see [Authoring and configuration format
+schemas](#authoring-and-configuration-format-schemas)). Packaging layers for
 plugs, seats, and packs, along with run-side formats (briefs, plans, and run
 records), remain deferred. Runtime execution still relies
 exclusively on the hand-written Luau validators in `src/schema/`; the published
@@ -643,7 +644,8 @@ roles (both complete charters and partial layer overlays), client launchers,
 policies, and workflows (both standalone graphs and override documents as
 written on disk before inheritance composition). All six format schemas and one
 shared common primitives library are published in the `socket` layer: the
-target schema is at version `0.3.0`, and the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
+target schema is at version `0.4.0`, the pack manifest schema is at version
+`0.2.0`, and the remaining schemas are at version `0.1.0`. They stay vendor-neutral and
 project-neutral (omitting checkout, product, and project names), declare no
 schema-level defaults, and stay inside the lookaround-free ECMA-262 regular
 expression subset supported internally. Most format schemas reject undeclared
@@ -704,8 +706,8 @@ layers or base graphs during composition.
 
 | Format | Required fields | Optional fields and notable constraints |
 | :--- | :--- | :--- |
-| Target (v`0.3.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere still require an explicit `path`), `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `setup`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, and `planning` objects may be empty |
-| Pack manifest | `id`, `version`, `extends`, `roles` | `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `review` lists and `remove.roles` (`idList`) must be non-empty when set. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
+| Target (v`0.4.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere still require an explicit `path`), `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `seats`, `setup`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `seats` maps `jig/<pack-id>` keys (lowercase hyphenated pack identifiers under the `jig` namespace) to objects requiring a three-part semantic `version` and a JSON object `settings` with optional non-empty `notes`; empty `seats` maps and empty `settings` objects are allowed. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, `seats` maps, and `planning` objects may be empty |
+| Pack manifest (v`0.2.0`) | `id`, `version`, `extends`, `roles` | `checks`, `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`, so declaring `schematics`, `references`, or `constraints` at top level or under `remove` fails both runtime validation and published JSON Schema checks. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `checks`, `review` lists, and `remove.roles` (`idList`) must be non-empty when set. Each `checks` entry requires `id` (identifier), `claim` (non-empty string), and `run` (non-empty array of non-empty strings), and duplicate check identifiers within one manifest are rejected. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists remain valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
 | Client launcher | `id`, `command`, `spend` | `allow`, `config`, `description`, `hardening`, `matches` (`glob` or `regex`), `reports` (valid identifier), `slashes` (`either`), `stdin`, `unhardened`, `upward` (`name`, `what`). `spend` must be boolean. `command` arrays must be non-empty; each item in `command`, `hardening`, or `unhardened` is a non-empty string or a non-empty string list; `hardening`, `unhardened`, and `upward` arrays may be empty. `allow` lists must be non-empty with every entry containing `{command}` |
@@ -827,6 +829,7 @@ Later layers win, by id:
 | A policy | Patched rule by rule: a rule that names a `check` adds a rule or replaces the one of its id, a rule without one patches the fields it names, and `"off": true` turns one off. Patching an id no lower layer has is an error |
 | A template, workflow override or launcher | Replaced by a later layer's of the same name |
 | A pack file in `reads.pack` | Replaced by a later layer's file at the same pack-relative location |
+| A pack check | A higher layer declaring the same check `id` replaces the lower entry in place, and `{pack}` resolves to the folder of whichever layer declared that check |
 
 A layer can also take out what a lower layer has. In `pack.json`,
 `"remove": { "roles": ["engineer"] }` removes a role; in a policy file,
@@ -890,6 +893,94 @@ and boundaries, and prints its identity, version and role count. It resolves
 central targets from jig's installation root rather than the caller's working
 directory, and tolerates a missing central `targets/` folder so standalone
 packs validate cleanly.
+
+### Seated packs
+
+A target declaration or `.jig/jig.json` can seat reusable packs through an
+optional `seats` map without copying pack files into the project. Seat keys
+begin with the `jig/` namespace prefix followed by a lowercase hyphenated pack
+identifier, which maps to jig's bundled `packs/` catalog and gives target files
+a stable syntax if additional pack sources are added later. External
+namespaces, local pack paths, remote installation, and lockfiles are not built
+yet.
+
+```json
+{
+  "seats": {
+    "jig/example-pack": {
+      "version": "0.1.0",
+      "settings": { "strict": true },
+      "notes": "Enforce repository rules from the bundled pack"
+    }
+  }
+}
+```
+
+| Field | Required | Rules |
+| :--- | :--- | :--- |
+| Seat key | Yes | `jig/<pack-id>`, where `<pack-id>` is a lowercase hyphenated identifier; other namespaces or invalid identifiers fail validation |
+| `version` | Yes | Exact three-part semantic version matching the seated pack manifest |
+| `settings` | Yes | JSON object passed to the pack's checks; empty objects are allowed, while arrays and primitive values are rejected |
+| `notes` | No | Non-empty string when supplied |
+
+Omitting `seats` or supplying an empty object seats no packs. Every seat pins
+an exact semantic version so upgrades stay explicit and silent drift across
+pack versions cannot slip into a run. Seated packs always load without personal
+user layers so check definitions behave consistently across machines. Both
+standalone `jig validate` and the `commands` gate resolve every declared seat
+from the bundled `packs/` catalog and reject missing packs, unsupported
+namespaces, manifest identifier mismatches, and version mismatches while naming
+both expected and actual versions.
+
+A pack manifest (schema `0.2.0`) can declare an optional ordered `checks` list
+that runs whenever a target seats that pack. When `checks` is present, it must
+be non-empty, and duplicate check identifiers within one manifest are rejected.
+
+| Field | Required | Rules |
+| :--- | :--- | :--- |
+| `id` | Yes | Lowercase hyphenated identifier, unique within one manifest |
+| `claim` | Yes | Non-empty string stating what passing guarantees |
+| `run` | Yes | Non-empty array of non-empty command argument strings |
+
+When a seated pack extends lower pack layers, a higher layer declaring the same
+check `id` replaces the lower entry in place. Before launching a check, jig
+expands three placeholders anywhere inside each argument in `run`, leaving
+arguments without placeholders verbatim:
+
+| Placeholder | Expands to |
+| :--- | :--- |
+| `{pack}` | Absolute directory of the pack layer that declared the check, so inherited checks locate scripts bundled with their declaring layer |
+| `{snapshot}` | Absolute path to the version-1 run snapshot JSON file |
+| `{settings}` | Absolute path to the per-check JSON settings file written beside the run snapshot outside the worktree |
+
+In a sprint's `commands` gate, seated checks run after brief `Done when`
+commands and applicable target standing `checks`, ordered alphabetically by
+seat key so multi-pack runs stay deterministic. Every check declared by a
+seated pack runs unconditionally; choosing or skipping individual checks inside
+a seated pack is not built yet. Seated checks always execute with the worktree
+as their working directory and with worktree environment variables, never
+inside a read-restricted role silo, giving checks full repository access.
+Because worktrees hold no project seat configuration, jig writes each check's
+`settings` object to a dedicated JSON file alongside the run snapshot outside
+the worktree, keeping the worktree clean and stopping check scripts from
+reading untracked project folders.
+
+| Exit status | Outcome | Summary and findings |
+| :--- | :--- | :--- |
+| `0` | `passed` | Standard output line one is the summary (falling back to `<id> passed` when blank); remaining non-empty stdout lines are findings |
+| `1` | `failed` | Standard output line one is the summary (falling back to `<id> failed` when blank); remaining non-empty stdout lines are findings |
+| Any other exit or launch failure | `error` | Summary is `the check could not run`; non-empty standard error lines are findings |
+
+Treating exit `1` as a rule failure on standard output and any other non-zero
+exit or launch failure as an execution error on standard error keeps normal
+check violations separate from broken scripts or bad environments. Any seated
+check that exits non-zero or fails to start fails the `commands` gate and
+blocks commit. Gate summaries tally seated checks separately from brief
+commands and target standing checks (omitting seated totals when none run and
+naming failed seat and check identifiers on failure), and gate details record
+every result in a `seated` array (empty when none run) carrying `seat`, `id`,
+`claim`, `ok`, `status`, optional `code`, `summary`, `findings`, and the
+settings file path.
 
 ### The commit policy
 
@@ -1517,7 +1608,7 @@ since a packet names no client and some patterns name one.
 
 | Gate | Fails when |
 | :--- | :--- |
-| `commands` | Runs the brief's `Done when` commands first (mandatory even when the target defines standing `checks`; a brief with no `Done when` commands fails immediately), followed automatically by all applicable target `checks` in the same worktree (or restricted role silo when the active role lacks read permission for the whole tracked tree) with the target's `env` applied. A target check with `paths` globs runs only when the attempt modified a matching file and is skipped otherwise; checks without `paths` always run. Every applicable target check runs to completion, passes strictly on exit code `0` (baseline-relative modes like `no-worse` and `fail-to-pass` are unsupported), and captures at most the trailing 40 lines of combined stdout and stderr on failure. Fails when any `Done when` command fails or any applicable target check exits non-zero, blocking commits and routing the sprint to `review` with failing check ids named in summary and feedback. Gate summaries tally brief commands and target checks separately, and gate details include a `checks` result array recording each check outcome (empty when the target declares no checks) |
+| `commands` | Runs the brief's `Done when` commands first (mandatory even when the target defines standing `checks` or `seats`; a brief with no `Done when` commands fails immediately), followed automatically by all applicable target `checks` in the same worktree (or restricted role silo when the active role lacks read permission for the whole tracked tree) with the target's `env` applied, and then by every check declared by packs seated in the target's `seats` map. A target check with `paths` globs runs only when the attempt modified a matching file and is skipped otherwise; checks without `paths` always run. Every applicable target check runs to completion, passes strictly on exit code `0` (baseline-relative modes like `no-worse` and `fail-to-pass` are unsupported), and captures at most the trailing 40 lines of combined stdout and stderr on failure. Seated pack checks resolve from the bundled `packs/` catalog without personal user layers, reject missing packs or identifier and version mismatches naming both versions, and run unconditionally in alphabetical seat-key order inside the worktree with worktree environment variables (never in a role silo), reading their `settings` from a JSON file written beside the run snapshot outside the worktree (see [Seated packs](#seated-packs)). Fails when any `Done when` command fails, any applicable target check exits non-zero, or any seated check exits non-zero or fails to start, blocking commits and routing the sprint to `review` with failing check and seat identifiers named in summary and feedback. Gate summaries tally brief commands, target checks, and seated checks separately (omitting seated totals when none run), and gate details include a `checks` array for target checks and a `seated` array for seated checks (each empty when none run) |
 | `ownership` | A file changed since the base is outside what the role owns |
 | `commit-rules` | Runs as an external command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when every non-merge commit since `base` satisfies the composed commit policy, `1` with summary and findings on stdout when violated, or `2` with stderr diagnostics on execution failure). Shares one pure commit convention evaluator with `jig commits check` and the `commit` step so all agree on every commit range, naming each broken rule |
 | `paths` | A tool call a client reported reached a path outside its worktree or workspace, refused or not. A file tool's path outside always does. A shell's word outside does when a redirect writes to it, when it names a file or folder that exists, when it names a new one in a folder that exists, when a wildcard in it reaches into a folder that exists, or when the gate cannot resolve it; a null device (`/dev/null`, `NUL`) never does, nor does a word, such as a search pattern, that names nothing in no folder that exists |
@@ -1653,12 +1744,9 @@ an optional settings JSON file:
 
 ### Limitations and deferred plug work
 
-- Pack manifest support for declaring plugs, seats, and local workspace
-  metadata is postponed; until then, the four plugs stay hosted inside the
-  framework and wired through `jig`'s sprint workflow override.
-- Enabling these four guardrail plugs in downstream projects (such as Dew,
-  Aether, Dew Platform, and Rally) waits until each consumer repository defines
-  its own seat.
+- The four guardrail plugs stay hosted in the framework and wired through
+  `jig`'s sprint workflow override until reusable packs wrapping them for
+  target seating are built.
 - Static type analysis (`scripts/analyze`) stays a project-level target check
   rather than turning into a reusable plug, since different repositories rely
   on different type checkers.
@@ -1767,8 +1855,8 @@ not read its source, and its planning is in its own ignored `.artifacts/`.
 
 Projects can declare themselves inside their own checkout at `.jig/jig.json`
 beside a project-local pack, with nothing stored in jig itself. The target JSON
-schema is at version `0.3.0` to support optional `path` and `./`-prefixed local
-pack paths:
+schema is at version `0.4.0`, supporting optional `path`, `./`-prefixed local
+pack paths, and seated packs:
 
 - **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
   directory enclosing `.jig`, and resolved relative to that directory when
@@ -1783,6 +1871,9 @@ pack paths:
   allowing a project to keep custom roles, policies, and launchers next to
   `.jig/jig.json`, while any `extends` declarations inside those local packs
   still resolve and are version-checked against jig's `packs/` folder.
+- **`target.seats`:** Optional map seating bundled packs from jig's `packs/`
+  catalog without copying pack files into the project (see
+  [Seated packs](#seated-packs)).
 
 #### Discovery and run persistence
 
@@ -1812,11 +1903,12 @@ CLI commands that run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (target schema `0.3.0`) placed in a checkout's `.jig` folder | Optional; when absent upward, jig falls back to its `targets/` folder by identifier |
+| `.jig/jig.json` | Project-local target JSON document (target schema `0.4.0`) placed in a checkout's `.jig` folder | Optional; when absent upward, jig falls back to its `targets/` folder by identifier |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (resolved from the enclosing directory), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
 | `target.pack` | Either an `id@version` pack reference or a `./`-prefixed relative path under `.jig` | Required; no default |
+| `target.seats` | Optional map keyed by `jig/<pack-id>` to `{ version, settings, notes? }` | Omitted or empty object seats no packs; seated packs resolve from jig's `packs/` catalog without personal layers |
 | `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository directory name; writes `.jig/jig.json` (omitting `path` and using a relative local pack reference) and a local pack extending the installed `base` pack inside `<repository>/.jig/`, appends a `.jig/` exclusion to the repository's local git exclude list without touching tracked ignore files, and refuses to overwrite existing drafted files |
-| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; directories lacking a direct `.jig/jig.json` are validated as packs without walking upward. Pack validation resolves central targets from jig's installation root and tolerates a missing central `targets/` folder |
+| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; directories lacking a direct `.jig/jig.json` are validated as packs without walking upward. Pack validation resolves central targets from jig's installation root and tolerates a missing central `targets/` folder. Target validation loads every declared seat and rejects missing packs, unsupported namespaces, identifier mismatches, and exact version mismatches while naming both versions |
 | `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Checks only every central target file in jig's `targets/` folder (resolved from jig's installation root, currently `targets/jig.json`) when omitted and does not scan external project checkouts |
 | `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
@@ -1826,10 +1918,10 @@ CLI commands that run without a brief accept a project directory containing
 
 #### Deferred project-folder work
 
-- Additional contents planned for the repository-local `.jig/` folder—such as a
-  lockfile, seat records, local runtime state directories, and nesting a
-  separate git repository under `.jig`—remain deferred, as does separating role
-  definitions into distinct charter and scope artifacts.
+- Additional repository-local `.jig/` features such as lockfiles, pack
+  installation, local runtime state directories, nesting a separate git
+  repository under `.jig`, and separating role definitions into distinct
+  charter and scope artifacts are not built yet.
 - `jig scope check` with no argument checks only central targets in jig's
   `targets/` folder and does not discover external seated projects.
 - Running `jig validate` on a subdirectory beneath a seated project still
@@ -1890,6 +1982,9 @@ glob `paths` filtering:
   stdout and stderr. Any non-zero exit fails the `commands` gate, blocks
   commits, and routes the sprint to `review` with failing check ids named.
   Target checks do not execute during `preflight` against the base commit.
+  After target `checks` finish, the `commands` gate runs every check declared
+  by packs seated in `seats` inside the worktree (see
+  [Seated packs](#seated-packs)).
 - **Manual execution with `jig checks`:** runs a target's setup and standing
   checks in a separate worktree or checkout:
 
