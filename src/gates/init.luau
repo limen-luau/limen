@@ -7,7 +7,7 @@
 --   commands        every `Done when` command exits 0 where the preflight ran
 --                   it, or, marked no-worse, counts no more than on the base,
 --                   and every standing check of the target whose paths match
---                   the attempt's changes exits 0
+--                   the attempt's changes exits 0 in the worktree
 --   ownership       every file the attempt changed is the node's role's
 --   paths           no tool call of a session named a path outside the worktree
 
@@ -180,11 +180,11 @@ function gates.changed(ctx: Ctx, worktree: any): { string }
 	return out
 end
 
--- Where the commands run: the worktree, unless the gate has a role that may
--- not read every tracked file, as the preflight found it; then a silo built as
--- the preflight built its own, from the worktree's files as they stand, the
--- work's included. Returns the directory, whether it is a silo to remove
--- after, or nil and why.
+-- Where the Done when commands run: the worktree, unless the gate has a role
+-- that may not read every tracked file, as the preflight found it; then a silo
+-- built as the preflight built its own, from the worktree's files as they
+-- stand, the work's included. Returns the directory, whether it is a silo to
+-- remove after, or nil and why.
 local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targetFile: string): (string?, boolean, string?)
 	if not ctx.node.role then
 		return worktree.dir, false, nil
@@ -217,9 +217,10 @@ local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targe
 end
 
 -- Every Done when command, followed by the target's standing checks and every
--- seated pack's checks: Done when and target checks run where preflight ran,
--- while seated checks run in key order from the worktree with settings written
--- beside the snapshot.
+-- seated pack's checks: Done when runs where preflight ran (in a silo when
+-- the role is siloed), while target checks and seated checks run from the
+-- worktree with the worktree's environment, seated checks in key order with
+-- settings written beside the snapshot.
 function gates.commands(ctx: Ctx): Result
 	local worktree = worktreeOf(ctx)
 	local commands = (ctx.state.brief and ctx.state.brief.commands) or {}
@@ -272,13 +273,18 @@ function gates.commands(ctx: Ctx): Result
 			table.insert(doneFeedback, `Done when command {index} exited {result.code}: {command}\n{output}`)
 		end
 	end
+	if siloed then
+		pcall(ctx.tools.removeDir, at)
+	end
+	local checkDir: string = worktree.dir
+	local checkRun: workflow.RunOptions = { cwd = checkDir, env = worktree.env }
 	local checkResults: { steps.StepResult } = {}
 	local checkFeedback: { string } = {}
 	local failedIds: { string } = {}
 	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
 	if target.checks and #target.checks > 0 then
 		local changed = gates.attempted(ctx, worktree)
-		checkResults = steps.checks(ctx.tools, at, target.checks, { env = worktree.env, changed = changed })
+		checkResults = steps.checks(ctx.tools, checkDir, target.checks, { env = checkRun.env, changed = changed })
 		for _, item in checkResults do
 			if item.status == "passed" then
 				checksPassed += 1
@@ -291,9 +297,6 @@ function gates.commands(ctx: Ctx): Result
 				table.insert(checkFeedback, `target check {item.id} failed: {item.command}{body}`)
 			end
 		end
-	end
-	if siloed then
-		pcall(ctx.tools.removeDir, at)
 	end
 	local seatedResults: { SeatedResult } = {}
 	local seatedFeedback: { string } = {}
@@ -312,7 +315,6 @@ function gates.commands(ctx: Ctx): Result
 		local snapName = string.match(snapshotPath, "([^/]+)$") or `{ctx.node.id}.json`
 		local snapStem = string.gsub(snapName, "%.json$", "")
 		makeDirs(ctx.tools, snapDir)
-		local runOptions: workflow.RunOptions = { cwd = worktree.dir, env = worktree.env }
 		for _, loadedSeat in loadedSeats do
 			local seatSlug = string.gsub(loadedSeat.key, "/", "-")
 			for _, check in loadedSeat.pack.checks do
@@ -334,7 +336,7 @@ function gates.commands(ctx: Ctx): Result
 				local program = argv[1]
 				local args: { string } = {}
 				table.move(argv, 2, #argv, 1, args)
-				local runOk, ranResult = pcall(ctx.tools.run, program, args, runOptions)
+				local runOk, ranResult = pcall(ctx.tools.run, program, args, checkRun)
 				if not runOk then
 					local why = tostring(ranResult)
 					local summary = "the check could not run"
@@ -410,6 +412,7 @@ function gates.commands(ctx: Ctx): Result
 	end
 	local details = {
 		workspace = where,
+		checksWorkspace = "worktree",
 		commands = ran,
 		checks = ctx.tools.jsonArray(checkResults),
 		seated = ctx.tools.jsonArray(seatedResults),
@@ -419,21 +422,22 @@ function gates.commands(ctx: Ctx): Result
 	table.move(checkFeedback, 1, #checkFeedback, #feedback + 1, feedback)
 	table.move(seatedFeedback, 1, #seatedFeedback, #feedback + 1, feedback)
 	local said = if siloed then `, in a silo of what {ctx.node.role} may read` else ""
+	local checkWhere = if siloed then ", in the worktree" else ""
 	local function checksSummary(): string
 		local skipped = if checksSkipped > 0 then `, {checksSkipped} skipped` else ""
 		if checksFailed > 0 then
-			return `{checksFailed} of {#checkResults} target check(s) failed ({table.concat(failedIds, ", ")}){skipped}`
+			return `{checksFailed} of {#checkResults} target check(s) failed ({table.concat(failedIds, ", ")}){skipped}{checkWhere}`
 		end
 		if checksSkipped > 0 then
-			return `{checksPassed} of {#checkResults} target check(s) passed{skipped}`
+			return `{checksPassed} of {#checkResults} target check(s) passed{skipped}{checkWhere}`
 		end
-		return `{#checkResults} target check(s) passed`
+		return `{#checkResults} target check(s) passed{checkWhere}`
 	end
 	local function seatedSummary(): string
 		if seatedFailed > 0 then
-			return `{seatedFailed} of {#seatedResults} seated check(s) failed ({table.concat(seatedFailedNames, ", ")})`
+			return `{seatedFailed} of {#seatedResults} seated check(s) failed ({table.concat(seatedFailedNames, ", ")}){checkWhere}`
 		end
-		return `{#seatedResults} seated check(s) passed`
+		return `{#seatedResults} seated check(s) passed{checkWhere}`
 	end
 	if #feedback > 0 then
 		local first = string.match(feedback[1], "^[^\n]*") :: string
@@ -441,8 +445,8 @@ function gates.commands(ctx: Ctx): Result
 			return fail(`{#doneFeedback} of {#commands} Done when command(s) failed{said}: {first}`, details :: any, feedback)
 		end
 		local donePart = if #doneFeedback > 0
-			then `{#doneFeedback} of {#commands} Done when command(s) failed`
-			else `{#commands} Done when command(s) passed`
+			then `{#doneFeedback} of {#commands} Done when command(s) failed{said}`
+			else `{#commands} Done when command(s) passed{said}`
 		local parts = { donePart }
 		if #checkResults > 0 then
 			table.insert(parts, checksSummary())
@@ -450,7 +454,8 @@ function gates.commands(ctx: Ctx): Result
 		if #seatedResults > 0 then
 			table.insert(parts, seatedSummary())
 		end
-		return fail(`{table.concat(parts, ", ")}{said}: {first}`, details :: any, feedback)
+		local sep = if siloed then "; " else ", "
+		return fail(`{table.concat(parts, sep)}: {first}`, details :: any, feedback)
 	end
 	local extraParts = {}
 	if #checkResults > 0 then
