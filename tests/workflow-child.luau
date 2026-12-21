@@ -30,7 +30,7 @@ local FIXTURE_LAUNCHER: schema.Launcher = {
 		runtime.executable,
 		"run",
 		`{root}/tests/fixtures/pull/reader.luau`,
-		"lock-step",
+		"passthrough",
 	},
 }
 

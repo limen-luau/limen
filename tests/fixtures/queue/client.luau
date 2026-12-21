@@ -38,6 +38,7 @@ local view = workflow.read(dir)
 local working = view.checkpoint.working
 local packetRef = if working then working.packet else nil
 if not working or not packetRef then
+	runtime.print(runtime.jsonEncode({ kind = "done", ok = true, output = "", cost = 0, turns = 0 }))
 	return runtime.exit(0)
 end
 local text = runtime.readFile(`{dir}/{packetRef.file}`)
@@ -48,4 +49,5 @@ if acted.done then
 	workspace.makeDirs(runtime :: any, doneDir)
 	runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = working.attempt, note = acted.note }) .. "\n")
 end
+runtime.print(runtime.jsonEncode({ kind = "done", ok = true, output = "done", cost = 0, turns = 1 }))
 runtime.exit(0)
