@@ -315,6 +315,7 @@ export type RunEventKind =
 	| "attempt.started"
 	| "session.started"
 	| "session.ended"
+	| "checks.started"
 	| "check.passed"
 	| "check.failed"
 	| "answer.awaited"
@@ -338,6 +339,7 @@ export type RunEvent = {
 	role: string?,
 	attempt: number?,
 	launcher: string?,
+	transcript: string?,
 	outcome: SessionOutcome?,
 	reason: string?,
 	check: string?,

@@ -501,6 +501,7 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		node = { check = WorkflowId },
 		attempt = { check = integer(1) },
 		launcher = { check = Text },
+		transcript = { check = check.stringWhere(fileIn("")), optional = true },
 	}),
 	["session.ended"] = eventRecord("session.ended", {
 		node = { check = WorkflowId },
@@ -508,6 +509,10 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		launcher = { check = Text, optional = true },
 		outcome = { check = SessionOutcome },
 		reason = { check = Text, optional = true },
+	}),
+	["checks.started"] = eventRecord("checks.started", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
 	}),
 	["check.passed"] = eventRecord("check.passed", {
 		node = { check = WorkflowId },
