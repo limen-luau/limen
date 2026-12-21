@@ -70,7 +70,9 @@ Jig's own neutrality settings define three groups:
 - **`clients`:** Scans every file outside `README.md` and `docs/`, where the
   bundled client packs are named, with the same empty `exampleMarks` and
   baseline, and permits each client's names and aliases only inside its own
-  client pack.
+  client pack; client jargon such as the two-word phrase `slash commands` is
+  matched while the plain word `slash` remains allowed so client-neutral
+  instructions can describe path separators.
 - **`toolchains`:** Scans `src/`, plugs, `workflows/`, `schemas/`, and
   `packs/base/` against a shrinking baseline.
 

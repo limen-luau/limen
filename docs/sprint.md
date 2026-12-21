@@ -196,7 +196,7 @@ alongside the permitted alternatives, appends an `answer.warned` event to
 `events.jsonl` right after `answer.given`, and renders it under `Warnings` in
 `report.md` without blocking the transition or withholding the note (see
 [workflows.md#send-back-command-warnings](workflows.md#send-back-command-warnings)).
-Reopened non-handoff agent packets at packet version `9` also include guidance
+Reopened non-handoff agent packets at packet version `9` or later also include guidance
 under their commands listing explaining that commands outside the list are
 rejected by the client and instructing the agent to note that in its commit
 plan instead of halting.
@@ -331,8 +331,19 @@ which is `8` words):
   for `clearance`, storing `false` explicitly when absent so workflow overrides
   that remove `clearance` suppress the rule cleanly; fallback rendering checks
   by check identifier and claim text.
+- **Exact-form command invocation:** Packets at version `10` or with an
+  unspecified version print each brief-permitted command verbatim on its own
+  indented line without bullets or backticks for direct copying, alongside a
+  client-neutral notice instructing agents to invoke commands strictly as
+  printed from the workspace root because alternate slash styles, invocation
+  operators, or directory changes are rejected. The exact-form notice appears
+  even on packets that list only built-in workflow commands because built-in
+  commands are equally subject to literal client matching, and its wording
+  avoids naming any client, tool, or shell. For byte-for-byte replay fidelity,
+  stored packets pinned to version `9` or earlier keep bulleted command
+  formatting and omit the exact-form directive.
 
-The packet format version (`nodes.PACKET`) is `9`. Opened packets record
+The packet format version (`nodes.PACKET`) is `10`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
 absent), optional `guides` when Markdown guides resolve, optional `told` when
@@ -346,12 +357,12 @@ and originating review when both `to` and `from` are set, with target node
 alone when `from` is absent (such as retry notes or checkpoints without an
 originating review), or with single-stage wording when stored packets carry
 neither `to` nor `from`. On reopened non-handoff packets at version `9` or
-with an unspecified packet version, `nodes.render` appends one guidance line
-under the commands listing explaining that unlisted commands are rejected by
-the client and instructing the agent to note that in its commit plan instead
-of halting, leaving initial packets, handoff packets, and version `8` or
-earlier packets untouched. For replay fidelity, `nodes.render` omits both rule
-clauses on stored version 1 through 4 packets unless `noteForbids` or
+later or with an unspecified packet version, `nodes.render` appends one
+guidance line under the commands listing explaining that unlisted commands are
+rejected by the client and instructing the agent to note that in its commit
+plan instead of halting, leaving initial packets, handoff packets, and version
+`8` or earlier packets untouched. For replay fidelity, `nodes.render` omits
+both rule clauses on stored version 1 through 4 packets unless `noteForbids` or
 `handoff.clearance` is explicitly present, while version 5 and later and
 unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 `clearance.RUN` unless checks are listed without `clearance`).
@@ -364,8 +375,8 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 | `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
-| `nodes.PACKET` | `number` | Packet format version (`9`) |
-| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources`. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
+| `nodes.PACKET` | `number` | Integer packet format version (`10`), controlling whether verbatim indented brief commands and the exact-form invocation notice are emitted |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources`. At version `10` or when the packet version is omitted, prints each brief-permitted command verbatim on its own indented line without bullets or backticks and emits the client-neutral exact-form invocation notice (even when only built-in workflow commands are present); packets pinned to version `9` or earlier keep bulleted command formatting and omit the exact-form notice. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or later or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
 | `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
@@ -374,7 +385,7 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 
 ### Packet provenance
 
-Packet data records (`packets/<node>-<attempt>.json`, format version `9`)
+Packet data records (`packets/<node>-<attempt>.json`, format version `10`)
 include a top-level `sources` object recording where every assembled part of
 the packet came from. Rendered Markdown packets (`packets/<node>-<attempt>.md`,
 `.jig/local/run/packet.md`, and `jig work show`) omit all provenance fields so
@@ -444,7 +455,7 @@ under `sources`.
 
 | Field | Presence | Shape and rules |
 | :--- | :--- | :--- |
-| `packet` | Always present | Integer packet format version (`9`) |
+| `packet` | Always present | Integer packet format version (`10`) |
 | `sources` | Always present on version 7 and later packets | Top-level provenance object on packet data records |
 | `sources.workflow` | Always present | Object with `id` (string) and `version` (string) naming the active workflow |
 | `sources.target` | Omitted when the run resolves no target | Object with normalized target manifest location `file` (string) and hex digest `sha256` (string) |
@@ -822,15 +833,55 @@ and network or capacity phrases (`enotfound`, `network`, `ehostunreach`,
 transient phrasing can be missed and unrelated errors containing a matched term
 can trigger a retry.
 
+#### Permission refusals and retry feedback
+
 When a client terminates after a policy-denied command or tool invocation
 without a timeout, interruption, exhaustion, or unstarted failure, a stream
-reader can set an optional `refused` boolean on its `done` event, which jig
-records on the session entry. Live event logging combines this flag with a
-case-insensitive fallback check on non-ok failure reason text to classify
-`session.ended` outcomes as `refused` (see
-[workflows.md#live-run-events](workflows.md#live-run-events)). Only one bundled
-stream reader currently sets the explicit `refused` boolean directly, while
-other launchers rely on reason-text matching.
+reader can set an optional `refused` boolean on its `done` event together with
+optional deduplicated `refusedCommands` and `refusedPaths` lists in first-seen
+order. Live event logging combines `refused` with a case-insensitive fallback
+check on non-ok failure reason text to classify `session.ended` outcomes as
+`refused` (see [workflows.md#live-run-events](workflows.md#live-run-events)).
+
+Among bundled client packs, only the `antigravity` stream reader currently
+sets `refused` directly and parses tool-call permission errors into
+`refusedCommands` and `refusedPaths`; other client packs emit no refusal lists
+and rely on reason-text matching. The `antigravity` reader inspects only the
+first line of a failed tool error message matching unsandboxed command or
+file-read permission-denial prefixes, preferring an exact prefix match against
+the tool input command or path parameter before falling back to quote-delimited
+extraction so commands containing internal double quotes or colons are not
+truncated. When denied actions end a session and recognized permission errors
+were captured, the failure reason appends a single-line deduplicated summary
+capped at three named entries (`refused.MAX_SUMMARY`) plus a count of any
+remaining items. Streams that end with denied actions but carry no recognized
+permission-error tool messages keep the generic refusal reason and omit
+`refusedCommands` and `refusedPaths`.
+
+Workflow runs propagate `refused`, `refusedCommands`, and `refusedPaths` to
+session records, session summaries, checkpoints, and session-ended checkpoint
+events while preserving the full deduplicated lists, append the capped summary
+to failed node outcomes, and escape pipe characters in recorded session end
+reasons when building tabular Markdown report records so refused shell
+pipelines do not corrupt report tables.
+
+On retry after a permission refusal, packet feedback prepends each blocked path
+and command ahead of existing attempt failure feedback so the next attempt sees
+the exact rejected invocation first. For each refused command, jig pairs
+formatting near-misses with the exact permitted command line from the packet by
+normalizing outer whitespace, a leading ampersand invocation operator,
+backslashes to forward slashes, stripped quotes, and collapsed spaces.
+Placeholder templates and argument-accepting built-in commands match only when
+the variable portion contains no shell chaining operators (semicolon, pipe, or
+ampersand), ensuring compound or unrelated commands are not mapped onto an
+allowed entry; refused commands prefixed with a directory change or chained
+shell statements do not match an allowed line and are reported as absent from
+the allowed list. Extending permission-refusal extraction to client readers
+outside `antigravity` or to tool categories beyond unsandboxed command
+execution and file-read denials, suggesting exact equivalents for refused
+commands prefixed with a directory change or chained shell statements, and
+automatically rewriting and executing rejected commands on an agent's behalf
+are not built yet.
 
 | Interface | Signature / Contract | Default and behavior |
 | :--- | :--- | :--- |
@@ -840,9 +891,16 @@ other launchers rely on reason-text matching.
 | Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open. Every client paired with a reader must emit a `done` event upon normal completion |
 | `Event (done).interrupted` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a client reader classifies the result as interrupted |
 | `Event (done).refused` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a command or tool refusal occurred without timeout, interruption, exhaustion, or unstarted failure |
+| `Event (done).refusedCommands`, `Event (done).refusedPaths` | Optional string arrays on the harness `done` event | Omitted (`nil`) when no refusals were captured; hold unique refused commands and file-read paths in first-seen order |
 | `ClientSession.interrupted` | Optional boolean field on workflow `ClientSession` | Omitted (`nil`) unless the session ended due to an interruption |
-| `ClientSession.refused` | Optional boolean field on workflow `ClientSession` | Omitted (`nil`) unless the session ended after a policy-denied command or tool refusal without timeout, interruption, exhaustion, or unstarted failure |
+| `ClientSession.refused`, `ClientSession.refusedCommands`, `ClientSession.refusedPaths` | Optional boolean `refused` and optional string arrays `refusedCommands` and `refusedPaths` on session records, summaries, and session-ended checkpoint events | Omitted (`nil`) when no refusals occurred; `refused` marks termination after a policy-denied command or tool refusal without timeout, interruption, exhaustion, or unstarted failure, and the lists preserve full deduplicated entries |
 | `ClientSession.wait` | Optional number field on workflow `ClientSession` giving seconds waited before retrying | Omitted (`nil`) when not interrupted or when no retry followed |
+| `refused.MAX_SUMMARY` | Integer constant | `3`; maximum number of refused items named inline in single-line summaries before summarizing the remainder as a count |
+| `refused.normalize` | `(command: string) -> string` | No default (`command` required); returns a canonicalized comparison string normalizing outer whitespace, a leading ampersand invocation operator, backslash-to-forward-slash conversion, stripped quotes, and collapsed spaces |
+| `refused.matchCommand` | `(command: string, allowed: string[]) -> string?` | No default (both arguments required); returns the matching allowed command string or `nil`, rejecting shell chaining operators (semicolon, pipe, or ampersand) in variable portions of placeholder templates and argument-accepting built-in commands |
+| `refused.matchPacket` | `(command: string, packet: Packet) -> string?` | No default (both arguments required); returns the matching allowed command line from a packet mapping or `nil` |
+| `refused.summarize` | `(commands?: string[], paths?: string[]) -> string?` | `nil` arguments are treated as empty lists; returns a bounded single-line deduplicated summary or `nil` when both lists are empty |
+| `refused.feedback` | `(commands?: string[], paths?: string[], packet: Packet) -> string[]` | `nil` lists are treated as empty; returns retry feedback lines for each blocked path and command (pairing matched commands with the exact permitted line), or an empty list when nothing was refused |
 | `launch.RETRY_WAITS` | Frozen list of numbers specifying retry backoff delays in seconds | `5` seconds before the first retry, then `15` seconds before the second retry |
 | `launch.Options.retryWaits` | Optional list of numbers overriding retry backoff delays in seconds | Falls back to `launch.RETRY_WAITS` (`5` then `15` seconds) |
 | `launch.Outcome.interrupted` | Optional string identifying the node left open after all retries were interrupted | Omitted (`nil`) unless every retry on a node was interrupted |
