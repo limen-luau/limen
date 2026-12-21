@@ -217,6 +217,7 @@ local EVERY_TARGET: schema.Target = {
 	worktrees = "../{id}-runs",
 	fetch = "origin",
 	env = { EXAMPLE_VAR = "{worktree}/out" },
+	bin = { "tools/bin", "/opt/example/bin" },
 	planning = {
 		root = ".artifacts",
 		briefs = "briefs",
@@ -743,6 +744,38 @@ local function targetEdgeCases(): { Case }
 			label = "edge:seat-empty-notes",
 			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = {}, notes = "" } } },
 		},
+		{
+			label = "edge:bin-relative-and-absolute",
+			value = { id = "ok", pack = "base@0.1.0", bin = { "tools/bin", "../shared/bin", ".", "/opt/tools/bin", "C:/Tools/bin" } },
+		},
+		{
+			label = "edge:bin-empty-list",
+			value = { id = "bad", pack = "base@0.1.0", bin = {} },
+		},
+		{
+			label = "edge:bin-not-array",
+			value = { id = "bad", pack = "base@0.1.0", bin = "tools/bin" },
+		},
+		{
+			label = "edge:bin-empty-entry",
+			value = { id = "bad", pack = "base@0.1.0", bin = { "" } },
+		},
+		{
+			label = "edge:bin-non-string",
+			value = { id = "bad", pack = "base@0.1.0", bin = { 42 } },
+		},
+		{
+			label = "edge:bin-backslash",
+			value = { id = "bad", pack = "base@0.1.0", bin = { "tools\\bin" } },
+		},
+		{
+			label = "edge:bin-drive-relative",
+			value = { id = "bad", pack = "base@0.1.0", bin = { "C:tools/bin" } },
+		},
+		{
+			label = "edge:bin-drive-bare",
+			value = { id = "bad", pack = "base@0.1.0", bin = { "C:" } },
+		},
 	}
 end
 
@@ -1040,7 +1073,33 @@ local FORMATS: { Format } = {
 		everyFields = {
 			{ label = "target", value = EVERY_TARGET },
 		},
-		luauOnly = {},
+		luauOnly = {
+			{
+				name = "target-bin-directories-exist",
+				why = "JSON Schema validates one target document in isolation and cannot check that every directory listed in bin exists on disk.",
+				value = {
+					id = "missing-bin",
+					path = ".",
+					pack = "base@0.2.0",
+					bin = { "no-such-bin-directory-for-agreement" },
+				},
+				luauRefuses = function(): (boolean, string)
+					local file = `{runtime.tempDir()}/jig-agreement-missing-bin-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}.json`
+					runtime.writeFile(
+						file,
+						runtime.jsonEncode({
+							id = "missing-bin",
+							path = ".",
+							pack = "base@0.2.0",
+							bin = { "no-such-bin-directory-for-agreement" },
+						})
+					)
+					local target, issues = schema.load.target(file)
+					runtime.removeFile(file)
+					return target == nil and #issues > 0, joined(issues)
+				end,
+			},
+		},
 	},
 	{
 		name = "pack",
