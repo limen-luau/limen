@@ -295,15 +295,17 @@ which is `8` words):
   that remove `clearance` suppress the rule cleanly; fallback rendering checks
   by check identifier and claim text.
 
-The packet format version (`nodes.PACKET`) is `6`. Opened packets record
+The packet format version (`nodes.PACKET`) is `7`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
-absent), and optional `guides` when Markdown guides resolve. For replay
-fidelity, `nodes.render` omits both rule clauses on stored version 1 through 4
-packets unless `noteForbids` or `handoff.clearance` is explicitly present,
-while version 5, version 6, and unversioned packets fall back to active
-defaults (`launch.ANYTHING`, and `clearance.RUN` unless checks are listed
-without `clearance`).
+absent), optional `guides` when Markdown guides resolve, and a top-level
+`sources` object holding provenance for every assembled part (see
+[Packet provenance](#packet-provenance)). For replay fidelity, `nodes.render`
+omits both rule clauses on stored version 1 through 4 packets unless
+`noteForbids` or `handoff.clearance` is explicitly present, while version 5
+through 7 and unversioned packets fall back to active defaults
+(`launch.ANYTHING`, and `clearance.RUN` unless checks are listed without
+`clearance`).
 
 | Interface | Type / Signature | Default and behavior |
 | :--- | :--- | :--- |
@@ -313,11 +315,97 @@ without `clearance`).
 | `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
-| `nodes.PACKET` | `number` | Packet format version (`6`) |
-| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults |
+| `nodes.PACKET` | `number` | Packet format version (`7`) |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources` |
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
 | `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
+| `Packet.sources` | provenance object | Always present on version 7 packets; holds provenance for workflow, target, layers, role, policies, guides, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
+
+### Packet provenance
+
+Version 7 packet data records (`packets/<node>-<attempt>.json`) include a
+top-level `sources` object recording where every assembled part of the packet
+came from. Rendered Markdown packets (`packets/<node>-<attempt>.md`,
+`.jig/local/run/packet.md`, and `jig work show`) omit all provenance fields so
+agent instructions stay focused on the task, while reviewers and external tools
+can inspect the composed layer stack and detect later disk edits by comparing
+stored SHA-256 digests against files on disk.
+
+Every pack manifest, role, policy, guide, target manifest, and handoff schema
+is hashed from the exact in-memory bytes read when parsing or embedding it,
+preventing a race where a file changes on disk between loading its content and
+computing its digest. To keep provenance records portable across machines,
+pack-origin entries store paths relative to their declaring layer directory
+instead of host-specific absolute paths, while each layer's absolute directory
+appears once in `sources.layers` (and each seated pack's directory and layer
+chain in `sources.seats`). A local viewer combines a layer's `folder` with an
+entry's relative `file` to re-hash files on disk; because `sources.target.file`
+and layer `folder` values reflect host locations normalized at runtime,
+cross-machine viewers need local path mapping when re-hashing files outside a
+pack layer.
+
+Session packets record the workflow, target, composed pack layers, active role,
+applied policies, embedded Markdown guides, node checks, seated packs, and
+client launcher. Handoff packets include the same shared provenance plus the
+handoff output schema under `sources.schema`, omitting unused `policies` and
+`guides`. Repository-sourced packet inputs that originate outside pack layers,
+such as project notes and run briefs, are not cataloged under `sources`.
+
+- **Roles and policies:** Because roles and policies can be patched across
+  multiple pack layers, `sources.role` records both the winning layer and the
+  full ordered `layers` chain, and `sources.policies` maps each applied policy
+  kind to its contributing layers from base upward so auditors can trace
+  overrides and detect edits in any contributing file. Only policies actively
+  carried by the node appear in `sources.policies`: commit rules (`commits`)
+  appear on write-profile session nodes, and comment rules (`comments`) appear
+  when the node carries the `comments` check.
+- **Guides:** `sources.guides` lists embedded Markdown guides in resolution
+  order with each guide's winning layer. Non-Markdown files listed in
+  `reads.pack` are verified for existence without being embedded, so their
+  origins and hashes do not appear in `sources.guides`.
+- **Checks and seated packs:** Because different checks resolve against
+  different roots, `sources.checks` classifies every node check as `builtin`,
+  `workflow`, `target`, or `seated`. Built-in checks and target-declared
+  command checks have no pack-owned source script to hash independently and
+  record only `id` and `kind`, with target checks covered indirectly by
+  `sources.target.sha256`. Workflow command-list checks record a root-relative
+  `file` and `sha256` only when their command invokes a script via the `{jig}`
+  placeholder; arbitrary external commands record only `id` and `kind`. Seated
+  pack summaries (`sources.seats`) and target or seated check entries are
+  populated only when the node carries the `commands` check. Each seated check
+  hashes the first script referenced inside its layer directory via `{pack}`,
+  falling back to the layer manifest digest when no bundled script is
+  referenced.
+- **Launcher and client instructions:** When a run starts with a pack-declared
+  launcher, jig pins the declaring pack (`pack`, `packVersion`, layer-relative
+  `file`, and `sha256`) onto `harness` in `run.json`, falling back to pack
+  lookup at packet open if a run's `harness` record omits those fields. When a
+  run starts with a custom or fixture harness lacking a pack-declared launcher,
+  `sources.launcher` records only the client `id`. Client instruction files
+  outside the launcher definition are not duplicated under `sources` because
+  the run's `harness` record already lists upward instruction files and user
+  configuration locations.
+
+| Field | Presence | Shape and rules |
+| :--- | :--- | :--- |
+| `packet` | Always present | Integer packet format version (`7`) |
+| `sources` | Always present on version 7 packets | Top-level provenance object on packet data records |
+| `sources.workflow` | Always present | Object with `id` (string) and `version` (string) naming the active workflow |
+| `sources.target` | Omitted when the run resolves no target | Object with normalized target manifest location `file` (string) and hex digest `sha256` (string) |
+| `sources.layers` | Omitted when no pack composition is loaded | Array of composed layer objects ordered lowest to highest, each with `id` (string), `version` (string), absolute directory `folder` (string), and optional `person` (`true` for the personal layer) |
+| `sources.role` | Omitted when no role is resolved from the loaded pack | Object with `id` (string), winning layer `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), and `layers` (array of contributing layer origin objects in composition order) |
+| `sources.policies` | Omitted when the packet carries no policies, including handoff packets | Map from policy kind string (such as `commits` or `comments`) to an array of contributing layer entries ordered lowest to highest, each with `pack`, `version`, layer-relative `file`, and `sha256` |
+| `sources.guides` | Omitted when no Markdown guides are embedded, including handoff packets | Array of embedded Markdown guide origins in resolution order, each with `pack` (string), `version` (string), layer-relative `file` (string), and `sha256` (string) |
+| `sources.checks` | Always present (empty array when a node has no checks) | Array of check provenance objects, each with `id` (string) and `kind` (`builtin`, `workflow`, `target`, or `seated`); `workflow` entries add optional root-relative `file` and `sha256`, and `seated` entries add `seat`, `pack`, `version`, layer-relative `file`, and `sha256` |
+| `sources.seats` | Omitted when no target seats are loaded for the node | Array of seated pack objects loaded when `commands` checking loads target seats, each with `seat` (string), `pack` (string), `version` (string), absolute directory `folder` (string), and `layers` (lowest-first layer array) |
+| `sources.schema` | Present on handoff packets; omitted on session packets | Object with root-relative `file` (string) and hex digest `sha256` (string) for the handoff output schema |
+| `sources.launcher` | Omitted when the run has no client harness metadata | Object with client `id` (string) and optional declaring-pack `pack` (string), `version` (string), layer-relative `file` (string), and `sha256` (string) |
+| `run.json` `harness` | Optional fields omitted when started without a pack-declared launcher | Run client metadata object carrying optional `pack` (string), `packVersion` (string), layer-relative `file` (string), and `sha256` (string) pinned at run creation |
+
+A user-facing viewer or command-line interface for displaying or querying
+packet provenance is not built yet, so consumers inspect packet JSON records
+directly.
 
 ### What holds whatever the client does
 
