@@ -17,6 +17,8 @@ lune run jig run <workflow> --input <name>=<value>
                                       # run a workflow into runs/<id>/; see workflows.md
 lune run jig run --resume <id> [--answer <option> [--to <node>] [--note <text>]] [--launcher <id> | none] [--input model=<name>]
                                       # with no launcher named, resumes on the one the run last ran
+lune run jig run --resume <id> --note <text> [--launcher <id> | none] [--bare] [--input model=<name>]
+                                      # open a new attempt on a client-waiting agent node with a note
 lune run jig run --resume <id> --stop [--note <why>]
                                       # end a run where it waits, through its record
 lune run jig run --resume <id> --recheck <node> --note <why> # judge a failed agent node again

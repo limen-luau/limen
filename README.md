@@ -162,9 +162,11 @@ alone, validates every commit message against the commit policy, and pauses at
 `review`.
 
 Every step checkpoints to `runs/<id>/`, so an interrupted run resumes where it
-left off with `lune run jig run --resume <id>`. Each run also appends live
-progress events to `runs/<id>/events.jsonl` and lists unfinished runs in
-`runs/active.json` for external viewers (see
+left off with `lune run jig run --resume <id>`. To steer a run paused on a
+client-waiting agent step with fresh guidance while keeping worktree edits
+intact, pass `--note "<message>"` to `jig run --resume <id>`. Each run also
+appends live progress events to `runs/<id>/events.jsonl` and lists unfinished
+runs in `runs/active.json` for external viewers (see
 [docs/workflows.md#live-run-events](docs/workflows.md#live-run-events)).
 
 ## Answer the review

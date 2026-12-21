@@ -164,6 +164,24 @@ the node's last visit failed, and nothing other than that node's own checks
 passed afterward. The record logs the retry on the question entry with who
 asked, the note, the jig commit, and the opened attempt.
 
+`jig run --resume <id> --note "<message>"` steers an active agent node paused
+waiting for a client, such as after a stopped or timed-out session. Given
+non-blank text, it opens a fresh attempt on that node while keeping all
+uncommitted edits and untracked files in the worktree intact, logs an
+`attempt.noted` event immediately before `attempt.started`, embeds the message
+in the new packet under the same earlier unaccepted attempt heading and sender
+attribution style used for review send-backs, and launches any named or
+remembered client against that fresh attempt. The note applies exclusively to
+that single attempt without carrying into later retries or downstream nodes,
+and opening the attempt enforces normal attempt-opening and budget checks.
+Resuming without `--note` continues the open attempt without opening another or
+logging `attempt.noted`; standalone notes are refused without mutating run
+state when the run is finished, stopped, or waiting on a person, when the note
+text is blank, or when combined with `--stop` or a client closing a node.
+`--retry` applies only to runs awaiting a person and refuses agent nodes
+awaiting a client (see
+[workflows.md#resuming-an-agent-node-with-a-note](workflows.md#resuming-an-agent-node-with-a-note)).
+
 Answering a review with a looping option such as `revise` and non-blank
 `--note "<text>"` carries that guidance through the entire reopened cycle,
 surviving unchanged across intermediate deterministic and gate nodes (`commit`,
@@ -235,8 +253,8 @@ working tree clean and never registers as work output.
 
 The packet is plain Markdown containing the role, workspace, brief sections,
 notes anchored to readable files, embedded Markdown guides from `reads.pack`,
-any incoming handoff, any active reviewer send-back or retry note, allowed
-commands, checks with their claims (using a gate node's declared `claim`,
+any incoming handoff, any active reviewer send-back, retry, or client resume
+note, allowed commands, checks with their claims (using a gate node's declared `claim`,
 built-in claims for built-in gates, or a generic exit-zero fallback for script
 gates without `claim`), output file locations for the commit plan or handoff,
 and the finishing command. It names no client and
@@ -272,7 +290,8 @@ whose file tools only edit and write (moving a file is writing the new copy and
 removing the old path). It refuses paths leaving the workspace, absolute paths,
 `.git`, and `.jig` or anything inside it; ownership of removed paths is judged
 by the `ownership` gate. `jig work resume <run>` continues a run waiting on a
-person (`--answer <option>`) or interrupted mid-way.
+person (`--answer <option>`) or interrupted mid-way. Work subcommands that
+forward a note also resolve and attach the operator's sender identity.
 
 ### Embedded guides
 
@@ -347,15 +366,15 @@ The packet format version (`nodes.PACKET`) is `10`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
 absent), optional `guides` when Markdown guides resolve, optional `told` when
-an active send-back or retry note applies (carrying reviewer identity `by`,
-message text `note`, optional target node id `to`, and optional originating
-review id `from`), and a top-level `sources` object holding provenance for
+an active send-back, retry, or client resume note applies (carrying sender
+identity `by`, message text `note`, optional target node id `to`, and optional
+originating review id `from`), and a top-level `sources` object holding provenance for
 every assembled part (see [Packet provenance](#packet-provenance)). When `told`
 is absent, `nodes.render` omits the reviewer-note section. When `told` is
 present, `nodes.render` formats the reviewer-note line with both target node
 and originating review when both `to` and `from` are set, with target node
-alone when `from` is absent (such as retry notes or checkpoints without an
-originating review), or with single-stage wording when stored packets carry
+alone when `from` is absent (such as client resume notes, retry notes, or
+checkpoints without an originating review), or with single-stage wording when stored packets carry
 neither `to` nor `from`. On reopened non-handoff packets at version `9` or
 later or with an unspecified packet version, `nodes.render` appends one
 guidance line under the commands listing explaining that unlisted commands are
@@ -380,7 +399,7 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
 | `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
-| `Packet.told` | optional reviewer-note record | Absent when no active send-back or retry message applies; holds reviewer identity (`by`), message text (`note`), optional target node id (`to`), and optional originating review id (`from`) |
+| `Packet.told` | optional reviewer-note record | Absent when no active send-back, retry, or client resume message applies; holds sender identity (`by`), message text (`note`), optional target node id (`to`, set to the agent node identifier for client resume notes), and optional originating review id (`from`) |
 | `Packet.sources` | provenance object | Always present on version 7 and later packets; holds provenance for workflow, target, layers, role, policies, guides, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
 
 ### Packet provenance

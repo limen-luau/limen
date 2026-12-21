@@ -360,7 +360,7 @@ application, terminal display, or server for reading `events.jsonl` or
 line holds one complete JSON object, and earlier lines are never rewritten.
 Every event carries four common fields: `at` (UTC ISO 8601 timestamp), `run`
 (non-empty run identifier), `seq` (integer sequence number starting at `1`), and
-`kind` (one of sixteen event kinds), followed by kind-specific fields.
+`kind` (one of seventeen event kinds), followed by kind-specific fields.
 Sequence numbers rise strictly by `1` for each written event, never repeat, and
 carry across pauses, retries, and resumes. When a run resumes, jig finds the
 highest valid integer `seq` already present in `events.jsonl` and tracks the
@@ -391,10 +391,10 @@ limits or rotation are not built yet.
 Both published schemas forbid undeclared properties, so producers and viewers
 adhere strictly to the keys defined for each event kind. Summary text on
 `check.passed`, `check.failed`, and `node.closed` may be an empty string,
-whereas identifier, launcher, reason, question, option, and warning fields
-require non-empty strings, `answer.awaited` requires at least one option, and
-`answer.warned` requires at least one non-empty string in both `commands` and
-`allowed`.
+whereas identifier, launcher, reason, question, option, sender name, note, and
+warning fields require non-empty strings, `answer.awaited` requires at least
+one option, and `answer.warned` requires at least one non-empty string in both
+`commands` and `allowed`.
 
 | Kind | Additional required fields | Optional fields | When emitted and live state effect |
 | :--- | :--- | :--- | :--- |
@@ -402,6 +402,7 @@ require non-empty strings, `answer.awaited` requires at least one option, and
 | `run.resumed` | None | `node` (non-empty string, omitted when no node is active) | When a paused, stopped, or interrupted run resumes, including recheck and retry resumes; omitted on the initial drive right after run creation |
 | `run.pinned` | `node` (workflow id), `pins` (non-empty map of non-empty string keys to `PinValue`: boolean, finite number, or string, including empty strings, `0`, and `false`) | None | After a node or check persists returned pins to `run.json` and yields at least one qualifying scalar pin; carries only newly merged scalars and is omitted when none qualify. A node's event appears after `node.opened` and before `node.closed`; a check's event appears after `checks.started` and before `check.passed` or `check.failed`, setting `node` to the check id while keeping `active.json` tracking on the owning node |
 | `node.opened` | `node` (workflow id), `nodeKind` (`deterministic`, `gate`, `agent`, or `human`) | `role` (non-empty string, omitted when the resolved node has no role) | When a workflow node starts a visit |
+| `attempt.noted` | `node` (workflow id), `attempt` (integer >= `1`), `by` (`person`), `name` (non-empty string), `note` (non-empty string) | None | Immediately before the matching `attempt.started` when a standalone client resume note opens a new attempt on a client-waiting agent node; omitted when resuming without a note |
 | `attempt.started` | `node` (workflow id), `attempt` (integer >= `1`) | None | When an agent node creates a fresh attempt with its packet; sets `active.json` state to `waiting-for-client` |
 | `session.started` | `node` (workflow id), `attempt` (integer >= `1`), `launcher` (non-empty string) | `transcript` (non-empty relative path confined inside the run directory, rejecting absolute paths and parent-directory traversal segments; omitted when no non-empty transcript location is supplied) | When a launcher starts client execution on an active attempt, after writing the transcript metadata header line; sets `active.json` state to `working`. Clearing active launch state without starting a session emits no event |
 | `session.ended` | `node` (workflow id), `attempt` (integer >= `1`), `outcome` (`finished`, `failed`, `timed-out`, `unstarted`, `exhausted`, `interrupted`, or `refused`) | `launcher`, `reason` (non-empty strings, omitted when empty) | When a launched client session ends; sets `active.json` state to `waiting-for-client` |
@@ -489,7 +490,7 @@ omitted. If appending a non-terminal event fails, jig skips the matching
 `active.json` update because no new `seq` or `at` was recorded; finishing or
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
-`0.4.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
+`0.5.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
 layer (see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-schemas)).
 
 ### Active launch state and crash recovery
@@ -514,6 +515,7 @@ claims the next session index.
 lune run jig run sprint --input brief=<brief> --launcher claude-code
 lune run jig run <workflow> --policy chained
 lune run jig run --resume <id>
+lune run jig run --resume <id> --note "<message>"
 lune run jig run --resume <id> --answer accept
 lune run jig run show <id>
 lune run jig run diff <id> <id>
@@ -563,7 +565,7 @@ first agent opens.
 | :--- | :--- | :--- |
 | Review revise response | Human answer choosing a looping option such as `revise` with optional `--to <node>` and non-blank `--note "<text>"` | Routes to the review's configured revise target with no carried message when note text is absent or blank |
 | Checkpoint `told` (`state.json`) | Optional object holding reviewer identity (`by`), message text (`note`), target node id (`to`), and optional originating review id (`from`) | Absent until a human sends work back with non-blank text or retries with a note; cleared on entering any human review, stopping the run, or opening the first agent when `from` is absent |
-| Agent context `told` | Optional object holding `by`, `note`, optional `to`, and optional `from` passed to eligible agent nodes and packets | Absent unless the active checkpoint holds a matching single-target note or an originating-review note whose review the agent node can reach while the run is not finalizing |
+| Agent context `told` | Optional object holding `by`, `note`, optional `to`, and optional `from` passed to eligible agent nodes and packets | Absent unless the active checkpoint holds a matching single-target note or an originating-review note whose review the agent node can reach while the run is not finalizing, or a standalone client resume note populates it transiently for one opened attempt |
 
 With `--policy chained`, each human node is answered automatically by its
 policy object, `{ "when": <condition>, "choose": <answer>, "else": <answer> }`,
@@ -602,7 +604,8 @@ A resume that omits `--launcher` drives the run with the launcher recorded on
 the run's last client session and prints which launcher it chose, regardless of
 how the run originally started. Passing `--launcher none` waits for a manual
 client instead, as does resuming a run that no launcher ever worked. The same
-launcher rule applies with `--answer`, `--to`, and `--retry`. While a process
+launcher rule applies with `--answer`, `--to`, `--retry`, and standalone
+`--note`. While a process
 started by a queue is still active on a run, a resume that would take over its
 launcher is refused so two clients never work the same attempt.
 
@@ -615,6 +618,52 @@ person stopped the run or quoting `--note "<why>"`.
 `jig run` exits with `0` when a run completes or pauses for a person, `1` when
 it stops at a failure or limit or pauses on an agent node after exhausting
 interruption retries, and `2` when the command is refused.
+
+### Resuming an agent node with a note
+
+When a run pauses waiting for a client on an active agent node that already has
+an opened attempt, such as after a stopped or timed-out client, resuming with a
+standalone `--note "<message>"` steers the next pass without needing
+`--answer`, `--recheck`, or `--retry`. Given non-empty note text, jig opens a
+fresh attempt for that node while keeping all uncommitted modifications and
+untracked files in the agent worktree intact, so the new attempt's packet
+reflects prior worktree edits. Right before opening the attempt, jig logs an
+`attempt.noted` event naming the node, new attempt number, `person` actor kind,
+sender name, and message, ordered strictly before the matching
+`attempt.started` event. Any configured or named launcher then executes against
+the fresh attempt.
+
+Jig delivers the message by populating the node's `told` context transiently
+while generating the packet and restoring the previous value immediately
+afterward. That places the note in the packet under the same earlier unaccepted
+attempt heading and sender attribution style used for review send-backs, while
+ensuring the message applies exclusively to that single attempt and never
+carries into later retry attempts of the same node or downstream workflow
+nodes. Opening the fresh attempt enforces normal attempt-opening and workflow
+budget checks, failing the node if opening cannot succeed.
+
+Resuming a client-waiting agent node without `--note` continues the active
+attempt without opening another attempt packet or writing an `attempt.noted`
+event. Providing a standalone note is refused with an explanatory error and
+leaves run state and events untouched when the run is finished, stopped, or
+awaiting human input at a person node, when the note text is blank or
+whitespace-only, or when combined with `--stop` or a client closing a node.
+`--retry` applies strictly to runs waiting on human input and refuses agent
+nodes awaiting a client.
+
+CLI commands and `work` subcommands that forward a note resolve and attach the
+configured operator identity as the sender. Programmatic callers invoke
+`workflow.resume` with optional `note` and `by` fields without `answer` on a
+client-waiting agent node; when `by` is omitted or blank, jig falls back to
+`"a person"` so packet attribution and `attempt.noted` always carry a non-empty
+sender name.
+
+| Interface | Signature and rules | Default |
+| :--- | :--- | :--- |
+| `run --resume --note` | `--resume <run-id> --note <message> [--launcher <launcher-id> \| none] [--bare] [--input model=<model>]`; requires a non-blank note on a client-waiting agent node with an open attempt and cannot combine with `--stop` or node closing | Omitted; without `--note`, resuming continues the current attempt |
+| `workflow.resume` | Resume options accept optional `note` (string) and `by` (string) without `answer` when resuming an agent node awaiting a client | `note` defaults to unset; `by` defaults to the configured operator identity via CLI or `"a person"` when omitted or blank |
+| `attempt.noted` | Closed run event requiring `kind` (`attempt.noted`), `node`, `attempt` (integer >= `1`), `by` (`person`), `name` (non-empty string), and `note` (non-empty string), plus `seq`, `at`, and `run`, emitted immediately before `attempt.started` under run event schema `0.5.0` | Omitted unless a standalone note opens a new attempt on a client-waiting agent node |
+| Attempt packet note section | Packet metadata `told` carrying `by`, `note`, and `to` (the agent node identifier), rendered under the earlier unaccepted attempt heading with sender attribution and message | Absent unless a client resume note, retry note, or review send-back note applies to that attempt |
 
 ### Send-back command warnings
 
