@@ -175,6 +175,7 @@ timed("init-seat", require("./init-seat"))
 timed("seats", require("./seats"))
 timed("versions", require("./versions"))
 timed("versions-units", require("./versions-units"))
+timed("pins", require("./pins"))
 
 -- Pack test modules discovered under packs/<id>/test.luau.
 local loadPackTest: (string) -> any = require :: any
