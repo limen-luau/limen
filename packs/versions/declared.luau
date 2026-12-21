@@ -15,10 +15,24 @@ export type DeclaredSpec = {
 	segments: { string },
 }
 
+export type UnitRule = {
+	glob: string,
+	declared: { DeclaredSpec },
+	tag: string,
+}
+
+export type ResolvedUnit = {
+	name: string,
+	folder: string,
+	tagPrefix: string,
+	declared: { DeclaredSpec },
+}
+
 export type Settings = {
 	scheme: schemes.Scheme,
 	build: BuildSource?,
 	declared: { DeclaredSpec },
+	units: { UnitRule },
 }
 
 export type DeclaredVersion = {
@@ -88,6 +102,136 @@ local function isSafeRelative(path: string): boolean
 	return true
 end
 
+local function isSafeRelativeGlob(path: string): boolean
+	if not isSafeRelative(path) then
+		return false
+	end
+	if string.find(path, "//", 1, true) ~= nil then
+		return false
+	end
+	local trimmed = string.gsub(path, "/+$", "")
+	if trimmed == "" then
+		return false
+	end
+	for seg in string.gmatch(trimmed, "[^/]+") do
+		if seg == "." or seg == ".." then
+			return false
+		end
+	end
+	return true
+end
+
+local function splitPath(path: string): { string }
+	local segments: { string } = {}
+	for segment in string.gmatch(path, "[^/]+") do
+		table.insert(segments, segment)
+	end
+	return segments
+end
+
+local function segmentMatches(pattern: string, text: string): boolean
+	local p, t = 1, 1
+	local star, resume = 0, 0
+	while t <= #text do
+		local c = string.sub(pattern, p, p)
+		if c == "*" then
+			star, resume = p, t
+			p += 1
+		elseif p <= #pattern and (c == "?" or c == string.sub(text, t, t)) then
+			p += 1
+			t += 1
+		elseif star > 0 then
+			resume += 1
+			p, t = star + 1, resume
+		else
+			return false
+		end
+	end
+	while string.sub(pattern, p, p) == "*" do
+		p += 1
+	end
+	return p > #pattern
+end
+
+local function segmentsMatch(pattern: { string }, i: number, path: { string }, j: number): boolean
+	if i > #pattern then
+		return j > #path
+	end
+	if pattern[i] == "**" then
+		for k = j, #path + 1 do
+			if segmentsMatch(pattern, i + 1, path, k) then
+				return true
+			end
+		end
+		return false
+	end
+	if j > #path or not segmentMatches(pattern[i], path[j]) then
+		return false
+	end
+	return segmentsMatch(pattern, i + 1, path, j + 1)
+end
+
+local function walkMatchingDirs(
+	worktree: string,
+	relDir: string,
+	depth: number,
+	firstStarStar: number?,
+	patSegs: { string },
+	out: { string }
+)
+	local fullDir = if relDir == "" then worktree else `{worktree}/{relDir}`
+	local ok, entries = pcall(runtime.listDir, fullDir)
+	if not ok or typeof(entries) ~= "table" then
+		return
+	end
+	local sorted = table.clone(entries :: { string })
+	table.sort(sorted)
+	for _, entry in sorted do
+		if entry == ".git" or entry == ".jig" then
+			continue
+		end
+		local childRel = if relDir == "" then entry else `{relDir}/{entry}`
+		local childFull = `{fullDir}/{entry}`
+		if not runtime.isDir(childFull) then
+			continue
+		end
+		if firstStarStar ~= nil then
+			if depth < firstStarStar and not segmentMatches(patSegs[depth], entry) then
+				continue
+			end
+			if segmentsMatch(patSegs, 1, splitPath(childRel), 1) then
+				table.insert(out, childRel)
+			end
+			walkMatchingDirs(worktree, childRel, depth + 1, firstStarStar, patSegs, out)
+		else
+			if segmentMatches(patSegs[depth], entry) then
+				if depth == #patSegs then
+					table.insert(out, childRel)
+				else
+					walkMatchingDirs(worktree, childRel, depth + 1, nil, patSegs, out)
+				end
+			end
+		end
+	end
+end
+
+local function matchFolders(worktree: string, pattern: string): { string }
+	local patSegs = splitPath(pattern)
+	if #patSegs == 0 then
+		return {}
+	end
+	local firstStarStar: number? = nil
+	for idx, seg in patSegs do
+		if seg == "**" then
+			firstStarStar = idx
+			break
+		end
+	end
+	local out: { string } = {}
+	walkMatchingDirs(worktree, "", 1, firstStarStar, patSegs, out)
+	return out
+end
+
 local function isArray(value: unknown): boolean
 	if typeof(value) ~= "table" then
 		return false
@@ -138,6 +282,46 @@ function declared.resolveTarget(): (string, string)
 	return worktree, settingsFile
 end
 
+local function parseDeclaredList(value: unknown, fieldPath: string): { DeclaredSpec }
+	if typeof(value) ~= "table" then
+		declared.die(`{fieldPath}: expected a non-empty array of \{ file, key \} objects`)
+	end
+	local list = value :: { unknown }
+	if #list == 0 then
+		declared.die(`{fieldPath}: expected at least one declared file`)
+	end
+
+	local specs: { DeclaredSpec } = {}
+	for index, entry in list do
+		if typeof(entry) ~= "table" then
+			declared.die(`{fieldPath}[{index}]: expected an object with file and key`)
+		end
+		local item = entry :: { [string]: unknown }
+		if typeof(item.file) ~= "string" or not isSafeRelative(item.file) then
+			declared.die(`{fieldPath}[{index}].file: expected a relative file path inside the worktree`)
+		end
+		local file = item.file :: string
+		local format = extensionFormat(file)
+		if not format then
+			declared.die(`{fieldPath}[{index}].file: unsupported extension on "{file}" (expected .toml or .json)`)
+		end
+		if typeof(item.key) ~= "string" then
+			declared.die(`{fieldPath}[{index}].key: expected a dotted key string`)
+		end
+		local segments = splitKey(item.key :: string)
+		if not segments then
+			declared.die(`{fieldPath}[{index}].key: invalid dotted key "{item.key}"`)
+		end
+		table.insert(specs, {
+			file = file,
+			key = item.key :: string,
+			format = format,
+			segments = segments,
+		})
+	end
+	return specs
+end
+
 function declared.loadSettings(settingsFile: string): Settings
 	if not runtime.isFile(settingsFile) then
 		declared.die(`settings file does not exist: {settingsFile}`)
@@ -164,48 +348,102 @@ function declared.loadSettings(settingsFile: string): Settings
 		declared.die('settings.build: required for scheme "cargo-build" ("commits" or "release-count")')
 	end
 
-	if typeof(raw.declared) ~= "table" then
-		declared.die("settings.declared: expected a non-empty array of { file, key } objects")
-	end
-	local list = raw.declared :: { unknown }
-	if #list == 0 then
-		declared.die("settings.declared: expected at least one declared file")
+	local specs: { DeclaredSpec } = {}
+	if raw.declared ~= nil then
+		specs = parseDeclaredList(raw.declared, "settings.declared")
 	end
 
-	local specs: { DeclaredSpec } = {}
-	for index, entry in list do
-		if typeof(entry) ~= "table" then
-			declared.die(`settings.declared[{index}]: expected an object with file and key`)
+	local unitRules: { UnitRule } = {}
+	if raw.units ~= nil then
+		if typeof(raw.units) ~= "table" then
+			declared.die("settings.units: expected a non-empty array of { glob, declared, tag } objects")
 		end
-		local item = entry :: { [string]: unknown }
-		if typeof(item.file) ~= "string" or not isSafeRelative(item.file) then
-			declared.die(`settings.declared[{index}].file: expected a relative file path inside the worktree`)
+		local list = raw.units :: { unknown }
+		if #list == 0 then
+			declared.die("settings.units: expected at least one unit rule")
 		end
-		local file = item.file :: string
-		local format = extensionFormat(file)
-		if not format then
-			declared.die(`settings.declared[{index}].file: unsupported extension on "{file}" (expected .toml or .json)`)
+		for index, entry in list do
+			if typeof(entry) ~= "table" then
+				declared.die(`settings.units[{index}]: expected an object with glob, declared, and tag`)
+			end
+			local item = entry :: { [string]: unknown }
+			if typeof(item.glob) ~= "string" or not isSafeRelativeGlob(item.glob) then
+				declared.die(`settings.units[{index}].glob: expected a relative folder glob inside the worktree`)
+			end
+			local glob = string.gsub(item.glob :: string, "/+$", "")
+			local unitDeclared = parseDeclaredList(item.declared, `settings.units[{index}].declared`)
+			if typeof(item.tag) ~= "string" or item.tag == "" or string.find(item.tag, "%s") ~= nil then
+				declared.die(`settings.units[{index}].tag: expected a non-empty tag prefix without whitespace`)
+			end
+			table.insert(unitRules, {
+				glob = glob,
+				declared = unitDeclared,
+				tag = item.tag :: string,
+			})
 		end
-		if typeof(item.key) ~= "string" then
-			declared.die(`settings.declared[{index}].key: expected a dotted key string`)
-		end
-		local segments = splitKey(item.key :: string)
-		if not segments then
-			declared.die(`settings.declared[{index}].key: invalid dotted key "{item.key}"`)
-		end
-		table.insert(specs, {
-			file = file,
-			key = item.key :: string,
-			format = format,
-			segments = segments,
-		})
+	end
+
+	if #specs == 0 and #unitRules == 0 then
+		declared.die("settings: expected at least one of declared or units")
 	end
 
 	return {
 		scheme = scheme,
 		build = build,
 		declared = specs,
+		units = unitRules,
 	}
+end
+
+function declared.resolveUnits(worktree: string, settings: Settings): ({ ResolvedUnit }, { string })
+	local units: { ResolvedUnit } = {}
+	local findings: { string } = {}
+	local seenFolders: { [string]: boolean } = {}
+	local seenPrefixes: { [string]: string } = {}
+
+	for index, rule in settings.units do
+		local folders = matchFolders(worktree, rule.glob)
+		if #folders == 0 then
+			table.insert(findings, `units[{index}] ("{rule.glob}"): glob matched no folders`)
+			continue
+		end
+		for _, folder in folders do
+			local name = string.match(folder, "([^/]+)$") or folder
+			if seenFolders[folder] then
+				table.insert(findings, `unit {name} ({folder}): matched by more than one units rule`)
+				continue
+			end
+			seenFolders[folder] = true
+			local tagPrefix = (string.gsub(rule.tag, "{name}", function()
+				return name
+			end))
+			if seenPrefixes[tagPrefix] then
+				table.insert(
+					findings,
+					`unit {name} ({folder}): tag prefix "{tagPrefix}" collides with {seenPrefixes[tagPrefix]}`
+				)
+				continue
+			end
+			seenPrefixes[tagPrefix] = folder
+			local unitSpecs: { DeclaredSpec } = {}
+			for _, spec in rule.declared do
+				table.insert(unitSpecs, {
+					file = `{folder}/{spec.file}`,
+					key = spec.key,
+					format = spec.format,
+					segments = spec.segments,
+				})
+			end
+			table.insert(units, {
+				name = name,
+				folder = folder,
+				tagPrefix = tagPrefix,
+				declared = unitSpecs,
+			})
+		end
+	end
+
+	return units, findings
 end
 
 function declared.loadContext(): (string, Settings)
@@ -237,11 +475,15 @@ local function lookup(doc: unknown, spec: DeclaredSpec): (unknown?, string?)
 	return cur, nil
 end
 
-function declared.readAll(worktree: string, settings: Settings): ({ DeclaredVersion }, { string })
+function declared.readSpecs(
+	worktree: string,
+	scheme: schemes.Scheme,
+	specs: { DeclaredSpec }
+): ({ DeclaredVersion }, { string })
 	local versions: { DeclaredVersion } = {}
 	local findings: { string } = {}
 
-	for _, spec in settings.declared do
+	for _, spec in specs do
 		if spec.format == "toml" and runtime.lacks.toml then
 			declared.die(`cannot read {spec.file}: {runtime.lacks.toml}`)
 		end
@@ -270,9 +512,9 @@ function declared.readAll(worktree: string, settings: Settings): ({ DeclaredVers
 			table.insert(findings, `{spec.file} ({spec.key}): expected a version string, got {typeof(val)}`)
 			continue
 		end
-		local parsed, parseErr = schemes.parse(settings.scheme, val :: string)
+		local parsed, parseErr = schemes.parse(scheme, val :: string)
 		if not parsed then
-			table.insert(findings, `{spec.file} ({spec.key}): invalid {settings.scheme} version "{val}": {parseErr}`)
+			table.insert(findings, `{spec.file} ({spec.key}): invalid {scheme} version "{val}": {parseErr}`)
 			continue
 		end
 		table.insert(versions, {
@@ -284,6 +526,10 @@ function declared.readAll(worktree: string, settings: Settings): ({ DeclaredVers
 	end
 
 	return versions, findings
+end
+
+function declared.readAll(worktree: string, settings: Settings): ({ DeclaredVersion }, { string })
+	return declared.readSpecs(worktree, settings.scheme, settings.declared)
 end
 
 function declared.sameVersion(scheme: schemes.Scheme, a: DeclaredVersion, b: DeclaredVersion): boolean
