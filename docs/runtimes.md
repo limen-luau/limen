@@ -56,6 +56,8 @@ locate project tools consistently with shell-wrapped workflow commands. On
 Windows, bare program names without a file extension search standard Windows
 executable extensions; on Unix, manual lookup checks whether a matching file or
 symbolic link exists without separately inspecting execute permission bits.
+Both runtimes also provide an incremental file append primitive used to stream
+event logs and live session transcripts line by line.
 
 ## What the adapter does not hide yet
 
@@ -64,11 +66,12 @@ symbolic link exists without separately inspecting execute permission bits.
 - **Lute has no stderr writer.** `eprint` writes to stdout on Lute, so
   capturing standard error on unexpected non-zero exits from external gate
   commands requires a runtime that supports writing to standard error.
-- **Lute cannot spawn streaming subprocesses.** External stream readers and
+- **Lute cannot spawn streaming subprocesses.** External stream readers, live
+  process-spawning checks (including live streaming transcript verification), and
   client pack tests that exercise reader processes or self-timing launchers
   require a runtime capable of spawning subprocesses, so Lute cannot launch
   reader processes, cannot run clients through `--launcher`, and skips those
-  client pack test checks.
+  process-spawning test checks.
 - **Lute has no TOML decoder.** `runtime.tomlDecode` decodes TOML text into
   plain Luau tables on Lune (where `runtime.lacks.toml` is absent), whereas the
   `Capability` union includes `toml`, Lute records a diagnostic string in

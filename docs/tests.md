@@ -63,11 +63,12 @@ techniques:
 ## Runtime coverage, pack tests, and live runners
 
 Flag-answering workflow tests execute in memory on both Lune and Lute instead
-of skipping when subprocess control is absent. Launcher, budget-ceiling, and
-retry tests that require spawning and terminating external client processes
-skip on runtimes without subprocess termination support, such as Lute. Client
-pack tests exercising reader processes or self-timing launchers likewise skip
-when the host runtime cannot spawn subprocesses.
+of skipping when subprocess control is absent. Launcher, live streaming
+transcript, budget-ceiling, and retry tests that require spawning and
+terminating external client processes skip on runtimes without subprocess
+termination support, such as Lute. Client pack tests exercising reader
+processes or self-timing launchers likewise skip when the host runtime cannot
+spawn subprocesses.
 
 The `guards` suite runs automatically inside `tests/run` and standalone via
 `lune run tests/only guards`. It tests all four guardrail plugs on fixtures,

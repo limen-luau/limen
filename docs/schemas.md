@@ -125,9 +125,9 @@ authoring and configuration format schemas covering targets (version `0.5.0`),
 pack manifests (version `0.2.0`), roles (complete charters and partial layer
 overlays), client launchers, policies, and workflows (standalone graphs and
 override documents), and two live run progress schemas covering per-run event
-logs (`run-event`) and the runs-level active index (`active-runs`), with the
-remaining schemas at version `0.1.0`. Packaging layers for plugs, seats, and
-packs, along with other run-side formats (briefs, plans, and run records), are
+logs (`run-event`, version `0.2.0`) and the runs-level active index
+(`active-runs`), with the remaining schemas at version `0.1.0`. Packaging
+layers for plugs, seats, and packs, along with other run-side formats (briefs, plans, and run records), are
 not built yet. Runtime execution relies exclusively on the hand-written Luau
 validators in `src/schema/`; the published schemas are not read at runtime, and
 an agreement test suite wired into `tests/run` (and invocable alone as
@@ -260,9 +260,8 @@ runtime checks.
 ## Live run progress schemas
 
 Two published JSON Schema Draft 2020-12 definitions in the `socket` layer
-(both version `0.1.0`) specify jig's live run observability files so external
-viewers in any language can validate events and active-run snapshots without
-importing engine code (see
+specify jig's live run observability files so external viewers in any language
+can validate events and active-run snapshots without importing engine code (see
 [workflows.md#live-run-events](workflows.md#live-run-events)). Both schemas
 forbid undeclared properties (`additionalProperties: false`) at every level and
 accept UTC ISO 8601 timestamps with optional fractional seconds, while jig
@@ -271,7 +270,7 @@ runtime validator in `src/schema/`.
 
 | Schema | Version and layer | Runtime validator | Contract |
 | :--- | :--- | :--- | :--- |
-| `run-event` | `0.1.0`, `socket` | `runEvent` | Closed `oneOf` union across all thirteen event variants (`run.started`, `run.resumed`, `node.opened`, `attempt.started`, `session.started`, `session.ended`, `check.passed`, `check.failed`, `answer.awaited`, `answer.given`, `node.closed`, `run.finished`, and `run.stopped`). Every line requires `at` (UTC ISO 8601), `run` (non-empty string), `seq` (integer >= `1`), and `kind`, plus kind-specific fields; `summary` allows empty strings while identifiers, launcher, reason, question, and option fields require non-empty strings and `answer.awaited` requires at least one option |
+| `run-event` | `0.2.0`, `socket` | `runEvent` | Closed `oneOf` union across all fourteen event variants (`run.started`, `run.resumed`, `node.opened`, `attempt.started`, `session.started`, `session.ended`, `checks.started`, `check.passed`, `check.failed`, `answer.awaited`, `answer.given`, `node.closed`, `run.finished`, and `run.stopped`). Every line requires `at` (UTC ISO 8601), `run` (non-empty string), `seq` (integer >= `1`), and `kind`, plus kind-specific fields; `session.started` accepts an optional `transcript` relative path confined inside the run directory (forbidding absolute paths and parent-directory traversal segments), `checks.started` requires `node` and `attempt` (integer >= `1`), `summary` allows empty strings while identifiers, launcher, reason, question, and option fields require non-empty strings, and `answer.awaited` requires at least one option |
 | `active-runs` | `0.1.0`, `socket` | `activeRuns` | Closed schema for version `1` `runs/active.json` snapshots requiring `version` (integer `1`), `updated` (UTC ISO 8601), and `runs` (array of closed `activeRun` entries with required `id`, `workflow`, `state` in `working`, `waiting-for-client`, or `awaiting-answer`, `seq` >= `1`, `at`, and `dir`, plus optional `target`, `brief`, and `node`) |
 
 ## Interfaces

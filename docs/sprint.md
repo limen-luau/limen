@@ -444,8 +444,13 @@ instruction file lists across all client packs.
 | `upward`, `config` | Files and directories the client reads as instructions from its working directory and ancestors, plus its user configuration folder. Aggregated across all client packs so any worktree or workspace under any client's instruction file is refused |
 
 `jig run --launcher <id>` starts a client for each agent node and waits for it.
-If the client runs past the node's wall time, jig terminates it, records the
-session as timed out, and keeps the node open for resume. Wall time equals
+Before spawning the client, the launcher verifies that no file occupies the
+target transcript slot under `sessions/`, writes the JSON metadata header line,
+emits `session.started` with the relative transcript path, and appends each
+complete output line as it arrives for live inspection (see
+[workflows.md#live-run-events](workflows.md#live-run-events)). If the client
+runs past the node's wall time, jig terminates it, records the session as timed
+out, and keeps the node open for resume. Wall time equals
 `budget.seconds`, else one minute per turn with a two-minute minimum, else one
 hour; a launcher passing `{seconds}` to the client gets a 30-second grace
 period to stop on its own, and still records a timeout if it does. The run
@@ -492,10 +497,13 @@ and 15-second waits. If every retry within one launch invocation ends in an
 interruption, the CLI exits with status `1` and leaves the node open on that
 attempt awaiting manual resumption (`jig run --resume <id>`), matching
 unstarted-session handling without spending attempts. Resuming manually starts
-a fresh retry allowance while preserving earlier interruption records.
-User-configurable retry counts and wait intervals are not built yet, though
-programmatic callers can override backoff delays through
-`launch.Options.retryWaits`.
+a fresh retry allowance while preserving earlier interruption records. If the
+runner process itself terminates mid-session, resuming the run or finishing
+work records the orphaned active session as interrupted with zero elapsed
+seconds and preserves its partial transcript on disk so the next session
+advances to the next index. User-configurable retry counts and wait intervals
+are not built yet, though programmatic callers can override backoff delays
+through `launch.Options.retryWaits`.
 
 #### Bundled client launcher notes
 
