@@ -50,9 +50,9 @@ local HANDOFF = `{OWN}/handoff.json`
 
 -- The packet format's version: 2 adds committing instructions, 3 adds held,
 -- inherited and told, 4 adds prior commits on the branch, 5 adds the
--- finishing note's forbidden class and the handoff's clearance word run, and
--- 6 adds role pack guides.
-nodes.PACKET = 6
+-- finishing note's forbidden class and the handoff's clearance word run, 6
+-- adds role pack guides, and 7 adds provenance under sources.
+nodes.PACKET = 7
 
 -- What a version 1 packet said about committing, kept so such a packet renders
 -- again byte for byte from its run directory.
@@ -123,16 +123,16 @@ local function lines(text: string): { string }
 end
 
 -- The run's target: the recorded target file, else located by id.
-local function targetOf(ctx: Ctx): (schema.Target?, string?, string?, string?)
+local function targetOf(ctx: Ctx): (schema.Target?, string?, string?, string?, string?)
 	local targetFile, id = schema.locate.forRun(ctx.run, ctx.state, nil, ctx.inputs)
 	if not targetFile then
-		return nil, id, nil, nil
+		return nil, id, nil, nil, nil
 	end
-	local target, issues = schema.load.target(targetFile)
+	local target, issues, sha = schema.load.target(targetFile)
 	if not target then
-		return nil, id, targetFile, `target {tostring(id)}: {table.concat(issues, "; ")}`
+		return nil, id, targetFile, `target {tostring(id)}: {table.concat(issues, "; ")}`, nil
 	end
-	return target, target.id, targetFile, nil
+	return target, target.id, targetFile, nil, sha
 end
 
 local function packOf(ctx: Ctx, target: schema.Target, targetFile: string): (schema.LoadedPack?, string?)
@@ -178,18 +178,20 @@ local function packFiles(tools: workflow.Tools, dir: string): { string }
 end
 
 -- Resolves every entry in `role.reads.pack` across `loaded.layers` (later
--- layers winning), returning Markdown guides with their pack path and text.
-local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role): ({ { path: string, text: string } }?, string?)
+-- layers winning), returning Markdown guides with their pack path and text,
+-- plus each guide's origin hashed from the bytes read once.
+local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role): ({ { path: string, text: string } }?, { schema.FileOrigin }?, string?)
 	local tools = ctx.tools
 	local guides: { { path: string, text: string } } = {}
+	local origins: { schema.FileOrigin } = {}
 	local seen: { [string]: boolean } = {}
 	for _, entry in role.reads.pack do
 		if string.find(entry, "[*?]") then
-			local byPath: { [string]: string } = {}
+			local byPath: { [string]: { layer: schema.Layer, full: string } } = {}
 			for _, layer in loaded.layers do
 				for _, rel in packFiles(tools, layer.dir) do
 					if scope.glob.match(entry, rel) then
-						byPath[rel] = `{layer.dir}/{rel}`
+						byPath[rel] = { layer = layer, full = `{layer.dir}/{rel}` }
 					end
 				end
 			end
@@ -199,33 +201,50 @@ local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role):
 			end
 			table.sort(matched)
 			if #matched == 0 then
-				return nil, `role {role.id}: reads.pack entry {entry} matches no file in pack {loaded.pack.id}`
+				return nil, nil, `role {role.id}: reads.pack entry {entry} matches no file in pack {loaded.pack.id}`
 			end
 			for _, rel in matched do
 				if isMarkdown(rel) and not seen[rel] then
 					seen[rel] = true
-					table.insert(guides, { path = rel, text = tools.readFile(byPath[rel]) })
+					local hit = byPath[rel]
+					local text = tools.readFile(hit.full)
+					table.insert(guides, { path = rel, text = text })
+					table.insert(origins, {
+						pack = hit.layer.id,
+						version = hit.layer.version,
+						file = rel,
+						sha256 = tools.sha256(text),
+					})
 				end
 			end
 		else
-			local found: string? = nil
+			local found: { layer: schema.Layer, full: string }? = nil
 			for index = #loaded.layers, 1, -1 do
-				local candidate = `{loaded.layers[index].dir}/{entry}`
+				local layer = loaded.layers[index]
+				local candidate = `{layer.dir}/{entry}`
 				if tools.isFile(candidate) then
-					found = candidate
+					found = { layer = layer, full = candidate }
 					break
 				end
 			end
 			if not found then
-				return nil, `role {role.id}: reads.pack names {entry}, which does not exist in pack {loaded.pack.id}`
+				return nil, nil, `role {role.id}: reads.pack names {entry}, which does not exist in pack {loaded.pack.id}`
 			end
 			if isMarkdown(entry) and not seen[entry] then
 				seen[entry] = true
-				table.insert(guides, { path = entry, text = tools.readFile(found :: string) })
+				local hit = found :: { layer: schema.Layer, full: string }
+				local text = tools.readFile(hit.full)
+				table.insert(guides, { path = entry, text = text })
+				table.insert(origins, {
+					pack = hit.layer.id,
+					version = hit.layer.version,
+					file = entry,
+					sha256 = tools.sha256(text),
+				})
 			end
 		end
 	end
-	return guides, nil
+	return guides, origins, nil
 end
 
 -- The run's worktree: from the shared state, or, for a node with none, where
@@ -360,6 +379,250 @@ local function notesOn(ctx: Ctx, target: schema.Target, checkout: string, files:
 			end
 		end
 	end
+	return out
+end
+
+local function jigRootFor(ctx: Ctx): string
+	local norm = string.gsub(string.gsub(ctx.run.root, "\\", "/"), "/+$", "")
+	if norm ~= "" and ctx.tools.isFile(`{norm}/jig.luau`) then
+		return schema.locate.absolute(norm)
+	end
+	local source = string.gsub(debug.info(1, "s"), "\\", "/")
+	source = string.match(source, '^%[string "(.*)"%]$') or source
+	source = string.gsub(source, "^@", "")
+	local here = string.match(source, "^(.*)/src/work/agent") or "."
+	return schema.locate.absolute(here)
+end
+
+local function layersSource(tools: workflow.Tools, loaded: schema.LoadedPack): { any }
+	local out = {}
+	for _, layer in loaded.layers do
+		table.insert(out, {
+			id = layer.id,
+			version = layer.version,
+			folder = schema.locate.absolute(layer.dir),
+			person = if layer.person then true else nil,
+		})
+	end
+	return tools.jsonArray(out)
+end
+
+local function roleSource(tools: workflow.Tools, loaded: schema.LoadedPack, roleId: string?): { [string]: any }?
+	if not roleId then
+		return nil
+	end
+	local origin = loaded.roleOrigins[roleId]
+	if not origin then
+		return nil
+	end
+	local layers = {}
+	for _, entry in origin.layers do
+		table.insert(layers, {
+			pack = entry.pack,
+			version = entry.version,
+			file = entry.file,
+			sha256 = entry.sha256,
+		})
+	end
+	return {
+		id = roleId,
+		pack = origin.pack,
+		version = origin.version,
+		file = origin.file,
+		sha256 = origin.sha256,
+		layers = tools.jsonArray(layers),
+	}
+end
+
+local function policiesSource(tools: workflow.Tools, loaded: schema.LoadedPack, kinds: { string }): { [string]: any }?
+	local out: { [string]: any } = {}
+	local count = 0
+	for _, kind in kinds do
+		local composed = loaded.policies[kind]
+		if composed and #composed.layers > 0 then
+			local layers = {}
+			for _, layer in composed.layers do
+				table.insert(layers, {
+					pack = layer.pack,
+					version = layer.version,
+					file = layer.file,
+					sha256 = layer.sha256,
+				})
+			end
+			out[kind] = tools.jsonArray(layers)
+			count += 1
+		end
+	end
+	return if count > 0 then out else nil
+end
+
+local function launcherSource(ctx: Ctx, loaded: schema.LoadedPack?): { [string]: any }?
+	local harness = ctx.run.harness
+	if not harness then
+		return nil
+	end
+	if harness.pack and harness.packVersion then
+		return {
+			id = harness.id,
+			pack = harness.pack,
+			version = harness.packVersion,
+			file = harness.file,
+			sha256 = harness.sha256,
+		}
+	end
+	local origin: schema.FileOrigin? = if loaded then loaded.launcherOrigins[harness.id] else nil
+	if not origin then
+		local own = schema.locate.jigPacks()
+		local rootPacks = schema.locate.absolute(`{string.gsub(string.gsub(ctx.run.root, "\\", "/"), "/+$", "")}/packs`)
+		local dirs = { rootPacks }
+		if string.lower(rootPacks) ~= string.lower(own) then
+			table.insert(dirs, own)
+		end
+		for _, packsDir in dirs do
+			local found, _, foundOrigin = schema.load.clientLauncher(packsDir, harness.id)
+			if found and foundOrigin then
+				origin = foundOrigin
+				break
+			end
+		end
+	end
+	if origin then
+		return {
+			id = harness.id,
+			pack = origin.pack,
+			version = origin.version,
+			file = origin.file,
+			sha256 = origin.sha256,
+		}
+	end
+	return { id = harness.id }
+end
+
+local function checksSource(ctx: Ctx, target: schema.Target?): ({ any }, { any }?)
+	local tools = ctx.tools
+	local jigDir = jigRootFor(ctx)
+	local out = {}
+	for _, id in ctx.node.checks or {} do
+		local found: workflow.Node? = nil
+		for _, node in ctx.run.workflow.nodes do
+			if node.id == id then
+				found = node
+				break
+			end
+		end
+		if found and typeof(found.run) == "string" then
+			table.insert(out, { id = id, kind = "builtin" })
+		elseif found and typeof(found.run) == "table" then
+			local scriptFile: string? = nil
+			local scriptSha: string? = nil
+			for _, part in found.run :: { string } do
+				local norm = string.gsub(part, "\\", "/")
+				local rel = string.match(norm, "^{jig}/(.+)$")
+				if rel then
+					local full = `{jigDir}/{rel}`
+					if tools.isFile(full) then
+						scriptFile = rel
+						scriptSha = tools.sha256(tools.readFile(full))
+						break
+					end
+				end
+			end
+			table.insert(out, { id = id, kind = "workflow", file = scriptFile, sha256 = scriptSha })
+		else
+			table.insert(out, { id = id, kind = "workflow" })
+		end
+	end
+	local seatsOut: { any }? = nil
+	if target and hasCheck(ctx, "commands") then
+		for _, item in target.checks or {} do
+			table.insert(out, { id = item.id, kind = "target" })
+		end
+		if target.seats and next(target.seats) ~= nil then
+			local loadedSeats = schema.load.seats(target, { root = ctx.run.root, packs = schema.locate.jigPacks() })
+			if loadedSeats then
+				local list = {}
+				for _, loadedSeat in loadedSeats do
+					table.insert(list, {
+						seat = loadedSeat.key,
+						pack = loadedSeat.pack.pack.id,
+						version = loadedSeat.pack.pack.version,
+						folder = schema.locate.absolute(loadedSeat.dir),
+						layers = layersSource(tools, loadedSeat.pack),
+					})
+					for _, check in loadedSeat.pack.checks do
+						table.insert(out, {
+							id = check.id,
+							kind = "seated",
+							seat = loadedSeat.key,
+							pack = check.pack,
+							version = check.version,
+							file = check.file,
+							sha256 = check.sha256,
+						})
+					end
+				end
+				if #list > 0 then
+					seatsOut = tools.jsonArray(list)
+				end
+			end
+		end
+	end
+	return tools.jsonArray(out), seatsOut
+end
+
+type SourcesInput = {
+	target: schema.Target?,
+	targetFile: string?,
+	targetSha: string?,
+	loaded: schema.LoadedPack?,
+	roleId: string?,
+	policyKinds: { string }?,
+	guides: { schema.FileOrigin }?,
+	handoffSchema: { file: string, sha256: string }?,
+}
+
+local function sourcesOf(ctx: Ctx, input: SourcesInput): { [string]: any }
+	local tools = ctx.tools
+	local checksList, seatsList = checksSource(ctx, input.target)
+	local out: { [string]: any } = {
+		workflow = {
+			id = ctx.run.workflow.id,
+			version = ctx.run.workflow.version,
+		},
+		checks = checksList,
+	}
+	if input.targetFile and input.targetSha then
+		out.target = {
+			file = schema.locate.normalize(input.targetFile),
+			sha256 = input.targetSha,
+		}
+	end
+	if input.loaded then
+		out.layers = layersSource(tools, input.loaded)
+		out.role = roleSource(tools, input.loaded, input.roleId)
+		if input.policyKinds and #input.policyKinds > 0 then
+			out.policies = policiesSource(tools, input.loaded, input.policyKinds)
+		end
+	end
+	if seatsList then
+		out.seats = seatsList
+	end
+	if input.guides and #input.guides > 0 then
+		local guideList = {}
+		for _, entry in input.guides do
+			table.insert(guideList, {
+				pack = entry.pack,
+				version = entry.version,
+				file = entry.file,
+				sha256 = entry.sha256,
+			})
+		end
+		out.guides = tools.jsonArray(guideList)
+	end
+	if input.handoffSchema then
+		out.schema = input.handoffSchema
+	end
+	out.launcher = launcherSource(ctx, input.loaded)
 	return out
 end
 
@@ -543,7 +806,7 @@ local session = {}
 
 function session.open(ctx: Ctx): Opened
 	local state, node, tools = ctx.state, ctx.node, ctx.tools
-	local target, targetId, targetFile, targetProblem = targetOf(ctx)
+	local target, targetId, targetFile, targetProblem, targetSha = targetOf(ctx)
 	if targetProblem then
 		return { ok = false, summary = targetProblem }
 	end
@@ -569,7 +832,7 @@ function session.open(ctx: Ctx): Opened
 	if not role then
 		return { ok = false, summary = `pack {loaded.pack.id} has no role {tostring(node.role)}` }
 	end
-	local guides, guidesProblem = guidesOf(ctx, loaded, role)
+	local guides, guideOrigins, guidesProblem = guidesOf(ctx, loaded, role)
 	if not guides then
 		return { ok = false, summary = guidesProblem :: string }
 	end
@@ -694,6 +957,22 @@ function session.open(ctx: Ctx): Opened
 	packet.owns = tools.jsonArray(role.owns[target.id] or {})
 	packet.materialized = if siloed then tools.jsonArray(readable) else nil
 	packet.head = if siloed then nil else git(ctx, worktree.dir, { "rev-parse", "HEAD" })
+	local policyKinds: { string } = {}
+	if profile == "write" then
+		table.insert(policyKinds, "commits")
+	end
+	if hasCheck(ctx, "comments") then
+		table.insert(policyKinds, "comments")
+	end
+	packet.sources = sourcesOf(ctx, {
+		target = target,
+		targetFile = targetFile,
+		targetSha = targetSha,
+		loaded = loaded,
+		roleId = role.id,
+		policyKinds = policyKinds,
+		guides = guideOrigins,
+	})
 	return { ok = true, packet = packet, workspace = at }
 end
 
@@ -1135,16 +1414,24 @@ function handoff.open(ctx: Ctx): Opened
 		return { ok = false, summary = problem :: string }
 	end
 	ensureOwn(ctx, folder)
-	local schemaFile = `{run.root}/schemas/handoffs/{node.handoff.schema}.json`
-	local shape = tools.jsonDecode(tools.readFile(schemaFile)) :: any
+	local schemaRel = `schemas/handoffs/{node.handoff.schema}.json`
+	local schemaFile = `{run.root}/{schemaRel}`
+	local schemaBytes = tools.readFile(schemaFile)
+	local schemaSha = tools.sha256(schemaBytes)
+	local shape = tools.jsonDecode(schemaBytes) :: any
 	local glossaryFile = `{run.root}/schemas/glossary.json`
 	local glossary = if tools.isFile(glossaryFile) then tools.jsonDecode(tools.readFile(glossaryFile)) :: { [string]: any } else nil
 	local schemaErrors = schema.checker.validateSchema(shape, {
 		glossary = glossary,
-		schemaRoot = `schemas/handoffs/{node.handoff.schema}.json`,
+		schemaRoot = schemaRel,
 	})
 	if #schemaErrors > 0 then
 		return { ok = false, summary = `the {node.handoff.schema} handoff schema is invalid: {schemaErrors[1]}` }
+	end
+	local target, _, targetFile, targetProblem, targetSha = targetOf(ctx)
+	local loaded: schema.LoadedPack? = nil
+	if target and targetFile and not targetProblem then
+		loaded = packOf(ctx, target, targetFile)
 	end
 	local packet = common(ctx, folder)
 	packet.profile = "read"
@@ -1158,6 +1445,14 @@ function handoff.open(ctx: Ctx): Opened
 		schemaFile = schemaFile,
 		clearance = if hasCheck(ctx, "clearance") then clearance.RUN else false,
 	}
+	packet.sources = sourcesOf(ctx, {
+		target = target,
+		targetFile = targetFile,
+		targetSha = targetSha,
+		loaded = loaded,
+		roleId = node.role,
+		handoffSchema = { file = schemaRel, sha256 = schemaSha },
+	})
 	return { ok = true, packet = packet, workspace = folder }
 end
 
