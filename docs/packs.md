@@ -384,11 +384,16 @@ release-note authoring, and an automated release workflow are not built yet.
 The bundled `pins` pack (`0.1.0`) is a standalone seatable check pack with no
 parent extensions, no roles, and no project-specific identifiers. It runs one
 check, `pins-agree`, to verify local commit-pin consistency across pesde TOML
-manifests inside a repository. `pins-agree` operates strictly offline and
-requires Lune for TOML decoding; running under Lute terminates immediately with
-exit code `2` explaining that TOML support requires Lune (see
-[runtimes.md](runtimes.md)). The check reads configuration solely from its
-settings JSON document and inspects manifests solely inside the target worktree.
+manifests, their adjacent lockfiles, and locally installed peers inside a
+repository. `pins-agree` operates strictly offline (never contacting a network,
+fetching external repositories, invoking pesde, or resolving locked git tree
+identifiers to commits) and requires Lune's built-in TOML decoder so manifests
+and quoted lockfile graph keys containing spaces and punctuation parse
+accurately; running under Lute terminates immediately with exit code `2`
+explaining that TOML support requires Lune (see [runtimes.md](runtimes.md)).
+The check reads configuration solely from its settings JSON document and
+inspects manifests, adjacent lockfiles, and local package stores solely inside
+the target worktree.
 
 ```json
 {
@@ -409,20 +414,21 @@ settings JSON document and inspects manifests solely inside the target worktree.
 | Setting | Required | Rules |
 | :--- | :--- | :--- |
 | `manifests` | Yes | Non-empty array of non-empty relative glob patterns matching pesde TOML manifests inside the worktree, forbidding absolute prefixes, backslashes, and parent-directory (`..`) traversal. Literal paths without wildcards fail if no matching manifest exists, and matching zero manifests overall also fails |
-| `allow` | No | Optional array of cross-manifest split exemptions (defaulting to an empty list, permitting no splits). Each entry requires a non-empty `repo` string and a non-empty `revs` array of non-blank commit strings |
+| `allow` | No | Optional array of cross-manifest split exemptions (defaulting to an empty list, permitting no splits). Each entry requires a non-empty `repo` string and a non-empty `revs` array of non-blank commit strings. Applies strictly to agreement between different manifests and never excuses adjacent lockfile or installed peer mismatches |
 
-Manifest parsing and installed-store resolution live in a dedicated reader
-module separate from agreement checking so additional package managers can plug
-in beside pesde without altering the core check. During recursive manifest
-discovery, `pins-agree` skips version-control, jig metadata, Node dependency,
-and pesde package container or store directories so wide recursive globs can be
-configured safely without pulling installed dependency manifests into workspace
-agreement checks. Across every matched manifest, it collects entries under
-`dependencies`, `dev_dependencies`, and `peer_dependencies` that declare both
-non-empty `repo` and `rev` strings (plus an optional relative `path` string for
-monorepo sub-packages), skipping version-range and registry-only entries.
+Manifest parsing, lockfile reading, and installed-store resolution live in a
+dedicated reader module separate from agreement checking so additional package
+managers can plug in beside pesde without altering the core check. During
+recursive manifest discovery, `pins-agree` skips version-control, jig metadata,
+Node dependency, and pesde package container or store directories so wide
+recursive globs can be configured safely without pulling installed dependency
+manifests into workspace agreement checks. Across every matched manifest, it
+collects entries under `dependencies`, `dev_dependencies`, and
+`peer_dependencies` that declare both non-empty `repo` and `rev` strings (plus
+an optional relative `path` string for monorepo sub-packages), skipping
+version-range and registry-only entries.
 
-`pins-agree` enforces two consistency rules:
+`pins-agree` enforces three consistency rules:
 
 - **Cross-manifest agreement:** Every manifest pinning the same normalized
   repository must specify one commit revision unless `allow` explicitly covers
@@ -439,6 +445,23 @@ monorepo sub-packages), skipping version-range and registry-only entries.
   revision of a split repository must appear in the combined list for the split
   to pass. Unauthorized splits exit `1` naming the repository, revisions, and
   manifests.
+- **Adjacent lockfile agreement:** Whenever a pesde lockfile exists beside a
+  discovered manifest, every direct git pin in the manifest must correspond to
+  a direct git entry in that lockfile sharing the same alias, normalized
+  repository, and commit revision. Comparison is bidirectional by alias so both
+  unlocked manifest pins and stale lockfile aliases left behind after removing
+  a pin from the manifest are caught, and when multiple entries share an alias
+  across dependency groups both sides must match on repository and revision.
+  Repository comparison uses the same normalization as cross-manifest checks,
+  equating shorthand names with full repository URLs including trailing `.git`
+  suffixes, while dependency kind and optional subpath fields are not
+  cross-checked against the manifest. Mismatched repositories or revisions,
+  manifest aliases missing from the lockfile, and stale lockfile aliases exit
+  `1` while naming the manifest, alias, lockfile, and differing values. `allow`
+  exemptions never waive a discrepancy between a manifest and its own adjacent
+  lockfile, because an approved multi-version split between separate manifests
+  is intentional whereas a lockfile mismatch always signals a stale lockfile or
+  an unapplied pin edit.
 - **Installed peer agreement:** Whenever a pinned dependency is installed
   locally inside the consuming manifest's own folder, any commit-pinned peer it
   declares that the consumer manifest also pins must match the consumer's
@@ -447,6 +470,29 @@ monorepo sub-packages), skipping version-range and registry-only entries.
   package and its direct consumer. Commit-pinned peers that the consumer
   manifest does not pin at all are skipped, while unreadable installed
   manifests fail the check.
+
+Lockfile verification compares only direct git dependencies, identifying them
+by either a git reference type or the presence of repository or revision fields
+in the direct specifier so git pins are still validated even when package
+reference metadata is omitted. Registry dependencies and transitive graph
+entries without a direct specifier are ignored. Because pesde lockfile entries
+record git tree identifiers rather than commit hashes, `pins-agree` checks the
+direct specifier's recorded repository and revision instead of resolving a tree
+identifier back to a commit, keeping verification deterministic and completely
+offline. Lockfiles are decoded exclusively through the runtime's TOML parser
+so quoted graph keys with spaces and version suffixes parse accurately. Both
+flat single-level graph tables (combined package-and-version keys) and
+two-level nested graph tables (package tables containing version tables) are
+supported, with direct entries structured as arrays of an alias string, a
+specifier table with non-empty string repository and revision fields, and an
+optional dependency kind string. Missing lockfiles emit an informational note
+on standard output and still pass (matching uninstalled packages so
+repositories without generated lockfiles are not blocked), and a valid pesde
+lockfile header with no graph table is accepted as having zero locked entries.
+Invalid TOML, direct git entries with missing or empty repository or revision
+strings, non-array direct entries, graph nesting deeper than two levels, and
+unrecognized lockfile layouts without a graph table (such as importer-based or
+package-list formats) all fail cleanly rather than passing silently.
 
 Installed dependency lookup stays strictly inside each consuming manifest's own
 folder rather than sharing installs across sibling folders, because each
@@ -468,21 +514,29 @@ syntax can cause installed packages to appear as uninstalled notes.
 `pins-agree` accepts a version-1 snapshot JSON document (requiring `version`
 `1` and a non-empty `worktree` field) or a repository directory as its first
 argument, and a settings JSON location (resolved relative to the worktree when
-not absolute) as its second argument. Passing runs exit `0` with a summary on
-standard output, rule violations exit `1` with findings on standard output, and
-invalid arguments, bad settings or snapshots, or missing TOML decoding exit `2`
-on standard error.
+not absolute) as its second argument. Passing runs exit `0` with a single-line
+status summary on standard output reporting manifest, repository,
+allowed-split, and installed-package counts alongside checked and absent
+lockfile counts (omitting the lockfile clause when no manifests are evaluated),
+followed by informational note lines for uninstalled dependencies and each
+manifest lacking a lockfile. Rule violations exit `1` with findings on standard
+output, and invalid arguments, bad settings or snapshots, or missing TOML
+decoding exit `2` on standard error.
 
 | Interface | Arguments / Shape | Output and defaults |
 | :--- | :--- | :--- |
 | `pins` pack | Seatable check pack (`0.1.0`) with no roles, no parent extensions, and one check (`pins-agree`) | Not seated unless configured in `seats` on a target |
-| `pins-agree` check | `<snapshot \| dir> <settings-json>` | Runs whenever `jig/pins` is seated; both arguments required. Writes summary, findings, and uninstalled-dependency notes to stdout (exits `0` or `1`) or operational errors to stderr (exits `2`) |
+| `pins-agree` check | `<snapshot \| dir> <settings-json>` | Runs whenever `jig/pins` is seated; both arguments required. Automatically verifies adjacent lockfiles alongside cross-manifest and installed peer rules, writing a passing summary (including checked and absent lockfile counts when manifests are evaluated), findings, and missing-lockfile or uninstalled-dependency notes to stdout (exits `0` or `1`), or operational errors to stderr (exits `2`) |
 | `manifests` setting | Non-empty array of safe relative glob patterns matching pesde TOML manifests | Required; no default |
-| `allow` setting | Optional array of `{ "repo", "revs" }` exemption objects | Defaults to an empty list (no cross-manifest commit splits permitted) |
+| `allow` setting | Optional array of `{ "repo", "revs" }` exemption objects | Defaults to an empty list; applies strictly to cross-manifest revision splits and never exempts a manifest from matching its own adjacent lockfile or installed peers |
 | Commit-pinned dependency entry | TOML table entry under `dependencies`, `dev_dependencies`, or `peer_dependencies` with non-empty string `repo` and `rev` fields and optional relative `path` | Entries lacking both `repo` and `rev` strings are ignored |
+| Pesde lockfile input | TOML lockfile beside a manifest holding a flat or two-level nested graph table whose direct entries are arrays of alias string, specifier table with non-empty repository and revision strings, and optional dependency kind string | Optional per manifest; absent lockfiles skip lockfile verification with an informational note, and a valid pesde header with no graph table counts as zero locked entries |
 
-Checking whether pinned commits are up to date with upstream remotes and
-supporting commit-pinning package managers beyond pesde are not built yet.
+Verifying that a lockfile's recorded git tree identifier corresponds to the
+pinned commit hash, cross-checking optional lockfile dependency kind or subpath
+fields, supporting lockfile formats without a graph table, checking whether
+pinned commits are up to date with upstream remotes, and supporting
+commit-pinning package managers beyond pesde are not built yet.
 
 ## The commit policy
 
