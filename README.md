@@ -64,7 +64,9 @@ lune run jig scope check ../recipe-box
 
 When you are ready to customize, edit `.jig/recipe-box/` to refine role
 boundaries, add commit or comment policies, or seat bundled check packs like
-`jig/versions` or `jig/pins` in `.jig/jig.json`.
+`jig/versions` or `jig/pins` in `.jig/jig.json`. To pull in external packs from
+standalone git repositories, declare them in `sources` in `.jig/jig.json` and
+install them with `lune run jig install ../recipe-box`.
 
 ## Write your first brief
 
@@ -210,11 +212,11 @@ through a target's `queued/` folder in parallel.
 | [docs/commands.md](docs/commands.md) | Complete CLI reference, option rules, and repository layout |
 | [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, live run events, and queues |
 | [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas, and agreement tests |
-| [docs/packs.md](docs/packs.md) | Pack layering, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
+| [docs/packs.md](docs/packs.md) | Pack layering, external pack sources and `jig install`, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, and records |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |
-| [docs/targets.md](docs/targets.md) | `jig init`, project-local `.jig/jig.json` targets, discovery, setup, `bin`, `environment`, `fetch`, and standing `checks` |
+| [docs/targets.md](docs/targets.md) | `jig init`, `jig install`, project-local `.jig/jig.json` targets, discovery, `sources`, setup, `bin`, `environment`, `fetch`, and standing `checks` |
 | [docs/tests.md](docs/tests.md) | Test runners, fixture isolation, pack tests, and live integration canaries |
 | [docs/runtimes.md](docs/runtimes.md) | Measured Lune and Lute runtime capability matrix and adapter differences |
 | [docs/conformance.md](docs/conformance.md) | Conformance table against frontier standards |

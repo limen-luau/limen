@@ -1,8 +1,8 @@
 # Targets
 
 A target describes one repository that jig runs workflows against: its checkout
-path, pack, tool directories, setup steps, standing checks, seated packs,
-planning layout, and integration strategy.
+path, pack, external pack sources, tool directories, setup steps, standing
+checks, seated packs, planning layout, and integration strategy.
 
 ## Initializing a new target
 
@@ -60,21 +60,29 @@ lives in its ignored `.artifacts/` directory.
 
 Projects declare themselves inside their own checkout at `.jig/jig.json` beside
 a project-local pack, storing nothing in jig itself. Target schema version
-`0.5.0` supports optional `path`, `./`-prefixed local pack paths, seated packs,
-and project tool directories in `bin`:
+`0.6.0` supports optional `path`, `./`-prefixed local pack paths, external pack
+`sources`, bundled and sourced `seats`, and project tool directories in `bin`:
 
 - **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
   directory enclosing `.jig`, and resolved relative to that directory when
   set). Standalone target files stored elsewhere require an explicit `path`.
 - **`target.pack`:** Required with no default. Accepts either an `id@version`
-  reference resolved from jig's `packs/` folder or a `./`-prefixed relative
-  path under `.jig`. A local pack path must start with `./`, use forward
-  slashes only, and contain non-empty segments with no `.`, `..`, backslash,
-  trailing slash, or Windows drive-letter prefix. Local `./` packs do not pin a
-  version on the target manifest, though any `extends` entries inside them
-  resolve and version-check against jig's `packs/` folder.
-- **`target.seats`:** Optional map seating bundled packs from jig's `packs/`
-  catalog without copying pack files into the repository (see
+  reference (resolved offline from `.jig/packs/` via `jig.lock` when that pack
+  id is declared in `target.sources`, or from jig's `packs/` folder otherwise)
+  or a `./`-prefixed relative path under `.jig`. A local pack path must start
+  with `./`, use forward slashes only, and contain non-empty segments with no
+  `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix. Local
+  `./` packs do not pin a version on the target manifest, though direct
+  `extends` entries inside them resolve and version-check against installed
+  packs declared in `target.sources` or against jig's `packs/` folder.
+- **`target.sources`:** Optional map linking external pack identifiers to git
+  URLs or repository paths (absolute or relative to `.jig`). Running
+  `jig install <target dir>` fetches, verifies, and unpacks referenced packs
+  into `.jig/packs/<id>/` alongside `.jig/jig.lock` for strictly offline
+  resolution (see [packs.md#external-pack-sources](packs.md#external-pack-sources)).
+- **`target.seats`:** Optional map seating bundled packs (`jig/<pack-id>`) or
+  externally sourced packs (bare `<pack-id>` declared in `target.sources`)
+  without copying pack files into tracked repository directories (see
   [packs.md#seated-packs](packs.md#seated-packs)).
 - **`target.bin`:** Optional non-empty list of project tool directories
   prepended to the executable search path in worktrees and restricted silos
@@ -106,12 +114,14 @@ CLI commands run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (schema `0.5.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
+| `.jig/jig.json` | Project-local target JSON document (schema `0.6.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
-| `target.pack` | `id@version` pack reference or `./`-prefixed relative path under `.jig` | Required; no default |
-| `target.seats` | Optional map keyed by `jig/<pack-id>` to `{ version, settings, notes? }` | Omitted or empty seats no packs; seated packs resolve from jig's `packs/` catalog without personal layers |
+| `target.pack` | `id@version` pack reference (bundled or sourced via `target.sources`) or `./`-prefixed relative path under `.jig` | Required; no default |
+| `target.sources` | Optional map from pack `id` to a non-empty single-line git URL or repository path trimmed of outer whitespace | Omitted resolves all referenced packs as bundled or local packs; non-URL backslashes normalize to forward slashes and relative paths resolve from `.jig` |
+| `target.seats` | Optional map keyed by `jig/<pack-id>` (bundled) or bare `<pack-id>` (declared in `target.sources`) to `{ version, settings, notes? }` | Omitted or empty seats no packs; bundled and installed sourced seats resolve strictly offline without personal layers |
 | `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.jig/jig.json` and a local pack extending `base` inside `.jig/`, appends `.jig/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
-| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation loads every seat and rejects missing packs, unsupported namespaces, id mismatches, and version mismatches naming both versions |
+| `jig install` | `install <target dir>` | No default; requires a target directory. Fetches every sourced pack referenced by `pack`, local pack `extends`, or `seats` at tag `v<version>`, validates and hashes atomically in a staging folder, unpacks into `.jig/packs/<id>/` without git metadata, and writes `.jig/jig.lock` (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced) |
+| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation resolves sourced packs and seats strictly offline via `.jig/jig.lock`, refusing absent, outdated, or altered installs with a one-line prompt to run `jig install`, and rejects missing packs, unsupported namespaces, undeclared bare seat keys, id mismatches, and version mismatches naming both versions |
 | `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in jig's `targets/` folder (`targets/jig.json`) and skips external project checkouts |
 | `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
@@ -119,10 +129,10 @@ CLI commands run without a brief accept a project directory containing
 | `jig notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
 | `jig queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
 
-Lockfiles, pack installation, local runtime state directories, nested git
-repositories under `.jig`, separate charter and scope files, automatic external
-project discovery in no-argument `jig scope check`, and upward `.jig/jig.json`
-lookup from subdirectories in `jig validate` are not built yet.
+Local runtime state directories, nested git repositories under `.jig`, separate
+charter and scope files, automatic external project discovery in no-argument
+`jig scope check`, and upward `.jig/jig.json` lookup from subdirectories in
+`jig validate` are not built yet.
 
 ## Setup, environment, fetch, and checks
 

@@ -48,6 +48,7 @@ lune run jig checks jig --checkout <worktree>
 lune run jig commits check <range> --target jig
                                       # each commit in the range against the target's commit policy
 lune run jig init ../project          # draft .jig/jig.json and a local pack inside a git repository
+lune run jig install ../project       # fetch sourced external packs into .jig/packs/ and write .jig/jig.lock
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
@@ -117,7 +118,8 @@ paths standing in for `git ls-files`, and `jig scope check` also accepts
 fixtures and does not inspect sibling project checkouts (see
 [tests.md](tests.md)). `jig brief check`, `jig commits check`, `jig checks`,
 `jig notes`, and `jig queue run` likewise accept a target id, a standalone
-target file, or a project directory containing `.jig/jig.json` (see
+target file, or a project directory containing `.jig/jig.json`, while
+`jig install <target dir>` requires a target directory (see
 [targets.md#project-local-targets](targets.md#project-local-targets)).
 
 ## Repository layout
