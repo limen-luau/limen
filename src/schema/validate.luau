@@ -433,6 +433,161 @@ local Snapshot = check.record({
 	seen = { check = SeenInputs, optional = true },
 })
 
+local function AnyString(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "string" then
+		check.issue(issues, path, "expected a string")
+	end
+end
+
+local Timestamp = check.stringWhere(function(value: string): string?
+	if
+		string.match(value, "^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$")
+		or string.match(value, "^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d%.%d+Z$")
+	then
+		return nil
+	end
+	return "is not an ISO 8601 UTC timestamp"
+end)
+
+local Seq = integer(1)
+local NodeKind = check.oneOf({ "deterministic", "gate", "agent", "human" })
+local PolicyMode = check.oneOf({ "interactive", "chained" })
+local SessionOutcome = check.oneOf({ "finished", "failed", "timed-out", "unstarted", "exhausted", "interrupted", "refused" })
+local ActiveRunState = check.oneOf({ "working", "waiting-for-client", "awaiting-answer" })
+local AnswerBy = check.oneOf({ "person", "policy" })
+local ClosedStatus = check.oneOf({ "passed", "failed" })
+
+local function constString(expected: string): check.Check
+	return function(value: unknown, path: string, issues: check.Issues)
+		if value ~= expected then
+			check.issue(issues, path, `expected {string.format("%q", expected)}`)
+		end
+	end
+end
+
+local function eventRecord(kind: string, extra: { [string]: check.Field }): check.Check
+	local fields: { [string]: check.Field } = {
+		at = { check = Timestamp },
+		run = { check = Text },
+		seq = { check = Seq },
+		kind = { check = constString(kind) },
+	}
+	for name, field in extra do
+		fields[name] = field
+	end
+	return check.record(fields)
+end
+
+local EVENT_CHECKS: { [string]: check.Check } = {
+	["run.started"] = eventRecord("run.started", {
+		workflow = { check = WorkflowId },
+		version = { check = check.stringWhere(version) },
+		policy = { check = PolicyMode },
+		target = { check = Text, optional = true },
+	}),
+	["run.resumed"] = eventRecord("run.resumed", {
+		node = { check = Text, optional = true },
+	}),
+	["node.opened"] = eventRecord("node.opened", {
+		node = { check = WorkflowId },
+		nodeKind = { check = NodeKind },
+		role = { check = Text, optional = true },
+	}),
+	["attempt.started"] = eventRecord("attempt.started", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+	}),
+	["session.started"] = eventRecord("session.started", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+		launcher = { check = Text },
+	}),
+	["session.ended"] = eventRecord("session.ended", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+		launcher = { check = Text, optional = true },
+		outcome = { check = SessionOutcome },
+		reason = { check = Text, optional = true },
+	}),
+	["check.passed"] = eventRecord("check.passed", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+		check = { check = WorkflowId },
+		summary = { check = AnyString },
+	}),
+	["check.failed"] = eventRecord("check.failed", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+		check = { check = WorkflowId },
+		summary = { check = AnyString },
+	}),
+	["answer.awaited"] = eventRecord("answer.awaited", {
+		node = { check = WorkflowId },
+		question = { check = Text },
+		options = { check = check.array(Text, true) },
+	}),
+	["answer.given"] = eventRecord("answer.given", {
+		node = { check = WorkflowId },
+		option = { check = Text },
+		by = { check = AnswerBy },
+		name = { check = Text, optional = true },
+		to = { check = WorkflowId, optional = true },
+		note = { check = Text, optional = true },
+	}),
+	["node.closed"] = eventRecord("node.closed", {
+		node = { check = WorkflowId },
+		nodeKind = { check = NodeKind },
+		status = { check = ClosedStatus },
+		summary = { check = AnyString },
+	}),
+	["run.finished"] = eventRecord("run.finished", {}),
+	["run.stopped"] = eventRecord("run.stopped", {
+		node = { check = Text, optional = true },
+		reason = { check = Text, optional = true },
+	}),
+}
+
+local function RunEvent(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" then
+		check.issue(issues, path, "expected a table of fields")
+		return
+	end
+	local tbl = value :: { [unknown]: unknown }
+	if next(tbl) ~= nil and tbl[1] ~= nil then
+		check.issue(issues, path, "expected a table of fields, got a list")
+		return
+	end
+	local kind = tbl.kind
+	if typeof(kind) ~= "string" then
+		check.issue(issues, `{path}.kind`, "is required")
+		return
+	end
+	local branch = EVENT_CHECKS[kind]
+	if not branch then
+		check.issue(issues, `{path}.kind`, `unknown event kind {string.format("%q", kind)}`)
+		return
+	end
+	branch(value, path, issues)
+end
+
+local ActiveRun = check.record({
+	id = { check = Text },
+	workflow = { check = WorkflowId },
+	target = { check = Text, optional = true },
+	brief = { check = Text, optional = true },
+	node = { check = WorkflowId, optional = true },
+	state = { check = ActiveRunState },
+	seq = { check = Seq },
+	at = { check = Timestamp },
+	dir = { check = Text },
+})
+
+local ActiveRuns = check.record({
+	version = { check = versionOne },
+	updated = { check = Timestamp },
+	runs = { check = check.array(ActiveRun) },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -453,4 +608,6 @@ return table.freeze({
 	target = run(Target, "target") :: (value: unknown, path: string?) -> (types.Target?, Issues),
 	launcher = run(Launcher, "launcher") :: (value: unknown, path: string?) -> (types.Launcher?, Issues),
 	snapshot = run(Snapshot, "snapshot") :: (value: unknown, path: string?) -> (types.Snapshot?, Issues),
+	runEvent = run(RunEvent, "runEvent") :: (value: unknown, path: string?) -> (types.RunEvent?, Issues),
+	activeRuns = run(ActiveRuns, "activeRuns") :: (value: unknown, path: string?) -> (types.ActiveRuns?, Issues),
 })

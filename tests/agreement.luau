@@ -177,6 +177,14 @@ local function snapshotFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/snapshots")
 end
 
+local function runEventFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/run-events")
+end
+
+local function activeRunsFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/active-runs")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -520,6 +528,255 @@ local EVERY_SNAPSHOT: schema.Snapshot = {
 		files = { "brief.md", "diff.patch" },
 	},
 }
+
+local EVERY_RUN_EVENTS: { Case } = {
+	{
+		label = "run-event:run.started",
+		value = {
+			at = "2026-12-21T07:27:00Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 1,
+			kind = "run.started",
+			workflow = "sprint",
+			version = "0.6.0",
+			policy = "interactive",
+			target = "example",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:run.resumed",
+		value = {
+			at = "2026-12-21T07:28:00Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 2,
+			kind = "run.resumed",
+			node = "implement",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:node.opened",
+		value = {
+			at = "2026-12-21T07:28:01Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 3,
+			kind = "node.opened",
+			node = "implement",
+			nodeKind = "agent",
+			role = "engineer",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:attempt.started",
+		value = {
+			at = "2026-12-21T07:28:02Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 4,
+			kind = "attempt.started",
+			node = "implement",
+			attempt = 1,
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:session.started",
+		value = {
+			at = "2026-12-21T07:28:03Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 5,
+			kind = "session.started",
+			node = "implement",
+			attempt = 1,
+			launcher = "scripted",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:session.ended",
+		value = {
+			at = "2026-12-21T07:28:10Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 6,
+			kind = "session.ended",
+			node = "implement",
+			attempt = 1,
+			launcher = "scripted",
+			outcome = "timed-out",
+			reason = "timed out after 60 seconds",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:check.passed",
+		value = {
+			at = "2026-12-21T07:28:11Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 7,
+			kind = "check.passed",
+			node = "implement",
+			attempt = 1,
+			check = "ownership",
+			summary = "1 changed file(s), each owned by engineer",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:check.failed",
+		value = {
+			at = "2026-12-21T07:28:12Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 8,
+			kind = "check.failed",
+			node = "implement",
+			attempt = 1,
+			check = "ownership",
+			summary = "1 changed file(s) outside what engineer owns",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:answer.awaited",
+		value = {
+			at = "2026-12-21T07:28:13Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 9,
+			kind = "answer.awaited",
+			node = "review",
+			question = "Accept the change?",
+			options = { "accept", "revise", "stop" },
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:answer.given",
+		value = {
+			at = "2026-12-21T07:28:14Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 10,
+			kind = "answer.given",
+			node = "review",
+			option = "revise",
+			by = "person",
+			name = "Reviewer",
+			to = "implement",
+			note = "Fix the test.",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:node.closed",
+		value = {
+			at = "2026-12-21T07:28:15Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 11,
+			kind = "node.closed",
+			node = "implement",
+			nodeKind = "agent",
+			status = "passed",
+			summary = "closed by client",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:run.finished",
+		value = {
+			at = "2026-12-21T07:28:16Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 12,
+			kind = "run.finished",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:run.stopped",
+		value = {
+			at = "2026-12-21T07:28:17Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 13,
+			kind = "run.stopped",
+			node = "implement",
+			reason = "stopped by a person",
+		} :: schema.RunEvent,
+	},
+}
+
+local EVERY_ACTIVE_RUNS: schema.ActiveRuns = {
+	version = 1,
+	updated = "2026-12-21T07:28:10Z",
+	runs = {
+		{
+			id = "20261221T072700Z-7274b7",
+			workflow = "sprint",
+			target = "example",
+			brief = "say-hello",
+			node = "implement",
+			state = "waiting-for-client",
+			seq = 7,
+			at = "2026-12-21T07:28:10Z",
+			dir = "/tmp/runs/20261221T072700Z-7274b7",
+		},
+	},
+}
+
+local function runEventEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:bad-timestamp",
+			value = { at = "not-a-time", run = "r1", seq = 1, kind = "run.finished" },
+		},
+		{
+			label = "edge:fractional-timestamp",
+			value = { at = "2026-12-21T07:27:00.123Z", run = "r1", seq = 1, kind = "run.finished" },
+		},
+		{
+			label = "edge:seq-zero",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 0, kind = "run.finished" },
+		},
+		{
+			label = "edge:seq-float",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1.5, kind = "run.finished" },
+		},
+		{
+			label = "edge:unknown-kind",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "run.unknown" },
+		},
+		{
+			label = "edge:bad-session-outcome",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.ended", node = "work", attempt = 1, outcome = "crashed" },
+		},
+		{
+			label = "edge:empty-options",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "answer.awaited", node = "review", question = "Ok?", options = {} },
+		},
+		{
+			label = "edge:empty-summary-allowed",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "node.closed", node = "prep", nodeKind = "deterministic", status = "passed", summary = "" },
+		},
+	}
+end
+
+local function activeRunsEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:empty-runs-allowed",
+			value = { version = 1, updated = "2026-12-21T07:27:00Z", runs = {} },
+		},
+		{
+			label = "edge:version-2-refused",
+			value = { version = 2, updated = "2026-12-21T07:27:00Z", runs = {} },
+		},
+		{
+			label = "edge:bad-state-refused",
+			value = {
+				version = 1,
+				updated = "2026-12-21T07:27:00Z",
+				runs = {
+					{ id = "r1", workflow = "sprint", state = "finished", seq = 1, at = "2026-12-21T07:27:00Z", dir = "/runs/r1" },
+				},
+			},
+		},
+		{
+			label = "edge:minimal-active-run",
+			value = {
+				version = 1,
+				updated = "2026-12-21T07:27:00Z",
+				runs = {
+					{ id = "r1", workflow = "sprint", state = "working", seq = 1, at = "2026-12-21T07:27:00Z", dir = "/runs/r1" },
+				},
+			},
+		},
+	}
+end
 
 local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
 	extends = "base-workflow",
@@ -1451,6 +1708,26 @@ local FORMATS: { Format } = {
 		cases = snapshotEdgeCases,
 		everyFields = {
 			{ label = "snapshot", value = EVERY_SNAPSHOT },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "runEvent",
+		schema = "run-event.json",
+		validate = schema.validate.runEvent,
+		files = runEventFiles,
+		cases = runEventEdgeCases,
+		everyFields = EVERY_RUN_EVENTS,
+		luauOnly = {},
+	},
+	{
+		name = "activeRuns",
+		schema = "active-runs.json",
+		validate = schema.validate.activeRuns,
+		files = activeRunsFiles,
+		cases = activeRunsEdgeCases,
+		everyFields = {
+			{ label = "activeRuns", value = EVERY_ACTIVE_RUNS },
 		},
 		luauOnly = {},
 	},

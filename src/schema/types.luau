@@ -303,4 +303,73 @@ export type Snapshot = {
 	seen: SeenInputs?,
 }
 
+export type RunNodeKind = "deterministic" | "gate" | "agent" | "human"
+export type RunPolicyMode = "interactive" | "chained"
+export type SessionOutcome = "finished" | "failed" | "timed-out" | "unstarted" | "exhausted" | "interrupted" | "refused"
+export type ActiveRunState = "working" | "waiting-for-client" | "awaiting-answer"
+
+export type RunEventKind =
+	"run.started"
+	| "run.resumed"
+	| "node.opened"
+	| "attempt.started"
+	| "session.started"
+	| "session.ended"
+	| "check.passed"
+	| "check.failed"
+	| "answer.awaited"
+	| "answer.given"
+	| "node.closed"
+	| "run.finished"
+	| "run.stopped"
+
+-- One line of a run's append-only event log (events.jsonl).
+export type RunEvent = {
+	at: string,
+	run: string,
+	seq: number,
+	kind: RunEventKind,
+	workflow: string?,
+	version: string?,
+	policy: RunPolicyMode?,
+	target: string?,
+	node: string?,
+	nodeKind: RunNodeKind?,
+	role: string?,
+	attempt: number?,
+	launcher: string?,
+	outcome: SessionOutcome?,
+	reason: string?,
+	check: string?,
+	summary: string?,
+	question: string?,
+	options: { string }?,
+	option: string?,
+	by: ("person" | "policy")?,
+	name: string?,
+	to: string?,
+	note: string?,
+	status: ("passed" | "failed")?,
+}
+
+-- Summary entry for one active run in runs/active.json.
+export type ActiveRun = {
+	id: string,
+	workflow: string,
+	target: string?,
+	brief: string?,
+	node: string?,
+	state: ActiveRunState,
+	seq: number,
+	at: string,
+	dir: string,
+}
+
+-- runs/active.json: index of runs that have not finished or stopped.
+export type ActiveRuns = {
+	version: number,
+	updated: string,
+	runs: { ActiveRun },
+}
+
 return nil
