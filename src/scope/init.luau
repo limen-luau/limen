@@ -53,17 +53,11 @@ end
 
 -- The files matched by any of `globs`, as a set.
 local function matching(globs: { string }, files: { string }): { [string]: boolean }
-	local compiled = {}
-	for _, source in globs do
-		table.insert(compiled, glob.compile(source))
-	end
+	local compiled = glob.compileAll(globs)
 	local found = {}
 	for _, path in files do
-		for _, pattern in compiled do
-			if glob.matches(pattern, path) then
-				found[path] = true
-				break
-			end
+		if glob.matchesAny(compiled, path) then
+			found[path] = true
 		end
 	end
 	return found

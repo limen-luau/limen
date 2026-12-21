@@ -68,8 +68,27 @@ function glob.compile(source: string): Glob
 	return { source = source, segments = split(source) }
 end
 
+-- Compiles each glob in `sources` once for repeated matching.
+function glob.compileAll(sources: { string }): { Glob }
+	local out: { Glob } = {}
+	for _, source in sources do
+		table.insert(out, glob.compile(source))
+	end
+	return out
+end
+
 function glob.matches(compiled: Glob, path: string): boolean
 	return segmentsMatch(compiled.segments, 1, split(path), 1)
+end
+
+-- Whether `path` matches any compiled glob in `patterns`.
+function glob.matchesAny(patterns: { Glob }, path: string): boolean
+	for _, pattern in patterns do
+		if glob.matches(pattern, path) then
+			return true
+		end
+	end
+	return false
 end
 
 -- Whether `path` matches the glob written as `source`.

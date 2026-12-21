@@ -782,15 +782,6 @@ local function within(at: string, folder: string?): (string?, string?)
 	return table.concat(parts, "/"), nil
 end
 
-local function matchesAny(patterns: { glob.Glob }, path: string): boolean
-	for _, pattern in patterns do
-		if glob.matches(pattern, path) then
-			return true
-		end
-	end
-	return false
-end
-
 -- Files inside `given` setup outputs under `dir` that `reads` name by literal
 -- leading path and match as globs, minus `forbids`, bypassing ownership.
 local function outputFiles(
@@ -800,14 +791,11 @@ local function outputFiles(
 	reads: { string },
 	forbids: { string }
 ): { string }
-	local compiledForbids: { glob.Glob } = {}
-	for _, pattern in forbids do
-		table.insert(compiledForbids, glob.compile(pattern))
-	end
+	local compiledForbids = glob.compileAll(forbids)
 	local out: { string } = {}
 	local seen: { [string]: boolean } = {}
 	local function add(rel: string, reaching: { glob.Glob })
-		if not seen[rel] and matchesAny(reaching, rel) and not matchesAny(compiledForbids, rel) then
+		if not seen[rel] and glob.matchesAny(reaching, rel) and not glob.matchesAny(compiledForbids, rel) then
 			seen[rel] = true
 			table.insert(out, rel)
 		end
