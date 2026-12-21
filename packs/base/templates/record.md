@@ -171,6 +171,16 @@ led the run to: a new attempt, given what its last attempt failed on.
 {{#found}}
 - {{.}}
 {{/found}}
+{{#logs.1}}
+
+## Command logs
+
+Each failed command's full output in the run folder.
+
+{{/logs.1}}
+{{#logs}}
+- `{{node}}`, {{#label}}{{label}}: {{/label}}`{{command}}`{{#exitPart}}{{exitPart}}{{/exitPart}}: `{{log}}`
+{{/logs}}
 {{#handoffs.1}}
 
 ## Handoffs

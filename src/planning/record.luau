@@ -11,6 +11,7 @@
 -- so building and rendering again from the directory gives the same bytes.
 
 local briefs = require("@brief")
+local commandLogs = require("@workflow/logs")
 local gates = require("@gates")
 local template = require("@template")
 local workflow = require("@workflow/types")
@@ -317,7 +318,7 @@ function record.build(view: View, self: string): { [string]: any }
 		local nodeRun = (declared[entry.id] or {}).run
 		if typeof(details) == "table" and nodeRun == "setup" then
 			for _, step in details.steps or {} do
-				table.insert(setup, { node = entry.id, command = step.command, status = step.status })
+				table.insert(setup, { node = entry.id, command = step.command, status = step.status, log = step.log })
 			end
 		elseif typeof(details) == "table" and nodeRun == "preflight" then
 			for index, command in details.commands or {} do
@@ -334,6 +335,7 @@ function record.build(view: View, self: string): { [string]: any }
 						elseif command.ok then "passed"
 						else `exited {command.code}`,
 					workspace = details.workspace,
+					log = command.log,
 				})
 			end
 		end
@@ -455,6 +457,19 @@ function record.build(view: View, self: string): { [string]: any }
 		end
 	end
 
+	local failedLogs = commandLogs.failedIn(records, nil)
+	local commandLogRows = {}
+	for _, item in failedLogs do
+		table.insert(commandLogRows, {
+			node = item.node,
+			label = item.label,
+			command = item.command,
+			code = item.code,
+			exitPart = if item.code ~= nil then ` (exit {item.code})` else nil,
+			log = item.log,
+		})
+	end
+
 	local commits = {}
 	for _, commit in pins.commits or {} do
 		table.insert(commits, { sha = commit.sha, short = short(commit.sha), subject = commit.subject })
@@ -508,6 +523,7 @@ function record.build(view: View, self: string): { [string]: any }
 		handoffs = handoffs,
 		answers = answers,
 		found = found,
+		logs = commandLogRows,
 		setup = setup,
 		preflight = preflight,
 		packets = packets,

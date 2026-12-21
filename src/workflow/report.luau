@@ -1,6 +1,7 @@
 --!strict
 -- A run's report, and two runs side by side, from their run directories alone.
 
+local commandLogs = require("./logs")
 local types = require("./types")
 
 type View = types.View
@@ -119,6 +120,17 @@ function report.render(view: View): string
 		local summary = string.gsub(record.summary, "|", "\\|")
 		local n = if record.n > 0 then tostring(record.n) else ""
 		table.insert(lines, `| {n} | {record.id} | {record.kind} | {record.status}{attempts}{asCheck} | {string.format("%.1f", record.seconds)} | {summary} |`)
+	end
+	local failedLogs = commandLogs.failedIn(view.records, if view.checkpoint.working then view.checkpoint.working.checks else nil)
+	if #failedLogs > 0 then
+		table.insert(lines, "")
+		table.insert(lines, "## Command logs")
+		table.insert(lines, "")
+		for _, item in failedLogs do
+			local what = if item.label then `{item.label}: \`{item.command}\`` else `\`{item.command}\``
+			local exitPart = if item.code ~= nil then ` (exit {item.code})` else ""
+			table.insert(lines, `- \`{item.node}\`, {what}{exitPart}: \`{item.log}\``)
+		end
 	end
 	local interruptions = interruptionsOf(view)
 	if #interruptions > 0 then

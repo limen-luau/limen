@@ -11,8 +11,11 @@
 --     matching a file the attempt changed run again; steps without `paths`
 --     do not run again.
 
+local commandLogs = require("@workflow/logs")
 local glob = require("@scope/glob")
 local types = require("@schema/types")
+
+export type LogWriter = commandLogs.Writer
 
 export type Tools = {
 	read run: (program: string, args: { string }, options: { cwd: string?, env: { [string]: string }? }?) -> { ok: boolean, code: number, stdout: string, stderr: string },
@@ -21,11 +24,13 @@ export type Tools = {
 export type RunOptions = {
 	env: { [string]: string }?,
 	changed: { string }?,
+	log: LogWriter?,
 }
 
 export type RerunOptions = {
 	env: { [string]: string }?,
 	changed: { string },
+	log: LogWriter?,
 }
 
 export type StepResult = {
@@ -34,22 +39,16 @@ export type StepResult = {
 	status: string,
 	command: string,
 	seconds: number,
+	code: number?,
 	-- The last lines of the command's output, where a failure explains itself.
 	output: string?,
+	-- Relative path in the run directory of the command's full output log.
+	log: string?,
 }
 
 local TAIL = 40
 
 local steps = {}
-
-local function tail(text: string, lines: number): string
-	local all = {}
-	for line in string.gmatch(text, "[^\r\n]+") do
-		table.insert(all, line)
-	end
-	local from = math.max(1, #all - lines + 1)
-	return table.concat(all, "\n", from)
-end
 
 local function command(run: { string }): string
 	return table.concat(run, " ")
@@ -80,22 +79,28 @@ local function applies(paths: { string }?, files: { string }?): boolean
 	return matches(paths, files)
 end
 
-local function runOne(tools: Tools, dir: string, id: string, step: { cwd: string, run: { string } }, env: { [string]: string }?): StepResult
+local function runOne(tools: Tools, dir: string, id: string, step: { cwd: string, run: { string } }, env: { [string]: string }?, writeLog: LogWriter?): StepResult
 	local began = os.clock()
 	local cwd = if step.cwd == "." then dir else `{dir}/{step.cwd}`
 	local args = table.move(step.run, 2, #step.run, 1, {})
+	local commandLine = command(step.run)
 	local ok, result = pcall(tools.run, step.run[1], args, { cwd = cwd, env = env } :: { cwd: string?, env: { [string]: string }? })
 	local seconds = os.clock() - began
 	if not ok then
-		return { id = id, status = "failed", command = command(step.run), seconds = seconds, output = tostring(result) }
+		local why = tostring(result)
+		local logPath = if writeLog then writeLog(commandLine, nil, "", why) else nil
+		return { id = id, status = "failed", command = commandLine, seconds = seconds, output = why, log = logPath }
 	end
 	local outcome = result :: { ok: boolean, code: number, stdout: string, stderr: string }
+	local logPath = if writeLog then writeLog(commandLine, outcome.code, outcome.stdout, outcome.stderr) else nil
 	return {
 		id = id,
 		status = if outcome.ok then "passed" else "failed",
-		command = command(step.run),
+		command = commandLine,
 		seconds = seconds,
-		output = if outcome.ok then nil else tail(outcome.stdout .. "\n" .. outcome.stderr, TAIL),
+		code = outcome.code,
+		output = if outcome.ok then nil else commandLogs.tailLines(outcome.stdout, outcome.stderr, TAIL),
+		log = logPath,
 	}
 end
 
@@ -106,13 +111,14 @@ end
 function steps.setup(tools: Tools, dir: string, commands: { types.Command }, options: RunOptions?): ({ StepResult }, string?)
 	local env = options and options.env
 	local changed = options and options.changed
+	local writeLog = options and options.log
 	local results: { StepResult } = {}
 	for index, step in commands do
 		if not applies(step.paths, changed) then
 			table.insert(results, { id = `setup-{index}`, status = "skipped", command = command(step.run), seconds = 0 })
 			continue
 		end
-		local result = runOne(tools, dir, `setup-{index}`, step, env)
+		local result = runOne(tools, dir, `setup-{index}`, step, env, writeLog)
 		table.insert(results, result)
 		if result.status ~= "passed" then
 			return results, result.command
@@ -138,12 +144,13 @@ end
 function steps.rerun(tools: Tools, dir: string, commands: { types.Command }, options: RerunOptions): ({ StepResult }, string?)
 	local env = options.env
 	local changed = options.changed
+	local writeLog = options.log
 	local results: { StepResult } = {}
 	for index, step in commands do
 		if not matches(step.paths, changed) then
 			continue
 		end
-		local result = runOne(tools, dir, `setup-{index}`, step, env)
+		local result = runOne(tools, dir, `setup-{index}`, step, env, writeLog)
 		table.insert(results, result)
 		if result.status ~= "passed" then
 			return results, result.command
@@ -157,13 +164,14 @@ end
 function steps.checks(tools: Tools, dir: string, list: { types.Check }, options: RunOptions?): { StepResult }
 	local env = options and options.env
 	local changed = options and options.changed
+	local writeLog = options and options.log
 	local results: { StepResult } = {}
 	for _, item in list do
 		if not applies(item.paths, changed) then
 			table.insert(results, { id = item.id, status = "skipped", command = command(item.run), seconds = 0 })
 			continue
 		end
-		table.insert(results, runOne(tools, dir, item.id, item, env))
+		table.insert(results, runOne(tools, dir, item.id, item, env, writeLog))
 	end
 	return results
 end

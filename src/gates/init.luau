@@ -14,6 +14,7 @@
 --   paths           no tool call of a session named a path outside the worktree
 
 local briefs = require("@brief")
+local commandLogs = require("@workflow/logs")
 local planCheck = require("@conventions/plan")
 local pathAudit = require("@self/paths")
 local schema = require("@schema")
@@ -32,9 +33,11 @@ type SeatedResult = {
 	ok: boolean,
 	status: string,
 	code: number?,
+	command: string?,
 	summary: string,
 	findings: { any },
 	settings: string,
+	log: string?,
 }
 
 -- What the commit node leaves in the worktree, and no commit or gate counts.
@@ -302,6 +305,10 @@ function gates.commands(ctx: Ctx): Result
 	local setupSteps = target.setup or {}
 	local hasChecks = target.checks ~= nil and #target.checks > 0
 	local attempted: { string } = if #setupSteps > 0 or hasChecks then gates.attempted(ctx, worktree) else {}
+	local attemptNumber = (ctx.judging and ctx.judging.attempt) or ctx.attempt or 1
+	local writeLog: commandLogs.Writer? = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= ""
+		then commandLogs.writer(ctx.tools, ctx.run.dir, ctx.node.id, attemptNumber)
+		else nil
 	local pins: { [string]: any } = ctx.run.pins or {}
 	local existingOutputs: { string } = (pins.setup and pins.setup.outputs) or {}
 	local outputs: { string } = table.clone(existingOutputs)
@@ -315,14 +322,15 @@ function gates.commands(ctx: Ctx): Result
 			hadIgnored[path] = true
 		end
 		local beforeWork = worktreeState(ctx, worktree.dir)
-		local results, failed = steps.rerun(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = attempted })
+		local results, failed = steps.rerun(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = attempted, log = writeLog })
 		rerunResults = results
 		if failed then
 			local last = results[#results]
 			local output = last.output or ""
+			local logPart = if last.log then ` (log: {last.log})` else ""
 			local body = if output ~= "" then `\n{output}` else ""
 			return fail(
-				`setup rerun failed in the worktree ({last.id}): {failed}{body}`,
+				`setup rerun failed in the worktree ({last.id}): {failed}{logPart}{body}`,
 				{
 					setup = ctx.tools.jsonArray(results),
 					commands = ctx.tools.jsonArray({}),
@@ -378,24 +386,26 @@ function gates.commands(ctx: Ctx): Result
 	local ran, doneFeedback, compared = {}, {}, {}
 	for index, command in commands do
 		local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
-		local output = string.sub(string.gsub(result.stdout .. result.stderr, "%s+$", ""), -2000)
-		local entry: { [string]: any } = { command = command, code = result.code, ok = result.ok, output = output }
+		local logPath = if writeLog then writeLog(command, result.code, result.stdout, result.stderr) else nil
+		local logPart = if logPath then ` (log: {logPath})` else ""
+		local output = commandLogs.tailBytes(result.stdout, result.stderr, 2000)
+		local entry: { [string]: any } = { command = command, code = result.code, ok = result.ok, output = output, log = logPath }
 		table.insert(ran, entry)
 		if counted[index] then
 			local count, base = briefs.count(result.stdout), bases[tostring(index)]
 			entry.count, entry.base = count, base
 			entry.ok = count ~= nil and base ~= nil and count <= base
 			if base == nil then
-				table.insert(doneFeedback, `Done when command {index} is marked no-worse and the run holds no count from the base, which its preflight keeps: {command}`)
+				table.insert(doneFeedback, `Done when command {index} is marked no-worse and the run holds no count from the base, which its preflight keeps: {command}{logPart}`)
 			elseif count == nil then
-				table.insert(doneFeedback, `Done when command {index} printed no count on its last line, where the base counted {base}: {command}\n{output}`)
+				table.insert(doneFeedback, `Done when command {index} printed no count on its last line, where the base counted {base}: {command}{logPart}\n{output}`)
 			elseif count > base then
-				table.insert(doneFeedback, `Done when command {index} counts {count}, more than the base's {base}: {command}\n{output}`)
+				table.insert(doneFeedback, `Done when command {index} counts {count}, more than the base's {base}: {command}{logPart}\n{output}`)
 			else
 				table.insert(compared, `command {index} counts {count}, the base {base}`)
 			end
 		elseif not result.ok then
-			table.insert(doneFeedback, `Done when command {index} exited {result.code}: {command}\n{output}`)
+			table.insert(doneFeedback, `Done when command {index} exited {result.code}: {command}{logPart}\n{output}`)
 		end
 	end
 	if siloed then
@@ -408,7 +418,7 @@ function gates.commands(ctx: Ctx): Result
 	local failedIds: { string } = {}
 	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
 	if hasChecks then
-		checkResults = steps.checks(ctx.tools, checkDir, target.checks :: { schema.Check }, { env = checkRun.env, changed = attempted })
+		checkResults = steps.checks(ctx.tools, checkDir, target.checks :: { schema.Check }, { env = checkRun.env, changed = attempted, log = writeLog })
 		for _, item in checkResults do
 			if item.status == "passed" then
 				checksPassed += 1
@@ -417,8 +427,9 @@ function gates.commands(ctx: Ctx): Result
 			else
 				checksFailed += 1
 				table.insert(failedIds, item.id)
+				local logPart = if item.log then ` (log: {item.log})` else ""
 				local body = if item.output and item.output ~= "" then `\n{item.output}` else ""
-				table.insert(checkFeedback, `target check {item.id} failed: {item.command}{body}`)
+				table.insert(checkFeedback, `target check {item.id} failed: {item.command}{logPart}{body}`)
 			end
 		end
 	end
@@ -460,9 +471,12 @@ function gates.commands(ctx: Ctx): Result
 				local program = argv[1]
 				local args: { string } = {}
 				table.move(argv, 2, #argv, 1, args)
+				local commandLine = table.concat(argv, " ")
 				local runOk, ranResult = pcall(ctx.tools.run, program, args, checkRun)
 				if not runOk then
 					local why = tostring(ranResult)
+					local logPath = if writeLog then writeLog(commandLine, nil, "", why) else nil
+					local logPart = if logPath then ` (log: {logPath})` else ""
 					local summary = "the check could not run"
 					seatedFailed += 1
 					table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
@@ -472,13 +486,17 @@ function gates.commands(ctx: Ctx): Result
 						claim = check.claim,
 						ok = false,
 						status = "error",
+						command = commandLine,
 						summary = summary,
 						findings = ctx.tools.jsonArray({ why }),
 						settings = settingsPath,
+						log = logPath,
 					})
-					table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id}: {summary}: {why}`)
+					table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id}: {summary}: {why}{logPart}`)
 				else
 					local outcome = ranResult :: { ok: boolean, code: number, stdout: string, stderr: string }
+					local logPath = if writeLog then writeLog(commandLine, outcome.code, outcome.stdout, outcome.stderr) else nil
+					local logPart = if logPath then ` (log: {logPath})` else ""
 					if outcome.code == 0 then
 						local first, findings = parseStdout(outcome.stdout)
 						local summary = if first ~= "" then first else `{check.id} passed`
@@ -489,9 +507,11 @@ function gates.commands(ctx: Ctx): Result
 							ok = true,
 							status = "passed",
 							code = 0,
+							command = commandLine,
 							summary = summary,
 							findings = ctx.tools.jsonArray(findings),
 							settings = settingsPath,
+							log = logPath,
 						})
 					elseif outcome.code == 1 then
 						local first, findings = parseStdout(outcome.stdout)
@@ -505,12 +525,14 @@ function gates.commands(ctx: Ctx): Result
 							ok = false,
 							status = "failed",
 							code = 1,
+							command = commandLine,
 							summary = summary,
 							findings = ctx.tools.jsonArray(findings),
 							settings = settingsPath,
+							log = logPath,
 						})
 						local body = if #findings > 0 then `\n{table.concat(findings, "\n")}` else ""
-						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id} failed: {summary}{body}`)
+						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id} failed: {summary}{logPart}{body}`)
 					else
 						local stderrLines = nonEmptyLines(outcome.stderr)
 						local summary = "the check could not run"
@@ -523,12 +545,14 @@ function gates.commands(ctx: Ctx): Result
 							ok = false,
 							status = "error",
 							code = outcome.code,
+							command = commandLine,
 							summary = summary,
 							findings = ctx.tools.jsonArray(stderrLines),
 							settings = settingsPath,
+							log = logPath,
 						})
 						local body = if #stderrLines > 0 then `\n{table.concat(stderrLines, "\n")}` else ""
-						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id}: {summary} (exit {outcome.code}){body}`)
+						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id}: {summary} (exit {outcome.code}){logPart}{body}`)
 					end
 				end
 			end

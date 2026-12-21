@@ -14,6 +14,7 @@
 -- `base` (HEAD when absent). The worktree is `state.worktree`.
 
 local briefs = require("@brief")
+local commandLogs = require("@workflow/logs")
 local commitRules = require("@conventions/commits")
 local planCheck = require("@conventions/plan")
 local schema = require("@schema")
@@ -161,12 +162,6 @@ local function lines(text: string): { string }
 	return out
 end
 
--- The last `count` lines of `text`.
-local function tail(text: string, count: number): string
-	local all = lines(text)
-	return table.concat(all, "\n", math.max(1, #all - count + 1))
-end
-
 -- What git ignores in the worktree, each path as git shows it, a folder
 -- ending in "/"; and what it shows as changed or untracked.
 local function statusOf(ctx: Ctx, dir: string): ({ string }, { string })
@@ -236,7 +231,11 @@ function nodes.setup(ctx: Ctx): Result
 	for _, path in before do
 		had[path] = true
 	end
-	local results, failed = steps.setup(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = changeable })
+	local attemptNumber = (ctx.judging and ctx.judging.attempt) or ctx.attempt or 1
+	local writeLog: commandLogs.Writer? = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= ""
+		then commandLogs.writer(ctx.tools, ctx.run.dir, ctx.node.id, attemptNumber)
+		else nil
+	local results, failed = steps.setup(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = changeable, log = writeLog })
 	local ran, skipped = 0, 0
 	for _, step in results do
 		if step.status == "skipped" then
@@ -248,7 +247,8 @@ function nodes.setup(ctx: Ctx): Result
 	local details: { [string]: any } = { steps = results }
 	if failed then
 		local last = results[#results]
-		return fail(`setup failed in the worktree: {failed}\n{last.output or ""}`, details)
+		local logPart = if last.log then ` (log: {last.log})` else ""
+		return fail(`setup failed in the worktree: {failed}{logPart}\n{last.output or ""}`, details)
 	end
 	local after, changed = statusOf(ctx, worktree.dir)
 	if #changed > 0 then
@@ -326,22 +326,28 @@ function nodes.preflight(ctx: Ctx): Result
 	end
 	local ran, problems = {}, {}
 	local counts: { [string]: number } = {}
+	local attemptNumber = (ctx.judging and ctx.judging.attempt) or ctx.attempt or 1
+	local writeLog: commandLogs.Writer? = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= ""
+		then commandLogs.writer(ctx.tools, ctx.run.dir, ctx.node.id, attemptNumber)
+		else nil
 	for index, command in commands do
 		local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
-		local output = tail(result.stdout .. "\n" .. result.stderr, 40)
+		local logPath = if writeLog then writeLog(command, result.code, result.stdout, result.stderr) else nil
+		local logPart = if logPath then ` (log: {logPath})` else ""
+		local output = commandLogs.tailLines(result.stdout, result.stderr, 40)
 		local expected = marked[index] or "pass"
 		local count = if expected == "count" then briefs.count(result.stdout) else nil
-		table.insert(ran, { command = command, expected = expected, code = result.code, ok = result.ok, count = count, output = output })
+		table.insert(ran, { command = command, expected = expected, code = result.code, ok = result.ok, count = count, output = output, log = logPath })
 		if expected == "count" then
 			if count then
 				counts[tostring(index)] = count
 			else
-				table.insert(problems, `Done when command {index} is marked no-worse and its output's last line is no count, so nothing could hold the work to the base: {command}\n{tail(output, 15)}`)
+				table.insert(problems, `Done when command {index} is marked no-worse and its output's last line is no count, so nothing could hold the work to the base: {command}{logPart}\n{commandLogs.tailLines(output, "", 15)}`)
 			end
 		elseif expected == "pass" and not result.ok then
-			table.insert(problems, `Done when command {index} exited {result.code} on the unchanged base: {command}\n{tail(output, 15)}`)
+			table.insert(problems, `Done when command {index} exited {result.code} on the unchanged base: {command}{logPart}\n{commandLogs.tailLines(output, "", 15)}`)
 		elseif expected == "fail" and result.ok then
-			table.insert(problems, `Done when command {index} is marked fail-to-pass and passed on the unchanged base, so it witnesses nothing: {command}`)
+			table.insert(problems, `Done when command {index} is marked fail-to-pass and passed on the unchanged base, so it witnesses nothing: {command}{logPart}`)
 		end
 	end
 	local _, after = statusOf(ctx, worktree.dir)

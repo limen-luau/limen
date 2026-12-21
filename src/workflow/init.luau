@@ -30,6 +30,7 @@ local schema = require("@schema")
 local schemaChecker = require("@schema/checker")
 
 local events = require("@self/events")
+local commandLogs = require("@self/logs")
 local override = require("@self/override")
 local report = require("@self/report")
 local resolve = require("@self/resolve")
@@ -352,7 +353,7 @@ end
 -- `{snapshot}` in each argument, executing from the worktree, and judging by
 -- exit code: 0 passes, 1 fails with stdout line 1 as summary and remaining
 -- non-empty lines as findings, and any other exit fails as unable to run.
-local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state: { [string]: any }): Result
+local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state: { [string]: any }, attemptNumber: number): Result
 	local command = node.run :: { string }
 	local jigDir = jigRootFor(d.run.root)
 	local argv: { string } = {}
@@ -368,6 +369,8 @@ local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state:
 	local program = argv[1]
 	local args: { string } = {}
 	table.move(argv, 2, #argv, 1, args)
+	local commandLine = table.concat(argv, " ")
+	local writeLog = commandLogs.writer(d.tools, d.run.dir, node.id, attemptNumber)
 	local worktree = if typeof(state.worktree) == "table"
 		then state.worktree
 		elseif typeof(d.view.checkpoint.state.worktree) == "table" then d.view.checkpoint.state.worktree
@@ -378,20 +381,30 @@ local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state:
 	local ok, ran = pcall(d.tools.run, program, args, runOptions)
 	if not ok then
 		local why = tostring(ran)
-		return { ok = false, summary = "the check could not run", details = { findings = { why } }, feedback = { why } }
+		local logPath = writeLog(commandLine, nil, "", why)
+		return { ok = false, summary = "the check could not run", details = { command = commandLine, log = logPath, findings = { why } }, feedback = { why } }
 	end
 	local outcome = ran :: runtime.RunResult
+	local logPath = writeLog(commandLine, outcome.code, outcome.stdout, outcome.stderr)
 	if outcome.code == 0 then
 		local first, findings = parseStdout(outcome.stdout)
 		local summary = if first ~= "" then first else `{node.id} passed`
-		return { ok = true, summary = summary, details = if #findings > 0 then { findings = findings } else nil }
+		local details: { [string]: unknown } = { command = commandLine, code = 0, log = logPath }
+		if #findings > 0 then
+			details.findings = findings
+		end
+		return { ok = true, summary = summary, details = details }
 	elseif outcome.code == 1 then
 		local first, findings = parseStdout(outcome.stdout)
 		local summary = if first ~= "" then first else `{node.id} failed`
+		local details: { [string]: unknown } = { command = commandLine, code = 1, log = logPath }
+		if #findings > 0 then
+			details.findings = findings
+		end
 		return {
 			ok = false,
 			summary = summary,
-			details = if #findings > 0 then { findings = findings } else nil,
+			details = details,
 			feedback = if #findings > 0 then findings else { summary },
 		}
 	end
@@ -399,7 +412,7 @@ local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state:
 	return {
 		ok = false,
 		summary = "the check could not run",
-		details = { code = outcome.code, findings = stderrLines },
+		details = { command = commandLine, code = outcome.code, log = logPath, findings = stderrLines },
 		feedback = if #stderrLines > 0 then stderrLines else { `the check could not run (exit {outcome.code})` },
 	}
 end
@@ -408,9 +421,9 @@ local function visitCode(d: Drive, declared: Node): (NodeRecord, Result)
 	local began = os.clock()
 	local node: Node = resolve.node(declared, d.view.checkpoint.state, d.run.inputs)
 	local state, given = scope(d, node)
+	local attemptNumber = (d.view.checkpoint.visits[node.id] or 0) + 1
 	local result: Result
 	if node.kind == "gate" then
-		local attemptNumber = (d.view.checkpoint.visits[node.id] or 0) + 1
 		local snapshotPath = snapshot.write({
 			run = d.run,
 			node = node,
@@ -421,13 +434,30 @@ local function visitCode(d: Drive, declared: Node): (NodeRecord, Result)
 			checkpointHandoffs = d.view.checkpoint.handoffs,
 		})
 		if typeof(node.run) == "table" then
-			result = checkHandoff(d, node, runGateCommand(d, node, snapshotPath, state))
+			result = checkHandoff(d, node, runGateCommand(d, node, snapshotPath, state, attemptNumber))
 		else
-			local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given, snapshot = snapshotPath })
+			local ctx: DeterministicContext = table.freeze({
+				state = state,
+				inputs = d.run.inputs,
+				run = d.run,
+				node = node,
+				tools = d.tools,
+				handoffs = given,
+				attempt = attemptNumber,
+				snapshot = snapshotPath,
+			})
 			result = checkHandoff(d, node, attempt(d.implementations.gate[node.run :: string], ctx))
 		end
 	else
-		local ctx: DeterministicContext = table.freeze({ state = state, inputs = d.run.inputs, run = d.run, node = node, tools = d.tools, handoffs = given })
+		local ctx: DeterministicContext = table.freeze({
+			state = state,
+			inputs = d.run.inputs,
+			run = d.run,
+			node = node,
+			tools = d.tools,
+			handoffs = given,
+			attempt = attemptNumber,
+		})
 		local registered = (d.implementations :: any)[node.kind]
 		result = checkHandoff(d, node, attempt(registered[node.run :: string], ctx))
 	end
@@ -536,7 +566,7 @@ local function runChecks(
 				agentRole = node.role,
 			})
 			if typeof(checkNode.run) == "table" then
-				checkResult = runGateCommand(d, checkNode, snapshotPath, state)
+				checkResult = runGateCommand(d, checkNode, snapshotPath, state, attempts)
 			else
 				local checkCtx: DeterministicContext = table.freeze({
 					state = state,
@@ -546,6 +576,7 @@ local function runChecks(
 					tools = d.tools,
 					handoffs = judged,
 					judging = { node = node.id, attempt = attempts },
+					attempt = attempts,
 					snapshot = snapshotPath,
 				})
 				checkResult = attempt(d.implementations.gate[checkNode.run :: string], checkCtx)
@@ -559,6 +590,7 @@ local function runChecks(
 				tools = d.tools,
 				handoffs = judged,
 				judging = { node = node.id, attempt = attempts },
+				attempt = attempts,
 			})
 			local registered = (d.implementations :: any)[checkNode.kind]
 			checkResult = attempt(registered[checkNode.run :: string], checkCtx)
