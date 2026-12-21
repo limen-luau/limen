@@ -66,7 +66,10 @@ and every target pinned to it:
 Forbidden paths apply last: `scope.reads` returns the files matched by `reads`
 inside the boundary minus `forbids.paths`. Tracked files always come from
 `git ls-files` rather than a directory walk, so git-ignored directories are
-excluded.
+excluded. In siloed workspaces, a role's target read patterns (`reads.targets`)
+also determine which git-ignored setup outputs appear in `jig work files`
+listings when named literally before any wildcard (see
+[sprint.md#isolated-workspaces-and-copy-back](sprint.md#isolated-workspaces-and-copy-back)).
 
 ## A person's layer
 

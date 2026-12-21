@@ -227,8 +227,11 @@ inside it.
 
 `jig work show` with no run argument finds the run whose open workspace matches
 the current working directory. `jig work files <run> [<folder>]` lists paths
-the node's role may read inside its workspace (never listing forbidden files,
-even read-only `environment` files present for builds).
+the node's role may read inside its workspace, never listing forbidden files or
+read-only `environment` files present for builds, and hiding git-ignored setup
+outputs in siloed workspaces unless a target read pattern reaches them
+literally (see
+[Isolated workspaces and copy-back](#isolated-workspaces-and-copy-back)).
 `jig work remove <run> <path>...` deletes files or folders inside the open
 workspace for write-capable nodes, providing deletion for hardened clients
 whose file tools only edit and write (moving a file is writing the new copy and
@@ -451,6 +454,37 @@ later retries or revisions with their saved contents intact, while new files
 outside the role's read scope stay excluded. Read-only `environment` files are
 discovered from the same live non-ignored worktree files so read-only edit
 checks during copy-back stay aligned with the workspace contents.
+
+In a siloed workspace, `jig work files` hides git-ignored setup `outputs` by
+default because most setup outputs hold installed dependencies that roles with
+broad read globs do not intend to browse. Rather than adding a separate
+visibility switch that could drift from a role's scope, jig decides which setup
+outputs appear in silo listings directly from the role's target read patterns
+(`reads.targets`). Naming an output literally before any wildcard signals
+deliberate reading material, so both full-workspace listings
+(`jig work files <run>`) and folder-scoped listings
+(`jig work files <run> <folder>`) include files inside that output.
+
+Wildcard characters (`*` and `?`) end the literal leading portion of a read
+pattern, so catch-all globs or patterns with a wildcard above or inside an
+output's segments keep that output hidden. Matching compares complete path
+segments rather than character prefixes, preventing a longer folder name that
+shares the same starting characters from exposing a shorter output directory,
+and empty output entries match nothing. Revealing an output only lets its files
+enter enumeration; every discovered file passes through the role's read
+patterns and `forbids.paths` rules, keeping unmatched siblings and forbidden
+subtrees excluded. Querying a hidden output directory reports that no readable
+files exist underneath it. This rule applies exclusively to siloed workspaces
+and does not apply to unsiloed worktree listings; copy-back, ownership checks,
+ignored-file reporting, and all verification gates keep setup outputs excluded
+regardless of whether `jig work files` lists them.
+
+| Interface or output kind | Default | Silo listing rule |
+| :--- | :--- | :--- |
+| `jig work files <run> [folder]` | Setup outputs hidden unless literally reached | Lists readable files in full or folder-scoped silo listings, including files inside revealed setup outputs after role read and forbid filtering; reports no readable files when querying a hidden output directory |
+| Directory setup output (trailing `/`) | Hidden in silo listings | Revealed when a role's target read pattern has literal leading segments matching every segment of the output directory followed by at least one deeper segment; a pattern naming only the directory itself with no segment below it keeps the directory hidden |
+| Single-file setup output (no trailing `/`) | Hidden in silo listings | Revealed only when a role's target read pattern names that exact file literally, with identical segments, zero wildcards, and no extra segments |
+| Role target reads (`reads.targets`) | Broad wildcards hide setup outputs | Per-target list of glob patterns; `*` or `?` terminates the literal leading segments, and whole-segment comparison prevents prefix collisions with similarly named directories |
 
 When a restricted write workspace closes, copy-back transfers owned changes to
 the worktree. If a follow-up attempt deletes or renames a previously provided

@@ -157,10 +157,15 @@ immediately with its original positional identifier and captured output without
 running `Done when` commands, standing checks, or seated checks.
 
 Git-ignored artifacts created by setup, such as installed packages, are
-recorded in the run's pinned setup `outputs` list and copied into siloed
-workspaces rather than re-running setup in non-git workspaces, while staying
-excluded from readable file listings, copy-back, ownership refusal, and
-ignored-file reporting. When a `commands` gate setup rerun finishes cleanly,
+recorded in the run's pinned setup `outputs` list (directory entries ending
+with a trailing slash and single-file entries without one) and copied into
+siloed workspaces rather than re-running setup in non-git workspaces. Setup
+outputs stay excluded from copy-back, ownership refusal, ignored-file
+reporting, and verification gates, and stay hidden from `jig work files` in
+siloed workspaces unless a role's target read pattern reaches an output
+through literal leading segments before any wildcard (see
+[sprint.md#isolated-workspaces-and-copy-back](sprint.md#isolated-workspaces-and-copy-back)).
+When a `commands` gate setup rerun finishes cleanly,
 any new git-ignored paths it creates are merged into pinned setup `outputs`,
 supplied immediately to silo construction for `Done when`, and saved on the run
 right away so retries and later siloed nodes (such as a siloed documentation
@@ -240,7 +245,7 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | `details.setup` | `[]` | Ordered array of per-step execution records for every setup step that re-executed at the gate, preserving each step's original positional identifier; empty when no setup step matched the attempt's edits |
 | `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
 | `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
-| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored setup artifacts copied into siloed workspaces and excluded from readable file listings, copy-back, ownership refusal, and ignored-file reporting; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
+| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored directory entries (ending with a trailing slash) and single-file entries (without a trailing slash) copied into siloed workspaces. Excluded from copy-back, ownership refusal, ignored-file reporting, and verification gates, and hidden from silo `jig work files` listings unless literally reached by a role's target read pattern; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
 
 ### Tool directories
 
