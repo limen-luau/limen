@@ -329,6 +329,8 @@ export type ClientSession = {
 	-- It ended because its connection dropped, its service was unavailable or
 	-- overloaded, or it exited without reporting a result.
 	interrupted: boolean?,
+	-- It ended because a command or tool call was refused by policy.
+	refused: boolean?,
 	-- Seconds the launcher waited after this interrupted session before trying
 	-- the same attempt again; nil when no retry followed.
 	wait: number?,

@@ -527,7 +527,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		reader = opened
 	end
 
-	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt })
+	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt }, say)
 	local limit = launch.limit(budget)
 	-- A client told its own limit is given time to stop at it and say so.
 	local deadline = if budget and budget.seconds and timesItself(launcher) then limit + launch.GRACE else limit
@@ -646,11 +646,12 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		exhausted = if done and done.exhausted then true else nil,
 		unstarted = if done and done.unstarted and not timedOut and not interrupted then true else nil,
 		interrupted = if interrupted then true else nil,
+		refused = if done and done.refused and not timedOut and not interrupted and not done.exhausted and not done.unstarted then true else nil,
 		wait = if interrupted then retryWait else nil,
 		model = model,
 		modelWhy = modelWhy,
 	}
-	workflow.client(options.dir, session)
+	workflow.client(options.dir, session, say)
 	if readerFailed then
 		say(`  {working.node}: {readerFailed}`)
 		return nil, readerFailed

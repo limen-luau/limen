@@ -51,8 +51,9 @@ export type Event =
 	-- `exhausted` when it stopped because its spend or turns ran out;
 	-- `unstarted` when it ended in an error before taking a turn, as each
 	-- reader says its client reports that; `interrupted` when it ended because
-	-- its connection dropped or its service was unavailable or overloaded.
-	| { kind: "done", ok: boolean, output: string, cost: number, turns: number, reason: string?, timedOut: boolean?, exhausted: boolean?, unstarted: boolean?, interrupted: boolean? }
+	-- its connection dropped or its service was unavailable or overloaded;
+	-- `refused` when it ended because a command or tool call was refused.
+	| { kind: "done", ok: boolean, output: string, cost: number, turns: number, reason: string?, timedOut: boolean?, exhausted: boolean?, unstarted: boolean?, interrupted: boolean?, refused: boolean? }
 
 -- A file or folder a client reads from its working directory and from every
 -- directory above it.

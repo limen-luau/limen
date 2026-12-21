@@ -26,8 +26,10 @@
 
 local harness = require("@harness")
 local runtime = require("@runtime")
+local schema = require("@schema")
 local schemaChecker = require("@schema/checker")
 
+local events = require("@self/events")
 local override = require("@self/override")
 local report = require("@self/report")
 local resolve = require("@self/resolve")
@@ -233,7 +235,29 @@ type Drive = {
 	-- Whether the client that works the attempts this drive opens reports what
 	-- it spends: false for a launcher that does not, nil when no launcher does.
 	spend: boolean?,
+	tracker: events.Tracker,
 }
+
+local function resolvedRole(d: Drive, declared: Node): string?
+	local resolved = resolve.node(declared, d.view.checkpoint.state, d.run.inputs)
+	if typeof(resolved.role) == "string" and resolved.role ~= "" then
+		return resolved.role
+	end
+	return nil
+end
+
+local function emit(d: Drive, fields: { [string]: any }, activeNode: string?, overrideState: schema.ActiveRunState?)
+	local seq, at = events.append(d.view.dir, d.run.id, fields, { tracker = d.tracker, say = d.say })
+	if seq and at then
+		local entry = events.activeEntry(d.view.dir, d.run, d.view.checkpoint, d.view.awaiting, seq, at, activeNode, overrideState)
+		events.updateIndex(events.runsDirOf(d.view.dir), { kind = "upsert", entry = entry }, d.say)
+	end
+end
+
+local function emitEnded(d: Drive, fields: { [string]: any })
+	events.append(d.view.dir, d.run.id, fields, { tracker = d.tracker, say = d.say })
+	events.updateIndex(events.runsDirOf(d.view.dir), { kind = "remove", id = d.run.id }, d.say)
+end
 
 -- A node's result, failed if it declares a handoff and its value breaks the schema.
 local function checkHandoff(d: Drive, node: Node, result: Result): Result
@@ -507,6 +531,13 @@ local function runChecks(
 		applyPins(d, checkResult.pins)
 		last[checkNode.id] = { result = checkResult, seconds = os.clock() - checkBegan }
 		table.insert(checks, { attempt = attempts, node = checkNode.id, ok = checkResult.ok, summary = checkResult.summary, details = checkResult.details })
+		emit(d, {
+			kind = if checkResult.ok then "check.passed" else "check.failed",
+			node = node.id,
+			attempt = attempts,
+			check = checkNode.id,
+			summary = checkResult.summary,
+		}, node.id, "working")
 		if not checkResult.ok then
 			d.say(`  {node.id}: attempt {attempts} failed its check {checkNode.id}: {checkResult.summary}`)
 			return checkNode, checkResult.feedback or { checkResult.summary }
@@ -665,11 +696,25 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 	local cp, dir = d.view.checkpoint, d.view.dir
 	local node: Node = resolve.node(declared, cp.state, d.run.inputs)
 	if typeof(node.budget) == "string" then
+		if cp.working == nil or cp.working.node ~= node.id then
+			emit(d, {
+				kind = "node.opened",
+				node = node.id,
+				nodeKind = node.kind,
+				role = if typeof(node.role) == "string" and node.role ~= "" then node.role else nil,
+			}, node.id, "working")
+		end
 		return unresolvedBudget(node)
 	end
 	local implementation = d.implementations.agent[node.run :: string] :: types.Pulled
 	local w = cp.working
 	if w == nil or w.node ~= node.id then
+		emit(d, {
+			kind = "node.opened",
+			node = node.id,
+			nodeKind = node.kind,
+			role = if typeof(node.role) == "string" and node.role ~= "" then node.role else nil,
+		}, node.id, "working")
 		-- Attempts are numbered after every earlier visit's, so none shares a number.
 		local before = lastAttempt(d.view.records, node.id)
 		-- A node a person asked to be tried again gives its first attempt the
@@ -779,14 +824,21 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 		working.opened = true
 		working.packet = { file = `{base}.md`, data = `{base}.json`, sha256 = sha }
 		table.insert(working.packets, { attempt = working.attempt, sha256 = sha })
-		save(`{dir}/awaiting.json`, {
+		local awaitingData: Awaiting = {
 			node = node.id,
 			kind = "agent",
 			attempt = working.attempt,
 			packet = `{base}.md`,
 			sha256 = sha,
 			workspace = given.workspace,
-		} :: Awaiting)
+		}
+		save(`{dir}/awaiting.json`, awaitingData)
+		d.view.awaiting = awaitingData
+		emit(d, {
+			kind = "attempt.started",
+			node = node.id,
+			attempt = working.attempt,
+		}, node.id, "waiting-for-client")
 		d.say(`awaiting {node.id} (agent): attempt {working.attempt} waits for a client, its packet in {dir}/{base}.md`)
 		return nil
 	end
@@ -842,6 +894,7 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 		end
 		local cost = working.cost + (result.cost or 0)
 		cp.working = nil
+		d.view.awaiting = nil
 		if runtime.isFile(`{dir}/awaiting.json`) then
 			runtime.removeFile(`{dir}/awaiting.json`)
 		end
@@ -1012,8 +1065,21 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			local pending = cp.checked[node.id]
 			if pending and pending.status == "failed" then
 				table.clear(cp.checked)
+				emit(d, {
+					kind = "node.opened",
+					node = node.id,
+					nodeKind = node.kind,
+					role = resolvedRole(d, node),
+				}, node.id, "working")
 				record(pending)
 				failed(node)
+				emit(d, {
+					kind = "node.closed",
+					node = pending.id,
+					nodeKind = pending.kind,
+					status = pending.status,
+					summary = pending.summary,
+				}, cp.next or pending.id, "working")
 				return true
 			end
 		end
@@ -1061,6 +1127,12 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 		local byCheck = false
 		if pending then
 			cp.checked[node.id] = nil
+			emit(d, {
+				kind = "node.opened",
+				node = node.id,
+				nodeKind = node.kind,
+				role = resolvedRole(d, node),
+			}, node.id, "working")
 			entry, nextId = pending, node.next
 			d.say(`{entry.status}  {node.id} ({node.kind}, as a check): {entry.summary}`)
 		elseif node.kind == "human" then
@@ -1069,12 +1141,41 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 				local person: types.Answer = { option = answer, by = "person", note = note, name = by, to = to }
 				chosen, answer = person, nil
 			elseif d.run.policy == "interactive" then
+				emit(d, {
+					kind = "node.opened",
+					node = node.id,
+					nodeKind = node.kind,
+					role = resolvedRole(d, node),
+				}, node.id, "working")
 				cp.status = "awaiting"
-				save(`{dir}/awaiting.json`, { node = node.id, question = node.question, options = node.options } :: Awaiting)
+				local awaitingData: Awaiting = { node = node.id, question = node.question, options = node.options }
+				save(`{dir}/awaiting.json`, awaitingData)
+				d.view.awaiting = awaitingData
+				emit(d, {
+					kind = "answer.awaited",
+					node = node.id,
+					question = node.question,
+					options = node.options,
+				}, node.id, "awaiting-answer")
 				break
 			else
+				emit(d, {
+					kind = "node.opened",
+					node = node.id,
+					nodeKind = node.kind,
+					role = resolvedRole(d, node),
+				}, node.id, "working")
 				chosen = decide(d, node)
 			end
+			emit(d, {
+				kind = "answer.given",
+				node = node.id,
+				option = chosen.option,
+				by = chosen.by,
+				name = if typeof(chosen.name) == "string" and chosen.name ~= "" then chosen.name else nil,
+				to = if typeof(chosen.to) == "string" and chosen.to ~= "" then chosen.to else nil,
+				note = if typeof(chosen.note) == "string" and chosen.note ~= "" then chosen.note else nil,
+			}, node.id, "working")
 			local asked: NodeRecord = { n = 0, id = node.id, kind = node.kind, status = "passed", summary = describe(chosen), seconds = 0, answer = chosen }
 			entry = asked
 			nextId = chosen.to or (node.on :: { [string]: string })[chosen.option]
@@ -1097,6 +1198,12 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 				end
 				entry, result = visited, outcome :: Result
 			else
+				emit(d, {
+					kind = "node.opened",
+					node = node.id,
+					nodeKind = node.kind,
+					role = resolvedRole(d, node),
+				}, node.id, "working")
 				entry, result = visitCode(d, node)
 			end
 			if node.handoff and result.ok then
@@ -1132,9 +1239,19 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			cp.next = nextId
 		end
 		checkpoint(dir, cp)
-		if runtime.isFile(`{dir}/awaiting.json`) and node.kind == "human" then
-			runtime.removeFile(`{dir}/awaiting.json`)
+		if node.kind == "human" then
+			d.view.awaiting = nil
+			if runtime.isFile(`{dir}/awaiting.json`) then
+				runtime.removeFile(`{dir}/awaiting.json`)
+			end
 		end
+		emit(d, {
+			kind = "node.closed",
+			node = entry.id,
+			nodeKind = entry.kind,
+			status = entry.status,
+			summary = entry.summary,
+		}, cp.next or entry.id, "working")
 		if not cp.next and cp.status == "running" and not cp.stopped and flush() then
 			checkpoint(dir, cp)
 		end
@@ -1143,6 +1260,15 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 		cp.status = if cp.stopped then "stopped" else "finished"
 	end
 	checkpoint(dir, cp)
+	if cp.status == "finished" then
+		emitEnded(d, { kind = "run.finished" })
+	elseif cp.status == "stopped" then
+		emitEnded(d, {
+			kind = "run.stopped",
+			node = if cp.stopped and cp.stopped.at ~= "" then cp.stopped.at else nil,
+			reason = if cp.stopped and cp.stopped.reason ~= "" then cp.stopped.reason else nil,
+		})
+	end
 end
 
 -- What a person asks for when they ask a failed agent node to be judged again.
@@ -1281,6 +1407,13 @@ local function recheck(d: Drive, request: RecheckRequest): (boolean?, string?)
 	end
 
 	local began = os.clock()
+	emit(d, { kind = "run.resumed", node = node.id }, node.id, "working")
+	emit(d, {
+		kind = "node.opened",
+		node = node.id,
+		nodeKind = node.kind,
+		role = if typeof(node.role) == "string" and node.role ~= "" then node.role else nil,
+	}, node.id, "working")
 	local checkNodes = checksOf(d, node)
 	local checks: { types.CheckRecord } = {}
 	local held: { [string]: { result: Result, seconds: number } } = {}
@@ -1315,6 +1448,13 @@ local function recheck(d: Drive, request: RecheckRequest): (boolean?, string?)
 	d.say(`{entry.status}  {node.id} (recheck): {entry.summary}`)
 	if not ok then
 		checkpoint(dir, cp)
+		emit(d, {
+			kind = "node.closed",
+			node = node.id,
+			nodeKind = node.kind,
+			status = entry.status,
+			summary = entry.summary,
+		}, if d.view.awaiting then d.view.awaiting.node else node.id, "awaiting-answer")
 		return false, nil
 	end
 	-- As though the attempt had passed: its checks go to their own place, and
@@ -1324,10 +1464,18 @@ local function recheck(d: Drive, request: RecheckRequest): (boolean?, string?)
 	cp.working = nil
 	cp.next = node.next
 	cp.status = "running"
+	d.view.awaiting = nil
 	if runtime.isFile(`{dir}/awaiting.json`) then
 		runtime.removeFile(`{dir}/awaiting.json`)
 	end
 	checkpoint(dir, cp)
+	emit(d, {
+		kind = "node.closed",
+		node = node.id,
+		nodeKind = node.kind,
+		status = entry.status,
+		summary = entry.summary,
+	}, cp.next or node.id, "working")
 	return true, nil
 end
 
@@ -1402,6 +1550,7 @@ local function retry(d: Drive, request: RetryRequest): string?
 		table.insert(feedback, last.summary)
 	end
 	local attempt = lastAttempt(d.view.records, request.node) + 1
+	emit(d, { kind = "run.resumed", node = awaiting.node }, awaiting.node, "working")
 	local entry: NodeRecord = {
 		n = 0,
 		id = awaiting.node,
@@ -1423,10 +1572,18 @@ local function retry(d: Drive, request: RetryRequest): string?
 	cp.working = nil
 	cp.next = request.node
 	cp.status = "running"
+	d.view.awaiting = nil
 	if runtime.isFile(`{dir}/awaiting.json`) then
 		runtime.removeFile(`{dir}/awaiting.json`)
 	end
 	checkpoint(dir, cp)
+	emit(d, {
+		kind = "node.closed",
+		node = entry.id,
+		nodeKind = entry.kind,
+		status = entry.status,
+		summary = entry.summary,
+	}, cp.next or entry.id, "working")
 	return nil
 end
 
@@ -1440,6 +1597,7 @@ export type CreateOptions = {
 	-- What a launcher pins of the client it will start.
 	client: types.HarnessPins?,
 	implementations: Implementations,
+	log: ((string) -> ())?,
 }
 
 local function stamp(): string
@@ -1510,6 +1668,18 @@ function workflow.create(options: CreateOptions): View
 	save(`{dir}/run.json`, run)
 	local cp: Checkpoint = { status = "running", next = wf.start, sequence = 0, visits = {}, cost = 0, state = {}, handoffs = {}, checked = {} }
 	checkpoint(dir, cp)
+	local startTarget = if typeof(options.inputs.target) == "string" and options.inputs.target ~= "" then options.inputs.target else nil
+	local seq, at = events.append(dir, id, {
+		kind = "run.started",
+		workflow = wf.id,
+		version = wf.version,
+		policy = policy,
+		target = startTarget,
+	}, { say = options.log })
+	if seq and at then
+		local entry = events.activeEntry(dir, run, cp, nil, seq, at, wf.start, "working")
+		events.updateIndex(events.runsDirOf(dir), { kind = "upsert", entry = entry }, options.log)
+	end
 	return workflow.read(dir)
 end
 
@@ -1581,6 +1751,7 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 			tools = workflow.tools(say),
 			say = say,
 			spend = options.spend,
+			tracker = { seq = events.lastSeq(options.dir) },
 		}
 		if retrying then
 			local refused = retry(d, retrying)
@@ -1679,7 +1850,21 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		tools = workflow.tools(say),
 		say = say,
 		spend = options.spend,
+		tracker = { seq = events.lastSeq(options.dir) },
 	}
+	local isInitialStart = d.tracker.seq == 1
+		and cp.sequence == 0
+		and cp.status == "running"
+		and cp.working == nil
+		and cp.stopped == nil
+		and not options.stop
+	if not isInitialStart then
+		local resumeNode = (view.awaiting and view.awaiting.node)
+			or (cp.working and cp.working.node)
+			or cp.next
+			or (cp.stopped and cp.stopped.at)
+		emit(d, { kind = "run.resumed", node = resumeNode }, cp.next or resumeNode, "working")
+	end
 	-- Read past the checks above, which narrow each to a type no wider than it was.
 	local given = options :: any
 	local answer: string?, to: string? = given.answer, given.to
@@ -1785,7 +1970,7 @@ end
 -- A client's session on the agent node the run waits on, kept with the
 -- attempt: its spend counts toward the node, and the state the node's checks
 -- read holds its events. Clears the node's launcher.
-function workflow.client(dir: string, session: types.ClientSession)
+function workflow.client(dir: string, session: types.ClientSession, log: ((string) -> ())?)
 	local view = workflow.read(dir)
 	local cp = view.checkpoint
 	local working = cp.working
@@ -1816,12 +2001,24 @@ function workflow.client(dir: string, session: types.ClientSession)
 		wait = session.wait,
 	})
 	checkpoint(dir, cp)
+	local seq, at = events.append(dir, view.run.id, {
+		kind = "session.ended",
+		node = working.node,
+		attempt = session.attempt,
+		launcher = if typeof(session.launcher) == "string" and session.launcher ~= "" then session.launcher else nil,
+		outcome = events.sessionOutcome(session),
+		reason = if typeof(session.reason) == "string" and session.reason ~= "" then session.reason else nil,
+	}, { say = log })
+	if seq and at then
+		local entry = events.activeEntry(dir, view.run, cp, view.awaiting, seq, at, working.node, "waiting-for-client")
+		events.updateIndex(events.runsDirOf(dir), { kind = "upsert", entry = entry }, log)
+	end
 end
 
 -- Marks the attempt the run waits on as worked by a launcher's client, or,
 -- with nil, as worked by none. `jig work done` reads it, and leaves closing a
 -- launched attempt to whoever launched it.
-function workflow.launch(dir: string, launched: { launcher: string, attempt: number }?)
+function workflow.launch(dir: string, launched: { launcher: string, attempt: number }?, log: ((string) -> ())?)
 	local view = workflow.read(dir)
 	local cp = view.checkpoint
 	if not cp.working then
@@ -1829,6 +2026,18 @@ function workflow.launch(dir: string, launched: { launcher: string, attempt: num
 	end
 	cp.working.launched = launched
 	checkpoint(dir, cp)
+	if launched then
+		local seq, at = events.append(dir, view.run.id, {
+			kind = "session.started",
+			node = cp.working.node,
+			attempt = launched.attempt,
+			launcher = launched.launcher,
+		}, { say = log })
+		if seq and at then
+			local entry = events.activeEntry(dir, view.run, cp, view.awaiting, seq, at, cp.working.node, "working")
+			events.updateIndex(events.runsDirOf(dir), { kind = "upsert", entry = entry }, log)
+		end
+	end
 end
 
 return table.freeze(workflow)

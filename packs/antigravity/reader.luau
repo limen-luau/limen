@@ -161,6 +161,7 @@ local function read(line: string): { Event }
 			timedOut = if timedOut then true else nil,
 			unstarted = if unstarted then true else nil,
 			interrupted = if interrupted then true else nil,
+			refused = if #denied > 0 then true else nil,
 		} :: Event)
 	end
 	return found
