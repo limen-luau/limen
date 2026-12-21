@@ -337,6 +337,7 @@ export type RunEventKind =
 	| "check.failed"
 	| "answer.awaited"
 	| "answer.given"
+	| "answer.warned"
 	| "run.pinned"
 	| "node.closed"
 	| "run.finished"
@@ -369,6 +370,9 @@ export type RunEvent = {
 	name: string?,
 	to: string?,
 	note: string?,
+	warning: string?,
+	commands: { string }?,
+	allowed: { string }?,
 	pins: { [string]: PinValue }?,
 	status: ("passed" | "failed")?,
 }

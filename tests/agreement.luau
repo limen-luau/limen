@@ -671,6 +671,20 @@ local EVERY_RUN_EVENTS: { Case } = {
 		} :: schema.RunEvent,
 	},
 	{
+		label = "run-event:answer.warned",
+		value = {
+			at = "2026-12-21T07:28:14Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 11,
+			kind = "answer.warned",
+			node = "review",
+			to = "implement",
+			warning = "warning: review note names a command the agent may not run: `make check --strict`; allowed commands: `make check`",
+			commands = { "make check --strict" },
+			allowed = { "make check" },
+		} :: schema.RunEvent,
+	},
+	{
 		label = "run-event:run.pinned",
 		value = {
 			at = "2026-12-21T07:28:14Z",
@@ -800,6 +814,45 @@ local function runEventEdgeCases(): { Case }
 		{
 			label = "edge:run-pinned-scalars",
 			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "run.pinned", node = "brief", pins = { a = "", b = 0, c = false } },
+		},
+		{
+			label = "edge:answer-warned-empty-commands",
+			value = {
+				at = "2026-12-21T07:27:00Z",
+				run = "r1",
+				seq = 1,
+				kind = "answer.warned",
+				node = "review",
+				warning = "warning: disallowed command",
+				commands = {},
+				allowed = { "make check" },
+			},
+		},
+		{
+			label = "edge:answer-warned-empty-allowed",
+			value = {
+				at = "2026-12-21T07:27:00Z",
+				run = "r1",
+				seq = 1,
+				kind = "answer.warned",
+				node = "review",
+				warning = "warning: disallowed command",
+				commands = { "make check --strict" },
+				allowed = {},
+			},
+		},
+		{
+			label = "edge:answer-warned-empty-warning",
+			value = {
+				at = "2026-12-21T07:27:00Z",
+				run = "r1",
+				seq = 1,
+				kind = "answer.warned",
+				node = "review",
+				warning = "",
+				commands = { "make check --strict" },
+				allowed = { "make check" },
+			},
 		},
 	}
 end

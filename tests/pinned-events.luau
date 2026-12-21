@@ -122,9 +122,11 @@ return function(report: Report)
 		report(false, "schemas/run-event.json loads for pinned-events tests", "missing run-event.json")
 		return
 	end
+	local major, minor = string.match(tostring(eventSchema.version), "^(%d+)%.(%d+)%.%d+$")
+	local atLeast030 = major ~= nil and minor ~= nil and ((tonumber(major) :: number) > 0 or (tonumber(minor) :: number) >= 3)
 	report(
-		eventSchema.version == "0.3.0",
-		"schemas/run-event.json declares version 0.3.0",
+		atLeast030,
+		"schemas/run-event.json declares version 0.3.0 or newer",
 		`version={tostring(eventSchema.version)}`
 	)
 	local eventListSchema: { [string]: any } = {

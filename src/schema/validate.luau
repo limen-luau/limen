@@ -587,6 +587,13 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		to = { check = WorkflowId, optional = true },
 		note = { check = Text, optional = true },
 	}),
+	["answer.warned"] = eventRecord("answer.warned", {
+		node = { check = WorkflowId },
+		to = { check = WorkflowId, optional = true },
+		warning = { check = Text },
+		commands = { check = check.array(Text, true) },
+		allowed = { check = check.array(Text, true) },
+	}),
 	["run.pinned"] = eventRecord("run.pinned", {
 		node = { check = WorkflowId },
 		pins = { check = PinsMap },

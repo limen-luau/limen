@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/run-event.json",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"layer": "socket",
 	"title": "Run event",
-	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, pins, agent attempts, client sessions, checks, and human answers.",
+	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, pins, agent attempts, client sessions, checks, human answers, and review-note command warnings.",
 	"type": "object",
 	"oneOf": [
 		{ "$ref": "#/$defs/runStarted" },
@@ -18,6 +18,7 @@
 		{ "$ref": "#/$defs/checkFailed" },
 		{ "$ref": "#/$defs/answerAwaited" },
 		{ "$ref": "#/$defs/answerGiven" },
+		{ "$ref": "#/$defs/answerWarned" },
 		{ "$ref": "#/$defs/runPinned" },
 		{ "$ref": "#/$defs/nodeClosed" },
 		{ "$ref": "#/$defs/runFinished" },
@@ -225,6 +226,31 @@
 				"name": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"to": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
 				"note": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+			}
+		},
+		"answerWarned": {
+			"description": "Emitted when a person's send-back note names a command not on the run's allowed list.",
+			"type": "object",
+			"required": ["at", "run", "seq", "kind", "node", "warning", "commands", "allowed"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "#/$defs/timestamp" },
+				"run": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "answer.warned" },
+				"node": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
+				"to": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
+				"warning": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"commands": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+				},
+				"allowed": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+				}
 			}
 		},
 		"runPinned": {
