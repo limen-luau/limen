@@ -130,7 +130,10 @@ ignore their planning root.
 
 Any node that fails for good routes to `review`. `record` is the workflow's
 `finally` node, guaranteeing every run ends with a record. Failed `setup` or
-`preflight` stops the run before any client spends money.
+`preflight` stops the run before any client spends money. Every command run
+during `setup`, `preflight`, `commands`, and command-list gates records full
+verbatim stdout and stderr in `logs/<node>-<attempt>-<n>.log` inside the run
+directory (see [workflows.md#command-logs](workflows.md#command-logs)).
 `jig run --resume <id> --stop` closes a waiting run through `record` the same
 way.
 
@@ -926,7 +929,7 @@ field so packets never name specific clients.
 
 | Gate | Fails when |
 | :--- | :--- |
-| `commands` | Before running verification commands, re-executes in the worktree (using the worktree environment) every target `setup` step declaring `paths` globs that match a file edited during the attempt (uncommitted worktree edits or attempt commits), in declared order while preserving each step's original positional identifier; setup steps without `paths` run only during initial setup and never re-execute here. Halts on the first non-zero exit (failing immediately with the step identifier and captured output) or on any non-ignored worktree modification left behind by re-execution (tracked edits, new untracked non-ignored files, or deletions outside `.jig/`, failing immediately and listing the sorted paths), skipping all verification commands and checks in either case. When a rerun finishes cleanly, merges new git-ignored paths into the run's pinned setup `outputs`, supplies them to silo construction, and persists them immediately on the run for retries and later siloed nodes even if silo construction or verification fails (failed or dirty reruns do not update pins, and disappeared paths are not pruned). Next runs brief `Done when` commands in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Then runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every check declared by packs in `seats` in alphabetical seat-key order in the same worktree and environment. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure. Seated checks resolve strictly offline without personal layers from jig's bundled `packs/` catalog (for `jig/` keys) or from `.jig/packs/` via `.jig/jig.lock` (for bare keys declared in `target.sources`), reject missing packs, lockfile mismatches, undeclared bare seat keys, or id/version mismatches naming both versions, and run unconditionally using a settings JSON file written beside the snapshot outside the worktree (see [packs.md#seated-packs](packs.md#seated-packs)). Fails on any failing or dirty setup rerun, failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries report each re-executed setup step (omitting rerun messaging when none matched) and tally brief commands, target checks, and seated checks separately (omitting seated totals when none run); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `setup` (empty array when no setup step matched), optional `setupOutputs` (omitted when no new git-ignored paths appear), optional `changed` (omitted unless a setup rerun fails cleanliness), `checks` array, and `seated` array (empty when none run) |
+| `commands` | Before running verification commands, re-executes in the worktree (using the worktree environment) every target `setup` step declaring `paths` globs that match a file edited during the attempt (uncommitted worktree edits or attempt commits), in declared order while preserving each step's original positional identifier; setup steps without `paths` run only during initial setup and never re-execute here. Halts on the first non-zero exit (failing immediately with the step identifier and captured output) or on any non-ignored worktree modification left behind by re-execution (tracked edits, new untracked non-ignored files, or deletions outside `.jig/`, failing immediately and listing the sorted paths), skipping all verification commands and checks in either case. When a rerun finishes cleanly, merges new git-ignored paths into the run's pinned setup `outputs`, supplies them to silo construction, and persists them immediately on the run for retries and later siloed nodes even if silo construction or verification fails (failed or dirty reruns do not update pins, and disappeared paths are not pruned). Next runs brief `Done when` commands in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Then runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every check declared by packs in `seats` in alphabetical seat-key order in the same worktree and environment. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure (scanned backward from the end of each stream). Seated checks resolve strictly offline without personal layers from jig's bundled `packs/` catalog (for `jig/` keys) or from `.jig/packs/` via `.jig/jig.lock` (for bare keys declared in `target.sources`), reject missing packs, lockfile mismatches, undeclared bare seat keys, or id/version mismatches naming both versions, and run unconditionally using a settings JSON file written beside the snapshot outside the worktree (see [packs.md#seated-packs](packs.md#seated-packs)). When a run directory is configured, every executed setup rerun step, `Done when` command, target standing check, and seated check writes full verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run directory (skipped setup steps and standing checks produce no log file), records its relative log location in details alongside executed command text and exit code on setup steps and seated checks, and appends a parenthesized log location note to failing summaries and feedback while keeping bounded failure excerpts (2000 bytes for `Done when`, 40 lines for setup reruns and standing checks; see [workflows.md#command-logs](workflows.md#command-logs)). Fails on any failing or dirty setup rerun, failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries report each re-executed setup step (omitting rerun messaging when none matched) and tally brief commands, target checks, and seated checks separately (omitting seated totals when none run); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `setup` (empty array when no setup step matched), optional `setupOutputs` (omitted when no new git-ignored paths appear), optional `changed` (omitted unless a setup rerun fails cleanliness), `checks` array, and `seated` array (empty when none run) |
 | `ownership` | Any file changed ahead of base lies outside the role's `owns` globs |
 | `commit-rules` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when all non-merge commits ahead of base satisfy the composed commit policy, `1` with findings on stdout when violated, or `2` with stderr diagnostics on execution error). Shares the pure commit evaluator with `jig commits check` and `commit` |
 | `paths` | Any tool call reported by a client's stream reader (allowed or refused) named a path outside its worktree or workspace. Because allow-list wildcards over commands taking path flags (such as `-F <path>`, `--pathspec-from-file`, or `--manifest-path`) cannot block external reads on their own, `paths` inspects file tools, redirects, existing files or folders, new paths inside existing folders, wildcards reaching existing folders, flag values, quoted and unquoted command substitutions, and unresolvable paths. Null devices (`/dev/null`, `NUL`) and search patterns naming nothing in any existing folder do not fail. Calling a project tool declared through target `bin` by its bare name passes cleanly, whereas invoking the same binary through an explicit external absolute path fails as a workspace escape (see [targets.md#tool-directories](targets.md#tool-directories)) |
@@ -937,13 +940,17 @@ field so packets never name specific clients.
 Four sprint checks (`comments`, `plan`/`document-plan`, `commit-rules`, and
 `clearance`) run as standalone external scripts in `workflows/sprint.json` with
 explicit `claim` strings, backed by shared libraries (with pure shared commit
-convention logic carrying no runtime-helper or harness dependency). The
-built-in gate registry (`NAMES`) and its frozen claims table (`CLAIMS`, shared
-with planning records) hold three built-in gates (`commands`, `ownership`, and
-`paths`) to keep execution and boundary enforcement inside the engine. Branch
-commit existence and worktree cleanliness are verified by `commit` itself. The
-`jig` pack registers four reusable guardrail plugs as additional gates in its
-sprint override (see [plugs.md](plugs.md)).
+convention logic carrying no runtime-helper or harness dependency). Like all
+command-list gates, they write full stdout and stderr to `logs/` when a run
+directory is configured and record their executed command text, exit status,
+and relative log location in node details and `Command logs` sections without
+appending an inline log note to summary or feedback text. The built-in gate
+registry (`NAMES`) and its frozen claims table (`CLAIMS`, shared with planning
+records) hold three built-in gates (`commands`, `ownership`, and `paths`) to
+keep execution and boundary enforcement inside the engine. Branch commit
+existence and worktree cleanliness are verified by `commit` itself. The `jig`
+pack registers four reusable guardrail plugs as additional gates in its sprint
+override (see [plugs.md](plugs.md)).
 
 ## The record
 
@@ -952,19 +959,25 @@ files: the brief, inputs, pins, every visit, each gate's last result, agent
 claims extracted from final answers beside those results, handoffs, setup steps
 and preflight commands with results, brief flags paired with answers captured
 from the commit plan at write-profile session close, every human answer with
-its note, and `interruptions` (a list of objects holding `node`, `attempt`,
-`launcher`, `reason`, and `wait` description, defaulting to an empty list).
-When gathering interruptions, `record` reads dedicated interruption lists from
-closed agent node details when present and falls back to scanning session
-records for interrupted entries so open or legacy runs remain visible. It then
-renders `record.json` through the template named in `target.record` (defaulting
-to `record`) and writes the Markdown record into the target's planning
-directory on integration, or the run directory otherwise.
+its note, `interruptions` (a list of objects holding `node`, `attempt`,
+`launcher`, `reason`, and `wait` description, defaulting to an empty list), and
+failed command logs gathered from recorded visits in visit order and
+deduplicated by relative log location (unlike `report.md`, which also includes
+failed checks from an active in-progress node). When gathering interruptions,
+`record` reads dedicated interruption lists from closed agent node details when
+present and falls back to scanning session records for interrupted entries so
+open or legacy runs remain visible. It then renders `record.json` through the
+template named in `target.record` (defaulting to `record`) and writes the
+Markdown record into the target's planning directory on integration, or the run
+directory otherwise.
 
 `base`'s default template displays the outcome, inputs, work and commits,
 checks, flags and answers (or unanswered markers), claims, steps, an
-`Interruptions` section (omitted when the `interruptions` list is empty), setup
-and preflight, decisions, and the brief verbatim. Templates use a Mustache
+`Interruptions` section (omitted when the `interruptions` list is empty), a
+`Command logs` section (omitted when no failed command has a recorded log)
+listing each failed command's node identifier, optional check or step label,
+single-line command text, optional exit status, and relative log location,
+setup and preflight, decisions, and the brief verbatim. Templates use a Mustache
 subset: `{{name}}` (escaped for Markdown tables), `{{{name}}}` (raw), and
 `{{#name}}`, `{{^name}}`, `{{/name}}` sections. A higher pack layer's template
 of the same name overrides `base`'s.

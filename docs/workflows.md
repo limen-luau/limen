@@ -11,7 +11,7 @@ Every node declares one of four kinds.
 
 | Kind | What it is | What it is given |
 | :--- | :--- | :--- |
-| `deterministic` | Code. | The run's shared state, its inputs, and tools that refuse to start any program driven by a registered harness or a client pack launcher. |
+| `deterministic` | Code. | The run's shared state, its inputs, an optional positive integer attempt counter (defaulting to `1`), and tools that refuse to start any program driven by a registered harness or a client pack launcher. |
 | `gate` | Code or an external command that passes or fails with findings and changes nothing. | Before any gate runs, a version-1 JSON gate snapshot is written outside the worktree. Built-in gates receive the same context as a deterministic node; command-list gates receive only their expanded command arguments (`{jig}`, `{snapshot}`) and the worktree environment, with no internal run state or engine tools. |
 | `agent` | Work by an agent: the run pauses at it for a client, just as it pauses at a `human` node for a person. | A workspace and a packet per attempt, its `budget`, and the feedback of whatever failed its last attempt. |
 | `human` | A question with named answers. | Nothing: the run waits for a person, or for its policy. |
@@ -160,6 +160,14 @@ output is not supported.
 Capturing standard error on unexpected non-zero exits requires a runtime that
 supports writing to standard error (see [runtimes.md](runtimes.md)).
 
+When a run directory is configured, command-list gates write full verbatim
+standard output and standard error to `logs/<node>-<attempt>-<n>.log` inside
+the run directory and store the executed command text, exit status, and
+relative log location in node details and in the `Command logs` sections of the
+run report and run record (see [Command logs](#command-logs)). Unlike setup,
+preflight, and command checks, command-list gates do not append an inline log
+reference to their summary or feedback text.
+
 Built-in claim lookups apply solely to the three built-in gates (`commands`,
 `ownership`, and `paths`), whose verbatim claims live in the built-in gates
 module's `CLAIMS` table. Command-list gates provide their run-record and
@@ -219,10 +227,80 @@ worktree.
 | `handoffs/<node>.json` | Each value a node handed on. |
 | `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `8` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
 | `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. Target slots are never overwritten, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
+| `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
 | `record.json` | The run's record as structured data, once a `record` node writes it. |
-| `report.md` | What ran, in order, and how the run ended, rendered from the files above. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries. |
+| `report.md` | What ran, in order, and how the run ended, rendered from the files above. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries, as well as a `Command logs` section (omitted when no failed command has a recorded log) listing each failed command's node, optional check or step label, single-line command, optional exit status, and relative log location in visit order, deduplicated by relative log location and including failed checks from an active in-progress node. |
+
+### Command logs
+
+Every command executed during setup, setup reruns, preflight, `Done when`
+verification, target standing checks, seated pack checks, and command-list
+gates records its full standard output and standard error to a log file under
+`logs/` inside the run directory. Storing logs inside the run directory rather
+than the git worktree keeps complete diagnostic output alongside run metadata
+while leaving `git status` clean and keeping logs out of commits, so you can
+inspect full compiler or test failures without rerunning commands. Agent
+session transcripts are managed separately under `sessions/`.
+
+Each log filename joins the node identifier, attempt number, and a one-based
+sequence index with hyphens and a `.log` extension
+(`logs/<node>-<attempt>-<n>.log`). Before creating a file, the sequence counter
+advances past any existing file for the same node and attempt so retries,
+rechecks, and repeated commands within an attempt never overwrite earlier
+evidence. Skipped setup steps and skipped standing checks produce no log files,
+and logging is skipped cleanly whenever no run directory is configured.
+
+A command log opens with a command header line and an exit code header line (or
+an error marker when invocation failed), followed by a blank line and the raw
+output streams. Standard output and standard error are persisted verbatim as
+emitted, preserving platform-specific paths and original CRLF line endings
+without normalization. When both streams produce output, a stderr separator
+line divides standard output from standard error; when only one stream has
+content, no divider is inserted.
+
+Summaries and agent feedback stay compact by keeping short bounded excerpts
+(2000 bytes for `Done when` verification, 40 lines for preflight, setup, and
+standing checks, and 15 lines in preflight problem text) computed by scanning
+backward from the end of each stream rather than concatenating and splitting
+large outputs in memory. Node details record each executed command's relative
+log location, and setup step, seated check, and command-list gate details also
+record the executed command text and exit code so reports and records can
+display uniform failure metadata. Failing setup, setup rerun, preflight,
+`Done when`, standing, and seated checks append a parenthesized log location
+note to their summaries and feedback; command-list gates record their log
+location in node details and in `Command logs` sections without appending an
+inline note to summary or feedback text.
+
+Both `report.md` and the run record include a `Command logs` section (omitted
+when no failed command has a recorded log) listing each failed command's node
+identifier, optional check or step label, single-line command text, optional
+exit status, and relative log location. Entries appear in visit order and are
+deduplicated by relative log location. `report.md` also includes failed checks
+from an active in-progress node, whereas the run record reflects recorded
+visits only.
+
+Command logging is implemented as a pure helper over injected filesystem
+callbacks and passed optionally into workspace step runners alongside the
+attempt counter on deterministic and gate node contexts, letting gate,
+deterministic, and workspace layers write logs consistently without coupling to
+concrete runtime I/O.
+
+| Interface / artifact | Default | Rules and behavior |
+| :--- | :--- | :--- |
+| Command log artifact (`logs/<node>-<attempt>-<n>.log`) | Created automatically for every executed command when a run directory is configured; omitted for skipped steps and checks or when no run directory is configured | Stored inside the run directory's `logs/` subfolder outside the git worktree; filename joins node identifier, attempt number, and a one-based sequence counter that skips occupied slots |
+| Command log format | Written as raw bytes with original line endings preserved | Command header line, exit code header line (or error marker on invocation failure), blank separator line, verbatim stdout, an optional stderr separator line inserted only when both streams are non-empty, and verbatim stderr |
+| Node details log reference | Omitted when no run directory is configured or when a step or check is skipped | Relative log location string stored on setup step results, preflight command entries, `Done when` command entries, standing target check entries, seated check entries, and command-list gate details; setup steps, seated checks, and command-list gates also store executed command text and exit status |
+| Failure summary and feedback log reference | Omitted when no log file is written; not appended inline for command-list gates | Parenthesized relative log location note appended to failing summaries and feedback for setup, setup reruns, preflight, `Done when` commands, standing checks, and seated checks |
+| `Command logs` report and record section | Omitted when no failed command has a recorded log | Markdown section listing each failed command's node identifier, optional check or step label, single-line command text, optional exit status, and relative log location in visit order, deduplicated by relative log location; `report.md` includes failed checks from an active in-progress node, while the run record reflects recorded visits only |
+| Deterministic and gate context attempt counter | Falls back to `1` when omitted | Optional positive integer carrying the current visit or attempt count for deterministic and gate nodes |
+| Workspace step logging option and result fields | No callback supplied; exit code and log location omitted for skipped steps | Optional log writer callback accepted by setup, rerun, and standing check options; step result entries carry optional exit code and relative log location fields |
+
+Streaming command output directly to disk while a command runs (rather than
+buffering stdout and stderr through the process runner first), log size caps,
+and automatic retention or pruning of accumulated command logs across runs are
+not built yet.
 
 ## Live run events
 

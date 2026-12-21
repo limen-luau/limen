@@ -346,12 +346,17 @@ and preventing scripts from reading untracked project folders.
 Separating exit `1` rule findings on standard output from execution errors on
 standard error keeps rule violations distinct from broken scripts or missing
 tools. Any seated check that exits non-zero or fails to start fails the
-`commands` gate and blocks commit. Gate summaries tally seated checks
-separately from brief commands and target standing checks (omitting seated
-totals when none run and naming failed seat and check identifiers on failure).
-Gate details record every result in a `seated` array (empty when none run)
-carrying `seat`, `id`, `claim`, `ok`, `status`, optional `code`, `summary`,
-`findings`, and the settings file path.
+`commands` gate and blocks commit. When a run directory is configured, each
+seated check writes full verbatim standard output and standard error to
+`logs/<node>-<attempt>-<n>.log` inside the run directory and appends a
+parenthesized log location note to failing summaries and feedback (see
+[workflows.md#command-logs](workflows.md#command-logs)). Gate summaries tally
+seated checks separately from brief commands and target standing checks
+(omitting seated totals when none run and naming failed seat and check
+identifiers on failure). Gate details record every result in a `seated` array
+(empty when none run) carrying `seat`, `id`, `claim`, `ok`, `status`, optional
+`code`, `summary`, `findings`, the executed command text, the settings file
+path, and the optional relative log location.
 
 ### The versions pack
 

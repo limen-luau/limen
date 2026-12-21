@@ -155,8 +155,15 @@ checks across sprint worktrees and manual `jig checks`, forwarding `env` (with
 filtering.
 
 Setup steps run in declared order and halt on the first non-zero exit,
-capturing at most the trailing 40 lines of combined stdout and stderr. How
-`paths` filters a step depends on when setup runs. During initial sprint setup,
+capturing at most the trailing 40 lines of combined stdout and stderr scanned
+backward from the end of each stream. When a run directory is configured, each
+executed setup step during initial setup or `commands` gate reruns writes full
+verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run
+directory, records its exit code and relative log location on the step result,
+and appends a parenthesized log pointer to failing summaries and feedback,
+while skipped steps produce no log file (see
+[workflows.md#command-logs](workflows.md#command-logs)). How `paths` filters a
+step depends on when setup runs. During initial sprint setup,
 steps without `paths` always run and steps with `paths` run when their globs
 match any tracked file the brief's role owns. Before evaluating verification
 commands in the `commands` gate, only steps declaring `paths` that match a file
@@ -240,9 +247,15 @@ requires `id` (identifier), `cwd` (relative directory or `.`), and `run`
   matching file; checks without `paths` always run. All applicable target
   checks run to completion, pass strictly on exit `0` (baseline-relative modes
   are unsupported), and capture at most the trailing 40 lines of combined
-  stdout and stderr on failure. Any non-zero exit fails `commands`, blocks
-  commits, and routes the sprint to `review` naming the failing step or check
-  ids. Running target standing checks during `preflight` is not built yet.
+  stdout and stderr on failure (scanned backward from the end of each stream).
+  When a run directory is configured, every executed standing check writes full
+  verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run
+  directory (skipped checks produce no log file), records its exit code and
+  relative log location on the check result, and appends a parenthesized log
+  location note to failing summaries and feedback. Any non-zero exit fails
+  `commands`, blocks commits, and routes the sprint to `review` naming the
+  failing step or check ids. Running target standing checks during `preflight`
+  is not built yet.
 - **Manual execution with `jig checks`:** Runs a target's setup and standing
   checks in a separate worktree:
 
@@ -271,7 +284,8 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }` (plus updated setup pins when a clean rerun creates new git-ignored paths), re-executing matching `paths`-filtered setup steps in the worktree before evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
 | `details.workspace` | `"worktree"` | Records where `Done when` commands ran (`"silo"` or `"worktree"`) |
 | `details.checksWorkspace` | `"worktree"` | Records where target standing checks and seated pack checks ran |
-| `details.setup` | `[]` | Ordered array of per-step execution records for every setup step that re-executed at the gate, preserving each step's original positional identifier; empty when no setup step matched the attempt's edits |
+| `details.setup` | `[]` | Ordered array of per-step execution records for every setup step that re-executed at the gate, preserving each step's original positional identifier and carrying optional exit code and relative log location fields (omitted for skipped steps or when no run directory is configured); empty when no setup step matched the attempt's edits |
+| Workspace step logging option | No callback supplied | Optional log writer callback accepted by setup, rerun, and standing check options in `src/workspace/`; omitted when running without a run directory |
 | `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
 | `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
 | Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored directory entries (ending with a trailing slash) and single-file entries (without a trailing slash) copied into siloed workspaces with role `forbids.paths` filtering (skipping forbidden single files and forbidden regular files inside directories without creating empty folders, and recording only outputs that copied at least one file in the silo's local git exclude list). Excluded from copy-back, ownership refusal, ignored-file reporting, and verification gates; hidden from silo `jig work files` listings unless literally reached by a role's target read pattern, in which case matching files not excluded by `forbids.paths` appear without requiring an owning role; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
