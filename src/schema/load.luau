@@ -700,6 +700,19 @@ function load.target(file: string): (types.Target?, Issues)
 		table.insert(issues, `{file}: target.path: is required`)
 		return nil, issues
 	end
+	if target.bin then
+		local checkout = locate.checkout(target, file, ".")
+		for index, entry in target.bin do
+			local dir = locate.join(checkout, entry)
+			if not runtime.isDir(dir) then
+				local why = if runtime.isFile(dir) then "is a file, not a directory" else "does not exist"
+				table.insert(issues, `{file}: target.bin[{index}]: {entry} ({dir}) {why}`)
+			end
+		end
+		if #issues > 0 then
+			return nil, issues
+		end
+	end
 	return target, issues
 end
 

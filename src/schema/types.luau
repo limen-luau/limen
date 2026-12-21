@@ -197,6 +197,9 @@ export type Target = {
 	-- Environment variables for every command and session in a worktree;
 	-- `{worktree}` in a value is the worktree's absolute path.
 	env: { [string]: string }?,
+	-- Ordered tool directories, each absolute or relative to the target's
+	-- checkout, placed first on PATH before `env` PATH and the inherited PATH.
+	bin: { string }?,
 	-- Where the target keeps its own planning, relative to its checkout.
 	planning: Planning?,
 	-- How accepted work reaches the base branch; "branch" when absent.

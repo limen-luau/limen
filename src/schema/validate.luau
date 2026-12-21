@@ -207,6 +207,18 @@ local Sibling = check.stringWhere(function(value: string): string?
 	return nil
 end)
 
+-- A tool directory path, absolute or relative to the target's checkout,
+-- `/`-separated with no backslashes or drive-relative prefix.
+local BinDir = check.stringWhere(function(value: string): string?
+	if string.find(value, "\\", 1, true) then
+		return "uses a backslash: separate segments with /"
+	end
+	if string.match(value, "^%a:$") or string.match(value, "^%a:[^/]") then
+		return "is drive-relative: use an absolute path like C:/tools/bin or a relative path"
+	end
+	return nil
+end)
+
 local SetupStep = check.record({
 	cwd = { check = Directory },
 	run = { check = check.array(Text, true) },
@@ -274,6 +286,7 @@ local Target = check.record({
 		optional = true,
 		check = check.map(check.string("^[%a_][%w_]*$", "is not an environment variable name"), check.string()),
 	},
+	bin = { check = check.array(BinDir, true), optional = true },
 	planning = {
 		optional = true,
 		check = check.record({
