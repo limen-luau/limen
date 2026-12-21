@@ -251,19 +251,51 @@ return function(report: Report)
 		report(
 			claudeUnstarted ~= nil
 				and claudeUnstarted.unstarted == true
+				and claudeUnstarted.interrupted == nil
 				and claudeUnstarted.reason == "the model x was not found"
 				and claudeLater ~= nil
 				and claudeLater.unstarted == nil
+				and claudeLater.interrupted == nil
 				and claudeLater.reason == "error_during_execution"
 				and claudeExhausted ~= nil
 				and claudeExhausted.unstarted == nil
+				and claudeExhausted.interrupted == nil
 				and pricedDone ~= nil
 				and pricedDone.ok == true
 				and pricedDone.cost == 0.3
 				and exhaustedDone ~= nil
-				and exhaustedDone.exhausted == true,
+				and exhaustedDone.exhausted == true
+				and exhaustedDone.interrupted == nil,
 			"the Claude Code reader says an error result counting no turn never started, with the client's message; not one after turns, nor one whose budget ran out",
 			`unstarted={tostring(claudeUnstarted and claudeUnstarted.unstarted)}; priced={tostring(pricedDone and pricedDone.cost)}; exhausted={tostring(exhaustedDone and exhaustedDone.exhausted)}`
+		)
+	end
+
+	-- Interrupted vs refused stream fixtures.
+	do
+		local function fileLines(file: string): { string }
+			local out = {}
+			for line in string.gmatch(runtime.readFile(`{FIXTURES}/{file}`), "[^\r\n]+") do
+				table.insert(out, line)
+			end
+			return out
+		end
+		local interruptedDone = doneOf(readerCmd, fileLines("interrupted.jsonl"))
+		local refusedDone = doneOf(readerCmd, fileLines("refused.jsonl"))
+		local overloadedDone = doneOf(readerCmd, { '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":2,"result":"overloaded_error: Overloaded"}' })
+		report(
+			interruptedDone ~= nil
+				and not interruptedDone.ok
+				and interruptedDone.interrupted == true
+				and interruptedDone.unstarted == nil
+				and string.find(interruptedDone.reason or "", "connection error", 1, true) ~= nil
+				and overloadedDone ~= nil
+				and overloadedDone.interrupted == true
+				and refusedDone ~= nil
+				and not refusedDone.ok
+				and refusedDone.interrupted == nil,
+			"the Claude Code reader marks an interrupted or overloaded stream with its reason, and does not mark a refused one",
+			`interrupted={tostring(interruptedDone and interruptedDone.interrupted)} ({tostring(interruptedDone and interruptedDone.reason)}); refused={tostring(refusedDone and refusedDone.interrupted)}`
 		)
 	end
 end

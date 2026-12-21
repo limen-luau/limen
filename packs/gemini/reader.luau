@@ -20,6 +20,40 @@ type Event = types.Event
 
 local PATH_FIELDS = { "file_path", "absolute_path", "dir_path", "path", "directory" }
 
+-- Error wording naming a connection, network or unavailable/overloaded service.
+local INTERRUPTED_TERMS = {
+	"connection",
+	"disconnect",
+	"econnreset",
+	"econnrefused",
+	"econnaborted",
+	"epipe",
+	"broken pipe",
+	"socket hang up",
+	"unexpected eof",
+	"fetch failed",
+	"network",
+	"enetunreach",
+	"ehostunreach",
+	"enotfound",
+	"unavailable",
+	"overloaded",
+	"bad gateway",
+}
+
+local function isInterruption(message: string?): boolean
+	if not message or message == "" then
+		return false
+	end
+	local lower = string.lower(message)
+	for _, term in INTERRUPTED_TERMS do
+		if string.find(lower, term, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local turns = 0
 local inReply = false
 local reply: { string } = {}
@@ -78,15 +112,24 @@ local function read(line: string): { Event }
 	elseif e.type == "error" and e.severity == "error" then
 		problem = tostring(e.message)
 	elseif e.type == "result" then
-		local succeeded = e.status == "success" and problem == nil
+		local resultError: string? = if typeof(e.error) == "table" and typeof(e.error.message) == "string" and e.error.message ~= ""
+			then e.error.message
+			elseif typeof(e.error) == "string" and e.error ~= "" then e.error
+			else nil
+		local message = problem or resultError
+		local succeeded = e.status == "success" and message == nil
+		local reason = if succeeded then nil else (message or tostring(e.status))
+		local interrupted = not succeeded and isInterruption(reason)
+		local unstarted = not succeeded and not interrupted and turns == 0
 		table.insert(found, {
 			kind = "done",
 			ok = succeeded,
 			output = table.concat(reply),
 			cost = 0,
 			turns = turns,
-			reason = if succeeded then nil else (problem or tostring(e.status)),
-			unstarted = if not succeeded and turns == 0 then true else nil,
+			reason = reason,
+			unstarted = if unstarted then true else nil,
+			interrupted = if interrupted then true else nil,
 		} :: Event)
 	end
 	return found

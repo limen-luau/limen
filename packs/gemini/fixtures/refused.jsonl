@@ -1,0 +1,5 @@
+{"type":"init","timestamp":"2026-11-25T00:00:00.000Z","session_id":"fixture-refused","model":"gemini-2.5-flash"}
+{"type":"message","timestamp":"2026-11-25T00:00:00.100Z","role":"user","content":"Run the disallowed command."}
+{"type":"message","timestamp":"2026-11-25T00:00:01.000Z","role":"assistant","content":"Attempting the command.","delta":true}
+{"type":"error","timestamp":"2026-11-25T00:00:01.500Z","severity":"error","message":"Tool call refused by approval policy"}
+{"type":"result","timestamp":"2026-11-25T00:00:01.600Z","status":"error","stats":{"total_tokens":40,"input_tokens":30,"output_tokens":10,"cached":0,"input":30,"duration_ms":1600,"tool_calls":0,"models":{}}}

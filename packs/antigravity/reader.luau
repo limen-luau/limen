@@ -24,6 +24,39 @@ type Event = types.Event
 local PATH_FIELDS = { "Path" }
 local TIMED_OUT = "print_timeout"
 
+-- Error wording naming a connection, network or unavailable/overloaded service.
+local INTERRUPTED_TERMS = {
+	"connection",
+	"disconnect",
+	"econnreset",
+	"econnrefused",
+	"econnaborted",
+	"epipe",
+	"broken pipe",
+	"socket hang up",
+	"unexpected eof",
+	"network",
+	"enetunreach",
+	"ehostunreach",
+	"enotfound",
+	"unavailable",
+	"overloaded",
+	"bad gateway",
+}
+
+local function isInterruption(message: string?): boolean
+	if not message or message == "" then
+		return false
+	end
+	local lower = string.lower(message)
+	for _, term in INTERRUPTED_TERMS do
+		if string.find(lower, term, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local called: { [string]: boolean } = {}
 local reply: { string } = {}
 local stepped = false
@@ -108,14 +141,16 @@ local function read(line: string): { Event }
 				table.insert(denied, tostring(action.action))
 			end
 		end
+		local timedOut = r.finished_reason == TIMED_OUT
 		local reason: string? = nil
-		local unstarted = not succeeded and r.num_turns == 0 and not stepped
 		if not succeeded then
 			reason = if typeof(r.error) == "string" and r.error ~= "" then r.error else tostring(r.status)
 		elseif #denied > 0 then
 			succeeded = false
 			reason = `it was refused a {table.concat(denied, ", ")} it was not allowed, which ended its turn`
 		end
+		local interrupted = not succeeded and #denied == 0 and not timedOut and isInterruption(reason)
+		local unstarted = not succeeded and not timedOut and not interrupted and r.num_turns == 0 and not stepped
 		table.insert(found, {
 			kind = "done",
 			ok = succeeded,
@@ -123,8 +158,9 @@ local function read(line: string): { Event }
 			cost = 0,
 			turns = if typeof(r.num_turns) == "number" then r.num_turns else 0,
 			reason = reason,
-			timedOut = if r.finished_reason == TIMED_OUT then true else nil,
+			timedOut = if timedOut then true else nil,
 			unstarted = if unstarted then true else nil,
+			interrupted = if interrupted then true else nil,
 		} :: Event)
 	end
 	return found

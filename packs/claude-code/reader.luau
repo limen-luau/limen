@@ -11,6 +11,40 @@ type Init = types.Init
 
 local PATH_FIELDS = { "file_path", "path", "notebook_path" }
 
+-- Error wording naming a connection, network or unavailable/overloaded service.
+local INTERRUPTED_TERMS = {
+	"connection",
+	"disconnect",
+	"econnreset",
+	"econnrefused",
+	"econnaborted",
+	"epipe",
+	"broken pipe",
+	"socket hang up",
+	"unexpected eof",
+	"fetch failed",
+	"network",
+	"enetunreach",
+	"ehostunreach",
+	"enotfound",
+	"unavailable",
+	"overloaded",
+	"bad gateway",
+}
+
+local function isInterruption(message: string?): boolean
+	if not message or message == "" then
+		return false
+	end
+	local lower = string.lower(message)
+	for _, term in INTERRUPTED_TERMS do
+		if string.find(lower, term, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local function list(value: unknown): { string }
 	local out = {}
 	if typeof(value) == "table" then
@@ -121,17 +155,30 @@ local function read(line: string): { Event }
 	elseif e.type == "result" then
 		local succeeded = e.subtype == "success" and e.is_error ~= true
 		local exhausted = typeof(e.subtype) == "string" and string.match(e.subtype, "^error_max_") ~= nil
-		local unstarted = not succeeded and not exhausted and tonumber(e.num_turns) == 0
-		local said = if typeof(e.result) == "string" and e.result ~= "" then e.result else nil
+		local said: string? = if typeof(e.result) == "string" and e.result ~= "" then e.result else nil
+		if not said and typeof(e.errors) == "table" then
+			local parts = {}
+			for _, item in e.errors do
+				if typeof(item) == "string" and item ~= "" then
+					table.insert(parts, item)
+				end
+			end
+			if #parts > 0 then
+				said = table.concat(parts, "; ")
+			end
+		end
+		local interrupted = not succeeded and not exhausted and isInterruption(said)
+		local unstarted = not succeeded and not exhausted and not interrupted and tonumber(e.num_turns) == 0
 		table.insert(found, {
 			kind = "done",
 			ok = succeeded,
 			output = if typeof(e.result) == "string" then e.result else "",
 			cost = tonumber(e.total_cost_usd) or 0,
 			turns = tonumber(e.num_turns) or 0,
-			reason = if succeeded then nil elseif unstarted and said then said else tostring(e.subtype),
+			reason = if succeeded then nil elseif (unstarted or interrupted) and said then said else tostring(e.subtype),
 			exhausted = if exhausted then true else nil,
 			unstarted = if unstarted then true else nil,
+			interrupted = if interrupted then true else nil,
 		} :: Event)
 	end
 	return found

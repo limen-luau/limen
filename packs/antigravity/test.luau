@@ -257,15 +257,33 @@ return function(report: Report)
 			and string.find(failed.text, "denied permission", 1, true) ~= nil
 			and refusedEnd ~= nil
 			and not refusedEnd.ok
+			and refusedEnd.interrupted == nil
 			and string.find(refusedEnd.reason or "", "refused a command", 1, true) ~= nil,
-		"a session refused a command it was not allowed ends unsuccessful, saying so, though the client calls it a success",
+		"a session refused a command it was not allowed ends unsuccessful, saying so, though the client calls it a success, and is not marked interrupted",
 		if refusedEnd then tostring(refusedEnd.reason) else "no end"
 	)
 	local stopped = first(events(readerCmd, "timeout.jsonl"), "done")
 	report(
-		stopped ~= nil and not stopped.ok and stopped.timedOut == true and string.find(stopped.reason or "", "print timeout", 1, true) ~= nil,
-		"a session that stopped at its own time limit is read as timed out",
+		stopped ~= nil and not stopped.ok and stopped.timedOut == true and stopped.interrupted == nil and string.find(stopped.reason or "", "print timeout", 1, true) ~= nil,
+		"a session that stopped at its own time limit is read as timed out, not interrupted",
 		if stopped then tostring(stopped.reason) else "no end"
+	)
+	local interruptedEnd = first(events(readerCmd, "interrupted.jsonl"), "done")
+	local modelRefused = doneOf(readerCmd, {
+		'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"agent_response","state":"DONE","text_delta":"Looking."}}',
+		'{"event":"result","result":{"status":"ERROR","error":"model refused the request","num_turns":1,"finished_reason":"error"}}',
+	})
+	report(
+		interruptedEnd ~= nil
+			and not interruptedEnd.ok
+			and interruptedEnd.interrupted == true
+			and interruptedEnd.unstarted == nil
+			and string.find(interruptedEnd.reason or "", "connection dropped", 1, true) ~= nil
+			and modelRefused ~= nil
+			and not modelRefused.ok
+			and modelRefused.interrupted == nil,
+		"the Antigravity reader marks an interrupted stream with its reason, and does not mark a refused one",
+		`interrupted={tostring(interruptedEnd and interruptedEnd.interrupted)} ({tostring(interruptedEnd and interruptedEnd.reason)}); refused={tostring(modelRefused and modelRefused.interrupted)}`
 	)
 
 	-- Unstarted vs after-turn and after-step errors.

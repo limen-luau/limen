@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","cwd":"/w","model":"claude-test","tools":["Read","Edit"],"mcp_servers":[],"skills":[],"slash_commands":[],"plugins":[],"agents":[]}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Reading the file."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"src/hello.txt"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"text":"hello\n"}],"is_error":false}]}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":1,"total_cost_usd":0.04,"result":"API connection error: socket hang up"}

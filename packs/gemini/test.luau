@@ -158,8 +158,44 @@ return function(report: Report)
 		'{"type":"result","status":"error"}',
 	})
 	report(
-		geminiUnstarted ~= nil and geminiUnstarted.unstarted == true and geminiUnstarted.reason == "no such model: x" and geminiLater ~= nil and geminiLater.unstarted == nil,
+		geminiUnstarted ~= nil
+			and geminiUnstarted.unstarted == true
+			and geminiUnstarted.interrupted == nil
+			and geminiUnstarted.reason == "no such model: x"
+			and geminiLater ~= nil
+			and geminiLater.unstarted == nil
+			and geminiLater.interrupted == nil,
 		"the Gemini CLI reader says an error before the model's first reply never started; not one after a reply",
 		`{tostring(geminiUnstarted and geminiUnstarted.unstarted)}: {tostring(geminiUnstarted and geminiUnstarted.reason)}; after a reply {tostring(geminiLater and geminiLater.unstarted)}`
+	)
+
+	-- Interrupted vs refused stream fixtures.
+	local function fileLines(file: string): { string }
+		local out = {}
+		for line in string.gmatch(runtime.readFile(`{FIXTURES}/{file}`), "[^\r\n]+") do
+			table.insert(out, line)
+		end
+		return out
+	end
+	local interruptedDone = doneOf(readerCmd, fileLines("interrupted.jsonl"))
+	local refusedDone = doneOf(readerCmd, fileLines("refused.jsonl"))
+	local unavailableDone = doneOf(readerCmd, {
+		'{"type":"message","role":"assistant","content":"Working."}',
+		'{"type":"error","severity":"error","message":"503 Service Unavailable"}',
+		'{"type":"result","status":"error"}',
+	})
+	report(
+		interruptedDone ~= nil
+			and not interruptedDone.ok
+			and interruptedDone.interrupted == true
+			and interruptedDone.unstarted == nil
+			and string.find(interruptedDone.reason or "", "Connection reset", 1, true) ~= nil
+			and unavailableDone ~= nil
+			and unavailableDone.interrupted == true
+			and refusedDone ~= nil
+			and not refusedDone.ok
+			and refusedDone.interrupted == nil,
+		"the Gemini CLI reader marks an interrupted or unavailable stream with its reason, and does not mark a refused one",
+		`interrupted={tostring(interruptedDone and interruptedDone.interrupted)} ({tostring(interruptedDone and interruptedDone.reason)}); refused={tostring(refusedDone and refusedDone.interrupted)}`
 	)
 end
