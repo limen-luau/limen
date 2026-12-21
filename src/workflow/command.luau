@@ -195,6 +195,8 @@ local function pinsOf(launcher: schema.Launcher, origin: schema.FileOrigin?): an
 		packVersion = if origin then origin.version else nil,
 		file = if origin then origin.file else nil,
 		sha256 = if origin then origin.sha256 else nil,
+		source = if origin then origin.source else nil,
+		commit = if origin then origin.commit else nil,
 		upward = launcher.upward or {},
 		userConfig = config,
 		fileTools = {},

@@ -215,6 +215,8 @@ local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role):
 						version = hit.layer.version,
 						file = rel,
 						sha256 = tools.sha256(text),
+						source = hit.layer.source,
+						commit = hit.layer.commit,
 					})
 				end
 			end
@@ -241,6 +243,8 @@ local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role):
 					version = hit.layer.version,
 					file = entry,
 					sha256 = tools.sha256(text),
+					source = hit.layer.source,
+					commit = hit.layer.commit,
 				})
 			end
 		end
@@ -403,6 +407,8 @@ local function layersSource(tools: workflow.Tools, loaded: schema.LoadedPack): {
 			version = layer.version,
 			folder = schema.locate.absolute(layer.dir),
 			person = if layer.person then true else nil,
+			source = layer.source,
+			commit = layer.commit,
 		})
 	end
 	return tools.jsonArray(out)
@@ -423,6 +429,8 @@ local function roleSource(tools: workflow.Tools, loaded: schema.LoadedPack, role
 			version = entry.version,
 			file = entry.file,
 			sha256 = entry.sha256,
+			source = entry.source,
+			commit = entry.commit,
 		})
 	end
 	return {
@@ -431,6 +439,8 @@ local function roleSource(tools: workflow.Tools, loaded: schema.LoadedPack, role
 		version = origin.version,
 		file = origin.file,
 		sha256 = origin.sha256,
+		source = origin.source,
+		commit = origin.commit,
 		layers = tools.jsonArray(layers),
 	}
 end
@@ -448,6 +458,8 @@ local function policiesSource(tools: workflow.Tools, loaded: schema.LoadedPack, 
 					version = layer.version,
 					file = layer.file,
 					sha256 = layer.sha256,
+					source = layer.packSource,
+					commit = layer.commit,
 				})
 			end
 			out[kind] = tools.jsonArray(layers)
@@ -469,6 +481,8 @@ local function launcherSource(ctx: Ctx, loaded: schema.LoadedPack?): { [string]:
 			version = harness.packVersion,
 			file = harness.file,
 			sha256 = harness.sha256,
+			source = harness.source,
+			commit = harness.commit,
 		}
 	end
 	local origin: schema.FileOrigin? = if loaded then loaded.launcherOrigins[harness.id] else nil
@@ -494,12 +508,14 @@ local function launcherSource(ctx: Ctx, loaded: schema.LoadedPack?): { [string]:
 			version = origin.version,
 			file = origin.file,
 			sha256 = origin.sha256,
+			source = origin.source,
+			commit = origin.commit,
 		}
 	end
 	return { id = harness.id }
 end
 
-local function checksSource(ctx: Ctx, target: schema.Target?): ({ any }, { any }?)
+local function checksSource(ctx: Ctx, target: schema.Target?, targetFile: string?): ({ any }, { any }?)
 	local tools = ctx.tools
 	local jigDir = jigRootFor(ctx)
 	local out = {}
@@ -539,15 +555,22 @@ local function checksSource(ctx: Ctx, target: schema.Target?): ({ any }, { any }
 			table.insert(out, { id = item.id, kind = "target" })
 		end
 		if target.seats and next(target.seats) ~= nil then
-			local loadedSeats = schema.load.seats(target, { root = ctx.run.root, packs = schema.locate.jigPacks() })
+			local loadedSeats = schema.load.seats(target, {
+				root = ctx.run.root,
+				packs = schema.locate.jigPacks(),
+				targetFile = targetFile,
+			})
 			if loadedSeats then
 				local list = {}
 				for _, loadedSeat in loadedSeats do
+					local topLayer = loadedSeat.pack.layers[#loadedSeat.pack.layers]
 					table.insert(list, {
 						seat = loadedSeat.key,
 						pack = loadedSeat.pack.pack.id,
 						version = loadedSeat.pack.pack.version,
 						folder = schema.locate.absolute(loadedSeat.dir),
+						source = if topLayer then topLayer.source else nil,
+						commit = if topLayer then topLayer.commit else nil,
 						layers = layersSource(tools, loadedSeat.pack),
 					})
 					for _, check in loadedSeat.pack.checks do
@@ -559,6 +582,8 @@ local function checksSource(ctx: Ctx, target: schema.Target?): ({ any }, { any }
 							version = check.version,
 							file = check.file,
 							sha256 = check.sha256,
+							source = check.source,
+							commit = check.commit,
 						})
 					end
 				end
@@ -584,7 +609,7 @@ type SourcesInput = {
 
 local function sourcesOf(ctx: Ctx, input: SourcesInput): { [string]: any }
 	local tools = ctx.tools
-	local checksList, seatsList = checksSource(ctx, input.target)
+	local checksList, seatsList = checksSource(ctx, input.target, input.targetFile)
 	local out: { [string]: any } = {
 		workflow = {
 			id = ctx.run.workflow.id,
@@ -616,6 +641,8 @@ local function sourcesOf(ctx: Ctx, input: SourcesInput): { [string]: any }
 				version = entry.version,
 				file = entry.file,
 				sha256 = entry.sha256,
+				source = entry.source,
+				commit = entry.commit,
 			})
 		end
 		out.guides = tools.jsonArray(guideList)

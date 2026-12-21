@@ -129,6 +129,8 @@ export type HarnessPins = {
 	packVersion: string?,
 	file: string?,
 	sha256: string?,
+	source: string?,
+	commit: string?,
 	upward: { harnessTypes.Upward },
 	userConfig: string?,
 	fileTools: { string },
