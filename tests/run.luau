@@ -6,6 +6,7 @@
 --   lune run tests/run           everything that needs no harness session
 --   lune run tests/run --live    and the confinement canary, which does
 
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local shared = require("./fixtures/sprint/shared")
@@ -31,16 +32,8 @@ local INVALID_TARGETS: { [string]: string } = {
 	["unpinned-pack.json"] = "target.pack",
 }
 
-local failures = 0
-local currentModule = "packs-and-targets"
-local failedChecks: { string } = {}
-local function report(ok: boolean, label: string, detail: string)
-	if not ok then
-		failures += 1
-		table.insert(failedChecks, `{currentModule}: {label} -- {(string.gsub(string.sub(detail, 1, 160), "[\r\n]+", " "))}`)
-	end
-	runtime.print(string.format("%s  %s\n      %s", if ok then "pass" else "FAIL", label, detail))
-end
+local suite = runner.new({ initialModule = "packs-and-targets" })
+local report = suite.report
 
 local function naming(issues: { string }, field: string): string?
 	-- The field must appear as a whole path, not as a prefix of a longer one.
@@ -53,15 +46,11 @@ local function naming(issues: { string }, field: string): string?
 	return nil
 end
 
-type Timing = { name: string, seconds: number }
-local timings: { Timing } = {}
+type Timing = runner.Timing
 local suiteStart = runtime.clock()
 
-local function timed(name: string, fn: ((ok: boolean, label: string, detail: string) -> ()) -> ...any)
-	currentModule = name
-	local started = runtime.clock()
-	fn(report)
-	table.insert(timings, { name = name, seconds = runtime.clock() - started })
+local function timed(name: string, fn: runner.ModuleFn)
+	suite.run(name, fn)
 end
 
 -- Packs and targets that must validate.
@@ -110,7 +99,7 @@ for name, field in INVALID_TARGETS do
 	local hit = naming(issues, field)
 	report(target == nil and hit ~= nil, `{name} fails, naming {field}`, if target then "validated" else hit or table.concat(issues, "; "))
 end
-table.insert(timings, { name = "packs-and-targets", seconds = runtime.clock() - inlineStart })
+suite.recordTiming("packs-and-targets", runtime.clock() - inlineStart)
 
 timed("glob", require("./glob"))
 timed("scope", require("./scope"))
@@ -188,6 +177,7 @@ timed("versions-units", require("./versions-units"))
 timed("pins", require("./pins"))
 timed("pins-lock", require("./pins-lock"))
 timed("analyze-warnings", require("./analyze-warnings"))
+timed("module-throws", require("./module-throws"))
 
 -- Pack test modules discovered under packs/<id>/test.luau.
 local loadPackTest: (string) -> any = require :: any
@@ -205,8 +195,9 @@ else
 	runtime.print("skip  the confinement canary needs a harness session; run with --live, or lune run tests/canary")
 end
 
-shared.cleanup()
+pcall(shared.cleanup)
 
+local timings = suite.timings()
 table.sort(timings, function(a: Timing, b: Timing): boolean
 	if a.seconds == b.seconds then
 		return a.name < b.name
@@ -219,8 +210,9 @@ for _, entry in timings do
 end
 runtime.print(string.format("  %6.2fs  total", runtime.clock() - suiteStart))
 
+local failures = suite.failures()
 if failures > 0 then
-	for _, entry in failedChecks do
+	for _, entry in suite.failedChecks() do
 		runtime.print(`  failed: {entry}`)
 	end
 	runtime.print(`{failures} check(s) failed`)
