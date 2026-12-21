@@ -376,6 +376,111 @@ versioning schemes, non-glob unit discovery, relative-path tag placeholders,
 manifest editing, git tag creation, a `contract-bumped` check, changelog or
 release-note authoring, and an automated release workflow are not built yet.
 
+### The pins pack
+
+The bundled `pins` pack (`0.1.0`) is a standalone seatable check pack with no
+parent extensions, no roles, and no project-specific identifiers. It runs one
+check, `pins-agree`, to verify local commit-pin consistency across pesde TOML
+manifests inside a repository. `pins-agree` operates strictly offline and
+requires Lune for TOML decoding; running under Lute terminates immediately with
+exit code `2` explaining that TOML support requires Lune (see
+[runtimes.md](runtimes.md)). The check reads configuration solely from its
+settings JSON document and inspects manifests solely inside the target worktree.
+
+```json
+{
+  "seats": {
+    "jig/pins": {
+      "version": "0.1.0",
+      "settings": {
+        "manifests": ["pesde.toml", "packages/*/pesde.toml"],
+        "allow": [
+          { "repo": "example/shared-lib", "revs": ["a1b2c3d", "e4f5a6b"] }
+        ]
+      }
+    }
+  }
+}
+```
+
+| Setting | Required | Rules |
+| :--- | :--- | :--- |
+| `manifests` | Yes | Non-empty array of non-empty relative glob patterns matching pesde TOML manifests inside the worktree, forbidding absolute prefixes, backslashes, and parent-directory (`..`) traversal. Literal paths without wildcards fail if no matching manifest exists, and matching zero manifests overall also fails |
+| `allow` | No | Optional array of cross-manifest split exemptions (defaulting to an empty list, permitting no splits). Each entry requires a non-empty `repo` string and a non-empty `revs` array of non-blank commit strings |
+
+Manifest parsing and installed-store resolution live in a dedicated reader
+module separate from agreement checking so additional package managers can plug
+in beside pesde without altering the core check. During recursive manifest
+discovery, `pins-agree` skips version-control, jig metadata, Node dependency,
+and pesde package container or store directories so wide recursive globs can be
+configured safely without pulling installed dependency manifests into workspace
+agreement checks. Across every matched manifest, it collects entries under
+`dependencies`, `dev_dependencies`, and `peer_dependencies` that declare both
+non-empty `repo` and `rev` strings (plus an optional relative `path` string for
+monorepo sub-packages), skipping version-range and registry-only entries.
+
+`pins-agree` enforces two consistency rules:
+
+- **Cross-manifest agreement:** Every manifest pinning the same normalized
+  repository must specify one commit revision unless `allow` explicitly covers
+  every observed revision. Repository comparison trims whitespace and strips
+  trailing slashes, trailing `.git` suffixes, and case-insensitive GitHub HTTP
+  or HTTPS prefixes so shorthand `owner/repo` notation and full GitHub URLs map
+  to one key, while non-GitHub hosts retain their host prefix. Normalization
+  preserves letter casing and strips only the GitHub host prefix, so case
+  differences or shorthand versus full URLs on non-GitHub hosts remain distinct
+  keys. Commit strings compare literally after trimming whitespace, so mixing
+  short and full hashes for the same commit across manifests reports a
+  disagreement. Multiple `allow` entries referencing the same normalized
+  repository combine their permitted revision lists, and every observed
+  revision of a split repository must appear in the combined list for the split
+  to pass. Unauthorized splits exit `1` naming the repository, revisions, and
+  manifests.
+- **Installed peer agreement:** Whenever a pinned dependency is installed
+  locally inside the consuming manifest's own folder, any commit-pinned peer it
+  declares that the consumer manifest also pins must match the consumer's
+  commit, exiting `1` on conflict. `allow` exemptions apply strictly to
+  cross-manifest splits and never suppress peer mismatches between an installed
+  package and its direct consumer. Commit-pinned peers that the consumer
+  manifest does not pin at all are skipped, while unreadable installed
+  manifests fail the check.
+
+Installed dependency lookup stays strictly inside each consuming manifest's own
+folder rather than sharing installs across sibling folders, because each
+manifest manages its own local package container and an install elsewhere does
+not establish which peer commit a consumer loads. Lookup prioritizes the
+package container matching the manifest's target environment (`roblox`,
+`roblox_server`, `luau`, or `lune`) before falling back to the remaining
+containers, and resolves each package in three tiers: generated linker modules
+first (covering both string-require and Roblox instance-chain linkers), direct
+store layout patterns second, and a bounded four-level scan inside the hidden
+pesde package store last using heuristic matching including 7-character
+hexadecimal commit-prefix comparisons. Because installing packages belongs to
+workspace setup rather than pin validation, dependencies that are not installed
+locally emit informational notes on standard output instead of failing the
+check. Package-store discovery follows observed pesde conventions rather than a
+formal specification, so a pesde upgrade changing container layouts or linker
+syntax can cause installed packages to appear as uninstalled notes.
+
+`pins-agree` accepts a version-1 snapshot JSON document (requiring `version`
+`1` and a non-empty `worktree` field) or a repository directory as its first
+argument, and a settings JSON location (resolved relative to the worktree when
+not absolute) as its second argument. Passing runs exit `0` with a summary on
+standard output, rule violations exit `1` with findings on standard output, and
+invalid arguments, bad settings or snapshots, or missing TOML decoding exit `2`
+on standard error.
+
+| Interface | Arguments / Shape | Output and defaults |
+| :--- | :--- | :--- |
+| `pins` pack | Seatable check pack (`0.1.0`) with no roles, no parent extensions, and one check (`pins-agree`) | Not seated unless configured in `seats` on a target |
+| `pins-agree` check | `<snapshot \| dir> <settings-json>` | Runs whenever `jig/pins` is seated; both arguments required. Writes summary, findings, and uninstalled-dependency notes to stdout (exits `0` or `1`) or operational errors to stderr (exits `2`) |
+| `manifests` setting | Non-empty array of safe relative glob patterns matching pesde TOML manifests | Required; no default |
+| `allow` setting | Optional array of `{ "repo", "revs" }` exemption objects | Defaults to an empty list (no cross-manifest commit splits permitted) |
+| Commit-pinned dependency entry | TOML table entry under `dependencies`, `dev_dependencies`, or `peer_dependencies` with non-empty string `repo` and `rev` fields and optional relative `path` | Entries lacking both `repo` and `rev` strings are ignored |
+
+Checking whether pinned commits are up to date with upstream remotes and
+supporting commit-pinning package managers beyond pesde are not built yet.
+
 ## The commit policy
 
 A pack's `policies.commits` declares commit rules as data, each naming the

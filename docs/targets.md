@@ -48,7 +48,7 @@ What `jig init` writes inside `<repository>/.jig/`:
 
 Jig's own repository is the only target hosted centrally, at `targets/jig.json`
 (pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside `packs/base/`,
-bundled client packs, and seatable packs such as `versions`. External projects
+bundled client packs, and seatable packs such as `versions` and `pins`. External projects
 keep their target and pack inside their own `.jig/` folder. Jig's standing
 `checks` run its analyzer, import check, and tests; its pack overrides `sprint`
 to run the four guardrail plugs (`layers`, `neutrality`, `schema-conventions`,

@@ -78,7 +78,7 @@ event logs and live session transcripts line by line.
   `runtime.lacks.toml`, and calling `tomlDecode` on Lute raises an unsupported
   error. Surfacing TOML decoding at the runtime capability boundary avoids
   maintaining a duplicate pure-Luau parser for Lute, and checks that read TOML
-  manifests (such as the `versions` pack) require Lune.
+  manifests (such as the `versions` and `pins` packs) require Lune.
 
 ## Type checking
 

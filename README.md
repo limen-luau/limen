@@ -64,7 +64,7 @@ lune run jig scope check ../recipe-box
 
 When you are ready to customize, edit `.jig/recipe-box/` to refine role
 boundaries, add commit or comment policies, or seat bundled check packs like
-`jig/versions` in `.jig/jig.json`.
+`jig/versions` or `jig/pins` in `.jig/jig.json`.
 
 ## Write your first brief
 
@@ -210,7 +210,7 @@ through a target's `queued/` folder in parallel.
 | [docs/commands.md](docs/commands.md) | Complete CLI reference, option rules, and repository layout |
 | [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, live run events, and queues |
 | [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas, and agreement tests |
-| [docs/packs.md](docs/packs.md) | Pack layering, role scope rules, person layers, seated packs, the `versions` pack, and commit/comment policies |
+| [docs/packs.md](docs/packs.md) | Pack layering, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, and records |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |
