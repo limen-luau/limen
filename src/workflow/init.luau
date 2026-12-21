@@ -482,6 +482,13 @@ local function runChecks(
 	checks: { CheckRecord },
 	last: { [string]: { result: Result, seconds: number } }
 ): (Node?, { string }?)
+	if #checkNodes > 0 then
+		emit(d, {
+			kind = "checks.started",
+			node = node.id,
+			attempt = attempts,
+		}, node.id, "working")
+	end
 	-- A check judges the attempt's handoff, when there is one.
 	local judged: { [string]: unknown } = {}
 	judged[node.id] = result.handoff
@@ -2018,7 +2025,7 @@ end
 -- Marks the attempt the run waits on as worked by a launcher's client, or,
 -- with nil, as worked by none. `jig work done` reads it, and leaves closing a
 -- launched attempt to whoever launched it.
-function workflow.launch(dir: string, launched: { launcher: string, attempt: number }?, log: ((string) -> ())?)
+function workflow.launch(dir: string, launched: { launcher: string, attempt: number, transcript: string? }?, log: ((string) -> ())?)
 	local view = workflow.read(dir)
 	local cp = view.checkpoint
 	if not cp.working then
@@ -2032,6 +2039,7 @@ function workflow.launch(dir: string, launched: { launcher: string, attempt: num
 			node = cp.working.node,
 			attempt = launched.attempt,
 			launcher = launched.launcher,
+			transcript = if typeof(launched.transcript) == "string" and launched.transcript ~= "" then launched.transcript else nil,
 		}, { say = log })
 		if seq and at then
 			local entry = events.activeEntry(dir, view.run, cp, view.awaiting, seq, at, cp.working.node, "working")

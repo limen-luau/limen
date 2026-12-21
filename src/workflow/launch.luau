@@ -512,8 +512,9 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		end
 	end
 	local transcript = string.format("sessions/%s-%d-%d.txt", working.node, working.attempt, count)
-	if runtime.isFile(`{options.dir}/{transcript}`) then
-		return nil, `{options.dir}/{transcript} already exists, and an attempt never replaces another's files`
+	local transcriptPath = `{options.dir}/{transcript}`
+	if runtime.isFile(transcriptPath) then
+		return nil, `{transcriptPath} already exists, and an attempt never replaces another's files`
 	end
 	local reader: harness.Reader? = nil
 	if launcher.reader then
@@ -527,7 +528,12 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		reader = opened
 	end
 
-	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt }, say)
+	runtime.writeFile(
+		transcriptPath,
+		runtime.jsonEncode({ launcher = launcher.id, bare = options.bare == true, program = program, args = runtime.jsonArray(args), workspace = workspace })
+			.. "\n"
+	)
+	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt, transcript = transcript }, say)
 	local limit = launch.limit(budget)
 	-- A client told its own limit is given time to stop at it and say so.
 	local deadline = if budget and budget.seconds and timesItself(launcher) then limit + launch.GRACE else limit
@@ -546,7 +552,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 			child:kill()
 		end
 	end)
-	local lines: { string } = {}
+	local wroteLine = false
 	local events: { harness.Event } = {}
 	local init: harness.Init? = nil
 	local done: any = nil
@@ -556,7 +562,8 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		if line == nil then
 			break
 		end
-		table.insert(lines, line)
+		wroteLine = true
+		runtime.appendFile(transcriptPath, line .. "\n")
 		if reader then
 			local found, readErr = reader:read(line)
 			if readErr then
@@ -589,13 +596,9 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	end
 	local status = child:wait()
 	local seconds = os.clock() - began
-	runtime.writeFile(
-		`{options.dir}/{transcript}`,
-		runtime.jsonEncode({ launcher = launcher.id, bare = options.bare == true, program = program, args = runtime.jsonArray(args), workspace = workspace })
-			.. "\n"
-			.. table.concat(lines, "\n")
-			.. "\n"
-	)
+	if not wroteLine then
+		runtime.appendFile(transcriptPath, "\n")
+	end
 	local reason: string? = nil
 	-- A client that stopped itself at the limit it was given timed out too.
 	timedOut = timedOut or (done ~= nil and done.timedOut == true)

@@ -359,8 +359,18 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			runtime.print(`resuming on launcher {guessed}, the one run {before.run.id} last ran; --launcher none waits for a client instead`)
 		end
 		if before.checkpoint.working and before.checkpoint.working.launched then
-			-- Whoever launched the client before is gone; this one takes it.
-			workflow.launch(dir, nil)
+			-- Whoever launched the client before is gone; record its interrupted session.
+			local launched = before.checkpoint.working.launched
+			workflow.client(dir, {
+				launcher = launched.launcher,
+				attempt = launched.attempt,
+				workspace = before.awaiting and before.awaiting.workspace,
+				transcript = launched.transcript,
+				seconds = 0,
+				ok = false,
+				interrupted = true,
+				reason = "previous runner ended before the session finished",
+			})
 		end
 		if named.stop and named.launcher and not none then
 			return refuse("jig run: --stop ends the run, so no launcher goes with it")
@@ -695,7 +705,17 @@ function command.work(args: { string }, root: string, implementations: workflow.
 		end
 		local before = workflow.read(dir)
 		if before.checkpoint.working and before.checkpoint.working.launched then
-			workflow.launch(dir, nil)
+			local launched = before.checkpoint.working.launched
+			workflow.client(dir, {
+				launcher = launched.launcher,
+				attempt = launched.attempt,
+				workspace = before.awaiting and before.awaiting.workspace,
+				transcript = launched.transcript,
+				seconds = 0,
+				ok = false,
+				interrupted = true,
+				reason = "previous runner ended before the session finished",
+			})
 		end
 		local view, refused = workflow.resume({
 			dir = dir,
