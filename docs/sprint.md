@@ -179,15 +179,28 @@ non-empty `nothing` reason on a clean worktree (see
 ## Clients
 
 Agent nodes do not hardcode a client. Reaching an agent node, the run writes
-the node's packet and pauses, just as at a `human` node, so any client capable
-of editing files and running shell commands can work it with one universal
-prompt:
+the attempt's packet into the run directory and pauses, just as at a `human`
+node. Whenever the attempt has an existing workspace directory on disk (a
+worktree, handoff directory, or silo), jig also writes the rendered packet to
+`.jig/local/run/packet.md` inside that workspace and ensures git ignores the
+enclosing `.jig/` metadata folder. Because long packets carrying embedded
+guides can exceed command-output display caps in automated clients, causing
+truncation or blocked paging attempts, materializing the packet in the
+workspace lets a client's file-reading tool retrieve the entire document
+intact.
 
-```text
-Run this command, and do what it prints:
-
-lune run <jig>/jig.luau work show <run>
-```
+Launched clients receive a shared prompt built by `launch.prompt` directing
+them to open `.jig/local/run/packet.md` with their file-reading tool and follow
+its instructions, with `jig work show` as the fallback if file access fails.
+All launchers share that prompt builder and the relative packet path constant
+(`workflow.PACKET` and `launch.PACKET`) without per-client launcher changes,
+and any launcher lacking file-reading support relies on the `jig work show`
+fallback. On every new attempt, jig refreshes `.jig/local/run/packet.md` so
+retries include rejection feedback from failed checks, replacing the earlier
+copy in a reused worktree or writing a fresh copy inside a newly allocated
+silo. Because `.jig/` is self-ignored by git and excluded from ownership and
+path-boundary checks, creating or reading `.jig/local/run/packet.md` keeps the
+working tree clean and never registers as work output.
 
 The packet is plain Markdown containing the role, workspace, brief sections,
 notes anchored to readable files, embedded Markdown guides from `reads.pack`,
@@ -196,7 +209,11 @@ node's declared `claim`, built-in claims for built-in gates, or a generic
 exit-zero fallback for script gates without `claim`), output file locations for
 the commit plan or handoff, and the finishing command. It names no client and
 no client-specific tools. Rendering deterministically from `packets/*.json`,
-`jig work show` emits identical bytes matching the hash in `awaiting.json`.
+`.jig/local/run/packet.md` and `jig work show` emit identical bytes matching
+the hash in `awaiting.json`, and `jig work show` prints the packet verbatim for
+manual sessions as well as serving as the launched-client fallback. Packets are
+written whole without trimming or dividing oversized content; shortening or
+splitting long packets across multiple documents is not built yet.
 
 `jig work done` closes the node: jig gathers what the client left, runs the
 node's checks, commits or validates outputs, records the visit, and advances
@@ -290,6 +307,10 @@ without `clearance`).
 
 | Interface | Type / Signature | Default and behavior |
 | :--- | :--- | :--- |
+| `workflow.PACKET` | `string` | `".jig/local/run/packet.md"`; workspace-relative path where jig writes each attempt's rendered packet when an existing workspace directory is present on disk |
+| `launch.PACKET` | `string` | `".jig/local/run/packet.md"`; shared workspace-relative packet path used by the launcher prompt builder |
+| `launch.prompt` | `(show: string) -> string` | Builds the prompt sent to launched clients, directing them to open `.jig/local/run/packet.md` with their file-reading tool and falling back to running `show` when file access fails |
+| `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
 | `nodes.PACKET` | `number` | Packet format version (`6`) |
@@ -365,7 +386,7 @@ instruction file lists across all client packs.
 
 | Field | Holds |
 | :--- | :--- |
-| `command` | Executable and arguments. Expands `{prompt}`, `{workspace}`, `{run}`, `{model}`, `{usd}`, `{turns}`, and `{seconds}`. A standalone `{allow}` element expands to one argument per allowed command across every template in `allow`; `{allowJson}` inside an argument expands to the JSON array of allowed commands. A nested string list is omitted whole when any placeholder inside it has no value |
+| `command` | Executable and arguments. Expands `{prompt}` (the shared prompt built by `launch.prompt` to read `.jig/local/run/packet.md` with `jig work show` as fallback), `{workspace}`, `{run}`, `{model}`, `{usd}`, `{turns}`, and `{seconds}`. A standalone `{allow}` element expands to one argument per allowed command across every template in `allow`; `{allowJson}` inside an argument expands to the JSON array of allowed commands. A nested string list is omitted whole when any placeholder inside it has no value |
 | `hardening` | Additional arguments narrowing what the client can reach; `jig run --bare` omits them |
 | `unhardened` | Replacement arguments used when `--bare` omits `hardening`, for clients whose hardening flags also enable non-interactive execution |
 | `matches` | Command allow-list matching mode: `glob` (default, where `*` matches anything and each allowed command is provided as written, with path arguments in double quotes, and in single quotes) or `regex` (literal text, path words bare or single/double quoted, other double quotes optional, and `*` excluding command separators and substitutions such as `;`, `|`, `&`, and `$(`) |
@@ -479,14 +500,14 @@ base branch.
 ## The commit plan
 
 Clients never commit directly. Per-run internal state inside a worktree or
-workspace lives under `.jig/local/run/`, holding the commit plan
-(`commits.json`), completion marker, outgoing handoff, and incoming
-`handoffs/<sender>.json` files. Everything under `.jig/` is git-ignored and
-skipped by status fingerprints, commits, gates, silo sync, and
-`jig work remove`. Run-time `.jig/` folders inside worktrees contain no
-`jig.json` and are ignored by upward target discovery; because git-ignored
-`.jig/` directories are absent from worktrees, workflows reuse the target
-location captured at brief intake.
+workspace lives under `.jig/local/run/`, holding the rendered attempt packet
+(`packet.md`), commit plan (`commits.json`), completion marker, outgoing
+handoff, and incoming `handoffs/<sender>.json` files. Everything under `.jig/`
+is self-ignored by git and excluded from status fingerprints, commits, gates
+(including `ownership` and `paths`), silo sync, and `jig work remove`. Run-time
+`.jig/` folders inside worktrees contain no `jig.json` and are ignored by
+upward target discovery; because git-ignored `.jig/` directories are absent
+from worktrees, workflows reuse the target location captured at brief intake.
 
 When work finishes, the client writes `.jig/local/run/commits.json`:
 

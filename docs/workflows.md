@@ -212,7 +212,7 @@ the run directory, separate from the worktree.
 | `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, and every handoff. Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. |
 | `handoffs/<node>.json` | Each value a node handed on. |
-| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a `.json` file holding the data it renders from. Attempts are numbered across all visits to the node. |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a `.json` file holding the data it renders from. Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
 | `sessions/<node>-<attempt>-<n>.txt` | The output of each client started by a launcher, along with how it was started. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
@@ -237,8 +237,12 @@ A workflow is specified by its name in `workflows/` or by a file path. Each
 Runs are interactive by default. At a `human` node, jig writes `awaiting.json`,
 prints the question, its answers, and the resume command, and exits with status
 `0` without blocking on stdin. An `agent` node pauses the same way, writing its
-packet, printing the workspace and starter prompt, and exiting with `0`, unless
-`--launcher` names a launcher to start the client automatically. Resuming with
+packet into the run directory (and to `.jig/local/run/packet.md` whenever the
+attempt has an existing workspace directory on disk), printing the workspace
+and starter prompt, and exiting with `0`, unless `--launcher` names a launcher
+to start the client automatically. Launched clients receive a prompt directing
+them to open `.jig/local/run/packet.md` with their file-reading tool and fall
+back to `jig work show` if file access fails. Resuming with
 `--resume <id> --answer <option>` continues past the question; an unlisted
 answer is refused and the run stays waiting. Supplying `--note "<text>"` saves
 the reviewer's note beside the answer in the record with who gave it, and when
