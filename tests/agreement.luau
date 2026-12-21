@@ -571,6 +571,20 @@ local EVERY_RUN_EVENTS: { Case } = {
 		} :: schema.RunEvent,
 	},
 	{
+		label = "run-event:attempt.noted",
+		value = {
+			at = "2026-12-21T07:28:01Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 4,
+			kind = "attempt.noted",
+			node = "implement",
+			attempt = 2,
+			by = "person",
+			name = "Operator",
+			note = "Pass --non-interactive so the test suite does not wait on stdin.",
+		} :: schema.RunEvent,
+	},
+	{
 		label = "run-event:attempt.started",
 		value = {
 			at = "2026-12-21T07:28:02Z",
@@ -800,6 +814,18 @@ local function runEventEdgeCases(): { Case }
 		{
 			label = "edge:checks-started-attempt-zero",
 			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "checks.started", node = "implement", attempt = 0 },
+		},
+		{
+			label = "edge:attempt-noted-attempt-zero",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "attempt.noted", node = "implement", attempt = 0, by = "person", name = "Operator", note = "retry" },
+		},
+		{
+			label = "edge:attempt-noted-by-policy",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "attempt.noted", node = "implement", attempt = 2, by = "policy", name = "Operator", note = "retry" },
+		},
+		{
+			label = "edge:attempt-noted-empty-note",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "attempt.noted", node = "implement", attempt = 2, by = "person", name = "Operator", note = "" },
 		},
 		{
 			label = "edge:run-pinned-empty-pins",
