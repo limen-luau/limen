@@ -376,6 +376,7 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 			profile = "write",
 			budget = { usd = 1.5, turns = 20, seconds = 300 },
 			retries = 2,
+			allowNoChange = true,
 			checks = { "gate-check", "script-gate" },
 			inputs = { "brief", "diff", "transcripts", "docs/**" },
 			receives = { "prep" },
@@ -476,6 +477,7 @@ local EVERY_SNAPSHOT: schema.Snapshot = {
 	},
 	brief = "/tmp/example/.artifacts/briefs/active/say-hello.md",
 	plan = "/tmp/example-runs/20261219T141052Z-208dc6/.jig/local/run/commits.json",
+	allowNoChange = true,
 	flags = {
 		"Each field added to the snapshot.",
 	},
@@ -914,6 +916,7 @@ local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
 		},
 		work = {
 			retries = 1,
+			allowNoChange = true,
 			checks = { "prep" },
 			budget = { usd = 2, turns = 15, seconds = 120 },
 			inputs = { "brief", "docs/**" },
@@ -1370,6 +1373,10 @@ local function workflowEdgeCases(): { Case }
 		{ label = "edge:human-with-next", value = baseWorkflow({ { id = "ask", kind = "human", next = "done", question = "Go?", options = { "yes" }, on = { yes = "done" }, policy = { chained = { when = "always", choose = "yes", ["else"] = "yes" } } }, doneNode }) },
 		{ label = "edge:agent-retries-too-high", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", retries = 3 } }) },
 		{ label = "edge:agent-retries-fractional", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", retries = 1.5 } }) },
+		{ label = "edge:agent-allow-no-change-true", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", allowNoChange = true } }) },
+		{ label = "edge:agent-allow-no-change-non-boolean", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", allowNoChange = "yes" } }) },
+		{ label = "edge:deterministic-allow-no-change", value = baseWorkflow({ { id = "step", kind = "deterministic", run = "step", allowNoChange = true } }) },
+		{ label = "edge:gate-allow-no-change", value = baseWorkflow({ { id = "step", kind = "gate", run = "step", allowNoChange = true } }) },
 		{ label = "edge:agent-budget-negative-usd", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", budget = { usd = -0.1 } } }) },
 		{ label = "edge:agent-budget-zero-turns", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", budget = { usd = 1, turns = 0 } } }) },
 		{ label = "edge:agent-budget-zero-seconds", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", budget = { usd = 1, seconds = 0 } } }) },
@@ -1442,6 +1449,8 @@ local function snapshotEdgeCases(): { Case }
 		{ label = "edge:policy-empty-layers-and-rules", value = with({ policies = { commits = { kind = "commits", layers = {}, rules = {} } } }) },
 		{ label = "edge:empty-worktree-refused", value = with({ worktree = "" }) },
 		{ label = "edge:empty-plan-refused", value = with({ plan = "" }) },
+		{ label = "edge:allow-no-change-false", value = with({ allowNoChange = false }) },
+		{ label = "edge:allow-no-change-non-boolean", value = with({ allowNoChange = "yes" }) },
 		{ label = "edge:flags-empty-list-allowed", value = with({ flags = {} }) },
 		{ label = "edge:flags-empty-string-refused", value = with({ flags = { "" } }) },
 		{

@@ -14,6 +14,12 @@
 --   peek                 the writer looks for files it may not read first
 --   mute-writer          does what the packet asks, but the writer, who
 --                        changes nothing and never says it is done
+--   unchanged-writer     does what the packet asks, but the writer changes
+--                        nothing, writes no plan, and says it is done
+--   unplanned-writer     does what the packet asks, but the writer changes
+--                        docs/guide.md, writes no plan, and says it is done
+--   empty-dirty-writer   does what the packet asks, but the writer changes
+--                        docs/guide.md and writes an empty plan with no reason
 --   overreach-writer     does what the packet asks, but the writer also
 --                        adds CHANGES.md, which it does not own; given a
 --                        packet that lists what earlier attempts left, it
@@ -52,6 +58,9 @@ export type Behaviour =
 	| "bad-handoff"
 	| "peek"
 	| "mute-writer"
+	| "unchanged-writer"
+	| "unplanned-writer"
+	| "empty-dirty-writer"
 	| "overreach-writer"
 	| "revising-writer"
 	| "nothing-writer"
@@ -186,6 +195,18 @@ function act.act(text: string, behaviour: Behaviour): Acted
 	elseif packet.kind == "writer" then
 		if behaviour == "mute-writer" then
 			return { done = false, found = found }
+		end
+		if behaviour == "unchanged-writer" then
+			return { done = true, found = found }
+		end
+		if behaviour == "unplanned-writer" then
+			runtime.writeFile(`{at}/docs/guide.md`, "# Guide\n\nThe example greets the whole world.\n")
+			return { done = true, found = found }
+		end
+		if behaviour == "empty-dirty-writer" then
+			runtime.writeFile(`{at}/docs/guide.md`, "# Guide\n\nThe example greets the whole world.\n")
+			writePlan(packet.plan :: string, { commits = runtime.jsonArray({}) })
+			return { done = true, found = found }
 		end
 		if behaviour == "peek" then
 			for _, path in act.FORBIDDEN do

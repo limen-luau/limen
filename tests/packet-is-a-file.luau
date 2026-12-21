@@ -265,6 +265,7 @@ return function(report: Report)
 		local doc1View = workflow.read(dir)
 		local silo1 = (doc1View.awaiting :: workflow.Awaiting).workspace :: string
 		local doc1Text = runtime.readFile(`{silo1}/{PACKET_PATH}`)
+		runtime.writeFile(`{silo1}/docs/guide.md`, "# Guide\n\nChanged without a commit plan.\n")
 		workflow.resume({ dir = dir, closing = { by = "runner" }, implementations = impl })
 		local doc2View = workflow.read(dir)
 		local silo2 = (doc2View.awaiting :: workflow.Awaiting).workspace :: string

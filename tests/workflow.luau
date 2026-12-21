@@ -154,6 +154,8 @@ return function(report: Report)
 		{ "a policy on a condition that does not exist", shape({ node("a", "deterministic"), human({ yes = "a", no = "a" }, { policy = { chained = { when = "sometimes", choose = "yes", ["else"] = "no" } } }) }, { limits = { visits = 2 } }), "workflow.nodes[2].policy.chained.when" },
 		{ "an agent node retrying three times", shape({ node("a", "agent", { retries = 3 }) }), "workflow.nodes[1].retries" },
 		{ "a deterministic node that retries", shape({ node("d", "deterministic", { retries = 1 }) }), "workflow.nodes[1].retries" },
+		{ "a deterministic node with allowNoChange", shape({ node("d", "deterministic", { allowNoChange = true }) }), "workflow.nodes[1].allowNoChange" },
+		{ "an agent node with non-boolean allowNoChange", shape({ node("a", "agent", { allowNoChange = "yes" }) }), "workflow.nodes[1].allowNoChange" },
 		{ "a node of no kind", shape({ node("h", "hybrid") }), "workflow.nodes[1].kind" },
 		{ "an agent node checked by an agent", shape({ node("a", "agent", { checks = { "b" } }), node("b", "agent") }), "workflow.nodes[1].checks[1]" },
 		{ "two nodes with one id", shape({ node("d", "deterministic", { next = "e" }), node("e", "deterministic"), node("d", "deterministic") }), "workflow.nodes[3].id" },

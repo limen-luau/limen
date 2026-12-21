@@ -1,8 +1,9 @@
 --!strict
 -- A failed agent node is tried again from the question its failure led the
 -- run to: `jig run --resume <id> --retry <node> --note <why>`. On fixture
--- runs worked by fixture launchers, whose docs writer twice changes nothing,
--- so its plan check fails both attempts and the run waits at review:
+-- runs worked by fixture launchers, whose docs writer twice edits a file
+-- without a commit plan, so its plan check fails both attempts and the run
+-- waits at review:
 --
 -- - retried, the writer opens as attempt 3, told what attempt 2 failed on;
 --   a working client passes it, and the run commits the docs and reaches
@@ -44,7 +45,7 @@ local function toFailedDocument(f: fixtures.Fixture, file: string): string
 	local dir = shared.start(f, "interactive", file, impl).dir
 	shared.driveNode(dir, "good", impl)
 	shared.driveNode(dir, "good", impl)
-	shared.driveNode(dir, "mute-writer", impl)
+	shared.driveNode(dir, "unplanned-writer", impl)
 	return dir
 end
 
@@ -79,7 +80,7 @@ return function(report: Report)
 	local failed = visits(dir, "document")[1]
 	report(
 		failed ~= nil and failed.status == "failed" and failed.attempts == 2 and waitsOn(dir) == "review#0",
-		"a writer that changes nothing fails both its attempts, and the run waits at review",
+		"a writer that changes a file without a commit plan fails both its attempts, and the run waits at review",
 		if failed then `{failed.status}, attempts {tostring(failed.attempts)}: {failed.summary}; waits on {waitsOn(dir)}` else "no document visit"
 	)
 

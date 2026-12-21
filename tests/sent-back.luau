@@ -1,8 +1,8 @@
 --!strict
 -- What a person says in sending a node back reaches the client, and a node
 -- tried again counts as its latest visit went. On a fixture run worked by the
--- scripted client, whose docs writer twice changes nothing, so its plan check
--- fails both attempts and the run waits at review:
+-- scripted client, whose docs writer twice edits a file without a commit plan,
+-- so its plan check fails both attempts and the run waits at review:
 --
 -- - the note given with `--retry` is in the retried attempt's packet, under
 --   the feedback its last attempt failed on, saying who gave it;
@@ -67,8 +67,8 @@ return function(report: Report)
 	local dir = shared.start(f, "interactive", wf, impl).dir
 	shared.driveNode(dir, "good", impl)
 	shared.driveNode(dir, "good", impl)
-	shared.driveNode(dir, "mute-writer", impl)
-	report(waitsOn(dir) == "review", "a writer that changes nothing fails both its attempts, and the run waits at review", waitsOn(dir))
+	shared.driveNode(dir, "unplanned-writer", impl)
+	report(waitsOn(dir) == "review", "a writer that changes a file without a commit plan fails both its attempts, and the run waits at review", waitsOn(dir))
 	local before = chained(dir)
 
 	local retried = jig(f, "run", { "--resume", dir, "--retry", "document", "--note", RETRY_NOTE })
