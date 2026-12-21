@@ -1,0 +1,13 @@
+{
+	"id": "pins",
+	"version": "0.1.0",
+	"extends": [],
+	"roles": [],
+	"checks": [
+		{
+			"id": "pins-agree",
+			"claim": "Every manifest pinning a repository agrees on its commit, and every installed package agrees with its consumer on pinned peers",
+			"run": ["lune", "run", "{pack}/pins-agree.luau", "{snapshot}", "{settings}"]
+		}
+	]
+}
