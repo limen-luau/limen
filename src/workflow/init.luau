@@ -624,6 +624,8 @@ local function sessionSummary(session: types.ClientSession): { [string]: any }
 		timedOut = session.timedOut,
 		exhausted = session.exhausted,
 		unstarted = session.unstarted,
+		interrupted = session.interrupted,
+		wait = session.wait,
 		model = session.model,
 		modelWhy = session.modelWhy,
 		mcpServers = if reported then runtime.jsonArray(servers) else nil,
@@ -807,10 +809,23 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 		details.packets = working.packets
 		if #working.sessions > 0 then
 			local sessions = {}
+			local interruptions = {}
 			for _, session in working.sessions do
 				table.insert(sessions, sessionSummary(session))
+				if session.interrupted then
+					table.insert(interruptions, {
+						attempt = session.attempt,
+						launcher = session.launcher,
+						reason = session.reason,
+						wait = session.wait,
+						transcript = session.transcript,
+					})
+				end
 			end
 			details.sessions = sessions
+			if #interruptions > 0 then
+				details.interruptions = interruptions
+			end
 		end
 		if closing then
 			details.closed = { by = closing.by, note = closing.note }
@@ -1797,6 +1812,8 @@ function workflow.client(dir: string, session: types.ClientSession)
 		ok = session.ok,
 		reason = session.reason,
 		output = session.output,
+		interrupted = session.interrupted,
+		wait = session.wait,
 	})
 	checkpoint(dir, cp)
 end

@@ -39,6 +39,52 @@ function report.outline(view: View): { NodeRecord }
 	return out
 end
 
+-- Every interrupted session recorded in the run's visits or still on an open
+-- node, in order, with its reason and the wait before the next try.
+local function interruptionsOf(view: View): { { node: string, attempt: number, reason: string?, wait: number? } }
+	local out = {}
+	for _, entry in view.records do
+		local details: any = entry.details
+		if typeof(details) == "table" and not entry.asCheck then
+			if typeof(details.interruptions) == "table" then
+				for _, item in details.interruptions do
+					table.insert(out, {
+						node = entry.id,
+						attempt = item.attempt,
+						reason = item.reason,
+						wait = item.wait,
+					})
+				end
+			else
+				for _, session in details.sessions or {} do
+					if session.interrupted then
+						table.insert(out, {
+							node = entry.id,
+							attempt = session.attempt,
+							reason = session.reason,
+							wait = session.wait,
+						})
+					end
+				end
+			end
+		end
+	end
+	local working = view.checkpoint.working
+	if working then
+		for _, session in working.sessions do
+			if session.interrupted then
+				table.insert(out, {
+					node = working.node,
+					attempt = session.attempt,
+					reason = session.reason,
+					wait = session.wait,
+				})
+			end
+		end
+	end
+	return out
+end
+
 -- The engine's report: what ran, in order, and how the run ended.
 function report.render(view: View): string
 	local run = view.run
@@ -73,6 +119,19 @@ function report.render(view: View): string
 		local summary = string.gsub(record.summary, "|", "\\|")
 		local n = if record.n > 0 then tostring(record.n) else ""
 		table.insert(lines, `| {n} | {record.id} | {record.kind} | {record.status}{attempts}{asCheck} | {string.format("%.1f", record.seconds)} | {summary} |`)
+	end
+	local interruptions = interruptionsOf(view)
+	if #interruptions > 0 then
+		table.insert(lines, "")
+		table.insert(lines, "## Interruptions")
+		table.insert(lines, "")
+		for _, item in interruptions do
+			local why = item.reason or "no reason reported"
+			local followed = if typeof(item.wait) == "number"
+				then `waited {item.wait}s before the next try`
+				else "no further try, left open"
+			table.insert(lines, `- \`{item.node}\`, attempt {item.attempt}: {why}; {followed}.`)
+		end
 	end
 	if view.awaiting then
 		local awaiting = view.awaiting

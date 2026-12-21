@@ -326,6 +326,12 @@ export type ClientSession = {
 	-- It ended in an error before taking a turn, as its client reports that:
 	-- it never worked, so nothing it left is judged.
 	unstarted: boolean?,
+	-- It ended because its connection dropped, its service was unavailable or
+	-- overloaded, or it exited without reporting a result.
+	interrupted: boolean?,
+	-- Seconds the launcher waited after this interrupted session before trying
+	-- the same attempt again; nil when no retry followed.
+	wait: number?,
 	-- The model its launcher asked for, nil for the client's default, and why.
 	model: string?,
 	modelWhy: string?,

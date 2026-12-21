@@ -128,6 +128,16 @@ The tools each client said it had when it started.
 {{#tooled}}
 - `{{node}}`, attempt {{attempt}}, {{count}}: {{names}}
 {{/tooled}}
+{{#interruptions.1}}
+
+## Interruptions
+
+Each session cut off before it finished, with the reader's reason and the wait before the next try.
+
+{{/interruptions.1}}
+{{#interruptions}}
+- `{{node}}`, attempt {{attempt}} ({{launcher}}): {{reason}}; {{wait}}.
+{{/interruptions}}
 {{#rechecks.1}}
 
 ## Rechecks

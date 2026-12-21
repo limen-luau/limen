@@ -342,7 +342,7 @@ function record.build(view: View, self: string): { [string]: any }
 	-- Each packet an agent node gave a client, by its hash, and each client
 	-- session a launcher reported: which launcher, what MCP servers the client
 	-- had, what it spent, and how it ended.
-	local packets, clients, tooled = {}, {}, {}
+	local packets, clients, tooled, interruptions = {}, {}, {}, {}
 	-- Each failed agent node a person had judged again, and what it found.
 	local rechecks = {}
 	for _, entry in records do
@@ -385,6 +385,11 @@ function record.build(view: View, self: string): { [string]: any }
 			end
 			for _, session in details.sessions or {} do
 				local servers = session.mcpServers
+				local ended = if session.timedOut
+					then `stopped: {session.reason}`
+					elseif session.interrupted then `interrupted: {session.reason or "no reason reported"}{if typeof(session.wait) == "number" then ` (waited {session.wait}s before next try)` else " (left open)"}`
+					elseif session.reason then session.reason
+					else "exited"
 				table.insert(clients, {
 					node = entry.id,
 					attempt = session.attempt,
@@ -392,10 +397,33 @@ function record.build(view: View, self: string): { [string]: any }
 					servers = if typeof(servers) ~= "table" then "not reported" elseif #servers == 0 then "none" else table.concat(servers, ", "),
 					spent = if typeof(session.cost) == "number" then string.format("$%.4f", session.cost) else "not reported",
 					turns = if typeof(session.turns) == "number" then tostring(session.turns) else "not reported",
-					ended = if session.timedOut then `stopped: {session.reason}` elseif session.reason then session.reason else "exited",
+					ended = ended,
 				})
 				if typeof(session.tools) == "table" and #session.tools > 0 then
 					table.insert(tooled, { node = entry.id, attempt = session.attempt, count = #session.tools, names = table.concat(session.tools, ", ") })
+				end
+			end
+			if typeof(details.interruptions) == "table" then
+				for _, item in details.interruptions do
+					table.insert(interruptions, {
+						node = entry.id,
+						attempt = item.attempt,
+						launcher = item.launcher or "none",
+						reason = item.reason or "no reason reported",
+						wait = if typeof(item.wait) == "number" then `waited {item.wait}s before the next try` else "no further try, left open",
+					})
+				end
+			else
+				for _, session in details.sessions or {} do
+					if session.interrupted then
+						table.insert(interruptions, {
+							node = entry.id,
+							attempt = session.attempt,
+							launcher = session.launcher or "none",
+							reason = session.reason or "no reason reported",
+							wait = if typeof(session.wait) == "number" then `waited {session.wait}s before the next try` else "no further try, left open",
+						})
+					end
 				end
 			end
 		end
@@ -485,6 +513,7 @@ function record.build(view: View, self: string): { [string]: any }
 		packets = packets,
 		clients = clients,
 		tooled = tooled,
+		interruptions = interruptions,
 		rechecks = rechecks,
 		retries = retries,
 	}

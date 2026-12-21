@@ -399,6 +399,10 @@ end
 -- the client itself, so a client that stops at its limit reports doing so.
 launch.GRACE = 30
 
+-- Seconds to wait before trying an interrupted session again, at most twice,
+-- the second wait longer than the first.
+launch.RETRY_WAITS = table.freeze({ 5, 15 })
+
 -- How long a client may run: its node's budget in seconds, else a minute a
 -- turn with two at least, else an hour.
 function launch.limit(budget: { usd: number, turns: number?, seconds: number? }?): number
@@ -441,6 +445,9 @@ export type Options = {
 	bare: boolean?,
 	-- Maximum seconds to wait for a reader process to answer one line.
 	readerTimeout: number?,
+	-- Seconds to wait before each retry of an interrupted session; defaults
+	-- to launch.RETRY_WAITS.
+	retryWaits: { number }?,
 	implementations: workflow.Implementations,
 	log: ((string) -> ())?,
 }
@@ -448,7 +455,7 @@ export type Options = {
 -- One client, started for the attempt the run waits on, until it exits or
 -- its time runs out; its session recorded with the attempt. Nil and why when
 -- its transcript would replace another's.
-local function work(options: Options, view: workflow.View): (workflow.ClientSession?, string?)
+local function work(options: Options, view: workflow.View, retryWait: number?): (workflow.ClientSession?, string?)
 	local say = options.log or function(_line: string) end
 	local cp, launcher = view.checkpoint, options.launcher
 	local working = cp.working :: workflow.Working
@@ -592,10 +599,21 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 	local reason: string? = nil
 	-- A client that stopped itself at the limit it was given timed out too.
 	timedOut = timedOut or (done ~= nil and done.timedOut == true)
+	-- A session whose reader marked it interrupted, or whose client exited
+	-- without its reader reporting a done event, counts as interrupted.
+	local interrupted = not timedOut and readerFailed == nil and ((done ~= nil and done.interrupted == true) or (reader ~= nil and done == nil))
 	if readerFailed then
 		reason = readerFailed
 	elseif timedOut then
 		reason = `timed out after {limit} seconds`
+	elseif interrupted then
+		if done ~= nil then
+			reason = done.reason or "interrupted"
+		elseif not status.ok then
+			reason = `exited with {status.code} without reporting a result`
+		else
+			reason = "exited without reporting a result"
+		end
 	elseif done and not done.ok then
 		reason = done.reason
 	elseif not done and not status.ok then
@@ -622,11 +640,13 @@ local function work(options: Options, view: workflow.View): (workflow.ClientSess
 		events = if reader then events else nil,
 		output = if done then done.output else nil,
 		seconds = seconds,
-		ok = not timedOut and readerFailed == nil and (if done then done.ok else status.ok),
+		ok = not timedOut and not interrupted and readerFailed == nil and (if done then done.ok else status.ok),
 		reason = reason,
 		timedOut = if timedOut then true else nil,
 		exhausted = if done and done.exhausted then true else nil,
-		unstarted = if done and done.unstarted and not timedOut then true else nil,
+		unstarted = if done and done.unstarted and not timedOut and not interrupted then true else nil,
+		interrupted = if interrupted then true else nil,
+		wait = if interrupted then retryWait else nil,
 		model = model,
 		modelWhy = modelWhy,
 	}
@@ -644,6 +664,8 @@ export type Outcome = {
 	timedOut: string?,
 	-- The node whose client ended in an error before taking a turn, when one did.
 	unstarted: string?,
+	-- The node whose client was interrupted on every try, when one was.
+	interrupted: string?,
 }
 
 -- Starts a client for each agent node the run waits on, in turn, closing
@@ -655,25 +677,60 @@ function launch.drive(options: Options): (Outcome?, string?)
 		-- A client that cannot be stopped at its wall time is never started.
 		return nil, `{runtime.name} cannot stop a client it starts ({runtime.lacks.spawn}), so it launches none: run jig run --launcher on Lune, or work the run through jig work`
 	end
+	local function writeReport(current: workflow.View)
+		local render = options.implementations.report[current.run.workflow.report or ""] or workflow.render
+		runtime.writeFile(`{options.dir}/report.md`, render(current))
+	end
+	local waits = options.retryWaits or launch.RETRY_WAITS
+	local interrupts = 0
+	local lastAttemptKey: string? = nil
 	while true do
 		local view = workflow.read(options.dir)
 		local cp = view.checkpoint
 		if cp.status ~= "awaiting" or not view.awaiting or view.awaiting.kind ~= "agent" or not (cp.working and cp.working.opened) then
 			return { view = view }, nil
 		end
-		local session, refused = work(options, view)
+		local working = cp.working :: workflow.Working
+		local attemptKey = `{working.node}#{working.attempt}`
+		if attemptKey ~= lastAttemptKey then
+			lastAttemptKey = attemptKey
+			interrupts = 0
+		end
+		local nextWait: number? = if interrupts < #waits then waits[interrupts + 1] else nil
+		local session, refused = work(options, view, nextWait)
 		if not session then
 			return nil, refused
 		end
 		if session.timedOut then
-			say(`  {(cp.working :: workflow.Working).node}: the client was stopped: {session.reason}`)
-			return { view = workflow.read(options.dir), timedOut = (cp.working :: workflow.Working).node }, nil
+			say(`  {working.node}: the client was stopped: {session.reason}`)
+			return { view = workflow.read(options.dir), timedOut = working.node }, nil
 		end
 		if session.unstarted then
 			-- It never worked, so nothing it left is judged, and no next attempt
 			-- opens: the node waits on this one, for a person to resume it.
-			say(`  {(cp.working :: workflow.Working).node}: the client ended before taking a turn: {session.reason or "it gave no reason"}`)
-			return { view = workflow.read(options.dir), unstarted = (cp.working :: workflow.Working).node }, nil
+			say(`  {working.node}: the client ended before taking a turn: {session.reason or "it gave no reason"}`)
+			return { view = workflow.read(options.dir), unstarted = working.node }, nil
+		end
+		if session.interrupted then
+			-- Nothing an interrupted session left is judged, and no attempt is spent.
+			if session.workspace then
+				local stale = `{session.workspace}/.jig/local/run/done.json`
+				if runtime.isFile(stale) then
+					runtime.removeFile(stale)
+				end
+			end
+			local after = workflow.read(options.dir)
+			writeReport(after)
+			if nextWait ~= nil then
+				interrupts += 1
+				say(`  {working.node}: session interrupted ({session.reason or "no reason"}); waiting {nextWait}s before retry {interrupts} of {#waits}`)
+				if nextWait > 0 then
+					runtime.sleep(nextWait)
+				end
+				continue
+			end
+			say(`  {working.node}: session interrupted ({session.reason or "no reason"}); leaving the node open after {#waits} retry(ies)`)
+			return { view = after, interrupted = working.node }, nil
 		end
 		-- The client's word that it is done, when it gave it.
 		local closing: workflow.Closing = { by = "runner" }
