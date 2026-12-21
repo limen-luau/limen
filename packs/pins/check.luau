@@ -1,6 +1,6 @@
 --!strict
--- Settings loading, manifest discovery, cross-manifest pin agreement, and
--- installed-package peer agreement for the pins pack.
+-- Settings loading, manifest discovery, cross-manifest pin agreement,
+-- lockfile agreement, and installed-package peer agreement for the pins pack.
 
 local glob = require("@scope/glob")
 local pesde = require("./pesde")
@@ -20,6 +20,8 @@ export type Report = {
 	manifests: { pesde.Manifest },
 	repoCount: number,
 	allowedSplits: number,
+	checkedLocks: number,
+	missingLocks: number,
 	checkedInstalled: number,
 	uninstalledCount: number,
 	findings: { string },
@@ -338,8 +340,140 @@ function check.evaluate(worktree: string, settings: Settings): Report
 		table.insert(findings, `disagreement on {repo}{extra}: {table.concat(parts, "; ")}`)
 	end
 
-	-- Check installed packages beside each manifest for pinned peer agreement.
+	-- Check lockfile agreement beside each manifest.
 	local notes: { string } = {}
+	local checkedLocks = 0
+	local missingLocks = 0
+
+	for _, manifest in manifests do
+		local lock, lockErrors = pesde.readLock(worktree, manifest)
+		if #lockErrors > 0 then
+			for _, err in lockErrors do
+				table.insert(findings, err)
+			end
+			continue
+		end
+		if not lock then
+			missingLocks += 1
+			table.insert(notes, `note: {manifest.path}: no pesde.lock beside manifest; lock check skipped`)
+			continue
+		end
+
+		checkedLocks += 1
+		local manifestByAlias: { [string]: { pesde.Pin } } = {}
+		local lockByAlias: { [string]: { pesde.LockEntry } } = {}
+		local aliasSet: { [string]: boolean } = {}
+
+		for _, pin in manifest.pins do
+			aliasSet[pin.alias] = true
+			local list = manifestByAlias[pin.alias]
+			if not list then
+				list = {}
+				manifestByAlias[pin.alias] = list
+			end
+			table.insert(list, pin)
+		end
+
+		for _, entry in lock.entries do
+			aliasSet[entry.alias] = true
+			local list = lockByAlias[entry.alias]
+			if not list then
+				list = {}
+				lockByAlias[entry.alias] = list
+			end
+			table.insert(list, entry)
+		end
+
+		local aliases: { string } = {}
+		for alias in aliasSet do
+			table.insert(aliases, alias)
+		end
+		table.sort(aliases)
+
+		for _, alias in aliases do
+			local mPins = manifestByAlias[alias] or {}
+			local lEntries = lockByAlias[alias] or {}
+
+			if #mPins == 1 and #lEntries == 1 then
+				local pin = mPins[1]
+				local entry = lEntries[1]
+				if pin.repo ~= entry.repo then
+					table.insert(
+						findings,
+						`lock mismatch in {manifest.path}: alias "{alias}" pins {pin.repo} @ {pin.rev}, but {lock.path} locks {entry.repo} @ {entry.rev}`
+					)
+				elseif pin.rev ~= entry.rev then
+					table.insert(
+						findings,
+						`lock mismatch in {manifest.path}: alias "{alias}" ({pin.repo}) pins rev {pin.rev}, but {lock.path} locks rev {entry.rev}`
+					)
+				end
+				continue
+			end
+
+			if #lEntries == 0 then
+				for _, pin in mPins do
+					table.insert(
+						findings,
+						`lock mismatch in {manifest.path}: alias "{alias}" pins {pin.repo} @ {pin.rev}, but {lock.path} has no direct git entry for "{alias}"`
+					)
+				end
+				continue
+			end
+
+			if #mPins == 0 then
+				for _, entry in lEntries do
+					table.insert(
+						findings,
+						`lock mismatch in {manifest.path}: {lock.path} has direct git entry for alias "{alias}" ({entry.repo} @ {entry.rev}), but {manifest.path} has no git pin for "{alias}"`
+					)
+				end
+				continue
+			end
+
+			for _, pin in mPins do
+				local matched = false
+				for _, entry in lEntries do
+					if entry.repo == pin.repo and entry.rev == pin.rev then
+						matched = true
+						break
+					end
+				end
+				if not matched then
+					local lockedDesc: { string } = {}
+					for _, entry in lEntries do
+						table.insert(lockedDesc, `{entry.repo} @ {entry.rev}`)
+					end
+					table.insert(
+						findings,
+						`lock mismatch in {manifest.path}: alias "{alias}" pins {pin.repo} @ {pin.rev}, but {lock.path} locks {table.concat(lockedDesc, ", ")}`
+					)
+				end
+			end
+
+			for _, entry in lEntries do
+				local matched = false
+				for _, pin in mPins do
+					if pin.repo == entry.repo and pin.rev == entry.rev then
+						matched = true
+						break
+					end
+				end
+				if not matched then
+					local manifestDesc: { string } = {}
+					for _, pin in mPins do
+						table.insert(manifestDesc, `{pin.repo} @ {pin.rev}`)
+					end
+					table.insert(
+						findings,
+						`lock mismatch in {manifest.path}: {lock.path} locks alias "{alias}" at {entry.repo} @ {entry.rev}, but {manifest.path} pins {table.concat(manifestDesc, ", ")}`
+					)
+				end
+			end
+		end
+	end
+
+	-- Check installed packages beside each manifest for pinned peer agreement.
 	local checkedInstalled = 0
 	local uninstalledCount = 0
 	local notedMissing: { [string]: boolean } = {}
@@ -406,6 +540,8 @@ function check.evaluate(worktree: string, settings: Settings): Report
 		manifests = manifests,
 		repoCount = #repos,
 		allowedSplits = allowedSplits,
+		checkedLocks = checkedLocks,
+		missingLocks = missingLocks,
 		checkedInstalled = checkedInstalled,
 		uninstalledCount = uninstalledCount,
 		findings = findings,

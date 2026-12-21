@@ -1,7 +1,7 @@
 --!strict
--- Pesde manifest and installed-package reader for the pins pack.
--- Keeps all pesde.toml parsing and package-store lookup in one module so
--- readers for other package managers can sit beside it.
+-- Pesde manifest, lockfile, and installed-package reader for the pins pack.
+-- Keeps all pesde.toml/pesde.lock parsing and package-store lookup in one
+-- module so readers for other package managers can sit beside it.
 
 local runtime = require("@runtime")
 
@@ -19,6 +19,22 @@ export type Manifest = {
 	dir: string,
 	environment: string?,
 	pins: { Pin },
+}
+
+export type LockEntry = {
+	alias: string,
+	repo: string,
+	rawRepo: string,
+	rev: string,
+	kind: string?,
+	path: string?,
+	treeId: string?,
+	graphKey: string,
+}
+
+export type Lockfile = {
+	path: string,
+	entries: { LockEntry },
 }
 
 export type InstalledPackage = {
@@ -171,6 +187,220 @@ function pesde.readManifest(worktree: string, relPath: string): (Manifest?, stri
 		environment = env,
 		pins = pins,
 	}, nil
+end
+
+local function isGraphNode(tbl: { [string]: unknown }): boolean
+	return tbl.direct ~= nil
+		or tbl.pkg_ref ~= nil
+		or tbl.dependencies ~= nil
+		or tbl.target ~= nil
+		or tbl.ty ~= nil
+		or tbl.resolved_ty ~= nil
+end
+
+local function extractLockNode(
+	lockRelPath: string,
+	graphKey: string,
+	node: { [string]: unknown },
+	entries: { LockEntry },
+	errors: { string }
+)
+	local rawDirect = node.direct
+	if rawDirect == nil then
+		return
+	end
+	if typeof(rawDirect) ~= "table" then
+		table.insert(
+			errors,
+			`{lockRelPath}: unsupported direct entry format for "{graphKey}" (expected [alias, specifier, kind] array)`
+		)
+		return
+	end
+	local direct = rawDirect :: { [unknown]: unknown }
+	if
+		typeof(direct[1]) ~= "string"
+		or typeof(direct[2]) ~= "table"
+		or (direct[3] ~= nil and typeof(direct[3]) ~= "string")
+	then
+		table.insert(
+			errors,
+			`{lockRelPath}: unsupported direct entry format for "{graphKey}" (expected [alias, specifier, kind] array)`
+		)
+		return
+	end
+
+	local alias = trim(direct[1] :: string)
+	if alias == "" then
+		table.insert(errors, `{lockRelPath}: empty alias in direct entry for "{graphKey}"`)
+		return
+	end
+
+	local spec = direct[2] :: { [string]: unknown }
+	local pkgRef = if typeof(node.pkg_ref) == "table" then node.pkg_ref :: { [string]: unknown } else nil
+	local refTy = if pkgRef and typeof(pkgRef.ref_ty) == "string" then pkgRef.ref_ty :: string else nil
+	local isGit = refTy == "git" or spec.repo ~= nil or spec.rev ~= nil
+	if not isGit then
+		return
+	end
+
+	if typeof(spec.repo) ~= "string" or typeof(spec.rev) ~= "string" then
+		table.insert(
+			errors,
+			`{lockRelPath}: direct git entry "{alias}" ("{graphKey}") is missing string repo or rev`
+		)
+		return
+	end
+	local rawRepo = trim(spec.repo :: string)
+	local repo = pesde.normalizeRepo(rawRepo)
+	local rev = trim(spec.rev :: string)
+	if repo == "" or rev == "" then
+		table.insert(
+			errors,
+			`{lockRelPath}: direct git entry "{alias}" ("{graphKey}") has empty repo or rev`
+		)
+		return
+	end
+
+	local kind: string? = if typeof(direct[3]) == "string" and direct[3] ~= "" then direct[3] :: string else nil
+	local subpath: string? = nil
+	if typeof(spec.path) == "string" then
+		local cleaned = trim(spec.path :: string)
+		if cleaned ~= "" then
+			subpath = cleaned
+		end
+	end
+	local treeId: string? = nil
+	if pkgRef and typeof(pkgRef.tree_id) == "string" then
+		local cleaned = trim(pkgRef.tree_id :: string)
+		if cleaned ~= "" then
+			treeId = cleaned
+		end
+	end
+
+	table.insert(entries, {
+		alias = alias,
+		repo = repo,
+		rawRepo = rawRepo,
+		rev = rev,
+		kind = kind,
+		path = subpath,
+		treeId = treeId,
+		graphKey = graphKey,
+	})
+end
+
+-- Reads direct git dependency pins from the pesde.lock beside a manifest.
+-- Returns (nil, {}) when no pesde.lock exists.
+function pesde.readLock(worktree: string, manifest: Manifest): (Lockfile?, { string })
+	local lockRelPath = if manifest.dir == "" then "pesde.lock" else `{manifest.dir}/pesde.lock`
+	local lockAbsPath = `{worktree}/{lockRelPath}`
+	if not runtime.isFile(lockAbsPath) then
+		return nil, {}
+	end
+
+	local doc, err = decodeTomlFile(lockAbsPath, lockRelPath)
+	if not doc then
+		return nil, { err or `{lockRelPath}: failed to read lockfile` }
+	end
+
+	if doc.graph == nil then
+		if
+			doc.importers ~= nil
+			or doc.packages ~= nil
+			or (
+				doc.name == nil
+				and doc.version == nil
+				and doc.target == nil
+				and doc.overrides == nil
+				and doc.workspace == nil
+				and doc.format == nil
+			)
+		then
+			return nil, { `{lockRelPath}: unsupported lockfile format (missing [graph] table)` }
+		end
+		return {
+			path = lockRelPath,
+			entries = {},
+		}, {}
+	end
+
+	if typeof(doc.graph) ~= "table" then
+		return nil, { `{lockRelPath}: expected [graph] to be a TOML table` }
+	end
+
+	local graph = doc.graph :: { [unknown]: unknown }
+	local errors: { string } = {}
+	local keys: { string } = {}
+	for k in graph do
+		if typeof(k) ~= "string" then
+			table.insert(errors, `{lockRelPath}: expected [graph] to be a table keyed by package identifiers`)
+			return nil, errors
+		end
+		table.insert(keys, k)
+	end
+	table.sort(keys)
+
+	local entries: { LockEntry } = {}
+	for _, graphKey in keys do
+		local rawNode = graph[graphKey]
+		if typeof(rawNode) ~= "table" then
+			table.insert(errors, `{lockRelPath}: graph["{graphKey}"] is not a table`)
+			continue
+		end
+		local node = rawNode :: { [string]: unknown }
+		if isGraphNode(node) then
+			extractLockNode(lockRelPath, graphKey, node, entries, errors)
+			continue
+		end
+		if next(node) == nil then
+			continue
+		end
+
+		local subKeys: { string } = {}
+		local allTables = true
+		local anyNode = false
+		for subK, subV in node do
+			if typeof(subK) ~= "string" or typeof(subV) ~= "table" then
+				allTables = false
+				break
+			end
+			table.insert(subKeys, subK)
+			if isGraphNode(subV :: { [string]: unknown }) then
+				anyNode = true
+			end
+		end
+
+		if allTables and anyNode then
+			table.sort(subKeys)
+			for _, subK in subKeys do
+				extractLockNode(lockRelPath, `{graphKey}/{subK}`, node[subK] :: { [string]: unknown }, entries, errors)
+			end
+		else
+			table.insert(errors, `{lockRelPath}: unrecognized graph entry format for "{graphKey}"`)
+		end
+	end
+
+	if #errors > 0 then
+		return nil, errors
+	end
+
+	table.sort(entries, function(a: LockEntry, b: LockEntry): boolean
+		if a.alias ~= b.alias then
+			return a.alias < b.alias
+		end
+		if a.repo ~= b.repo then
+			return a.repo < b.repo
+		end
+		if a.rev ~= b.rev then
+			return a.rev < b.rev
+		end
+		return a.graphKey < b.graphKey
+	end)
+
+	return {
+		path = lockRelPath,
+		entries = entries,
+	}, {}
 end
 
 local function containersFor(environment: string?): { string }

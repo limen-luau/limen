@@ -1,7 +1,7 @@
 --!strict
 -- The pins-agree check plug: verifies that manifests pinned by git commit
--- agree on every repository (unless admitted by settings.allow), and that
--- installed packages agree with their consumers on pinned peer dependencies.
+-- agree on every repository (unless admitted by settings.allow), match any
+-- adjacent pesde.lock, and agree with installed packages on pinned peers.
 --
 --   lune run packs/pins/pins-agree.luau <snapshot.json | repo-dir> <settings.json>
 --
@@ -36,7 +36,18 @@ else
 	peerPart = `; {result.checkedInstalled} installed package(s) checked, {result.uninstalledCount} not installed`
 end
 
-runtime.print(`{#result.manifests} manifest(s) agree across {result.repoCount} pinned repo(s){splitPart}{peerPart}`)
+local lockPart: string
+if result.checkedLocks == 0 and result.missingLocks == 0 then
+	lockPart = ""
+elseif result.missingLocks == 0 then
+	lockPart = `; {result.checkedLocks} lockfile(s) checked`
+elseif result.checkedLocks == 0 then
+	lockPart = `; {result.missingLocks} manifest(s) without pesde.lock`
+else
+	lockPart = `; {result.checkedLocks} lockfile(s) checked, {result.missingLocks} without pesde.lock`
+end
+
+runtime.print(`{#result.manifests} manifest(s) agree across {result.repoCount} pinned repo(s){splitPart}{peerPart}{lockPart}`)
 for _, note in result.notes do
 	runtime.print(note)
 end
