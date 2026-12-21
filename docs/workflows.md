@@ -213,11 +213,11 @@ worktree.
 | File | Holds |
 | :--- | :--- |
 | `run.json` | The workflow as validated, the inputs, the policy, the `harness` metadata for the client or launcher used to start it (pinning optional `pack`, `packVersion`, layer-relative `file`, and `sha256` when started with a pack-declared launcher, alongside upward instructions and configuration locations), and the pins nodes and check nodes returned. Rewritten atomically through a temporary file and rename whenever a node or check returns pins. |
-| `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, every handoff, and optional active launch state (`Working.launched`, holding `launcher`, `attempt`, and optional relative `transcript` path while a launcher-managed client is running). Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
+| `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, every handoff, optional carried reviewer note (`told`, holding `by`, `note`, `to`, and optional `from` for send-back or retry guidance), and optional active launch state (`Working.launched`, holding `launcher`, `attempt`, and optional relative `transcript` path while a launcher-managed client is running). Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
 | `events.jsonl` | Append-only JSON Lines log of live run progress events, starting at `seq` 1 on run creation and continuing across pauses, retries, and resumes (see [Live run events](#live-run-events)). |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). Restricted write nodes also store an optional alphabetically sorted `ignored` list of relative path strings inside their details object whenever newly created files matching the worktree's git ignore rules were skipped during copy-back (omitted when none matched), including alongside refused entries when another failure occurs. |
 | `handoffs/<node>.json` | Each value a node handed on. |
-| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `7` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `8` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
 | `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. Target slots are never overwritten, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
@@ -409,9 +409,36 @@ them to open `.jig/local/run/packet.md` with their file-reading tool and fall
 back to `jig work show` if file access fails. Resuming with
 `--resume <id> --answer <option>` continues past the question; an unlisted
 answer is refused and the run stays waiting. Supplying `--note "<text>"` saves
-the reviewer's note beside the answer in the record with who gave it, and when
-the answer routes to an agent node (such as `revise`), the note appears in
-every packet of that visit under any gate feedback, naming who gave it.
+the reviewer's note beside the answer in the record with who gave it. When a
+human reviewer supplies non-whitespace text on an answer whose destination has
+a graph path returning to that review (such as `revise`, with or without
+`--to <node>`), jig stores the message in the checkpoint's `told` field with
+the reviewer's identity, target node, and originating review. Gating delivery
+on graph reachability back to the originating review separates genuine revision
+cycles from forward approvals and keeps carried guidance alive across
+intermediate deterministic and gate nodes without leaking into unrelated,
+post-review, or `finally` nodes. Every agent node executed during the reopened
+cycle that can still reach that review receives the note in its packet under
+any gate feedback, naming who wrote it, which node received the send-back, and
+which review initiated it.
+
+Policy-driven answers, blank or whitespace-only notes, and forward transitions
+such as `accept` never attach a carried message to downstream agents. Entering
+any human review discards the active `told` message immediately so stale
+guidance never crosses a review boundary: a later send-back with non-blank text
+replaces it, an acceptance or note-free send-back leaves nothing carried, and
+in workflows with multiple reviews an earlier review clears a message from a
+later review before nodes beyond it run. Stopping a run also clears `told`, and
+`finally` nodes never receive it. Retry notes (`--retry`) and saved checkpoints
+whose `told` record omits an originating review (`from`) act as single-target
+notes: they deliver strictly to their named `to` node and clear as soon as the
+first agent opens.
+
+| Field or input | Shape and rules | Default and lifecycle |
+| :--- | :--- | :--- |
+| Review revise response | Human answer choosing a looping option such as `revise` with optional `--to <node>` and non-blank `--note "<text>"` | Routes to the review's configured revise target with no carried message when note text is absent or blank |
+| Checkpoint `told` (`state.json`) | Optional object holding reviewer identity (`by`), message text (`note`), target node id (`to`), and optional originating review id (`from`) | Absent until a human sends work back with non-blank text or retries with a note; cleared on entering any human review, stopping the run, or opening the first agent when `from` is absent |
+| Agent context `told` | Optional object holding `by`, `note`, optional `to`, and optional `from` passed to eligible agent nodes and packets | Absent unless the active checkpoint holds a matching single-target note or an originating-review note whose review the agent node can reach while the run is not finalizing |
 
 With `--policy chained`, each human node is answered automatically by its
 policy object, `{ "when": <condition>, "choose": <answer>, "else": <answer> }`,

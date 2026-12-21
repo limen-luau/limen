@@ -152,23 +152,40 @@ check results.
 `jig run --resume <id> --retry <node> --note <why>` opens a new visit of a
 failed agent node from the question its failure led to, for work cut short by a
 denied command or transient error. Its first attempt numbers past the node's
-last attempt, carries the previous findings and the note (naming who gave it),
-and obeys visit limits, retry limits, and spend ceilings. Passing `--launcher`
+last attempt, carries the previous findings and the note (naming who gave it
+and the target node), and obeys visit limits, retry limits, and spend ceilings.
+Because a retry note records no originating review, it applies strictly to that
+named target node and clears once the first agent opens. Passing `--launcher`
 starts the client immediately. It is refused unless the run waits on a person,
 the node's last visit failed, and nothing other than that node's own checks
 passed afterward. The record logs the retry on the question entry with who
 asked, the note, the jig commit, and the opened attempt.
 
-`--answer <option> --to <node>` sends a run back from a human question to a
-specific earlier agent node that has already run, overriding the workflow's
-default target for that send-back answer (such as `revise`). The answer must be
-one that loops back to the question, and the run must wait on a person rather
-than a client. The chosen node opens a new visit with the reviewer's note in
-its packet, and every downstream node and gate runs again. Choosing a node
-earlier than the workflow's default can affect work built by later nodes; the
-record records the answer, target node, reviewer, and note (rendering as
-`revise to document, answered by ...`). Automated policies never send a run
-back.
+Answering a review with a looping option such as `revise` and non-blank
+`--note "<text>"` carries that guidance through the entire reopened cycle,
+surviving unchanged across intermediate deterministic and gate nodes (`commit`,
+`commit-docs`, `commit-rules`, and checks) so every agent node on the path back
+to that review sees why the work was sent back. In a sprint, sending work back
+to `implement` delivers the note to `implement`, `condense`, and `document`,
+with each packet naming who wrote the note, which node received the send-back,
+and which review initiated it so downstream agents understand why they received
+guidance addressed to an earlier stage. Omitting `--note` or passing blank text
+routes to the review's configured revise target without carrying a message;
+forward choices such as `accept` record any note beside the answer without
+passing it to downstream agents, entering any human review or stopping the run
+clears the carried message, and `record` (the `finally` node) never receives
+it.
+
+Adding `--to <node>` to `--answer <option>` sends a run back from a human
+question to a specific earlier agent node that has already run, overriding the
+workflow's default target for that send-back answer. The answer must be one
+that loops back to the question, and the run must wait on a person rather than
+a client. The chosen node opens a new visit, every downstream node and gate
+runs again, and any non-blank note travels to every agent node executed before
+the next review. Choosing a node earlier than the workflow's default can affect
+work built by later nodes; the record records the answer, target node,
+reviewer, and note (rendering as `revise to document, answered by ...`).
+Automated policies never send a run back or attach carried messages.
 
 When a node opens after earlier visits already committed plans, its packet
 lists those commits under "Already committed" and instructs the agent to commit
@@ -204,10 +221,11 @@ working tree clean and never registers as work output.
 
 The packet is plain Markdown containing the role, workspace, brief sections,
 notes anchored to readable files, embedded Markdown guides from `reads.pack`,
-any incoming handoff, allowed commands, checks with their claims (using a gate
-node's declared `claim`, built-in claims for built-in gates, or a generic
-exit-zero fallback for script gates without `claim`), output file locations for
-the commit plan or handoff, and the finishing command. It names no client and
+any incoming handoff, any active reviewer send-back or retry note, allowed
+commands, checks with their claims (using a gate node's declared `claim`,
+built-in claims for built-in gates, or a generic exit-zero fallback for script
+gates without `claim`), output file locations for the commit plan or handoff,
+and the finishing command. It names no client and
 no client-specific tools. Rendering deterministically from `packets/*.json`,
 `.jig/local/run/packet.md` and `jig work show` emit identical bytes matching
 the hash in `awaiting.json`, and `jig work show` prints the packet verbatim for
@@ -300,17 +318,24 @@ which is `8` words):
   that remove `clearance` suppress the rule cleanly; fallback rendering checks
   by check identifier and claim text.
 
-The packet format version (`nodes.PACKET`) is `7`. Opened packets record
+The packet format version (`nodes.PACKET`) is `8`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
-absent), optional `guides` when Markdown guides resolve, and a top-level
-`sources` object holding provenance for every assembled part (see
-[Packet provenance](#packet-provenance)). For replay fidelity, `nodes.render`
-omits both rule clauses on stored version 1 through 4 packets unless
-`noteForbids` or `handoff.clearance` is explicitly present, while version 5
-through 7 and unversioned packets fall back to active defaults
-(`launch.ANYTHING`, and `clearance.RUN` unless checks are listed without
-`clearance`).
+absent), optional `guides` when Markdown guides resolve, optional `told` when
+an active send-back or retry note applies (carrying reviewer identity `by`,
+message text `note`, optional target node id `to`, and optional originating
+review id `from`), and a top-level `sources` object holding provenance for
+every assembled part (see [Packet provenance](#packet-provenance)). When `told`
+is absent, `nodes.render` omits the reviewer-note section. When `told` is
+present, `nodes.render` formats the reviewer-note line with both target node
+and originating review when both `to` and `from` are set, with target node
+alone when `from` is absent (such as retry notes or checkpoints without an
+originating review), or with single-stage wording when stored packets carry
+neither `to` nor `from`. For replay fidelity, `nodes.render` omits both rule
+clauses on stored version 1 through 4 packets unless `noteForbids` or
+`handoff.clearance` is explicitly present, while version 5 through 8 and
+unversioned packets fall back to active defaults (`launch.ANYTHING`, and
+`clearance.RUN` unless checks are listed without `clearance`).
 
 | Interface | Type / Signature | Default and behavior |
 | :--- | :--- | :--- |
@@ -320,18 +345,19 @@ through 7 and unversioned packets fall back to active defaults
 | `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
-| `nodes.PACKET` | `number` | Packet format version (`7`) |
-| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources` |
+| `nodes.PACKET` | `number` | Packet format version (`8`) |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources`. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present |
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
 | `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
-| `Packet.sources` | provenance object | Always present on version 7 packets; holds provenance for workflow, target, layers, role, policies, guides, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
+| `Packet.told` | optional reviewer-note record | Absent when no active send-back or retry message applies; holds reviewer identity (`by`), message text (`note`), optional target node id (`to`), and optional originating review id (`from`) |
+| `Packet.sources` | provenance object | Always present on version 7 and later packets; holds provenance for workflow, target, layers, role, policies, guides, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
 
 ### Packet provenance
 
-Version 7 packet data records (`packets/<node>-<attempt>.json`) include a
-top-level `sources` object recording where every assembled part of the packet
-came from. Rendered Markdown packets (`packets/<node>-<attempt>.md`,
+Packet data records (`packets/<node>-<attempt>.json`, format version `8`)
+include a top-level `sources` object recording where every assembled part of
+the packet came from. Rendered Markdown packets (`packets/<node>-<attempt>.md`,
 `.jig/local/run/packet.md`, and `jig work show`) omit all provenance fields so
 agent instructions stay focused on the task, while reviewers and external tools
 can inspect the composed layer stack and detect later disk edits by comparing
@@ -399,8 +425,8 @@ under `sources`.
 
 | Field | Presence | Shape and rules |
 | :--- | :--- | :--- |
-| `packet` | Always present | Integer packet format version (`7`) |
-| `sources` | Always present on version 7 packets | Top-level provenance object on packet data records |
+| `packet` | Always present | Integer packet format version (`8`) |
+| `sources` | Always present on version 7 and later packets | Top-level provenance object on packet data records |
 | `sources.workflow` | Always present | Object with `id` (string) and `version` (string) naming the active workflow |
 | `sources.target` | Omitted when the run resolves no target | Object with normalized target manifest location `file` (string) and hex digest `sha256` (string) |
 | `sources.layers` | Omitted when no pack composition is loaded | Array of composed layer objects ordered lowest to highest, each with `id` (string), `version` (string), absolute directory `folder` (string), optional `person` (`true` for the personal layer), and optional `source` (normalized string) and `commit` (full git SHA) when drawn from an installed external pack |
