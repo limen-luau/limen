@@ -671,6 +671,22 @@ local EVERY_RUN_EVENTS: { Case } = {
 		} :: schema.RunEvent,
 	},
 	{
+		label = "run-event:run.pinned",
+		value = {
+			at = "2026-12-21T07:28:14Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 11,
+			kind = "run.pinned",
+			node = "brief",
+			pins = {
+				brief = "say-hello",
+				target = "example",
+				attempt = 1,
+				ready = true,
+			},
+		} :: schema.RunEvent,
+	},
+	{
 		label = "run-event:node.closed",
 		value = {
 			at = "2026-12-21T07:28:15Z",
@@ -768,6 +784,22 @@ local function runEventEdgeCases(): { Case }
 		{
 			label = "edge:checks-started-attempt-zero",
 			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "checks.started", node = "implement", attempt = 0 },
+		},
+		{
+			label = "edge:run-pinned-empty-pins",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "run.pinned", node = "brief", pins = {} },
+		},
+		{
+			label = "edge:run-pinned-nested-value",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "run.pinned", node = "setup", pins = { setup = { outputs = {} } } },
+		},
+		{
+			label = "edge:run-pinned-empty-key",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "run.pinned", node = "brief", pins = { [""] = "x" } },
+		},
+		{
+			label = "edge:run-pinned-scalars",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "run.pinned", node = "brief", pins = { a = "", b = 0, c = false } },
 		},
 	}
 end
