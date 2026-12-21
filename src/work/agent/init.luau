@@ -40,9 +40,9 @@ type Packet = { [string]: any }
 
 local nodes = {}
 
--- The folder jig keeps in a worktree or workspace: the commit plan, handoffs,
--- and a client's word that it is done, under .jig/local/run/. The whole .jig/
--- ignores itself, so git never shows it.
+-- The folder jig keeps in a worktree or workspace: the packet, commit plan,
+-- handoffs, and a client's word that it is done, under .jig/local/run/. The
+-- whole .jig/ ignores itself, so git never shows it.
 local OWN_ROOT = ".jig"
 local OWN = ".jig/local/run"
 local PLAN = planCheck.PLAN

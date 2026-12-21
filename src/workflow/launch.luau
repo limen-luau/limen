@@ -1,8 +1,9 @@
 --!strict
 -- Starting a client for each agent node a run waits on, from a launcher: a
 -- command template a pack or the person's layer declares as data. The client
--- is given one prompt, the same for every client: run `jig work show` and
--- follow it. It works in the node's workspace, and the runner waits for it.
+-- is given one prompt, the same for every client: read `.jig/local/run/packet.md`
+-- in its workspace (or run `jig work show` if it cannot) and follow it. It
+-- works in the node's workspace, and the runner waits for it.
 --
 -- Whatever the client does, the runner closes the node once it exits, so the
 -- node's checks judge what it left either way: a client that ran `jig work
@@ -25,9 +26,12 @@ local resolve = require("./resolve")
 
 local launch = {}
 
+-- Where an attempt's packet lives inside its workspace.
+launch.PACKET = workflow.PACKET
+
 -- The prompt every client is given.
 function launch.prompt(show: string): string
-	return `Run this command, and do what it prints:\n\n{show}\n`
+	return `Read {workflow.PACKET} in your workspace with your file reading tool, and do what it says.\n\nIf you cannot read that file, run this command instead:\n\n{show}\n`
 end
 
 -- What fills a launcher's placeholders.

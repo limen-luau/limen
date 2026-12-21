@@ -66,6 +66,8 @@ local workflow = {}
 
 workflow.MAX_RETRIES = validate.MAX_RETRIES
 workflow.MODES = validate.MODES
+-- Where an agent node's rendered packet is written inside its workspace.
+workflow.PACKET = ".jig/local/run/packet.md"
 workflow.validate = validate.workflow
 workflow.outline = report.outline
 workflow.render = report.render
@@ -652,10 +654,11 @@ local function committedBy(records: { NodeRecord }, id: string): { { sha: string
 end
 
 -- An agent node: on arrival it opens its first attempt, preparing a workspace
--- and the packet's data, rendering the packet into packets/, and pausing for
--- a client. Closed, the attempt is judged by its checks; a failed one opens
--- the next attempt with the feedback while retries remain. Returns nothing
--- while the run waits on a client.
+-- and the packet's data, rendering the packet into packets/ and the
+-- workspace's .jig/local/run/packet.md, and pausing for a client. Closed, the
+-- attempt is judged by its checks; a failed one opens the next attempt with
+-- the feedback while retries remain. Returns nothing while the run waits on a
+-- client.
 local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (NodeRecord?, Result?)
 	local cp, dir = d.view.checkpoint, d.view.dir
 	local node: Node = resolve.node(declared, cp.state, d.run.inputs)
@@ -758,6 +761,18 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 		save(`{dir}/{base}.json`, given.packet)
 		local text = implementation.render(runtime.jsonDecode(runtime.readFile(`{dir}/{base}.json`)) :: any)
 		runtime.writeFile(`{dir}/{base}.md`, text)
+		if given.workspace and runtime.isDir(given.workspace) then
+			for _, part in { ".jig", ".jig/local", ".jig/local/run" } do
+				local folder = `{given.workspace}/{part}`
+				if not runtime.isDir(folder) then
+					runtime.makeDir(folder)
+				end
+			end
+			if not runtime.isFile(`{given.workspace}/.jig/.gitignore`) then
+				runtime.writeFile(`{given.workspace}/.jig/.gitignore`, "*\n")
+			end
+			runtime.writeFile(`{given.workspace}/{workflow.PACKET}`, text)
+		end
 		local sha = runtime.sha256(text)
 		working.opened = true
 		working.packet = { file = `{base}.md`, data = `{base}.json`, sha256 = sha }
