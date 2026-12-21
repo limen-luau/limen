@@ -248,12 +248,22 @@ local function targetPack(value: string): string?
 end
 
 local function seatKey(value: string): string?
-	local prefix, name = string.match(value, "^([^/]+)/(.+)$")
-	if prefix ~= "jig" or not name or id(name) then
-		return "is not a seat key: use jig/<name>, like jig/layers"
+	local name = string.match(value, "^jig/(.+)$") or value
+	if string.find(name, "/", 1, true) or id(name) then
+		return "is not a seat key: use jig/<name> or a pack id, like jig/layers"
 	end
 	return nil
 end
+
+local PackSource = check.stringWhere(function(value: string): string?
+	if string.find(value, "[\r\n]") then
+		return "must be a single line"
+	end
+	if not string.match(value, "^%S") or not string.match(value, "%S$") then
+		return "must not start or end with whitespace"
+	end
+	return nil
+end)
 
 local function jsonObject(value: unknown, path: string, issues: check.Issues)
 	if typeof(value) ~= "table" then
@@ -300,6 +310,7 @@ local Target = check.record({
 	record = { check = Id, optional = true },
 	review = { check = check.array(Text, true), optional = true },
 	checks = { check = check.array(Check, true), optional = true },
+	sources = { check = check.map(Id, PackSource), optional = true },
 	seats = { check = check.map(check.stringWhere(seatKey), PackSeat), optional = true },
 })
 

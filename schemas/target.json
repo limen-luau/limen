@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/target.json",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"layer": "socket",
 	"title": "Target",
-	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional setup, environment files, tool directories, worktree and integration settings, planning layout, standing checks, and seated packs.",
+	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional pack sources, setup, environment files, tool directories, worktree and integration settings, planning layout, standing checks, and seated packs.",
 	"type": "object",
 	"required": ["id", "pack"],
 	"additionalProperties": false,
@@ -91,12 +91,18 @@
 			"minItems": 1,
 			"items": { "$ref": "#/$defs/check" }
 		},
+		"sources": {
+			"type": "object",
+			"description": "Pack repositories keyed by pack id: each value is a git URL or a repository path (absolute, or relative to .jig/).",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "#/$defs/packSource" }
+		},
 		"seats": {
 			"type": "object",
-			"description": "Seated packs keyed by jig/<name>, each holding its pinned version, project settings, and optional notes.",
+			"description": "Seated packs keyed by jig/<name> (bundled) or <id> (sourced), each holding its pinned version, project settings, and optional notes.",
 			"propertyNames": {
 				"type": "string",
-				"pattern": "^jig/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+				"pattern": "^(?:jig/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
 			},
 			"additionalProperties": { "$ref": "#/$defs/packSeat" }
 		}
@@ -158,6 +164,12 @@
 					"items": { "$ref": "schema:/common.json#/$defs/glob" }
 				}
 			}
+		},
+		"packSource": {
+			"description": "A single-line git URL or repository path with no leading or trailing whitespace.",
+			"type": "string",
+			"minLength": 1,
+			"pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
 		},
 		"packSeat": {
 			"type": "object",

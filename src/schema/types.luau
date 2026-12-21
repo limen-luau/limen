@@ -160,6 +160,8 @@ export type PolicyLayer = {
 	version: string?,
 	file: string?,
 	sha256: string?,
+	packSource: string?,
+	commit: string?,
 }
 
 -- A policy once every layer has been laid over the ones below it.
@@ -194,7 +196,11 @@ export type Target = {
 	environment: { Glob }?,
 	-- Standing commands that must pass on any change to the target.
 	checks: { Check }?,
-	-- Seated packs keyed by `jig/<name>`, whose checks run after the target's.
+	-- Pack repositories keyed by pack id: a git URL, or a path to a repository
+	-- (absolute, or relative to `.jig/`).
+	sources: { [string]: string }?,
+	-- Seated packs keyed by `jig/<name>` (bundled) or `<id>` (sourced), whose
+	-- checks run after the target's.
 	seats: { [string]: PackSeat }?,
 	-- Where a run's worktrees of the target go, relative to its checkout;
 	-- `{id}` is the target's id. "../{id}-runs" when absent.

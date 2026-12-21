@@ -215,6 +215,9 @@ local EVERY_TARGET: schema.Target = {
 	checks = {
 		{ id = "unit-tests", cwd = "sub", run = { "tool", "test" }, paths = { "sub/**" } },
 	},
+	sources = {
+		["example-pack"] = "https://example.invalid/example-pack.git",
+	},
 	seats = {
 		["jig/example-pack"] = {
 			version = "0.1.0",
@@ -1010,8 +1013,48 @@ local function targetEdgeCases(): { Case }
 			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/Bad_Name"] = { version = "0.1.0", settings = {} } } },
 		},
 		{
-			label = "edge:seat-missing-slash",
-			value = { id = "bad", pack = "base@0.1.0", seats = { layers = { version = "0.1.0", settings = {} } } },
+			label = "edge:seat-sourced-id-allowed",
+			value = { id = "ok", pack = "base@0.1.0", seats = { layers = { version = "0.1.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-bad-bare-id",
+			value = { id = "bad", pack = "base@0.1.0", seats = { Bad_Name = { version = "0.1.0", settings = {} } } },
+		},
+		{
+			label = "edge:sources-empty-allowed",
+			value = { id = "ok", pack = "base@0.1.0", sources = {} },
+		},
+		{
+			label = "edge:sources-url-and-paths",
+			value = {
+				id = "ok",
+				pack = "base@0.1.0",
+				sources = {
+					["shared-pack"] = "https://example.invalid/shared-pack.git",
+					["local-pack"] = "../shared-pack",
+					["win-pack"] = "C:\\packs\\win-pack",
+				},
+			},
+		},
+		{
+			label = "edge:sources-bad-pack-id",
+			value = { id = "bad", pack = "base@0.1.0", sources = { Bad_Id = "../pack" } },
+		},
+		{
+			label = "edge:sources-empty-value",
+			value = { id = "bad", pack = "base@0.1.0", sources = { shared = "" } },
+		},
+		{
+			label = "edge:sources-whitespace-only",
+			value = { id = "bad", pack = "base@0.1.0", sources = { shared = "   " } },
+		},
+		{
+			label = "edge:sources-leading-space",
+			value = { id = "bad", pack = "base@0.1.0", sources = { shared = " ../pack" } },
+		},
+		{
+			label = "edge:sources-newline",
+			value = { id = "bad", pack = "base@0.1.0", sources = { shared = "../pack\nextra" } },
 		},
 		{
 			label = "edge:seat-bad-version",
