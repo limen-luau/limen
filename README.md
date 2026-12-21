@@ -160,7 +160,10 @@ alone, validates every commit message against the commit policy, and pauses at
 `review`.
 
 Every step checkpoints to `runs/<id>/`, so an interrupted run resumes where it
-left off with `lune run jig run --resume <id>`.
+left off with `lune run jig run --resume <id>`. Each run also appends live
+progress events to `runs/<id>/events.jsonl` and lists unfinished runs in
+`runs/active.json` for external viewers (see
+[docs/workflows.md#live-run-events](docs/workflows.md#live-run-events)).
 
 ## Answer the review
 
@@ -205,7 +208,7 @@ through a target's `queued/` folder in parallel.
 | Page | Covers |
 | :--- | :--- |
 | [docs/commands.md](docs/commands.md) | Complete CLI reference, option rules, and repository layout |
-| [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, and queues |
+| [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, live run events, and queues |
 | [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas, and agreement tests |
 | [docs/packs.md](docs/packs.md) | Pack layering, role scope rules, person layers, seated packs, the `versions` pack, and commit/comment policies |
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, and records |

@@ -120,17 +120,19 @@ pass, so sibling references and mutually recursive published schemas resolve
 regardless of load order.
 
 Published under these rules in the `socket` layer are the canonical glossary,
-`schemas/handoffs/change-facts.json`, a shared common primitives schema, and
-six authoring and configuration format schemas covering targets (version
-`0.5.0`), pack manifests (version `0.2.0`), roles (complete charters and
-partial layer overlays), client launchers, policies, and workflows (standalone
-graphs and override documents), with the remaining schemas at version `0.1.0`.
-Packaging layers for plugs, seats, and packs, along with run-side formats
-(briefs, plans, and run records), are not built yet. Runtime execution relies
-exclusively on the hand-written Luau validators in `src/schema/`; the published
-schemas are not read at runtime, and an agreement test suite wired into
-`tests/run` (and invocable alone as `agreement`) verifies parity between the
-published format schemas and their Luau validators.
+`schemas/handoffs/change-facts.json`, a shared common primitives schema, six
+authoring and configuration format schemas covering targets (version `0.5.0`),
+pack manifests (version `0.2.0`), roles (complete charters and partial layer
+overlays), client launchers, policies, and workflows (standalone graphs and
+override documents), and two live run progress schemas covering per-run event
+logs (`run-event`) and the runs-level active index (`active-runs`), with the
+remaining schemas at version `0.1.0`. Packaging layers for plugs, seats, and
+packs, along with other run-side formats (briefs, plans, and run records), are
+not built yet. Runtime execution relies exclusively on the hand-written Luau
+validators in `src/schema/`; the published schemas are not read at runtime, and
+an agreement test suite wired into `tests/run` (and invocable alone as
+`agreement`) verifies parity between the published format schemas and their
+Luau validators.
 
 ## Authoring and configuration format schemas
 
@@ -255,6 +257,23 @@ not built yet; even with schema-driven runtime validation, cross-file,
 filesystem, registry, Lua pattern, and graph composition invariants require
 runtime checks.
 
+## Live run progress schemas
+
+Two published JSON Schema Draft 2020-12 definitions in the `socket` layer
+(both version `0.1.0`) specify jig's live run observability files so external
+viewers in any language can validate events and active-run snapshots without
+importing engine code (see
+[workflows.md#live-run-events](workflows.md#live-run-events)). Both schemas
+forbid undeclared properties (`additionalProperties: false`) at every level and
+accept UTC ISO 8601 timestamps with optional fractional seconds, while jig
+writes whole-second precision. Each published schema is mirrored by a hand-written
+runtime validator in `src/schema/`.
+
+| Schema | Version and layer | Runtime validator | Contract |
+| :--- | :--- | :--- | :--- |
+| `run-event` | `0.1.0`, `socket` | `runEvent` | Closed `oneOf` union across all thirteen event variants (`run.started`, `run.resumed`, `node.opened`, `attempt.started`, `session.started`, `session.ended`, `check.passed`, `check.failed`, `answer.awaited`, `answer.given`, `node.closed`, `run.finished`, and `run.stopped`). Every line requires `at` (UTC ISO 8601), `run` (non-empty string), `seq` (integer >= `1`), and `kind`, plus kind-specific fields; `summary` allows empty strings while identifiers, launcher, reason, question, and option fields require non-empty strings and `answer.awaited` requires at least one option |
+| `active-runs` | `0.1.0`, `socket` | `activeRuns` | Closed schema for version `1` `runs/active.json` snapshots requiring `version` (integer `1`), `updated` (UTC ISO 8601), and `runs` (array of closed `activeRun` entries with required `id`, `workflow`, `state` in `working`, `waiting-for-client`, or `awaiting-answer`, `seq` >= `1`, `at`, and `dir`, plus optional `target`, `brief`, and `node`) |
+
 ## Interfaces
 
 | Interface | Role |
@@ -266,6 +285,6 @@ runtime checks.
 | `schema.regex.compile(pattern)` / `test(pattern, text)` | Compiles an ECMA-262 subset pattern to `(matcher?, err?)`, or compiles and tests `text`, returning `(nil, err)` when refused |
 | `schema.load.glossary(dir)` / `schemas(dir)` | Loads and audits the glossary in a schemas directory, or loads the glossary and all JSON schemas under `dir` in two passes (loading every file before validating each against the full collection), returning `(schemas?, issues)` |
 | Pack loader | Composes a pack with its layer chain and optional person layer (`nil` when absent), returning the pack definition, layer chain, optional person layer, composed roles, policies, templates, workflow overrides, and launchers |
-| Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, and `snapshot`; authoritative at execution time while published JSON Schemas are checked by tests |
+| Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, `snapshot`, `runEvent`, and `activeRuns`; authoritative at execution time while published JSON Schemas are checked by tests |
 | `schema.validate.snapshot(value, root?)` | Runtime validator accepting an unknown value and optional root label (default `"snapshot"`), returning a validated version-1 gate snapshot object or `nil` together with any validation issues; accepts only version `1`, forbids unknown properties, and rejects empty strings for `plan`, `flags` entries, or `seen` input directory as well as invalid `receiver` node identifiers |
 | `handoff.check(schema, value, glossary?)` | Checks a handoff payload through the shared schema validator with value root `"handoff"`, returning schema errors or value issues |

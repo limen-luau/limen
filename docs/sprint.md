@@ -525,6 +525,16 @@ and network or capacity phrases (`enotfound`, `network`, `ehostunreach`,
 transient phrasing can be missed and unrelated errors containing a matched term
 can trigger a retry.
 
+When a client terminates after a policy-denied command or tool invocation
+without a timeout, interruption, exhaustion, or unstarted failure, a stream
+reader can set an optional `refused` boolean on its `done` event, which jig
+records on the session entry. Live event logging combines this flag with a
+case-insensitive fallback check on non-ok failure reason text to classify
+`session.ended` outcomes as `refused` (see
+[workflows.md#live-run-events](workflows.md#live-run-events)). Only one bundled
+stream reader currently sets the explicit `refused` boolean directly, while
+other launchers rely on reason-text matching.
+
 | Interface | Signature / Contract | Default and behavior |
 | :--- | :--- | :--- |
 | `launcher.reader` | Optional array of one or more non-empty strings specifying the reader command | Omitted by default (client output stays unparsed); `{pack}` expands to declaring pack directory; leading `lune` substitutes active Lune binary under Lune |
@@ -532,7 +542,9 @@ can trigger a retry.
 | `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching client pack (workspace before built-in) |
 | Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open. Every client paired with a reader must emit a `done` event upon normal completion |
 | `Event (done).interrupted` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a client reader classifies the result as interrupted |
+| `Event (done).refused` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a command or tool refusal occurred without timeout, interruption, exhaustion, or unstarted failure |
 | `ClientSession.interrupted` | Optional boolean field on workflow `ClientSession` | Omitted (`nil`) unless the session ended due to an interruption |
+| `ClientSession.refused` | Optional boolean field on workflow `ClientSession` | Omitted (`nil`) unless the session ended after a policy-denied command or tool refusal without timeout, interruption, exhaustion, or unstarted failure |
 | `ClientSession.wait` | Optional number field on workflow `ClientSession` giving seconds waited before retrying | Omitted (`nil`) when not interrupted or when no retry followed |
 | `launch.RETRY_WAITS` | Frozen list of numbers specifying retry backoff delays in seconds | `5` seconds before the first retry, then `15` seconds before the second retry |
 | `launch.Options.retryWaits` | Optional list of numbers overriding retry backoff delays in seconds | Falls back to `launch.RETRY_WAITS` (`5` then `15` seconds) |

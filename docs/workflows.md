@@ -202,22 +202,136 @@ target runs the pack's override in place of `workflows/sprint.json`.
 
 ## The run directory
 
-Run directories live under `runs/`, which git ignores. Before any gate runs,
-jig also writes a version-1 JSON gate snapshot into a run-level folder under
-the run directory, separate from the worktree.
+Run directories live under `runs/`, which git ignores. Alongside individual run
+folders and queue coordination files, `runs/` also holds `active.json` and
+transient lock or temporary files, so callers scanning `runs/` must filter for
+actual run folders. Before any gate runs, jig also writes a version-1 JSON gate
+snapshot into a run-level folder under the run directory, separate from the
+worktree.
 
 | File | Holds |
 | :--- | :--- |
 | `run.json` | The workflow as validated, the inputs, the policy, the harness or launcher used to start it, and the pins nodes and check nodes returned. Rewritten atomically through a temporary file and rename whenever a node or check returns pins. |
 | `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, and every handoff. Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
+| `events.jsonl` | Append-only JSON Lines log of live run progress events, starting at `seq` 1 on run creation and continuing across pauses, retries, and resumes (see [Live run events](#live-run-events)). |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). |
 | `handoffs/<node>.json` | Each value a node handed on. |
 | `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a `.json` file holding the data it renders from. Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
-| `sessions/<node>-<attempt>-<n>.txt` | The output of each client started by a launcher, along with how it was started. Session records carry optional `interrupted` (boolean, omitted unless interrupted) and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
+| `sessions/<node>-<attempt>-<n>.txt` | The output of each client started by a launcher, along with how it was started. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
 | `record.json` | The run's record as structured data, once a `record` node writes it. |
 | `report.md` | What ran, in order, and how the run ended, rendered from the files above. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries. |
+
+## Live run events
+
+Every workflow run streams live progress through two standalone JSON files:
+`runs/<id>/events.jsonl` for per-run history and `runs/active.json` for a live
+index of unfinished runs. Keeping both files self-contained and backed by
+published JSON schemas lets external viewers in any language discover active
+runs from one file, validate records independently, and follow per-run progress
+without importing engine modules or parsing internal checkpoints. No viewer
+application, terminal display, or server for reading `events.jsonl` or
+`active.json` is built yet.
+
+`events.jsonl` is created when a run starts and is strictly append-only. Each
+line holds one complete JSON object, and earlier lines are never rewritten.
+Every event carries four common fields: `at` (UTC ISO 8601 timestamp), `run`
+(non-empty run identifier), `seq` (integer sequence number starting at `1`), and
+`kind` (one of thirteen event kinds), followed by kind-specific fields.
+Sequence numbers rise strictly by `1` for each written event, never repeat, and
+carry across pauses, retries, and resumes. When a run resumes, jig finds the
+highest valid integer `seq` already present in `events.jsonl` and tracks the
+counter in memory during the drive so sequence numbers stay monotonic without
+rescanning the whole file on every transition. Viewers can persist their last
+processed `seq` and resume cleanly from the next event.
+
+Timestamps are written in UTC ISO 8601 format at whole-second precision, while
+the published schemas also accept fractional seconds. Only session start and
+end markers appear in `events.jsonl` so the log stays compact and fast to scan,
+while full client transcripts remain in `sessions/`.
+
+### Event kinds
+
+Both published schemas forbid undeclared properties, so producers and viewers
+adhere strictly to the keys defined for each event kind. Summary text on
+`check.passed`, `check.failed`, and `node.closed` may be an empty string,
+whereas identifier, launcher, reason, question, and option fields require
+non-empty strings and `answer.awaited` requires at least one option.
+
+| Kind | Additional required fields | Optional fields | When emitted and live state effect |
+| :--- | :--- | :--- | :--- |
+| `run.started` | `workflow` (workflow id), `version` (semver string), `policy` (`interactive` or `chained`) | `target` (non-empty string, omitted when not supplied in run inputs) | Immediately upon creating a fresh run, starting at `seq` `1` |
+| `run.resumed` | None | `node` (non-empty string, omitted when no node is active) | When a paused, stopped, or interrupted run resumes, including recheck and retry resumes; omitted on the initial drive right after run creation |
+| `node.opened` | `node` (workflow id), `nodeKind` (`deterministic`, `gate`, `agent`, or `human`) | `role` (non-empty string, omitted when the resolved node has no role) | When a workflow node starts a visit |
+| `attempt.started` | `node` (workflow id), `attempt` (integer >= `1`) | None | When an agent node creates a fresh attempt with its packet; sets `active.json` state to `waiting-for-client` |
+| `session.started` | `node` (workflow id), `attempt` (integer >= `1`), `launcher` (non-empty string) | None | When a launcher starts client execution on an active attempt; sets `active.json` state to `working`. Clearing a launcher without starting a session emits no event |
+| `session.ended` | `node` (workflow id), `attempt` (integer >= `1`), `outcome` (`finished`, `failed`, `timed-out`, `unstarted`, `exhausted`, `interrupted`, or `refused`) | `launcher`, `reason` (non-empty strings, omitted when empty) | When a launched client session ends; sets `active.json` state to `waiting-for-client` |
+| `check.passed` | `node` (agent workflow id), `attempt` (integer >= `1`), `check` (check workflow id), `summary` (string, empty allowed) | None | When an attempt verification check succeeds |
+| `check.failed` | `node` (agent workflow id), `attempt` (integer >= `1`), `check` (check workflow id), `summary` (string, empty allowed) | None | When an attempt verification check fails |
+| `answer.awaited` | `node` (human workflow id), `question` (non-empty string), `options` (non-empty array of non-empty strings) | None | When an interactive human node pauses for input; sets `active.json` state to `awaiting-answer` |
+| `answer.given` | `node` (human workflow id), `option` (non-empty string), `by` (`person` or `policy`) | `name` (non-empty string), `to` (workflow id), `note` (non-empty string), each omitted when empty | When a human node gets a choice from a person or policy |
+| `node.closed` | `node` (workflow id), `nodeKind` (`deterministic`, `gate`, `agent`, or `human`), `status` (`passed` or `failed`), `summary` (string, empty allowed) | None | When a workflow node finishes execution. When an agent node recheck fails, sets `active.json` state to `awaiting-answer`; when a recheck passes, sets state to `working` |
+| `run.finished` | None | None | Upon normal run completion; removes the run from `active.json` |
+| `run.stopped` | None | `node` (non-empty string), `reason` (non-empty string), omitted when empty | When a run halts from failure, a limit, or an explicit stop; removes the run from `active.json` |
+
+To classify all seven `session.ended` outcomes consistently across launchers,
+jig evaluates conditions in a fixed precedence order: `timed-out`, `unstarted`,
+`exhausted`, `interrupted`, `refused`, `finished`, and otherwise `failed`. A
+session qualifies as `refused` when its completion carries an explicit
+`refused` flag or when a non-ok failure reason contains `refused`
+(case-insensitive) without any higher-precedence outcome. Only one bundled
+stream reader currently sets the explicit `refused` boolean directly, while
+other launchers rely on reason-text matching (see
+[sprint.md#stream-readers](sprint.md#stream-readers)).
+
+### The active runs index
+
+Directly inside `runs/`, `active.json` holds a snapshot of every run that has
+neither finished nor stopped, ordered ascending by run identifier. The file is
+absent before the first run writes it, holds an empty `runs` array when no runs
+are active, and drops a run on `run.finished` or `run.stopped`. No background
+stale-run reaper is built yet, so a run whose process crashes abruptly before
+finishing or stopping can remain listed in `active.json` until it is resumed
+and terminated.
+
+| Object and field | Required | Type and rules |
+| :--- | :--- | :--- |
+| `version` | Yes | Integer `1` |
+| `updated` | Yes | UTC ISO 8601 timestamp string |
+| `runs` | Yes | Array of `activeRun` entries sorted ascending by `id` (empty when no runs are active) |
+| `activeRun.id` | Yes | Run identifier |
+| `activeRun.workflow` | Yes | Workflow identifier |
+| `activeRun.state` | Yes | Live state: `working`, `waiting-for-client`, or `awaiting-answer` |
+| `activeRun.seq` | Yes | Latest event sequence number (integer >= `1`) |
+| `activeRun.at` | Yes | UTC ISO 8601 timestamp of the latest event |
+| `activeRun.dir` | Yes | Normalized run directory path |
+| `activeRun.target` | No | Target identifier (omitted when unknown) |
+| `activeRun.brief` | No | Brief identifier (omitted when unknown) |
+| `activeRun.node` | No | Active node identifier (omitted when unknown) |
+
+### Concurrency and error handling
+
+Because multiple concurrent runs can share one `runs/` folder, updates to
+`active.json` coordinate across processes with a short-lived advisory lock
+having a 2-second staleness window (up to 60 acquisition retries) and an
+optimistic read-modify-compare-rename-verify loop (up to 32 retries). Writing
+each new snapshot to a temporary file and renaming it into place guarantees
+that concurrent readers observe either the complete previous snapshot or the
+complete new snapshot and never partial or malformed JSON, while a lock left by
+a crashed process clears automatically after two seconds.
+
+All event appends and `active.json` updates are strictly best-effort and
+non-throwing so observability write failures never block or abort workflow
+execution. Any filesystem error logs a warning through an optional warning
+callback (taking one warning message string on run creation options and on
+session launch and completion calls), defaulting to standard error when
+omitted. If appending a non-terminal event fails, jig skips the matching
+`active.json` update because no new `seq` or `at` was recorded; finishing or
+stopping still attempts to remove the run from `active.json`. Published JSON
+Schema Draft 2020-12 definitions for both `events.jsonl` (`run-event`) and
+`active.json` (`active-runs`) live in the `socket` layer at version `0.1.0`
+(see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-schemas)).
 
 ## Running a workflow
 
