@@ -542,6 +542,13 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		nodeKind = { check = NodeKind },
 		role = { check = Text, optional = true },
 	}),
+	["attempt.noted"] = eventRecord("attempt.noted", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+		by = { check = constString("person") },
+		name = { check = Text },
+		note = { check = Text },
+	}),
 	["attempt.started"] = eventRecord("attempt.started", {
 		node = { check = WorkflowId },
 		attempt = { check = integer(1) },

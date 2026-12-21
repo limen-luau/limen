@@ -764,7 +764,7 @@ end
 -- attempt is judged by its checks; a failed one opens the next attempt with
 -- the feedback while retries remain. Returns nothing while the run waits on a
 -- client.
-local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (NodeRecord?, Result?)
+local function visitPulled(d: Drive, declared: Node, closing: types.Closing?, clientNote: { by: string, note: string }?): (NodeRecord?, Result?)
 	local cp, dir = d.view.checkpoint, d.view.dir
 	local node: Node = resolve.node(declared, cp.state, d.run.inputs)
 	if typeof(node.budget) == "string" then
@@ -854,7 +854,7 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 	end
 
 	-- The next attempt opened, or why the node fails instead.
-	local function openNext(): Result?
+	local function openNext(noted: { by: string, note: string }?): Result?
 		local limits = d.run.workflow.limits
 		local ceiling = limits and limits.usd
 		local budget, unbounded, unpriced = projected(d, node, node.budget)
@@ -880,7 +880,15 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 			working.unpriced = working.unpriced or {}
 			table.insert(working.unpriced :: { number }, working.attempt)
 		end
+		-- A client note reaches only this attempt, never later attempts or nodes.
+		local previousTold = working.told
+		if noted then
+			working.told = { by = noted.by, note = noted.note, to = node.id }
+		end
 		local ok, opened = pcall(implementation.open, context())
+		if noted then
+			working.told = previousTold
+		end
 		if not ok then
 			return { ok = false, summary = `raised: {opened}` }
 		end
@@ -920,6 +928,16 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 		}
 		save(`{dir}/awaiting.json`, awaitingData)
 		d.view.awaiting = awaitingData
+		if noted then
+			emit(d, {
+				kind = "attempt.noted",
+				node = node.id,
+				attempt = working.attempt,
+				by = "person",
+				name = noted.by,
+				note = noted.note,
+			}, node.id, "working")
+		end
 		emit(d, {
 			kind = "attempt.started",
 			node = node.id,
@@ -1031,6 +1049,13 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 
 	if not working.opened then
 		local failure = openNext()
+		if failure then
+			return finish(failure, nil)
+		end
+		return nil, nil
+	end
+	if clientNote then
+		local failure = openNext(clientNote)
 		if failure then
 			return finish(failure, nil)
 		end
@@ -1380,7 +1405,11 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 		else
 			local result
 			if node.kind == "agent" then
-				local visited, outcome = visitPulled(d, node, closing)
+				local clientNote: { by: string, note: string }? = if note
+					then { by = if typeof(by) == "string" and string.match(by, "%S") ~= nil then by else "a person", note = note }
+					else nil
+				note = nil
+				local visited, outcome = visitPulled(d, node, closing, clientNote)
 				closing = nil
 				if visited == nil then
 					cp.status = "awaiting"
@@ -1877,12 +1906,13 @@ export type ResumeOptions = {
 	dir: string,
 	-- The answer to the `human` node the run awaits.
 	answer: string?,
-	-- What the person says with their answer, kept with it.
+	-- What the person says with their answer, or to the next attempt of an
+	-- agent node waiting on a client.
 	note: string?,
 	-- The node a send-back answer sends the run to, in place of the one the
 	-- workflow names for it.
 	to: string?,
-	-- Who the person answering is, for the node their answer sends the run to.
+	-- Who the person is, for a send-back answer or a note to a waiting client.
 	by: string?,
 	-- Closes the agent node the run waits on, judging what its client left.
 	closing: types.Closing?,
@@ -1963,15 +1993,12 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		runtime.writeFile(`{options.dir}/report.md`, render(final))
 		return final, nil
 	end
-	if options.note ~= nil and options.answer == nil then
-		return nil, "a note goes with an answer, a recheck or a retry: give --answer, --recheck or --retry too"
-	end
 	if options.to ~= nil and options.answer == nil then
 		return nil, "--to says where a send-back answer sends the run: give --answer too"
 	end
 	if options.stop then
-		if options.answer ~= nil or options.closing ~= nil then
-			return nil, "a stop goes alone, with no answer and no client closing a node"
+		if options.answer ~= nil or options.closing ~= nil or options.note ~= nil then
+			return nil, "a stop goes alone, with no answer, no note and no client closing a node"
 		end
 		if cp.status == "finished" or cp.status == "stopped" then
 			return nil, `the run is {cp.status} already`
@@ -1991,13 +2018,27 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		view = workflow.read(options.dir)
 		cp = view.checkpoint
 	end
+	if options.note ~= nil and options.answer == nil then
+		if options.closing ~= nil then
+			return nil, "a note for a waiting client goes alone, with no client closing a node"
+		end
+		if cp.status ~= "awaiting" or not view.awaiting then
+			return nil, `the run is {cp.status}, not waiting on a client at an agent node, so the note has nowhere to go`
+		end
+		if view.awaiting.kind ~= "agent" or not (cp.working and cp.working.opened) then
+			return nil, `the run waits on a person at {view.awaiting.node}, not on a client at an agent node: a note goes with an answer, a recheck or a retry`
+		end
+		if string.match(options.note, "%S") == nil then
+			return nil, "a note for a waiting client must not be empty"
+		end
+	end
 	if cp.status == "awaiting" then
 		local awaiting = view.awaiting :: Awaiting
 		if awaiting.kind == "agent" then
 			if options.answer ~= nil then
 				return nil, `{awaiting.node} waits on a client, not an answer: it closes with jig work done`
 			end
-			if options.closing == nil then
+			if options.closing == nil and options.note == nil then
 				return view, nil
 			end
 		else

@@ -1,15 +1,16 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/run-event.json",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"layer": "socket",
 	"title": "Run event",
-	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, pins, agent attempts, client sessions, checks, human answers, and review-note command warnings.",
+	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, pins, agent attempts, client resume notes, client sessions, checks, human answers, and review-note command warnings.",
 	"type": "object",
 	"oneOf": [
 		{ "$ref": "#/$defs/runStarted" },
 		{ "$ref": "#/$defs/runResumed" },
 		{ "$ref": "#/$defs/nodeOpened" },
+		{ "$ref": "#/$defs/attemptNoted" },
 		{ "$ref": "#/$defs/attemptStarted" },
 		{ "$ref": "#/$defs/sessionStarted" },
 		{ "$ref": "#/$defs/sessionEnded" },
@@ -96,6 +97,23 @@
 				"node": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
 				"nodeKind": { "$ref": "#/$defs/nodeKind" },
 				"role": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+			}
+		},
+		"attemptNoted": {
+			"description": "Emitted when a person gives a note to open the next attempt of an agent node waiting on a client.",
+			"type": "object",
+			"required": ["at", "run", "seq", "kind", "node", "attempt", "by", "name", "note"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "#/$defs/timestamp" },
+				"run": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "attempt.noted" },
+				"node": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
+				"attempt": { "type": "integer", "minimum": 1 },
+				"by": { "type": "string", "const": "person" },
+				"name": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"note": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 			}
 		},
 		"attemptStarted": {

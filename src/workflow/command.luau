@@ -48,7 +48,7 @@ export type Options = {
 
 command.USAGE = {
 	"lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained] [--launcher <id> [--bare]]",
-	"lune run jig run --resume <id> [--answer <option> [--to <node>] [--note <text>]] [--launcher <id> | none] [--bare] [--input model=<name>]",
+	"lune run jig run --resume <id> [--answer <option> [--to <node>]] [--note <text>] [--launcher <id> | none] [--bare] [--input model=<name>]",
 	"lune run jig run --resume <id> --stop [--note <why>]",
 	"lune run jig run --resume <id> --recheck <node> --note <why> [--launcher <id> | none] [--bare]",
 	"lune run jig run --resume <id> --retry <node> --note <why> [--launcher <id> | none] [--bare] [--input model=<name>]",
@@ -401,7 +401,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			answer = (named :: any).answer,
 			note = if named.recheck or named.retry or named.stop then nil else named.note,
 			reason = if named.stop then named.note else nil,
-			by = if named.answer then asker(root) else nil,
+			by = if named.answer or (named.note and not named.recheck and not named.retry and not named.stop) then asker(root) else nil,
 			to = (named :: any).to,
 			stop = named.stop == "true",
 			recheck = if named.recheck then { node = named.recheck, note = named.note or "", by = asker(root), commit = commitOf(framework) } else nil,
@@ -732,7 +732,7 @@ function command.work(args: { string }, root: string, implementations: workflow.
 			dir = dir,
 			answer = named.answer,
 			note = named.note,
-			by = if named.answer then asker(root) else nil,
+			by = if named.answer or named.note then asker(root) else nil,
 			implementations = implementations,
 			log = quiet,
 		})

@@ -330,6 +330,7 @@ export type RunEventKind =
 	"run.started"
 	| "run.resumed"
 	| "node.opened"
+	| "attempt.noted"
 	| "attempt.started"
 	| "session.started"
 	| "session.ended"
