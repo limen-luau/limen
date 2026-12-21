@@ -54,7 +54,8 @@ starts. Both workflow nodes and check nodes executed against an agent attempt ca
 return pins (facts the run fixes in place, such as the base commit, the person
 layer, pinned setup outputs, or the commits created), which the runner merges
 and persists into `run.json` immediately so retries and later nodes observe
-them.
+them, then appends a `run.pinned` event to `events.jsonl` whenever the merge
+contains qualifying scalar pins (see [Live run events](#live-run-events)).
 
 A node can pass a typed handoff value to a later node. The sender declares
 `"handoff": { "to": "<node>", "schema": "<id>" }` and returns a value validated
@@ -238,7 +239,7 @@ application, terminal display, or server for reading `events.jsonl` or
 line holds one complete JSON object, and earlier lines are never rewritten.
 Every event carries four common fields: `at` (UTC ISO 8601 timestamp), `run`
 (non-empty run identifier), `seq` (integer sequence number starting at `1`), and
-`kind` (one of fourteen event kinds), followed by kind-specific fields.
+`kind` (one of fifteen event kinds), followed by kind-specific fields.
 Sequence numbers rise strictly by `1` for each written event, never repeat, and
 carry across pauses, retries, and resumes. When a run resumes, jig finds the
 highest valid integer `seq` already present in `events.jsonl` and tracks the
@@ -276,6 +277,7 @@ non-empty strings and `answer.awaited` requires at least one option.
 | :--- | :--- | :--- | :--- |
 | `run.started` | `workflow` (workflow id), `version` (semver string), `policy` (`interactive` or `chained`) | `target` (non-empty string, omitted when not supplied in run inputs) | Immediately upon creating a fresh run, starting at `seq` `1` |
 | `run.resumed` | None | `node` (non-empty string, omitted when no node is active) | When a paused, stopped, or interrupted run resumes, including recheck and retry resumes; omitted on the initial drive right after run creation |
+| `run.pinned` | `node` (workflow id), `pins` (non-empty map of non-empty string keys to `PinValue`: boolean, finite number, or string, including empty strings, `0`, and `false`) | None | After a node or check persists returned pins to `run.json` and yields at least one qualifying scalar pin; carries only newly merged scalars and is omitted when none qualify. A node's event appears after `node.opened` and before `node.closed`; a check's event appears after `checks.started` and before `check.passed` or `check.failed`, setting `node` to the check id while keeping `active.json` tracking on the owning node |
 | `node.opened` | `node` (workflow id), `nodeKind` (`deterministic`, `gate`, `agent`, or `human`) | `role` (non-empty string, omitted when the resolved node has no role) | When a workflow node starts a visit |
 | `attempt.started` | `node` (workflow id), `attempt` (integer >= `1`) | None | When an agent node creates a fresh attempt with its packet; sets `active.json` state to `waiting-for-client` |
 | `session.started` | `node` (workflow id), `attempt` (integer >= `1`), `launcher` (non-empty string) | `transcript` (non-empty relative path confined inside the run directory, rejecting absolute paths and parent-directory traversal segments; omitted when no non-empty transcript location is supplied) | When a launcher starts client execution on an active attempt, after writing the transcript metadata header line; sets `active.json` state to `working`. Clearing active launch state without starting a session emits no event |
@@ -298,6 +300,24 @@ session qualifies as `refused` when its completion carries an explicit
 stream reader currently sets the explicit `refused` boolean directly, while
 other launchers rely on reason-text matching (see
 [sprint.md#stream-readers](sprint.md#stream-readers)).
+
+Streaming scalar pins through `run.pinned` lets event-stream readers discover
+run metadata such as `brief` and `target` without opening separate persisted
+files, while keeping event lines compact and valid JSON primitives. Nested
+objects, lists, `null`, `NaN`, infinities, empty keys, and list-indexed tables
+are saved to `run.json` and excluded from `run.pinned`, so viewers
+needing complete structured pin state read `run.json` directly. Persisting pins
+to `run.json` before appending `run.pinned`, and ordering the event before
+`node.closed` or the check outcome, guarantees that observers reacting to the
+event see up-to-date persisted state inside the producing step's lifecycle.
+Because each `run.pinned` record carries only newly merged scalars and skips
+emission when none qualify, later steps avoid repeating earlier pins and logs
+stay free of empty pin entries; consumers should never treat `run.pinned` as
+mandatory because runs or logs without qualifying scalar merges contain none.
+When a check returns pins, setting `node` to the check identifier records
+accurate provenance in `events.jsonl` while leaving `active.json` focused on
+the owning workflow node. Deleting or renaming pins is not built yet, so pins
+strictly accumulate across a run.
 
 ### The active runs index
 
@@ -344,7 +364,7 @@ omitted. If appending a non-terminal event fails, jig skips the matching
 `active.json` update because no new `seq` or `at` was recorded; finishing or
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
-`0.2.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
+`0.3.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
 layer (see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-schemas)).
 
 ### Active launch state and crash recovery

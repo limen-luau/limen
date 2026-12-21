@@ -125,7 +125,7 @@ authoring and configuration format schemas covering targets (version `0.6.0`),
 pack manifests (version `0.2.0`), roles (complete charters and partial layer
 overlays), client launchers, policies, and workflows (standalone graphs and
 override documents), and two live run progress schemas covering per-run event
-logs (`run-event`, version `0.2.0`) and the runs-level active index
+logs (`run-event`, version `0.3.0`) and the runs-level active index
 (`active-runs`), with the remaining schemas at version `0.1.0`. Packaging
 layers for plugs, seats, and packs, along with other run-side formats (briefs, plans, and run records), are
 not built yet. Runtime execution relies exclusively on the hand-written Luau
@@ -273,8 +273,13 @@ runtime validator in `src/schema/`.
 
 | Schema | Version and layer | Runtime validator | Contract |
 | :--- | :--- | :--- | :--- |
-| `run-event` | `0.2.0`, `socket` | `runEvent` | Closed `oneOf` union across all fourteen event variants (`run.started`, `run.resumed`, `node.opened`, `attempt.started`, `session.started`, `session.ended`, `checks.started`, `check.passed`, `check.failed`, `answer.awaited`, `answer.given`, `node.closed`, `run.finished`, and `run.stopped`). Every line requires `at` (UTC ISO 8601), `run` (non-empty string), `seq` (integer >= `1`), and `kind`, plus kind-specific fields; `session.started` accepts an optional `transcript` relative path confined inside the run directory (forbidding absolute paths and parent-directory traversal segments), `checks.started` requires `node` and `attempt` (integer >= `1`), `summary` allows empty strings while identifiers, launcher, reason, question, and option fields require non-empty strings, and `answer.awaited` requires at least one option |
+| `run-event` | `0.3.0`, `socket` | `runEvent` | Closed `oneOf` union across all fifteen event variants (`run.started`, `run.resumed`, `run.pinned`, `node.opened`, `attempt.started`, `session.started`, `session.ended`, `checks.started`, `check.passed`, `check.failed`, `answer.awaited`, `answer.given`, `node.closed`, `run.finished`, and `run.stopped`). Every line requires `at` (UTC ISO 8601), `run` (non-empty string), `seq` (integer >= `1`), and `kind`, plus kind-specific fields; `run.pinned` requires `node` (workflow identifier) and `pins` (non-empty map from non-empty string keys to `PinValue`, accepting booleans, finite numbers, and strings including empty strings, `0`, and `false`, while rejecting empty keys, list-indexed tables, `null`, `NaN`, infinities, lists, and nested objects; `pins` is absent on all other event kinds); `session.started` accepts an optional `transcript` relative path confined inside the run directory (forbidding absolute paths and parent-directory traversal segments); `checks.started` requires `node` and `attempt` (integer >= `1`); `summary` allows empty strings while identifiers, launcher, reason, question, and option fields require non-empty strings; and `answer.awaited` requires at least one option. Logs containing no `run.pinned` records are valid under version `0.3.0` |
 | `active-runs` | `0.1.0`, `socket` | `activeRuns` | Closed schema for version `1` `runs/active.json` snapshots requiring `version` (integer `1`), `updated` (UTC ISO 8601), and `runs` (array of closed `activeRun` entries with required `id`, `workflow`, `state` in `working`, `waiting-for-client`, or `awaiting-answer`, `seq` >= `1`, `at`, and `dir`, plus optional `target`, `brief`, and `node`) |
+
+In the runtime validator, `RunEventKind` includes `run.pinned` and `RunEvent`
+carries an optional `pins` mapping from non-empty string keys to `PinValue`
+that is absent on every other event kind. Keeping `run.pinned` optional in any
+log preserves compatibility across runs that emit no qualifying scalar pins.
 
 ## Interfaces
 
