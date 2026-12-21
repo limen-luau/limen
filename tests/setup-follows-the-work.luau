@@ -146,10 +146,12 @@ local function cleanup(fs: { Fixture }, worktrees: { any })
 	end
 	for _, f in fs do
 		for _, id in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
-			local view = workflow.read(`{f.base}/runs/{id}`)
-			local wt = view.checkpoint.state.worktree
-			if wt then
-				pcall(workspace.removeWorktree, runtime :: any, wt, true)
+			if runtime.isFile(`{f.base}/runs/{id}/run.json`) then
+				local view = workflow.read(`{f.base}/runs/{id}`)
+				local wt = view.checkpoint.state.worktree
+				if wt then
+					pcall(workspace.removeWorktree, runtime :: any, wt, true)
+				end
 			end
 		end
 		workspace.remove(runtime, f.base)

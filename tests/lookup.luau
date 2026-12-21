@@ -56,7 +56,9 @@ return function(report: Report)
 	local started = child("work", { "start", f.brief, "--policy", "chained" })
 	local id = ""
 	for _, name in runtime.listDir(`{f.base}/runs`) do
-		id = name
+		if runtime.isFile(`{f.base}/runs/{name}/run.json`) then
+			id = name
+		end
 	end
 	local dir = `{f.base}/runs/{id}`
 	local view = workflow.read(dir)

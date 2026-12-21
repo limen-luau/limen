@@ -437,7 +437,7 @@ return function(report: Report)
 	local chained = child(reviews, startChained)
 	local chainedId = "none"
 	for _, name in runtime.listDir(reviews) do
-		if name ~= interactive then
+		if name ~= interactive and runtime.isFile(`{reviews}/{name}/run.json`) then
 			chainedId = name
 		end
 	end

@@ -63,7 +63,9 @@ end
 local function only(f: fixtures.Fixture): string
 	local id = ""
 	for _, name in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
-		id = name
+		if runtime.isFile(`{f.base}/runs/{name}/run.json`) then
+			id = name
+		end
 	end
 	return `{f.base}/runs/{id}`
 end

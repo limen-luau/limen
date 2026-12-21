@@ -364,7 +364,9 @@ return function(report: Report)
 	local took = os.clock() - began
 	local id = ""
 	for _, name in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
-		id = name
+		if runtime.isFile(`{f.base}/runs/{name}/run.json`) then
+			id = name
+		end
 	end
 	local dir = `{f.base}/runs/{id}`
 	local view = workflow.read(dir)

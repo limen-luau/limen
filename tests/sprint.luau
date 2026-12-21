@@ -729,7 +729,9 @@ return function(report: Report)
 	local first = child({ "start", crashedWf, crashed.brief })
 	local id = "none"
 	for _, name in if runtime.isDir(runs) then runtime.listDir(runs) else {} do
-		id = name
+		if runtime.isFile(`{runs}/{name}/run.json`) then
+			id = name
+		end
 	end
 	local second = child({ "resume", `{runs}/{id}` })
 	local resumed = workflow.read(`{runs}/{id}`)

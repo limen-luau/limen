@@ -42,7 +42,7 @@ local function latestRun(f: fixtures.Fixture): string
 	local latest = ""
 	for _, name in if runtime.isDir(`{f.base}/runs`) then runtime.listDir(`{f.base}/runs`) else {} do
 		local path = `{f.base}/runs/{name}`
-		if not seenRuns[path] then
+		if runtime.isFile(`{path}/run.json`) and not seenRuns[path] then
 			seenRuns[path] = true
 			latest = name
 		end
