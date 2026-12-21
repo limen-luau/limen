@@ -390,8 +390,8 @@ return function(report: Report)
 	runtime.writeFile(`{f.repo}/docs/later.md`, "Written on main after the run began.\n")
 	git(f.repo, { "add", "." })
 	git(f.repo, { "commit", "-q", "-m", "docs: add a later page" })
-	local moved = gates.ownership(gateCtx(f, state))
-	report(moved.ok, "ownership compares against the base, so the target's branch moving changes nothing", moved.summary)
+	local afterMove = gates.ownership(gateCtx(f, state))
+	report(afterMove.ok, "ownership compares against the base, so the target's branch moving changes nothing", afterMove.summary)
 	-- A commit the run made for another role is not the next attempt's change;
 	-- one the run did not make still is.
 	runtime.writeFile(`{wt.dir}/docs/guide.md`, "# Guide\n\nChanged by the writer.\n")

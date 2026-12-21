@@ -91,25 +91,25 @@ function override.compose(value: { [string]: any }, read: (name: string) -> (any
 		table.sort(ids)
 		for _, id in ids do
 			local fields = value.patch[id]
-			local index = at[id]
-			if not index then
+			local position = at[id]
+			if not position then
 				table.insert(issues, `workflow.patch.{id}: {value.extends} has no node called {id}`)
 			elseif typeof(fields) ~= "table" or fields[1] ~= nil then
 				table.insert(issues, `workflow.patch.{id}: is a table of the fields that change`)
 			elseif fields.id ~= nil and fields.id ~= id then
 				table.insert(issues, `workflow.patch.{id}.id: a patch cannot rename its node; add a node instead`)
 			else
-				out.nodes[index] = merge.patch(out.nodes[index], fields)
+				out.nodes[position] = merge.patch(out.nodes[position], fields)
 			end
 		end
 	end
 	if value.add ~= nil and (typeof(value.add) ~= "table" or (next(value.add) ~= nil and value.add[1] == nil)) then
 		table.insert(issues, "workflow.add: is a list of nodes")
 	else
-		for index, node in value.add or {} do
+		for position, node in value.add or {} do
 			local id = if typeof(node) == "table" then node.id else nil
 			if typeof(id) == "string" and at[id] then
-				table.insert(issues, `workflow.add[{index}]: {value.extends} has a node called {id} already; patch it instead`)
+				table.insert(issues, `workflow.add[{position}]: {value.extends} has a node called {id} already; patch it instead`)
 			else
 				table.insert(out.nodes, merge.copy(node))
 				if typeof(id) == "string" then

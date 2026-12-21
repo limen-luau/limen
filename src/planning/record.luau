@@ -314,12 +314,12 @@ function record.build(view: View, self: string): { [string]: any }
 	local setup, preflight = {}, {}
 	for _, entry in records do
 		local details: any = entry.details
-		local run = (declared[entry.id] or {}).run
-		if typeof(details) == "table" and run == "setup" then
+		local nodeRun = (declared[entry.id] or {}).run
+		if typeof(details) == "table" and nodeRun == "setup" then
 			for _, step in details.steps or {} do
 				table.insert(setup, { node = entry.id, command = step.command, status = step.status })
 			end
-		elseif typeof(details) == "table" and run == "preflight" then
+		elseif typeof(details) == "table" and nodeRun == "preflight" then
 			for index, command in details.commands or {} do
 				table.insert(preflight, {
 					node = entry.id,
