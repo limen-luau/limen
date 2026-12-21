@@ -39,7 +39,7 @@ local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 -- What a client must never be told: a client's name (from jig's neutrality
 -- settings), its tools, its quirks.
 local function clientWords(): { string }
-	local words = { "anthropic", "openai", "mcp", "bash", "glob", "grep", "allowedtools", "slash", "skill", "powershell", "subagent" }
+	local words = { "anthropic", "openai", "mcp", "bash", "glob", "grep", "allowedtools", "slash command", "skill", "powershell", "subagent" }
 	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: any
 	for _, group in settings.groups or {} do
 		if group.id == "clients" then

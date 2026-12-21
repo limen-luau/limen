@@ -431,10 +431,9 @@ return function(report: Report)
 			`seated={srcSeated and srcSeated.pack or "none"}@{srcSeated and srcSeated.version or "?"}:{srcSeated and srcSeated.file or "none"}`
 		)
 
-		-- 3. Rendered packet text is byte for byte what it was before (without sources and at packet v6).
+		-- 3. Rendered packet text is byte for byte unchanged by sources.
 		local withoutSources = table.clone(implData)
 		withoutSources.sources = nil
-		withoutSources.packet = 6
 		local renderedBefore = agent.render(withoutSources)
 		local renderedAfter = agent.render(implData)
 		report(
@@ -452,7 +451,6 @@ return function(report: Report)
 		local clearanceCheck = findCheck(condenseSources and condenseSources.checks, "clearance")
 		local condenseWithout = table.clone(condenseData)
 		condenseWithout.sources = nil
-		condenseWithout.packet = 6
 		local condenseBefore = agent.render(condenseWithout)
 		report(
 			atCondense.awaiting ~= nil

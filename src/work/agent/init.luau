@@ -53,8 +53,9 @@ local HANDOFF = `{OWN}/handoff.json`
 -- inherited and told, 4 adds prior commits on the branch, 5 adds the
 -- finishing note's forbidden class and the handoff's clearance word run, 6
 -- adds role pack guides, 7 adds provenance under sources, 8 adds from
--- and to on told, and 9 adds the client refusal line on reopened packets.
-nodes.PACKET = 9
+-- and to on told, 9 adds the client refusal line on reopened packets, and
+-- 10 prints brief commands verbatim with the exact-form instruction.
+nodes.PACKET = 10
 
 -- What a version 1 packet said about committing, kept so such a packet renders
 -- again byte for byte from its run directory.
@@ -1704,8 +1705,17 @@ function nodes.render(packet: Packet): string
 	end
 
 	add("", "## Commands", "")
-	for _, allowed in packet.commands or {} do
-		add(`- \`{allowed}\``)
+	local exact = packet.packet == nil or packet.packet >= 10
+	local hasBriefCommands = packet.commands ~= nil and #packet.commands > 0
+	if exact and hasBriefCommands then
+		for _, allowed in packet.commands do
+			add(`    {allowed}`)
+		end
+		add("", "Run them exactly as written from the workspace root; the client refuses any other form, including other slashes, a call operator, or changing directory first.", "")
+	else
+		for _, allowed in packet.commands or {} do
+			add(`- \`{allowed}\``)
+		end
 	end
 	if packet.notesFor then
 		add(`- \`{packet.notesFor}\`: the notes on a file, by its path relative to the workspace`)
@@ -1728,7 +1738,10 @@ function nodes.render(packet: Packet): string
 	else
 		add(`- \`{packet.done}\`: finishes this node`)
 	end
-	if not packet.handoff and (packet.commands == nil or #packet.commands == 0) then
+	if exact and not hasBriefCommands then
+		add("", "Run them exactly as written from the workspace root; the client refuses any other form, including other slashes, a call operator, or changing directory first.")
+	end
+	if not packet.handoff and not hasBriefCommands then
 		add("", "Run no other command.")
 	else
 		add("", "Run no command but these.")
