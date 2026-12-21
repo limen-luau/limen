@@ -122,7 +122,7 @@ regardless of load order.
 Published under these rules in the `socket` layer are the canonical glossary,
 `schemas/handoffs/change-facts.json`, a shared common primitives schema, and
 six authoring and configuration format schemas covering targets (version
-`0.4.0`), pack manifests (version `0.2.0`), roles (complete charters and
+`0.5.0`), pack manifests (version `0.2.0`), roles (complete charters and
 partial layer overlays), client launchers, policies, and workflows (standalone
 graphs and override documents), with the remaining schemas at version `0.1.0`.
 Packaging layers for plugs, seats, and packs, along with run-side formats
@@ -140,7 +140,7 @@ configuration formats without running `jig`: targets, pack manifests, roles
 policies, and workflows (both standalone graphs and override documents as
 written on disk before inheritance composition). All six format schemas and one
 shared common primitives library are published in the `socket` layer: the
-target schema is at version `0.4.0`, the pack manifest schema is at version
+target schema is at version `0.5.0`, the pack manifest schema is at version
 `0.2.0`, and the remaining schemas are at version `0.1.0`.
 
 They stay vendor-neutral and project-neutral, declare no schema-level defaults,
@@ -190,7 +190,7 @@ layers or base graphs during composition.
 
 | Format | Required fields | Optional fields and notable constraints |
 | :--- | :--- | :--- |
-| Target (v`0.4.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere require an explicit `path`), `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `seats`, `setup`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `seats` maps `jig/<pack-id>` keys (lowercase hyphenated pack identifiers under the `jig` namespace) to objects requiring a three-part semantic `version` and a JSON object `settings` with optional non-empty `notes`; empty `seats` maps and empty `settings` objects are allowed. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `checks` array fails validation); top-level `setup`, `env` maps, `seats` maps, and `planning` objects may be empty |
+| Target (v`0.5.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere require an explicit `path`), `bin`, `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `seats`, `setup`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `bin` is an optional non-empty array of non-empty directory strings using forward slashes on all operating systems (backslashes and Windows drive-relative prefixes such as `C:` or `C:tools` are forbidden; entries are absolute or relative to the repository checkout without worktree placeholder expansion). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `seats` maps `jig/<pack-id>` keys (lowercase hyphenated pack identifiers under the `jig` namespace) to objects requiring a three-part semantic `version` and a JSON object `settings` with optional non-empty `notes`; empty `seats` maps and empty `settings` objects are allowed. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `bin`, `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `bin` or `checks` array fails validation); top-level `setup`, `env` maps, `seats` maps, and `planning` objects may be empty |
 | Pack manifest (v`0.2.0`) | `id`, `version`, `extends`, `roles` | `checks`, `launchers`, `policies`, `remove` (optional `roles` list only), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove`. Required arrays plus optional `launchers`, `policies`, `remove`, `templates`, and `workflows` containers may be empty; `checks`, `review` lists, and `remove.roles` (`idList`) must be non-empty when set. Each `checks` entry requires `id` (identifier), `claim` (non-empty string), and `run` (non-empty array of non-empty strings), and duplicate check identifiers within one manifest are rejected. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists are valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
@@ -245,6 +245,10 @@ dedicated `guards` test suite (see [tests.md](tests.md)).
   - *Workflow override composition invariants:* verifying acyclic existing base
     targets, valid disjoint `patch` and `remove` ids, non-renaming patches,
     non-colliding additions, and composed graph validity.
+
+Standalone target schema checks inspect only document structure and syntax;
+verifying that every `bin` entry exists on disk as a directory happens during
+target loading (see [targets.md#tool-directories](targets.md#tool-directories)).
 
 Reading published schemas at runtime instead of hand-written Luau validators is
 not built yet; even with schema-driven runtime validation, cross-file,

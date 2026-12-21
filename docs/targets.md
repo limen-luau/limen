@@ -1,8 +1,8 @@
 # Targets
 
 A target describes one repository that jig runs workflows against: its checkout
-path, pack, setup steps, standing checks, seated packs, planning layout, and
-integration strategy.
+path, pack, tool directories, setup steps, standing checks, seated packs,
+planning layout, and integration strategy.
 
 ## Initializing a new target
 
@@ -60,8 +60,8 @@ lives in its ignored `.artifacts/` directory.
 
 Projects declare themselves inside their own checkout at `.jig/jig.json` beside
 a project-local pack, storing nothing in jig itself. Target schema version
-`0.4.0` supports optional `path`, `./`-prefixed local pack paths, and seated
-packs:
+`0.5.0` supports optional `path`, `./`-prefixed local pack paths, seated packs,
+and project tool directories in `bin`:
 
 - **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
   directory enclosing `.jig`, and resolved relative to that directory when
@@ -76,6 +76,9 @@ packs:
 - **`target.seats`:** Optional map seating bundled packs from jig's `packs/`
   catalog without copying pack files into the repository (see
   [packs.md#seated-packs](packs.md#seated-packs)).
+- **`target.bin`:** Optional non-empty list of project tool directories
+  prepended to the executable search path in worktrees and restricted silos
+  (see [Tool directories](#tool-directories)).
 
 ### Discovery and run persistence
 
@@ -103,7 +106,7 @@ CLI commands run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (schema `0.4.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
+| `.jig/jig.json` | Project-local target JSON document (schema `0.5.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
 | `target.pack` | `id@version` pack reference or `./`-prefixed relative path under `.jig` | Required; no default |
 | `target.seats` | Optional map keyed by `jig/<pack-id>` to `{ version, settings, notes? }` | Omitted or empty seats no packs; seated packs resolve from jig's `packs/` catalog without personal layers |
@@ -235,6 +238,55 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
 | `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
 | Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored setup artifacts copied into siloed workspaces and excluded from readable file listings and copy-back diffs; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
+
+### Tool directories
+
+Projects often rely on shared or locally built utilities that live outside
+ephemeral worktrees. Calling those binaries through external absolute paths
+fails the `paths` gate as a workspace escape. Declaring their folders in
+top-level `bin` lets briefs, standing checks, workflow commands, and agent
+sessions invoke project utilities by bare name without relaxing path-boundary
+enforcement.
+
+Whenever jig runs standing checks, workflow commands, or agent sessions in a
+worktree or restricted silo, it prepends the resolved `bin` directories in
+their listed order ahead of any search path configured in `target.env`, while
+keeping the host search path active at startup at the end. Ranking `bin` first
+lets project tools take precedence over both target environment defaults and
+global installations while keeping essential host utilities reachable. When
+`bin` is omitted, jig does not synthesize a search path variable and keeps the
+inherited startup search path unless `target.env` sets one.
+
+Platform formatting adapts automatically so shells and direct subprocesses read
+the search path properly across operating systems. On Windows, jig emits a
+single `Path` variable with semicolon delimiters and backslash paths, folding
+any `target.env` search path keys that differ only in letter case in
+alphabetical key order. On Unix systems, jig emits `PATH` with colon delimiters
+and forward-slash paths, merging only an uppercase `PATH` key from
+`target.env`. Both shell-wrapped workflow commands and direct non-shell
+executable runs (such as standing checks) resolve bare tool names through this
+search path, invoking Windows batch scripts through the command interpreter
+when needed (see [runtimes.md](runtimes.md)). Calling a declared tool by bare
+name passes the `paths` gate, whereas invoking the same binary through an
+explicit external absolute path still fails as a workspace escape.
+
+Relative `bin` entries resolve against the repository checkout root (including
+for project-local `.jig/jig.json` manifests) rather than against a worktree,
+and entries do not expand worktree placeholders such as `{worktree}`. Target
+manifests always write `bin` entries with forward slashes for portability, and
+jig converts them to native separators at runtime. Standalone schema checks
+inspect only document structure and syntax; verifying that every listed entry
+exists on disk as a directory happens during target loading, where missing
+folders and regular files abort loading and report each failing item by its
+one-based index.
+
+| Interface / Field | Default | Rules and behavior |
+| :--- | :--- | :--- |
+| `target.bin` | Omitted (no extra directories prepended) | Optional non-empty array of non-empty directory path strings (empty arrays, non-arrays, non-strings, and blank strings are rejected). Every entry must use forward slashes between segments on all operating systems (backslashes and Windows drive-relative notation such as `C:` or `C:tools` are forbidden), resolves as absolute or relative to the repository checkout root without placeholder expansion, and must exist on disk as a directory when the target loads |
+| Worktree executable search path (`Path` on Windows, `PATH` on Unix) | Unmodified inherited startup search path unless set in `target.env` | Ordered list combining resolved `bin` directories first, any `target.env` search path second, and the inherited startup search path last, joined by `;` with backslash paths on Windows or `:` with forward-slash paths on Unix |
+
+Declaring individual tool names, pinning specific binary versions, and tool
+directories created only after target `setup` steps execute are not built yet.
 
 ### Environment and setup tips
 

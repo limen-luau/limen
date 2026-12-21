@@ -48,6 +48,15 @@ they can. The last column says what code outside `src/runtime/` sees instead.
 | Script arguments | Without the script path | With the script path first | Without the script path |
 | Encoded JSON | An empty table is `{}` | An empty table is `[]` | One encoder in Luau for both: an empty table is `{}` unless `jsonArray` marked it, `jsonNull` is null, keys are sorted, and a value is one line. `tests/json.luau` has each runtime encode the same cases and compares the bytes |
 
+For direct non-shell execution on both runtimes, the adapter resolves bare
+executable names against the supplied child environment search path (`Path` on
+Windows, `PATH` on Unix) and invokes Windows batch scripts through the command
+interpreter when needed, so direct invocations such as standing target checks
+locate project tools consistently with shell-wrapped workflow commands. On
+Windows, bare program names without a file extension search standard Windows
+executable extensions; on Unix, manual lookup checks whether a matching file or
+symbolic link exists without separately inspecting execute permission bits.
+
 ## What the adapter does not hide yet
 
 - **Lute's stdout cannot be a file.** A Lute run whose output is redirected to

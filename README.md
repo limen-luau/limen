@@ -211,7 +211,7 @@ through a target's `queued/` folder in parallel.
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, and records |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |
-| [docs/targets.md](docs/targets.md) | `jig init`, project-local `.jig/jig.json` targets, discovery, setup, `environment`, `fetch`, and standing `checks` |
+| [docs/targets.md](docs/targets.md) | `jig init`, project-local `.jig/jig.json` targets, discovery, setup, `bin`, `environment`, `fetch`, and standing `checks` |
 | [docs/tests.md](docs/tests.md) | Test runners, fixture isolation, pack tests, and live integration canaries |
 | [docs/runtimes.md](docs/runtimes.md) | Measured Lune and Lute runtime capability matrix and adapter differences |
 | [docs/conformance.md](docs/conformance.md) | Conformance table against frontier standards |
