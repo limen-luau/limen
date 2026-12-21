@@ -159,12 +159,12 @@ running `Done when` commands, standing checks, or seated checks.
 Git-ignored artifacts created by setup, such as installed packages, are
 recorded in the run's pinned setup `outputs` list and copied into siloed
 workspaces rather than re-running setup in non-git workspaces, while staying
-excluded from readable file listings and copy-back diffs. When a `commands`
-gate setup rerun finishes cleanly, any new git-ignored paths it creates are
-merged into pinned setup `outputs`, supplied immediately to silo construction
-for `Done when`, and saved on the run right away so retries and later siloed
-nodes (such as a siloed documentation step) observe them even if silo
-construction or verification later fails. A failed or dirty rerun returns
+excluded from readable file listings, copy-back, ownership refusal, and
+ignored-file reporting. When a `commands` gate setup rerun finishes cleanly,
+any new git-ignored paths it creates are merged into pinned setup `outputs`,
+supplied immediately to silo construction for `Done when`, and saved on the run
+right away so retries and later siloed nodes (such as a siloed documentation
+step) observe them even if silo construction or verification later fails. A failed or dirty rerun returns
 before updating pins, leaving any ignored artifacts produced by earlier steps
 of that rerun in the worktree without rolling them back or pinning them.
 Disappeared paths stay in pinned `outputs` rather than being pruned, and setup
@@ -174,8 +174,11 @@ can run allowed commands in their own workspace during a session.
 
 `environment` lists files that commands need inside a read-restricted role's
 workspace even though the role may not read them, such as toolchain manifests.
-They are copied into the workspace read-only: editing one fails the attempt,
-and they never appear in packets, notes, or `jig work files`.
+Jig resolves `environment` files from the worktree's live non-ignored files so
+read-only tracking stays aligned with the live file set copied into the
+isolated workspace. They are copied into the workspace read-only: editing one
+fails the attempt (outside git-ignore filtering), and they never appear in
+packets, notes, or `jig work files`.
 
 `fetch` names a git remote (such as `origin`) that a sprint fetches before
 creating its worktree, branching from and pinning the remote's commit for
@@ -237,7 +240,7 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | `details.setup` | `[]` | Ordered array of per-step execution records for every setup step that re-executed at the gate, preserving each step's original positional identifier; empty when no setup step matched the attempt's edits |
 | `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
 | `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
-| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored setup artifacts copied into siloed workspaces and excluded from readable file listings and copy-back diffs; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
+| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored setup artifacts copied into siloed workspaces and excluded from readable file listings, copy-back, ownership refusal, and ignored-file reporting; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
 
 ### Tool directories
 

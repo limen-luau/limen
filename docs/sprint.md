@@ -335,9 +335,10 @@ Correctness does not rely on a client obeying its packet:
   workspaces, and commit message files under a `jig` folder in system temporary
   storage outside any git repository, copying only the files the role may read
   and refusing the workspace if any ancestor directory holds `.git` or a client
-  instruction file. On close, only files the role owns and its commit plan copy
-  back into the worktree; any other modified file is named and left behind,
-  failing the attempt.
+  instruction file. On close, only owned changes and the commit plan copy back
+  into the worktree; newly created files matching the worktree's git ignore
+  rules stay behind without failing the attempt, while any other disallowed
+  change is named and left behind, failing the attempt.
 - **Closing** is enforced by the launcher if a client exits without running
   `jig work done`, so checks always run.
 
@@ -347,6 +348,52 @@ machine (which requires an operating system sandbox). The `paths` gate audits
 every path named by tool calls, which requires a launcher with a configured
 `reader`; when no reader parses a session's output, `paths` notes that nothing
 was audited.
+
+#### Isolated workspaces and copy-back
+
+Whether an agent session runs inside an isolated silo or directly in the
+worktree is decided from git-tracked files alone. Unrestricted roles operate
+directly in the worktree without isolation overhead, copy-back, or ignore
+filtering.
+
+When a role is restricted, jig populates its isolated workspace from the
+worktree's live non-ignored files, enforcing the role's read patterns over that
+live set. Uncommitted non-ignored files created by an earlier attempt appear in
+later retries or revisions with their saved contents intact, while new files
+outside the role's read scope stay excluded. Read-only `environment` files are
+discovered from the same live non-ignored worktree files so read-only edit
+checks during copy-back stay aligned with the workspace contents.
+
+When a restricted write workspace closes, copy-back transfers owned changes to
+the worktree. If a follow-up attempt deletes or renames a previously provided
+owned file, copy-back removes the previous path from the worktree so only the
+updated result remains, skipping removal safely if that file is already absent
+from the worktree.
+
+During copy-back, files newly created during the attempt (absent when the silo
+opened) are checked in bounded batches against the main worktree's git ignore
+rules rather than the isolated workspace. Evaluating against the worktree
+enforces authoritative repository ignore rules even when ignore configuration
+lies outside the role's read scope, while batching keeps command argument sizes
+within platform limits. Newly created files matching those rules stay behind
+in the silo instead of entering the worktree or failing ownership checks,
+keeping temporary build or cache artifacts out of the worktree where later
+isolated attempts cannot see or remove them. If querying the worktree's git
+ignore rules hits an unexpected error, newly created files in that batch are
+treated as unignored.
+
+Ignore filtering applies strictly to newly created files; changes to previously
+provided files and read-only `environment` files follow ownership and read-only
+rules, and setup-generated `outputs` stay excluded from copy-back, ownership
+refusal, and ignored-file reporting. Any ignored files already present in a
+worktree are not removed automatically and require manual cleanup. Skipped
+ignored files do not fail the attempt and are recorded in the write node's
+details object, including alongside refused entries when another failure
+occurs, so reviewers can see what stayed behind when diagnosing failed checks.
+
+| Node detail field | Default | Type and behavior |
+| :--- | :--- | :--- |
+| `ignored` | Omitted when no newly created files match the worktree's git ignore rules | Optional alphabetically sorted list of relative path strings inside a write node's details object recording newly created files skipped by git-ignore filtering during copy-back |
 
 ### Launchers
 
@@ -637,11 +684,14 @@ Changes left by a failed attempt remain in the worktree for the next attempt of
 the same node. The next attempt's packet lists them under "What earlier
 attempts left" with the attempt number, stating they are the attempt's to keep,
 revise, or undo and that its plan commits whatever remains changed. A failed
-attempt in an isolated silo leaves only files its role owns. Files committed by
-other nodes, pre-existing changes, and files the role may not read are omitted.
-Each packet records hashes of uncommitted files at open so subsequent packets
-identify which attempt left each file; if a prior packet lacks hashes, the next
-packet notes only that an earlier attempt left each file.
+attempt in an isolated silo leaves only files its role owns; later retries and
+revisions receive those uncommitted non-ignored files within the role's read
+scope with their saved contents intact, and deleting or renaming one removes
+the prior path from the worktree on copy-back. Files committed by other nodes,
+pre-existing changes, and files the role may not read are omitted. Each packet
+records hashes of uncommitted files at open so subsequent packets identify
+which attempt left each file; if a prior packet lacks hashes, the next packet
+notes only that an earlier attempt left each file.
 
 A packet's "Committing" section renders dynamically from the target's composed
 commit policy, listing its layers, each rule in plain English with its reason,
