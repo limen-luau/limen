@@ -33,6 +33,7 @@ local events = require("@self/events")
 local commandLogs = require("@self/logs")
 local noteCommands = require("@self/note")
 local override = require("@self/override")
+local refusedHelp = require("@self/refused")
 local report = require("@self/report")
 local resolve = require("@self/resolve")
 local snapshot = require("@self/snapshot")
@@ -724,6 +725,9 @@ local function sessionSummary(session: types.ClientSession): { [string]: any }
 		exhausted = session.exhausted,
 		unstarted = session.unstarted,
 		interrupted = session.interrupted,
+		refused = session.refused,
+		refusedCommands = session.refusedCommands,
+		refusedPaths = session.refusedPaths,
 		wait = session.wait,
 		model = session.model,
 		modelWhy = session.modelWhy,
@@ -926,12 +930,40 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 	end
 
 	local checkNodes = checksOf(d, node)
+	local function refusedFor(attemptNumber: number): ({ string }, { string })
+		local cmds: { string } = {}
+		local paths: { string } = {}
+		local seenCmd: { [string]: boolean } = {}
+		local seenPath: { [string]: boolean } = {}
+		for _, session in working.sessions do
+			if session.attempt == attemptNumber then
+				for _, cmd in session.refusedCommands or {} do
+					if not seenCmd[cmd] then
+						seenCmd[cmd] = true
+						table.insert(cmds, cmd)
+					end
+				end
+				for _, path in session.refusedPaths or {} do
+					if not seenPath[path] then
+						seenPath[path] = true
+						table.insert(paths, path)
+					end
+				end
+			end
+		end
+		return cmds, paths
+	end
 	-- The node's visit, once it is done with, whichever way.
 	local function finish(result: Result, failedCheck: Node?): (NodeRecord, Result)
 		local summary = result.summary
 		local count = made()
+		local lastCmds, lastPaths = refusedFor(working.attempt)
+		local refusedSummary = refusedHelp.summarize(lastCmds, lastPaths)
 		if failedCheck then
-			summary = `{count} attempt(s); the last failed {failedCheck.id}, so {whither(d, failedCheck)}`
+			local whyRefused = if refusedSummary then ` (refused {refusedSummary})` else ""
+			summary = `{count} attempt(s); the last failed {failedCheck.id}{whyRefused}, so {whither(d, failedCheck)}`
+		elseif not result.ok and refusedSummary then
+			summary = `{summary} (refused {refusedSummary})`
 		elseif result.ok and count > 1 then
 			summary = `{summary}; attempt {working.attempt}, after {count - 1} failed`
 		end
@@ -1032,6 +1064,16 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 	else
 		working.feedback = result.feedback or { result.summary }
 		d.say(`  {node.id}: attempt {working.attempt} failed: {result.summary}`)
+	end
+	local refusedCmds, refusedPaths = refusedFor(working.attempt)
+	if not (result.ok and not failedCheck) and (#refusedCmds > 0 or #refusedPaths > 0) then
+		local extra = refusedHelp.feedback(refusedCmds, refusedPaths, packet)
+		if #extra > 0 then
+			local combined: { string } = {}
+			table.move(extra, 1, #extra, 1, combined)
+			table.move(working.feedback, 1, #working.feedback, #combined + 1, combined)
+			working.feedback = combined
+		end
 	end
 	if result.ok and not failedCheck then
 		return finish(result, nil)
@@ -2147,6 +2189,9 @@ function workflow.client(dir: string, session: types.ClientSession, log: ((strin
 		reason = session.reason,
 		output = session.output,
 		interrupted = session.interrupted,
+		refused = session.refused,
+		refusedCommands = session.refusedCommands,
+		refusedPaths = session.refusedPaths,
 		wait = session.wait,
 	})
 	checkpoint(dir, cp)

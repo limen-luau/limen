@@ -343,6 +343,10 @@ export type ClientSession = {
 	interrupted: boolean?,
 	-- It ended because a command or tool call was refused by policy.
 	refused: boolean?,
+	-- Command lines the client refused during the session, in order.
+	refusedCommands: { string }?,
+	-- File paths the client refused to read during the session, in order.
+	refusedPaths: { string }?,
 	-- Seconds the launcher waited after this interrupted session before trying
 	-- the same attempt again; nil when no retry followed.
 	wait: number?,

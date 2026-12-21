@@ -52,8 +52,24 @@ export type Event =
 	-- `unstarted` when it ended in an error before taking a turn, as each
 	-- reader says its client reports that; `interrupted` when it ended because
 	-- its connection dropped or its service was unavailable or overloaded;
-	-- `refused` when it ended because a command or tool call was refused.
-	| { kind: "done", ok: boolean, output: string, cost: number, turns: number, reason: string?, timedOut: boolean?, exhausted: boolean?, unstarted: boolean?, interrupted: boolean?, refused: boolean? }
+	-- `refused` when it ended because a command or tool call was refused;
+	-- `refusedCommands` and `refusedPaths` name the commands and file paths
+	-- the client refused during the session, in order.
+	| {
+		kind: "done",
+		ok: boolean,
+		output: string,
+		cost: number,
+		turns: number,
+		reason: string?,
+		timedOut: boolean?,
+		exhausted: boolean?,
+		unstarted: boolean?,
+		interrupted: boolean?,
+		refused: boolean?,
+		refusedCommands: { string }?,
+		refusedPaths: { string }?,
+	}
 
 -- A file or folder a client reads from its working directory and from every
 -- directory above it.

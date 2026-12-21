@@ -392,6 +392,7 @@ function record.build(view: View, self: string): { [string]: any }
 					elseif session.interrupted then `interrupted: {session.reason or "no reason reported"}{if typeof(session.wait) == "number" then ` (waited {session.wait}s before next try)` else " (left open)"}`
 					elseif session.reason then session.reason
 					else "exited"
+				ended = (string.gsub(ended, "|", "\\|"))
 				table.insert(clients, {
 					node = entry.id,
 					attempt = session.attempt,

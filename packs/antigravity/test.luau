@@ -258,10 +258,77 @@ return function(report: Report)
 			and refusedEnd ~= nil
 			and not refusedEnd.ok
 			and refusedEnd.interrupted == nil
-			and string.find(refusedEnd.reason or "", "refused a command", 1, true) ~= nil,
-		"a session refused a command it was not allowed ends unsuccessful, saying so, though the client calls it a success, and is not marked interrupted",
+			and refusedEnd.refused == true
+			and string.find(refusedEnd.reason or "", "refused a command", 1, true) ~= nil
+			and string.find(refusedEnd.reason or "", "Get-ChildItem -Path notes", 1, true) ~= nil
+			and typeof(refusedEnd.refusedCommands) == "table"
+			and #refusedEnd.refusedCommands == 1
+			and refusedEnd.refusedCommands[1] == "Get-ChildItem -Path notes"
+			and refusedEnd.refusedPaths == nil,
+		"a session refused a command it was not allowed ends unsuccessful, naming the command, though the client calls it a success, and is not marked interrupted",
 		if refusedEnd then tostring(refusedEnd.reason) else "no end"
 	)
+
+	-- Refused commands and paths: collected from tool errors, capped at three
+	-- plus a count in the summary, and tolerant when no such errors appear.
+	do
+		local mixed = doneOf(readerCmd, {
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"tool","state":"ERROR","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"& lune run tests\\\\only antigravity"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \\"& lune run tests\\\\only antigravity\\": user denied permission to run command"}}}}',
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":2,"step_type":"tool","state":"ERROR","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"C:\\\\outside\\\\secret.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for read_file \\"C:\\\\outside\\\\secret.txt\\": user denied permission to read file"}}}}',
+			'{"event":"result","result":{"status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command"}]}}',
+		})
+		report(
+			mixed ~= nil
+				and not mixed.ok
+				and mixed.refused == true
+				and typeof(mixed.refusedCommands) == "table"
+				and #mixed.refusedCommands == 1
+				and mixed.refusedCommands[1] == "& lune run tests\\only antigravity"
+				and typeof(mixed.refusedPaths) == "table"
+				and #mixed.refusedPaths == 1
+				and mixed.refusedPaths[1] == "C:\\outside\\secret.txt"
+				and string.find(mixed.reason or "", "& lune run tests\\only antigravity", 1, true) ~= nil
+				and string.find(mixed.reason or "", "read `C:\\outside\\secret.txt`", 1, true) ~= nil,
+			"the reader collects both refused commands and refused read_file paths and names them in the failure reason",
+			if mixed then tostring(mixed.reason) else "no end"
+		)
+
+		local many = doneOf(readerCmd, {
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"tool","state":"ERROR","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cmd-1"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \\"cmd-1\\": denied"}}}}',
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":2,"step_type":"tool","state":"ERROR","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cmd-2"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \\"cmd-2\\": denied"}}}}',
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":3,"step_type":"tool","state":"ERROR","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cmd-3"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \\"cmd-3\\": denied"}}}}',
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":4,"step_type":"tool","state":"ERROR","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cmd-4"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \\"cmd-4\\": denied"}}}}',
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":5,"step_type":"tool","state":"ERROR","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"C:\\\\secret\\\\a.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for read_file \\"C:\\\\secret\\\\a.txt\\": denied"}}}}',
+			'{"event":"result","result":{"status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command"}]}}',
+		})
+		report(
+			many ~= nil
+				and not many.ok
+				and typeof(many.refusedCommands) == "table"
+				and #many.refusedCommands == 4
+				and typeof(many.refusedPaths) == "table"
+				and #many.refusedPaths == 1
+				and string.find(many.reason or "", "`cmd-1`, `cmd-2`, `cmd-3`, and 2 more", 1, true) ~= nil
+				and string.find(many.reason or "", "cmd-4", 1, true) == nil,
+			"a refusal reason names at most three refused items followed by a count of the rest",
+			if many then tostring(many.reason) else "no end"
+		)
+
+		local plain = doneOf(readerCmd, {
+			'{"event":"step_update","step_update":{"conversation_id":"c","step_index":1,"step_type":"agent_response","state":"DONE","text_delta":"Trying."}}',
+			'{"event":"result","result":{"status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command"}]}}',
+		})
+		report(
+			plain ~= nil
+				and not plain.ok
+				and plain.refused == true
+				and plain.refusedCommands == nil
+				and plain.refusedPaths == nil
+				and plain.reason == "it was refused a command it was not allowed, which ended its turn",
+			"a refused session with no permission error messages behaves exactly as before",
+			if plain then tostring(plain.reason) else "no end"
+		)
+	end
 	local stopped = first(events(readerCmd, "timeout.jsonl"), "done")
 	report(
 		stopped ~= nil and not stopped.ok and stopped.timedOut == true and stopped.interrupted == nil and string.find(stopped.reason or "", "print timeout", 1, true) ~= nil,

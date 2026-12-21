@@ -657,6 +657,8 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		unstarted = if done and done.unstarted and not timedOut and not interrupted then true else nil,
 		interrupted = if interrupted then true else nil,
 		refused = if done and done.refused and not timedOut and not interrupted and not done.exhausted and not done.unstarted then true else nil,
+		refusedCommands = if done and typeof(done.refusedCommands) == "table" and #done.refusedCommands > 0 then done.refusedCommands else nil,
+		refusedPaths = if done and typeof(done.refusedPaths) == "table" and #done.refusedPaths > 0 then done.refusedPaths else nil,
 		wait = if interrupted then retryWait else nil,
 		model = model,
 		modelWhy = modelWhy,

@@ -23,6 +23,9 @@ type Event = types.Event
 
 local PATH_FIELDS = { "Path" }
 local TIMED_OUT = "print_timeout"
+local COMMAND_REFUSAL = 'permission check failed for unsandboxed "'
+local READ_REFUSAL = 'permission check failed for read_file "'
+local MAX_NAMED_REFUSALS = 3
 
 -- Error wording naming a connection, network or unavailable/overloaded service.
 local INTERRUPTED_TERMS = {
@@ -61,6 +64,70 @@ local called: { [string]: boolean } = {}
 local reply: { string } = {}
 local stepped = false
 local conversations: { [string]: boolean } = {}
+local refusedCommands: { string } = {}
+local refusedPaths: { string } = {}
+local refusedItems: { { kind: "command" | "path", value: string } } = {}
+local seenCommand: { [string]: boolean } = {}
+local seenPath: { [string]: boolean } = {}
+
+local function extractRefused(message: string, prefix: string, fallbackParam: unknown): string?
+	if string.sub(message, 1, #prefix) ~= prefix then
+		return nil
+	end
+	local firstLine = string.match(message, "^([^\r\n]*)") or message
+	local rest = string.sub(firstLine, #prefix + 1)
+	if typeof(fallbackParam) == "string" and fallbackParam ~= "" then
+		if string.sub(rest, 1, #fallbackParam + 1) == fallbackParam .. '"' then
+			return fallbackParam
+		end
+	end
+	local value = string.match(rest, '^(.-)":') or string.match(rest, '^(.+)"$')
+	if value and value ~= "" then
+		return value
+	end
+	return nil
+end
+
+local function recordRefusal(message: string, input: { [string]: any })
+	local cmd = extractRefused(message, COMMAND_REFUSAL, input.CommandLine or input.command)
+	if cmd then
+		if not seenCommand[cmd] then
+			seenCommand[cmd] = true
+			table.insert(refusedCommands, cmd)
+			table.insert(refusedItems, { kind = "command", value = cmd })
+		end
+		return
+	end
+	local path = extractRefused(message, READ_REFUSAL, input.Path)
+	if path then
+		if not seenPath[path] then
+			seenPath[path] = true
+			table.insert(refusedPaths, path)
+			table.insert(refusedItems, { kind = "path", value = path })
+		end
+	end
+end
+
+local function formatRefusedItems(items: { { kind: "command" | "path", value: string } }): string?
+	if #items == 0 then
+		return nil
+	end
+	local shown: { string } = {}
+	local limit = math.min(#items, MAX_NAMED_REFUSALS)
+	for index = 1, limit do
+		local item = items[index]
+		if item.kind == "path" then
+			table.insert(shown, `read \`{item.value}\``)
+		else
+			table.insert(shown, `\`{item.value}\``)
+		end
+	end
+	local text = table.concat(shown, ", ")
+	if #items > MAX_NAMED_REFUSALS then
+		text ..= `, and {#items - MAX_NAMED_REFUSALS} more`
+	end
+	return text
+end
 
 local function read(line: string): { Event }
 	local ok, decoded = pcall(runtime.jsonDecode, line)
@@ -129,6 +196,9 @@ local function read(line: string): { Event }
 				local text = if typeof(info.output) == "string" then info.output
 					elseif typeof(info.error) == "table" then tostring(info.error.message)
 					else ""
+				if failed and typeof(info.error) == "table" and typeof(info.error.message) == "string" then
+					recordRefusal(info.error.message, input)
+				end
 				table.insert(found, { kind = "result", id = id, text = text, isError = failed } :: Event)
 			end
 		end
@@ -147,7 +217,12 @@ local function read(line: string): { Event }
 			reason = if typeof(r.error) == "string" and r.error ~= "" then r.error else tostring(r.status)
 		elseif #denied > 0 then
 			succeeded = false
-			reason = `it was refused a {table.concat(denied, ", ")} it was not allowed, which ended its turn`
+			local named = formatRefusedItems(refusedItems)
+			if named then
+				reason = `it was refused a {table.concat(denied, ", ")} it was not allowed, which ended its turn: {named}`
+			else
+				reason = `it was refused a {table.concat(denied, ", ")} it was not allowed, which ended its turn`
+			end
 		end
 		local interrupted = not succeeded and #denied == 0 and not timedOut and isInterruption(reason)
 		local unstarted = not succeeded and not timedOut and not interrupted and r.num_turns == 0 and not stepped
@@ -162,6 +237,8 @@ local function read(line: string): { Event }
 			unstarted = if unstarted then true else nil,
 			interrupted = if interrupted then true else nil,
 			refused = if #denied > 0 then true else nil,
+			refusedCommands = if #refusedCommands > 0 then runtime.jsonArray(refusedCommands) else nil,
+			refusedPaths = if #refusedPaths > 0 then runtime.jsonArray(refusedPaths) else nil,
 		} :: Event)
 	end
 	return found
