@@ -160,17 +160,17 @@ local function layersOf(
 	packsDir: string?,
 	resolve: SourcedResolver?,
 	origin: LayerOrigin?
-): boolean
+): (boolean, boolean?)
 	local ok, decoded, sha = readJson(dir .. "/pack.json", `{prefix}{dir}/pack.json`, issues)
 	if not ok then
-		return false
+		return false, false
 	end
 	local pack, packIssues = validate.pack(decoded)
 	for _, problem in packIssues do
 		table.insert(issues, `{prefix}pack.json: {problem}`)
 	end
 	if not pack then
-		return false
+		return false, false
 	end
 	chain[pack.id] = true
 	for index, ref in pack.extends do
@@ -181,7 +181,7 @@ local function layersOf(
 			if resolveErr then
 				table.insert(issues, resolveErr)
 				chain[pack.id] = nil
-				return false
+				return false, true
 			end
 			sourced = resolved
 		end
@@ -190,6 +190,8 @@ local function layersOf(
 		if sourced then
 			below = sourced.dir
 			childOrigin = { source = sourced.source, commit = sourced.commit }
+		elseif origin then
+			below = if packsDir then `{packsDir}/{id}` else `packs/{id}`
 		else
 			below = `{parentOf(dir)}/{id}`
 			local fallback = if packsDir then `{packsDir}/{id}` else nil
@@ -205,7 +207,12 @@ local function layersOf(
 				table.insert(issues, `{where}: no pack at {below}`)
 			else
 				local count = #out
-				if layersOf(below, `{id}: `, chain, out, seen, issues, packsDir, nil, childOrigin) then
+				local childOk, abort = layersOf(below, `{id}: `, chain, out, seen, issues, packsDir, resolve, childOrigin)
+				if abort then
+					chain[pack.id] = nil
+					return false, true
+				end
+				if childOk then
 					local found = out[#out]
 					if #out > count and found.layer.version ~= version then
 						table.insert(issues, `{where}: {below} is {found.layer.id}@{found.layer.version}`)
@@ -230,7 +237,7 @@ local function layersOf(
 			sha256 = sha :: string,
 		})
 	end
-	return true
+	return true, false
 end
 
 local function each<T>(
@@ -709,7 +716,12 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 	else
 		packDir = `packs/{id}`
 	end
-	local loaded, issues = load.pack(packDir, { person = opts.person, packs = packsDir, origin = origin })
+	local loaded, issues = load.pack(packDir, {
+		person = opts.person,
+		packs = packsDir,
+		resolve = resolve,
+		origin = origin,
+	})
 	if loaded and (loaded.pack.id ~= id or loaded.pack.version ~= version) then
 		if origin and opts.targetFile then
 			return nil, {
@@ -804,6 +816,11 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 	local opts = options or ({} :: SeatOptions)
 	local rootPacks = if opts.root and opts.root ~= "" then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs` else nil
 	local packsDir = opts.packs or rootPacks
+	local resolve: SourcedResolver? = if target.sources and next(target.sources) ~= nil
+		then function(id: string, version: string): (install.Resolved?, string?)
+			return install.resolve(target, opts.targetFile, id, version)
+		end
+		else nil
 
 	local keys: { string } = {}
 	for key in target.seats do
@@ -840,7 +857,12 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 			continue
 		end
 		local resolvedDir: string = packDir
-		local loaded, packIssues = load.pack(resolvedDir, { person = false, packs = packsDir, origin = origin })
+		local loaded, packIssues = load.pack(resolvedDir, {
+			person = false,
+			packs = packsDir,
+			resolve = if origin then resolve else nil,
+			origin = origin,
+		})
 		if not loaded then
 			for _, problem in packIssues do
 				table.insert(issues, `target {target.id}: target.seats[{string.format("%q", key)}]: {problem}`)

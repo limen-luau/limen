@@ -269,23 +269,44 @@ function install.resolve(
 	}, nil
 end
 
+export type RunOptions = {
+	-- Bundled packs directory, defaulting to jig's own `packs/`.
+	packs: string?,
+}
+
 type Wanted = {
 	id: string,
 	version: string,
 	where: string,
+	fromLocal: boolean?,
 }
 
-local function collectWanted(target: types.Target, targetFile: string): ({ Wanted }?, { string }, string?)
+type LocalPackInfo = {
+	dir: string,
+	id: string,
+	version: string,
+}
+
+local function isBundled(id: string, bundledDir: string): boolean
+	return runtime.isFile(`{bundledDir}/{id}/pack.json`)
+end
+
+local function collectWanted(
+	target: types.Target,
+	targetFile: string,
+	bundledDir: string
+): ({ Wanted }?, { [string]: Wanted }?, { string }, LocalPackInfo?)
 	local sources = target.sources
 	if not sources or next(sources) == nil then
-		return {}, {}, nil
+		return {}, {}, {}, nil
 	end
 	local jigDir = install.jigDirFor(targetFile)
+	local existingLock = install.readLock(`{jigDir}/{install.LOCK}`)
 	local byId: { [string]: Wanted } = {}
 	local issues: { string } = {}
-	local localPackDir: string? = nil
+	local localPack: LocalPackInfo? = nil
 
-	local function want(id: string, version: string, where: string)
+	local function want(id: string, version: string, where: string, fromLocal: boolean?)
 		if sources[id] == nil then
 			return
 		end
@@ -296,42 +317,65 @@ local function collectWanted(target: types.Target, targetFile: string): ({ Wante
 					issues,
 					`pack {id} is pinned to {existing.version} ({existing.where}) and {version} ({where})`
 				)
+			elseif fromLocal then
+				existing.fromLocal = true
 			end
 			return
 		end
-		byId[id] = { id = id, version = version, where = where }
+		byId[id] = { id = id, version = version, where = where, fromLocal = fromLocal }
 	end
 
 	if string.sub(target.pack, 1, 2) == "./" then
 		local dir = locate.normalize(locate.join(jigDir, target.pack))
-		localPackDir = dir
 		local manifest = `{dir}/pack.json`
 		if not runtime.isFile(manifest) then
 			table.insert(issues, `{manifest} does not exist`)
-			return nil, issues, localPackDir
+			return nil, nil, issues, nil
 		end
 		local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(manifest))
 		if not ok then
 			table.insert(issues, `{manifest} is not valid JSON: {decoded}`)
-			return nil, issues, localPackDir
+			return nil, nil, issues, nil
 		end
 		local pack, packIssues = validate.pack(decoded)
 		if not pack then
 			for _, problem in packIssues do
 				table.insert(issues, `{manifest}: {problem}`)
 			end
-			return nil, issues, localPackDir
+			return nil, nil, issues, nil
 		end
+		localPack = { dir = dir, id = pack.id, version = pack.version }
+		local siblingRoot = locate.parentDir(dir)
 		for index, ref in pack.extends do
 			local id, version = string.match(ref, "^([^@]+)@(.+)$")
 			if id and version then
-				want(id, version, `pack.extends[{index}]`)
+				if id == pack.id then
+					table.insert(issues, `cycle in pack extends: {pack.id}@{pack.version} -> {id}@{version}`)
+				elseif sources[id] ~= nil then
+					want(id, version, `pack.extends[{index}]`, true)
+				elseif not isBundled(id, bundledDir) then
+					local lockedBefore = existingLock ~= nil and existingLock.packs[id] ~= nil
+					local hasSibling = not lockedBefore and runtime.isFile(`{siblingRoot}/{id}/pack.json`)
+					if not hasSibling then
+						table.insert(
+							issues,
+							`{pack.id}@{pack.version}: pack.extends[{index}]: extends {id}@{version}, which is not bundled and has no source in target.sources`
+						)
+					end
+				end
 			end
 		end
 	else
 		local id, version = string.match(target.pack, "^([^@]+)@(.+)$")
 		if id and version then
-			want(id, version, "target.pack")
+			if sources[id] ~= nil then
+				want(id, version, "target.pack", false)
+			elseif not isBundled(id, bundledDir) then
+				table.insert(
+					issues,
+					`target.pack: {id}@{version} is not bundled and has no source in target.sources`
+				)
+			end
 		end
 	end
 
@@ -344,37 +388,39 @@ local function collectWanted(target: types.Target, targetFile: string): ({ Wante
 		for _, key in keys do
 			local seat = target.seats[key]
 			local id = string.match(key, "^jig/(.+)$") or key
-			want(id, seat.version, `target.seats[{string.format("%q", key)}]`)
+			want(id, seat.version, `target.seats[{string.format("%q", key)}]`, false)
 		end
 	end
 
 	local list: { Wanted } = {}
 	for _, item in byId do
 		local dest = locate.normalize(`{jigDir}/packs/{item.id}`)
-		if localPackDir and string.lower(dest) == string.lower(localPackDir) then
+		if localPack and string.lower(dest) == string.lower(localPack.dir) then
 			table.insert(issues, `pack {item.id} install path {dest} collides with target.pack {target.pack}`)
 		else
 			table.insert(list, item)
 		end
 	end
 	if #issues > 0 then
-		return nil, issues, localPackDir
+		return nil, nil, issues, localPack
 	end
 	table.sort(list, function(a: Wanted, b: Wanted): boolean
 		return a.id < b.id
 	end)
-	return list, {}, localPackDir
+	return list, byId, {}, localPack
 end
 
--- Fetches every sourced pack referenced by `target`, verifies its tag and
--- `pack.json`, and atomically updates `.jig/packs/<id>/` and `.jig/jig.lock`.
-function install.run(target: types.Target, targetFile: string): ({ Installed }?, { string })
+-- Fetches every sourced pack referenced by `target` and transitively extended
+-- by those packs, verifies each tag and `pack.json`, and atomically updates
+-- `.jig/packs/<id>/` and `.jig/jig.lock`.
+function install.run(target: types.Target, targetFile: string, options: RunOptions?): ({ Installed }?, { string })
 	local sources = target.sources
 	local jigDir = install.jigDirFor(targetFile)
 	local lockFile = `{jigDir}/{install.LOCK}`
+	local bundledDir = (options and options.packs) or locate.jigPacks()
 
-	local wanted, collectIssues = collectWanted(target, targetFile)
-	if not wanted then
+	local wanted, byIdMap, collectIssues, localPack = collectWanted(target, targetFile, bundledDir)
+	if not wanted or not byIdMap then
 		return nil, collectIssues
 	end
 	if #wanted == 0 then
@@ -386,6 +432,8 @@ function install.run(target: types.Target, targetFile: string): ({ Installed }?,
 		return {}, {}
 	end
 
+	local sourceMap = sources :: { [string]: string }
+	local byId: { [string]: Wanted } = byIdMap
 	local token = string.sub(runtime.sha256(`{targetFile}:{runtime.now()}:{os.clock()}:{math.random()}`), 1, 12)
 	local stageDir = `{runtime.tempDir()}/jig-install-{token}`
 	makeDirs(stageDir)
@@ -404,61 +452,163 @@ function install.run(target: types.Target, targetFile: string): ({ Installed }?,
 	}
 
 	local staged: { Staged } = {}
-	for _, item in wanted do
-		local rawSource = (sources :: { [string]: string })[item.id]
+	local done: { [string]: boolean } = {}
+	local active: { [string]: number } = {}
+	local stack: { string } = {}
+	local issues: { string } = {}
+
+	local function recordCycle(id: string, version: string)
+		local start = active[id]
+		local parts: { string } = {}
+		for idx = start, #stack do
+			table.insert(parts, stack[idx])
+		end
+		table.insert(parts, `{id}@{version}`)
+		table.insert(issues, `cycle in pack extends: {table.concat(parts, " -> ")}`)
+	end
+
+	local visit: (id: string, version: string, where: string, fromLocal: boolean) -> ()
+	visit = function(id: string, version: string, where: string, fromLocal: boolean)
+		if #issues > 0 then
+			return
+		end
+		if active[id] ~= nil then
+			recordCycle(id, version)
+			return
+		end
+		local existing = byId[id]
+		if existing then
+			if existing.version ~= version then
+				table.insert(
+					issues,
+					`pack {id} is pinned to {existing.version} ({existing.where}) and {version} ({where})`
+				)
+				return
+			end
+		else
+			byId[id] = { id = id, version = version, where = where, fromLocal = fromLocal }
+		end
+		if done[id] then
+			return
+		end
+
+		local dest = locate.normalize(`{jigDir}/packs/{id}`)
+		if localPack and string.lower(dest) == string.lower(localPack.dir) then
+			table.insert(issues, `pack {id} install path {dest} collides with target.pack {target.pack}`)
+			return
+		end
+
+		local rawSource = sourceMap[id]
 		local normSource = install.normalizeSource(rawSource)
 		local cloneSource = install.resolveSource(rawSource, jigDir)
-		local tag = `v{item.version}`
-		local cloneDir = `{stageDir}/clone-{item.id}`
+		local tag = `v{version}`
+		local cloneDir = `{stageDir}/clone-{id}`
 
 		local cloned = runtime.run("git", { "clone", "--depth", "1", "--branch", tag, cloneSource, cloneDir })
 		if not cloned.ok then
 			local detail = trim(cloned.stderr ~= "" and cloned.stderr or cloned.stdout)
-			cleanup()
-			return nil, { `pack {item.id}@{item.version}: source {normSource}, tag {tag}: git clone failed ({detail})` }
+			table.insert(issues, `pack {id}@{version}: source {normSource}, tag {tag}: git clone failed ({detail})`)
+			return
 		end
 
 		local tagRef = runtime.run("git", { "-C", cloneDir, "rev-parse", "--verify", "--quiet", `refs/tags/{tag}^\{commit}` })
 		if not tagRef.ok then
-			cleanup()
-			return nil, { `pack {item.id}@{item.version}: source {normSource}, tag {tag}: tag {tag} not found (fetched ref was not a tag)` }
+			table.insert(
+				issues,
+				`pack {id}@{version}: source {normSource}, tag {tag}: tag {tag} not found (fetched ref was not a tag)`
+			)
+			return
 		end
 		local commit = trim(tagRef.stdout)
 
 		local manifestPath = `{cloneDir}/pack.json`
 		if not runtime.isFile(manifestPath) then
-			cleanup()
-			return nil, { `pack {item.id}@{item.version}: source {normSource}, tag {tag}: no pack.json at repository root` }
+			table.insert(issues, `pack {id}@{version}: source {normSource}, tag {tag}: no pack.json at repository root`)
+			return
 		end
 		local okDecode, decoded = pcall(runtime.jsonDecode, runtime.readFile(manifestPath))
 		if not okDecode then
-			cleanup()
-			return nil, { `pack {item.id}@{item.version}: source {normSource}, tag {tag}: pack.json is not valid JSON ({decoded})` }
+			table.insert(
+				issues,
+				`pack {id}@{version}: source {normSource}, tag {tag}: pack.json is not valid JSON ({decoded})`
+			)
+			return
 		end
 		local pack, packIssues = validate.pack(decoded)
 		if not pack then
-			cleanup()
-			return nil, { `pack {item.id}@{item.version}: source {normSource}, tag {tag}: pack.json is invalid ({table.concat(packIssues, "; ")})` }
+			table.insert(
+				issues,
+				`pack {id}@{version}: source {normSource}, tag {tag}: pack.json is invalid ({table.concat(packIssues, "; ")})`
+			)
+			return
 		end
-		if pack.id ~= item.id or pack.version ~= item.version then
-			cleanup()
-			return nil, {
-				`pack {item.id}@{item.version}: source {normSource}, tag {tag}: pack.json says {pack.id}@{pack.version}`,
-			}
+		if pack.id ~= id or pack.version ~= version then
+			table.insert(
+				issues,
+				`pack {id}@{version}: source {normSource}, tag {tag}: pack.json says {pack.id}@{pack.version}`
+			)
+			return
 		end
 
-		local filesDir = `{stageDir}/files/{item.id}`
+		local filesDir = `{stageDir}/files/{id}`
 		copyWithoutGit(cloneDir, filesDir)
 		local treeSha = install.hashTree(filesDir)
 		table.insert(staged, {
-			id = item.id,
-			version = item.version,
+			id = id,
+			version = version,
 			source = normSource,
 			commit = commit,
 			sha256 = treeSha,
 			filesDir = filesDir,
 		})
+
+		table.insert(stack, `{id}@{version}`)
+		active[id] = #stack
+		local chainLabel = table.concat(stack, " -> ")
+		for index, ref in pack.extends do
+			if #issues > 0 then
+				break
+			end
+			local extId, extVersion = string.match(ref, "^([^@]+)@(.+)$")
+			if extId and extVersion then
+				local extWhere = `{chainLabel}: pack.extends[{index}]`
+				if active[extId] ~= nil then
+					recordCycle(extId, extVersion)
+				elseif fromLocal and localPack and extId == localPack.id then
+					table.insert(
+						issues,
+						`cycle in pack extends: {localPack.id}@{localPack.version} -> {chainLabel} -> {extId}@{extVersion}`
+					)
+				elseif sourceMap[extId] ~= nil then
+					visit(extId, extVersion, extWhere, fromLocal)
+				elseif not isBundled(extId, bundledDir) then
+					table.insert(
+						issues,
+						`{extWhere}: extends {extId}@{extVersion}, which is not bundled and has no source in target.sources`
+					)
+				end
+			end
+		end
+		active[id] = nil
+		table.remove(stack)
+		done[id] = true
 	end
+
+	for _, item in wanted do
+		visit(item.id, item.version, item.where, item.fromLocal == true)
+		if #issues > 0 then
+			break
+		end
+	end
+
+	if #issues > 0 then
+		cleanup()
+		return nil, issues
+	end
+
+	table.sort(staged, function(a: Staged, b: Staged): boolean
+		return a.id < b.id
+	end)
 
 	-- Every pack fetched and verified: replace installed directories and lock.
 	local packsRoot = `{jigDir}/packs`
