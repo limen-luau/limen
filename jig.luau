@@ -41,6 +41,9 @@
 --                                            extending base into a repository,
 --                                            marked for review, and exclude
 --                                            .jig/ in .git/info/exclude
+--   lune run jig install <target dir>        fetch every sourced pack named by
+--                                            the target into .jig/packs/<id>/
+--                                            and write .jig/jig.lock
 --   lune run jig notes for <target> <path> [--notes <dir>] [--checkout <dir>]
 --                                            the notes for a file, each with the
 --                                            anchor that matched; --checkout reads
@@ -95,6 +98,7 @@ local function usage(): never
 	runtime.eprint("       lune run jig checks <target> --checkout <dir>")
 	runtime.eprint("       lune run jig commits check <range> --target <id | file | dir>")
 	runtime.eprint("       lune run jig init <repo> [--id <id>]")
+	runtime.eprint("       lune run jig install <target dir>")
 	runtime.eprint("       lune run jig notes for <target> <path> [--notes <dir>]")
 	runtime.eprint("       lune run jig notes check <target> [--notes <dir>]")
 	runtime.eprint("       lune run jig notes baseline <target>")
@@ -343,7 +347,7 @@ local function validateTarget(subject: string)
 		return
 	end
 	local opts = packOptions(file)
-	local seats, seatIssues = schema.load.seats(target, { root = opts.root, packs = opts.packs })
+	local seats, seatIssues = schema.load.seats(target, { root = opts.root, packs = opts.packs, targetFile = file })
 	if not seats then
 		fail(seatIssues, file)
 		return
@@ -363,6 +367,28 @@ local function validateTarget(subject: string)
 	for _, item in target.review or {} do
 		runtime.print(`to review: {item}`)
 	end
+end
+
+local function installPacks(subject: string)
+	local file = schema.locate.target(cliRoot(), subject)
+	local target, issues = schema.load.target(file)
+	if not target then
+		fail(issues, file)
+		return
+	end
+	local installed, installIssues = schema.install.run(target, file)
+	if not installed then
+		fail(installIssues, file)
+		return
+	end
+	if #installed == 0 then
+		runtime.print(`{target.id}: no sourced packs to install`)
+		return
+	end
+	for _, entry in installed do
+		runtime.print(`installed {entry.id}@{entry.version} from {entry.source} ({string.sub(entry.commit, 1, 7)}) into {entry.dir}`)
+	end
+	runtime.print(`wrote {schema.install.lockFileFor(file)} ({#installed} pack(s))`)
 end
 
 -- Prints one target's ownership and returns whether it has no gap and no overlap.
@@ -1095,6 +1121,8 @@ elseif command == "commits" and positional[2] == "check" and #positional == 3 th
 	commitsCheck(positional[3])
 elseif command == "init" and #positional == 2 then
 	init(positional[2])
+elseif command == "install" and #positional == 2 then
+	installPacks(positional[2])
 elseif command == "validate" and #positional == 2 and options.pack == nil then
 	local subject = positional[2]
 	if runtime.isDir(subject) and not schema.locate.hasSeat(subject) then

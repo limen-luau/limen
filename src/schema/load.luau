@@ -32,6 +32,7 @@
 -- it, so whatever depended on it is named too.
 
 local checker = require("./checker")
+local install = require("./install")
 local locate = require("./locate")
 local merge = require("./merge")
 local person = require("./person")
@@ -41,17 +42,27 @@ local validate = require("./validate")
 
 export type Issues = validate.Issues
 
--- One pack of a composition: its id, version and directory, and whether it
--- is the person's layer.
-export type Layer = { id: string, version: string, dir: string, person: boolean? }
+-- One pack of a composition: its id, version and directory, whether it is the
+-- person's layer, and its git source and commit when installed from a source.
+export type Layer = {
+	id: string,
+	version: string,
+	dir: string,
+	person: boolean?,
+	source: string?,
+	commit: string?,
+}
 
 -- One file from a pack layer: the layer's id and version, the file's path
--- relative to that layer's folder, and the sha256 of the bytes read.
+-- relative to that layer's folder, the sha256 of the bytes read, and its git
+-- source and commit when installed from a source.
 export type FileOrigin = {
 	pack: string,
 	version: string,
 	file: string,
 	sha256: string,
+	source: string?,
+	commit: string?,
 }
 
 -- Where a composed role came from: the highest layer that gave or patched it,
@@ -61,12 +72,14 @@ export type RoleOrigin = {
 	version: string,
 	file: string,
 	sha256: string,
+	source: string?,
+	commit: string?,
 	layers: { FileOrigin },
 }
 
 -- One check declared by a pack layer, with the layer's id, version, directory
--- (so `{pack}` resolves to where its files live), file below that folder, and
--- sha256 of the bytes read.
+-- (so `{pack}` resolves to where its files live), file below that folder,
+-- sha256 of the bytes read, and its source and commit when installed.
 export type LoadedCheck = {
 	id: string,
 	claim: string,
@@ -76,6 +89,8 @@ export type LoadedCheck = {
 	version: string,
 	file: string,
 	sha256: string,
+	source: string?,
+	commit: string?,
 }
 
 export type LoadedPack = {
@@ -128,6 +143,9 @@ local function parentOf(dir: string): string
 	return string.match(normalized, "^(.*)/[^/]+/?$") or "."
 end
 
+type LayerOrigin = { source: string, commit: string }
+type SourcedResolver = (id: string, version: string) -> (install.Resolved?, string?)
+
 -- Every layer of the pack at `dir`, lowest first, each once. `chain` holds
 -- the packs being read, so a pack that extends itself is caught. When
 -- `packsDir` is given, an `extends` entry not beside the pack itself is looked
@@ -139,7 +157,9 @@ local function layersOf(
 	out: { Read },
 	seen: { [string]: boolean },
 	issues: Issues,
-	packsDir: string?
+	packsDir: string?,
+	resolve: SourcedResolver?,
+	origin: LayerOrigin?
 ): boolean
 	local ok, decoded, sha = readJson(dir .. "/pack.json", `{prefix}{dir}/pack.json`, issues)
 	if not ok then
@@ -155,10 +175,27 @@ local function layersOf(
 	chain[pack.id] = true
 	for index, ref in pack.extends do
 		local id, version = string.match(ref, "^([^@]+)@(.+)$")
-		local below = `{parentOf(dir)}/{id}`
-		local fallback = if packsDir then `{packsDir}/{id}` else nil
-		if not runtime.isFile(`{below}/pack.json`) and fallback and runtime.isFile(`{fallback}/pack.json`) then
-			below = fallback
+		local sourced: install.Resolved? = nil
+		if resolve and id and version then
+			local resolved, resolveErr = resolve(id, version)
+			if resolveErr then
+				table.insert(issues, resolveErr)
+				chain[pack.id] = nil
+				return false
+			end
+			sourced = resolved
+		end
+		local below: string
+		local childOrigin: LayerOrigin? = nil
+		if sourced then
+			below = sourced.dir
+			childOrigin = { source = sourced.source, commit = sourced.commit }
+		else
+			below = `{parentOf(dir)}/{id}`
+			local fallback = if packsDir then `{packsDir}/{id}` else nil
+			if not runtime.isFile(`{below}/pack.json`) and fallback and runtime.isFile(`{fallback}/pack.json`) then
+				below = fallback
+			end
 		end
 		local where = `{prefix}pack.json: pack.extends[{index}]: {ref}`
 		if chain[id :: string] then
@@ -168,7 +205,7 @@ local function layersOf(
 				table.insert(issues, `{where}: no pack at {below}`)
 			else
 				local count = #out
-				if layersOf(below, `{id}: `, chain, out, seen, issues, packsDir) then
+				if layersOf(below, `{id}: `, chain, out, seen, issues, packsDir, nil, childOrigin) then
 					local found = out[#out]
 					if #out > count and found.layer.version ~= version then
 						table.insert(issues, `{where}: {below} is {found.layer.id}@{found.layer.version}`)
@@ -180,7 +217,18 @@ local function layersOf(
 	chain[pack.id] = nil
 	if not seen[pack.id] then
 		seen[pack.id] = true
-		table.insert(out, { layer = { id = pack.id, version = pack.version, dir = dir }, pack = pack, prefix = prefix, sha256 = sha :: string })
+		table.insert(out, {
+			layer = {
+				id = pack.id,
+				version = pack.version,
+				dir = dir,
+				source = if origin then origin.source else nil,
+				commit = if origin then origin.commit else nil,
+			},
+			pack = pack,
+			prefix = prefix,
+			sha256 = sha :: string,
+		})
 	end
 	return true
 end
@@ -264,7 +312,15 @@ end
 
 -- One layer's policy laid over the composition below it.
 local function layPolicy(composed: types.ComposedPolicy, policy: types.Policy, read: Read, file: string, sha256: string, label: string, issues: Issues)
-	table.insert(composed.layers, { pack = read.layer.id, version = read.layer.version, source = policy.source, file = file, sha256 = sha256 })
+	table.insert(composed.layers, {
+		pack = read.layer.id,
+		version = read.layer.version,
+		source = policy.source,
+		file = file,
+		sha256 = sha256,
+		packSource = read.layer.source,
+		commit = read.layer.commit,
+	})
 	local own: { [string]: boolean } = {}
 	for _, rule in policy.rules do
 		own[rule.id] = true
@@ -354,6 +410,10 @@ export type Options = {
 	person: (string | false)?,
 	-- Fallback packs directory for `extends` entries not beside the pack itself.
 	packs: string?,
+	-- Resolver for sourced `extends` entries declared on a target.
+	resolve: SourcedResolver?,
+	-- Provenance for the top layer when loaded from an installed source.
+	origin: LayerOrigin?,
 }
 
 export type PackForOptions = {
@@ -388,7 +448,7 @@ end
 function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local issues: Issues = {}
 	local reads: { Read } = {}
-	if not layersOf(dir, "", {}, reads, {}, issues, options and options.packs) then
+	if not layersOf(dir, "", {}, reads, {}, issues, options and options.packs, options and options.resolve, options and options.origin) then
 		return nil, issues
 	end
 	local top = reads[#reads]
@@ -423,6 +483,8 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				version = read.layer.version,
 				file = part.file,
 				sha256 = part.sha256,
+				source = read.layer.source,
+				commit = read.layer.commit,
 			}
 			local roleLayers: { FileOrigin } = if below then table.clone(below.origin.layers) else {}
 			table.insert(roleLayers, layerOrigin)
@@ -434,6 +496,8 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 					version = layerOrigin.version,
 					file = layerOrigin.file,
 					sha256 = layerOrigin.sha256,
+					source = layerOrigin.source,
+					commit = layerOrigin.commit,
 					layers = roleLayers,
 				},
 			})
@@ -506,6 +570,8 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 						version = read.layer.version,
 						file = path,
 						sha256 = sha :: string,
+						source = read.layer.source,
+						commit = read.layer.commit,
 					}
 				end
 			end
@@ -526,6 +592,8 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 					version = read.layer.version,
 					file = checkFile,
 					sha256 = checkSha,
+					source = read.layer.source,
+					commit = read.layer.commit,
 				})
 			end
 		end
@@ -583,12 +651,18 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 end
 
 -- Loads the pack a target names: either a `./` path resolved from the `.jig/`
--- directory (its `extends` still resolving in `packsDir`), or `id@version`
--- from `packs/<id>` checked against the pinned id and version.
+-- directory (its `extends` resolving sourced packs from `.jig/packs/<id>` and
+-- bundled packs from `packsDir`), or `id@version` from `.jig/packs/<id>` when
+-- sourced, else `packs/<id>`.
 function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPack?, Issues)
 	local opts = options or ({} :: PackForOptions)
 	local rootPacks = if opts.root then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs` else nil
 	local packsDir = opts.packs or rootPacks
+	local resolve: SourcedResolver? = if target.sources and next(target.sources) ~= nil
+		then function(id: string, version: string): (install.Resolved?, string?)
+			return install.resolve(target, opts.targetFile, id, version)
+		end
+		else nil
 
 	if string.sub(target.pack, 1, 2) == "./" then
 		local packDir: string
@@ -599,13 +673,32 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 		else
 			return nil, { `target {target.id}: target.pack: {target.pack} requires the target file to resolve from` }
 		end
-		return load.pack(packDir, { person = opts.person, packs = packsDir or "packs" })
+		return load.pack(packDir, { person = opts.person, packs = packsDir or "packs", resolve = resolve })
 	end
 
 	local id, version = string.match(target.pack, "^([^@]+)@(.+)$")
+	local origin: LayerOrigin? = nil
 	local packDir: string
 	if opts.dir then
 		packDir = opts.dir
+	elseif resolve and id and version then
+		local sourced, resolveErr = resolve(id, version)
+		if resolveErr then
+			return nil, { resolveErr }
+		end
+		if sourced then
+			packDir = sourced.dir
+			origin = { source = sourced.source, commit = sourced.commit }
+		elseif rootPacks then
+			packDir = `{rootPacks}/{id}`
+			if not runtime.isFile(`{packDir}/pack.json`) and opts.packs and runtime.isFile(`{opts.packs}/{id}/pack.json`) then
+				packDir = `{opts.packs}/{id}`
+			end
+		elseif opts.packs then
+			packDir = `{opts.packs}/{id}`
+		else
+			packDir = `packs/{id}`
+		end
 	elseif rootPacks then
 		packDir = `{rootPacks}/{id}`
 		if not runtime.isFile(`{packDir}/pack.json`) and opts.packs and runtime.isFile(`{opts.packs}/{id}/pack.json`) then
@@ -616,8 +709,13 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 	else
 		packDir = `packs/{id}`
 	end
-	local loaded, issues = load.pack(packDir, { person = opts.person, packs = packsDir })
+	local loaded, issues = load.pack(packDir, { person = opts.person, packs = packsDir, origin = origin })
 	if loaded and (loaded.pack.id ~= id or loaded.pack.version ~= version) then
+		if origin and opts.targetFile then
+			return nil, {
+				`pack {id}@{version} at {packDir} is {loaded.pack.id}@{loaded.pack.version}; run jig install {install.targetDirFor(opts.targetFile)}`,
+			}
+		end
 		table.insert(
 			issues,
 			`target {target.id}: target.pack: pinned to {target.pack}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
@@ -684,6 +782,8 @@ export type SeatOptions = {
 	root: string?,
 	-- Fallback packs directory when `root` differs.
 	packs: string?,
+	-- Target file `target` was loaded from, for resolving sourced seats.
+	targetFile: string?,
 }
 
 export type LoadedSeat = {
@@ -694,7 +794,7 @@ export type LoadedSeat = {
 }
 
 -- Loads every pack seated by `target`, in key order, refusing any seat whose
--- pack is missing or whose version does not match the pack's own.
+-- pack is missing, fails lock verification, or mismatches its pinned version.
 function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat }?, Issues)
 	local issues: Issues = {}
 	local out: { LoadedSeat } = {}
@@ -713,13 +813,34 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 
 	for _, key in keys do
 		local seat = (target.seats :: { [string]: types.PackSeat })[key]
-		local packDir, dirErr = locate.seatDir(key, opts.root, opts.packs)
+		local isJig = string.sub(key, 1, 4) == "jig/"
+		local expectedId = if isJig then string.sub(key, 5) else key
+		local sourced, resolveErr = install.resolve(target, opts.targetFile, expectedId, seat.version)
+		if resolveErr then
+			table.insert(issues, resolveErr)
+			continue
+		end
+		local packDir: string?
+		local dirErr: string?
+		local origin: LayerOrigin? = nil
+		if sourced then
+			packDir = sourced.dir
+			origin = { source = sourced.source, commit = sourced.commit }
+		elseif not isJig then
+			table.insert(
+				issues,
+				`target {target.id}: target.seats[{string.format("%q", key)}]: {expectedId} has no source in target.sources (use jig/{expectedId} for a bundled pack)`
+			)
+			continue
+		else
+			packDir, dirErr = locate.seatDir(key, opts.root, opts.packs)
+		end
 		if not packDir then
 			table.insert(issues, `target {target.id}: target.seats[{string.format("%q", key)}]: {dirErr}`)
 			continue
 		end
-		local expectedId = string.match(key, "^[^/]+/(.+)$")
-		local loaded, packIssues = load.pack(packDir, { person = false, packs = packsDir })
+		local resolvedDir: string = packDir
+		local loaded, packIssues = load.pack(resolvedDir, { person = false, packs = packsDir, origin = origin })
 		if not loaded then
 			for _, problem in packIssues do
 				table.insert(issues, `target {target.id}: target.seats[{string.format("%q", key)}]: {problem}`)
@@ -729,14 +850,14 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 		if loaded.pack.id ~= expectedId then
 			table.insert(
 				issues,
-				`target {target.id}: target.seats[{string.format("%q", key)}]: expected pack {expectedId}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
+				`target {target.id}: target.seats[{string.format("%q", key)}]: expected pack {expectedId}, but {resolvedDir} is {loaded.pack.id}@{loaded.pack.version}`
 			)
 			continue
 		end
 		if loaded.pack.version ~= seat.version then
 			table.insert(
 				issues,
-				`target {target.id}: target.seats[{string.format("%q", key)}]: seat expects version {seat.version}, but {packDir} is {loaded.pack.id}@{loaded.pack.version}`
+				`target {target.id}: target.seats[{string.format("%q", key)}]: seat expects version {seat.version}, but {resolvedDir} is {loaded.pack.id}@{loaded.pack.version}`
 			)
 			continue
 		end
@@ -745,7 +866,7 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 		end
 		table.insert(out, {
 			key = key,
-			dir = packDir,
+			dir = resolvedDir,
 			seat = seat,
 			pack = loaded,
 		})

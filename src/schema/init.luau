@@ -2,6 +2,7 @@
 -- Schema v0: types, validators, and a loader for packs and targets on disk.
 
 local checker = require("@self/checker")
+local install = require("@self/install")
 local load = require("@self/load")
 local locate = require("@self/locate")
 local regex = require("@self/regex")
@@ -49,12 +50,17 @@ export type Layer = load.Layer
 export type PackForOptions = load.PackForOptions
 export type Issues = validate.Issues
 export type CheckerOptions = checker.Options
+export type LockEntry = install.LockEntry
+export type Lock = install.Lock
+export type Resolved = install.Resolved
+export type Installed = install.Installed
 
 local merge = require("@self/merge")
 local person = require("@self/person")
 
 return table.freeze({
 	checker = checker,
+	install = install,
 	regex = regex,
 	validate = validate,
 	load = load,
