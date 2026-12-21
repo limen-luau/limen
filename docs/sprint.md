@@ -190,6 +190,17 @@ work built by later nodes; the record records the answer, target node,
 reviewer, and note (rendering as `revise to document, answered by ...`).
 Automated policies never send a run back or attach carried messages.
 
+When a human send-back note quotes commands outside the run's permitted
+command list, jig prints an advisory warning listing the disallowed commands
+alongside the permitted alternatives, appends an `answer.warned` event to
+`events.jsonl` right after `answer.given`, and renders it under `Warnings` in
+`report.md` without blocking the transition or withholding the note (see
+[workflows.md#send-back-command-warnings](workflows.md#send-back-command-warnings)).
+Reopened non-handoff agent packets at packet version `9` also include guidance
+under their commands listing explaining that commands outside the list are
+rejected by the client and instructing the agent to note that in its commit
+plan instead of halting.
+
 When a node opens after earlier visits already committed plans, its packet
 lists those commits under "Already committed" and instructs the agent to commit
 only new changes made on top of them. An empty `commits` list requires a
@@ -321,7 +332,7 @@ which is `8` words):
   that remove `clearance` suppress the rule cleanly; fallback rendering checks
   by check identifier and claim text.
 
-The packet format version (`nodes.PACKET`) is `8`. Opened packets record
+The packet format version (`nodes.PACKET`) is `9`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
 absent), optional `guides` when Markdown guides resolve, optional `told` when
@@ -334,9 +345,14 @@ present, `nodes.render` formats the reviewer-note line with both target node
 and originating review when both `to` and `from` are set, with target node
 alone when `from` is absent (such as retry notes or checkpoints without an
 originating review), or with single-stage wording when stored packets carry
-neither `to` nor `from`. For replay fidelity, `nodes.render` omits both rule
+neither `to` nor `from`. On reopened non-handoff packets at version `9` or
+with an unspecified packet version, `nodes.render` appends one guidance line
+under the commands listing explaining that unlisted commands are rejected by
+the client and instructing the agent to note that in its commit plan instead
+of halting, leaving initial packets, handoff packets, and version `8` or
+earlier packets untouched. For replay fidelity, `nodes.render` omits both rule
 clauses on stored version 1 through 4 packets unless `noteForbids` or
-`handoff.clearance` is explicitly present, while version 5 through 8 and
+`handoff.clearance` is explicitly present, while version 5 and later and
 unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 `clearance.RUN` unless checks are listed without `clearance`).
 
@@ -348,8 +364,8 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 | `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
-| `nodes.PACKET` | `number` | Packet format version (`8`) |
-| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources`. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present |
+| `nodes.PACKET` | `number` | Packet format version (`9`) |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources`. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
 | `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
@@ -358,7 +374,7 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 
 ### Packet provenance
 
-Packet data records (`packets/<node>-<attempt>.json`, format version `8`)
+Packet data records (`packets/<node>-<attempt>.json`, format version `9`)
 include a top-level `sources` object recording where every assembled part of
 the packet came from. Rendered Markdown packets (`packets/<node>-<attempt>.md`,
 `.jig/local/run/packet.md`, and `jig work show`) omit all provenance fields so
@@ -428,7 +444,7 @@ under `sources`.
 
 | Field | Presence | Shape and rules |
 | :--- | :--- | :--- |
-| `packet` | Always present | Integer packet format version (`8`) |
+| `packet` | Always present | Integer packet format version (`9`) |
 | `sources` | Always present on version 7 and later packets | Top-level provenance object on packet data records |
 | `sources.workflow` | Always present | Object with `id` (string) and `version` (string) naming the active workflow |
 | `sources.target` | Omitted when the run resolves no target | Object with normalized target manifest location `file` (string) and hex digest `sha256` (string) |

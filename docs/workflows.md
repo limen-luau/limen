@@ -225,13 +225,13 @@ worktree.
 | `events.jsonl` | Append-only JSON Lines log of live run progress events, starting at `seq` 1 on run creation and continuing across pauses, retries, and resumes (see [Live run events](#live-run-events)). |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). Restricted write nodes also store an optional alphabetically sorted `ignored` list of relative path strings inside their details object whenever newly created files matching the worktree's git ignore rules were skipped during copy-back (omitted when none matched), including alongside refused entries when another failure occurs. |
 | `handoffs/<node>.json` | Each value a node handed on. |
-| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `8` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `9` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
 | `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. Target slots are never overwritten, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
 | `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
 | `record.json` | The run's record as structured data, once a `record` node writes it. |
-| `report.md` | What ran, in order, and how the run ended, rendered from the files above. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries, as well as a `Command logs` section (omitted when no failed command has a recorded log) listing each failed command's node, optional check or step label, single-line command, optional exit status, and relative log location in visit order, deduplicated by relative log location and including failed checks from an active in-progress node. |
+| `report.md` | What ran, in order, and how the run ended, rendered from the files above. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries, a `Command logs` section (omitted when no failed command has a recorded log) listing each failed command's node, optional check or step label, single-line command, optional exit status, and relative log location in visit order, deduplicated by relative log location and including failed checks from an active in-progress node, and a `Warnings` section (omitted when no `answer.warned` events were recorded in `events.jsonl`) displaying bulleted lines pairing each originating node identifier (falling back to `review` when missing) with its warning message in chronological log order. |
 
 ### Command logs
 
@@ -317,7 +317,7 @@ application, terminal display, or server for reading `events.jsonl` or
 line holds one complete JSON object, and earlier lines are never rewritten.
 Every event carries four common fields: `at` (UTC ISO 8601 timestamp), `run`
 (non-empty run identifier), `seq` (integer sequence number starting at `1`), and
-`kind` (one of fifteen event kinds), followed by kind-specific fields.
+`kind` (one of sixteen event kinds), followed by kind-specific fields.
 Sequence numbers rise strictly by `1` for each written event, never repeat, and
 carry across pauses, retries, and resumes. When a run resumes, jig finds the
 highest valid integer `seq` already present in `events.jsonl` and tracks the
@@ -348,8 +348,10 @@ limits or rotation are not built yet.
 Both published schemas forbid undeclared properties, so producers and viewers
 adhere strictly to the keys defined for each event kind. Summary text on
 `check.passed`, `check.failed`, and `node.closed` may be an empty string,
-whereas identifier, launcher, reason, question, and option fields require
-non-empty strings and `answer.awaited` requires at least one option.
+whereas identifier, launcher, reason, question, option, and warning fields
+require non-empty strings, `answer.awaited` requires at least one option, and
+`answer.warned` requires at least one non-empty string in both `commands` and
+`allowed`.
 
 | Kind | Additional required fields | Optional fields | When emitted and live state effect |
 | :--- | :--- | :--- | :--- |
@@ -365,6 +367,7 @@ non-empty strings and `answer.awaited` requires at least one option.
 | `check.failed` | `node` (agent workflow id), `attempt` (integer >= `1`), `check` (check workflow id), `summary` (string, empty allowed) | None | When an attempt verification check fails |
 | `answer.awaited` | `node` (human workflow id), `question` (non-empty string), `options` (non-empty array of non-empty strings) | None | When an interactive human node pauses for input; sets `active.json` state to `awaiting-answer` |
 | `answer.given` | `node` (human workflow id), `option` (non-empty string), `by` (`person` or `policy`) | `name` (non-empty string), `to` (workflow id), `note` (non-empty string), each omitted when empty | When a human node gets a choice from a person or policy |
+| `answer.warned` | `node` (human workflow id), `warning` (non-empty string), `commands` (non-empty array of non-empty strings), `allowed` (non-empty array of non-empty strings) | `to` (workflow id, omitted when absent) | Immediately after `answer.given` when a human send-back note quotes at least one command outside the run's permitted command list; advisory only and leaves `active.json` state unchanged |
 | `node.closed` | `node` (workflow id), `nodeKind` (`deterministic`, `gate`, `agent`, or `human`), `status` (`passed` or `failed`), `summary` (string, empty allowed) | None | When a workflow node finishes execution. When an agent node recheck fails, sets `active.json` state to `awaiting-answer`; when a recheck passes, sets state to `working` |
 | `run.finished` | None | None | Upon normal run completion; removes the run from `active.json` |
 | `run.stopped` | None | `node` (non-empty string), `reason` (non-empty string), omitted when empty | When a run halts from failure, a limit, or an explicit stop; removes the run from `active.json` |
@@ -442,7 +445,7 @@ omitted. If appending a non-terminal event fails, jig skips the matching
 `active.json` update because no new `seq` or `at` was recorded; finishing or
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
-`0.3.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
+`0.4.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
 layer (see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-schemas)).
 
 ### Active launch state and crash recovery
@@ -568,6 +571,53 @@ person stopped the run or quoting `--note "<why>"`.
 `jig run` exits with `0` when a run completes or pauses for a person, `1` when
 it stops at a failure or limit or pauses on an agent node after exhausting
 interruption retries, and `2` when the command is refused.
+
+### Send-back command warnings
+
+When a human reviewer sends a run back to an earlier reachable node with a
+non-empty `--note`, jig checks that note for quoted commands outside the run's
+permitted command list before resuming execution. Alerting reviewers right
+away catches disallowed flags or subcommands for permitted tools before an
+agent spends a session hitting client refusals, while keeping the warning
+advisory lets intentional review notes proceed without blocking the
+transition. Forward answers such as `accept` and empty notes never warn.
+Because span extraction, command matching, and warning formatting live in a
+standalone pure module invoked during workflow execution rather than in CLI
+argument parsing, interactive and programmatic resumes apply identical checks.
+
+To catch disallowed invocations without triggering false alerts on ordinary
+prose, quoted file paths, or error text, checking scans only spans enclosed in
+matching backtick runs, double quotes, or single quotes and ignores unquoted
+commands in plain commentary. Single quotes preceded by alphanumeric
+characters or closing delimiters are skipped, and closing single quotes
+followed by alphanumeric characters are ignored, preventing prose contractions
+and possessives from pairing with later single quotes and distorting quoted
+commands. After stripping outer whitespace, a span counts as a command only
+when its opening whitespace-delimited token matches the opening token of a
+permitted command; quoted strings invoking an unrepresented tool name do not
+warn, and trimmed spans matching any permitted command verbatim are allowed.
+Repeated disallowed commands within a single note are deduplicated in
+first-seen order.
+
+Jig reads permitted commands from the brief configuration in run state first,
+falling back to the destination node's latest attempt packet and then the
+newest non-check agent packet so warnings still work when allowed commands
+exist only in earlier packet records; when none exist, no warning is emitted.
+When disallowed commands are found, jig prints an advisory warning line before
+resuming, appends an `answer.warned` record to `events.jsonl` right after
+`answer.given`, and still forwards the reviewer's note unchanged to reopen the
+target node. Rendering the run report's `Warnings` section strictly from
+persisted `events.jsonl` records preserves a permanent audit trail without
+mutating checkpoint state. Refusing send-back notes that name disallowed
+commands, matching unquoted commands in plain prose, and detecting quoted
+commands whose executable is absent from the permitted command list are not
+built yet.
+
+| Artifact or output | Default | Rules and behavior |
+| :--- | :--- | :--- |
+| Reviewer command warning | Suppressed when no disallowed commands are found | Advisory log line printed before execution resumes, prefixed as a warning, using singular or plural wording, enumerating each deduplicated disallowed command in first-seen order, and listing the permitted alternatives |
+| `answer.warned` event (`events.jsonl`) | Emitted only when a human send-back note quotes at least one disallowed command; `to` is optional | Closed run event record carrying `at`, `run`, `seq`, `kind`, required `node` identifier, non-empty `warning` text, non-empty `commands` array of non-empty strings, non-empty `allowed` array of non-empty strings, and optional destination node identifier `to`; written immediately after `answer.given` |
+| `Warnings` report section (`report.md`) | Omitted whenever no `answer.warned` events were recorded; missing node names fall back to `review` | Level-two Markdown heading titled `Warnings` in the rendered run report, displaying bulleted lines pairing each originating node identifier with its warning message in chronological log order |
 
 ## Running a queue
 
