@@ -248,11 +248,14 @@ return function(report: Report)
 		local iAttempt = findKind(allEvents, "attempt.started", function(e)
 			return e.node == "implement" and e.attempt == 1
 		end)
-		local iSessStart = findKind(allEvents, "session.started", function(e)
+		local iSessStart, sessStartEvent = findKind(allEvents, "session.started", function(e)
 			return e.node == "implement" and e.launcher == "scripted"
 		end)
 		local iSessEnd = findKind(allEvents, "session.ended", function(e)
 			return e.node == "implement" and e.outcome == "finished"
+		end)
+		local iChecksStart = findKind(allEvents, "checks.started", function(e)
+			return e.node == "implement" and e.attempt == 1
 		end)
 		local iCheckPass = findKind(allEvents, "check.passed", function(e)
 			return e.node == "implement" and e.check == "ownership" and typeof(e.summary) == "string"
@@ -271,13 +274,16 @@ return function(report: Report)
 		end)
 		local iFinished = findKind(allEvents, "run.finished")
 
+		local transcriptOk = runtime.lacks.spawn ~= nil or (sessStartEvent ~= nil and sessStartEvent.transcript == "sessions/implement-1-1.txt")
 		local ordered = iStarted ~= nil
 			and iBriefOpen ~= nil
 			and iBriefClose ~= nil
 			and iImplOpen ~= nil
 			and iAttempt ~= nil
 			and iSessStart ~= nil
+			and transcriptOk
 			and iSessEnd ~= nil
+			and iChecksStart ~= nil
 			and iCheckPass ~= nil
 			and iImplClose ~= nil
 			and iAwaited ~= nil
@@ -290,7 +296,8 @@ return function(report: Report)
 			and iImplOpen < iAttempt
 			and iAttempt < iSessStart
 			and iSessStart < iSessEnd
-			and iSessEnd < iCheckPass
+			and iSessEnd < iChecksStart
+			and iChecksStart < iCheckPass
 			and iCheckPass < iImplClose
 			and iImplClose < iAwaited
 			and iAwaited < iResumedAfterPause

@@ -586,6 +586,7 @@ local EVERY_RUN_EVENTS: { Case } = {
 			node = "implement",
 			attempt = 1,
 			launcher = "scripted",
+			transcript = "sessions/implement-1-1.txt",
 		} :: schema.RunEvent,
 	},
 	{
@@ -600,6 +601,17 @@ local EVERY_RUN_EVENTS: { Case } = {
 			launcher = "scripted",
 			outcome = "timed-out",
 			reason = "timed out after 60 seconds",
+		} :: schema.RunEvent,
+	},
+	{
+		label = "run-event:checks.started",
+		value = {
+			at = "2026-12-21T07:28:10Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 7,
+			kind = "checks.started",
+			node = "implement",
+			attempt = 1,
 		} :: schema.RunEvent,
 	},
 	{
@@ -741,6 +753,18 @@ local function runEventEdgeCases(): { Case }
 		{
 			label = "edge:empty-summary-allowed",
 			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "node.closed", node = "prep", nodeKind = "deterministic", status = "passed", summary = "" },
+		},
+		{
+			label = "edge:bad-transcript-absolute",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.started", node = "implement", attempt = 1, launcher = "scripted", transcript = "/abs/sessions/implement-1-1.txt" },
+		},
+		{
+			label = "edge:bad-transcript-traversal",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.started", node = "implement", attempt = 1, launcher = "scripted", transcript = "../sessions/implement-1-1.txt" },
+		},
+		{
+			label = "edge:checks-started-attempt-zero",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "checks.started", node = "implement", attempt = 0 },
 		},
 	}
 end
