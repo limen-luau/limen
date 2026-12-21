@@ -112,7 +112,7 @@ return function(report: Report)
 	local name = if answer then answer.name else nil
 	local implement = packet(dir, "implement-2")
 	report(
-		name ~= nil and name ~= "" and waitsOn(dir) == "implement" and string.find(implement, `\n{name}, who sent the node back to you, said: {REVISE_NOTE}\n`, 1, true) ~= nil,
+		name ~= nil and name ~= "" and waitsOn(dir) == "implement" and string.find(implement, `\n{name}, who sent the work back to implement from review, said: {REVISE_NOTE}\n`, 1, true) ~= nil,
 		"the note given with --answer revise is in the next packet of the node it sends the run to, saying who gave it",
 		string.match(implement, "## An earlier attempt was not accepted\n\n(.-)\n## ") or trim(revised.stdout .. revised.stderr)
 	)

@@ -119,7 +119,7 @@ return function(report: Report)
 	local name = if asked and asked.answer then asked.answer.name else nil
 	local second = packet(dir, "document-2")
 	report(
-		awaiting ~= nil and awaiting.node == "document" and awaiting.attempt == 2 and name ~= nil and string.find(second, `\n{name}, who sent the node back to you, said: {NOTE}\n`, 1, true) ~= nil,
+		awaiting ~= nil and awaiting.node == "document" and awaiting.attempt == 2 and name ~= nil and string.find(second, `\n{name}, who sent the work back to document from review, said: {NOTE}\n`, 1, true) ~= nil,
 		"revise --to document opens the writer's next attempt, numbered after its last, with the note in its packet",
 		if awaiting then `{awaiting.node}#{tostring(awaiting.attempt)}; {string.match(second, "## An earlier attempt was not accepted\n\n(.-)\n## ") or "no note"}` else trim(sent.stderr .. sent.stdout)
 	)

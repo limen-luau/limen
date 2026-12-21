@@ -52,8 +52,9 @@ local HANDOFF = `{OWN}/handoff.json`
 -- The packet format's version: 2 adds committing instructions, 3 adds held,
 -- inherited and told, 4 adds prior commits on the branch, 5 adds the
 -- finishing note's forbidden class and the handoff's clearance word run, 6
--- adds role pack guides, and 7 adds provenance under sources.
-nodes.PACKET = 7
+-- adds role pack guides, 7 adds provenance under sources, and 8 adds from
+-- and to on told.
+nodes.PACKET = 8
 
 -- What a version 1 packet said about committing, kept so such a packet renders
 -- again byte for byte from its run directory.
@@ -669,7 +670,9 @@ local function common(ctx: Ctx, at: string): Packet
 		done = command(ctx, { "work", "done", ctx.run.dir }),
 		noteForbids = launch.ANYTHING,
 		files = command(ctx, { "work", "files", ctx.run.dir }),
-		told = if ctx.told then { by = ctx.told.by, note = ctx.told.note } else nil,
+		told = if ctx.told
+			then { by = ctx.told.by, note = ctx.told.note, to = ctx.told.to, from = ctx.told.from }
+			else nil,
 	}
 end
 
@@ -1767,7 +1770,13 @@ function nodes.render(packet: Packet): string
 			if packet.feedback and #packet.feedback > 0 then
 				add("")
 			end
-			add(`{packet.told.by}, who sent the node back to you, said: {packet.told.note}`)
+			if packet.told.from and packet.told.to then
+				add(`{packet.told.by}, who sent the work back to {packet.told.to} from {packet.told.from}, said: {packet.told.note}`)
+			elseif packet.told.to then
+				add(`{packet.told.by}, who sent the work back to {packet.told.to}, said: {packet.told.note}`)
+			else
+				add(`{packet.told.by}, who sent the node back to you, said: {packet.told.note}`)
+			end
 		end
 	end
 	if packet.committed then

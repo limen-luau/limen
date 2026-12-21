@@ -756,9 +756,23 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 		-- feedback its last one failed on.
 		local retried = cp.retry
 		cp.retry = nil
-		-- What the person who sent the run here said, for every attempt of it.
+		-- What the person who sent the work back said: carried across a review
+		-- send-back pass, or kept for the single target of a retry or legacy
+		-- checkpoint.
 		local told = cp.told
-		cp.told = nil
+		local activeTold: { by: string, note: string, to: string?, from: string? }? = nil
+		if told then
+			if told.from then
+				if not cp.finalizing and validate.reaches(d.byId, node.id, told.from) then
+					activeTold = { by = told.by, note = told.note, to = told.to :: string?, from = told.from :: string? }
+				end
+			else
+				cp.told = nil
+				if told.to == node.id then
+					activeTold = { by = told.by, note = told.note, to = nil :: string?, from = nil :: string? }
+				end
+			end
+		end
 		local fresh: types.Working = {
 			node = node.id,
 			attempt = before,
@@ -772,7 +786,7 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?): (
 			sessions = {},
 			state = if node.receives then {} else nil,
 			began = os.time(),
-			told = if told and told.to == node.id then { by = told.by, note = told.note } else nil,
+			told = activeTold,
 		}
 		w = fresh
 		cp.working = fresh
@@ -1078,6 +1092,7 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 	-- The run stops: through the workflow's `finally` node when it has one and
 	-- is not already there, else at once.
 	local function stop(at: string, reason: string)
+		cp.told = nil
 		cp.stopped = { at = at, reason = reason }
 		if finally and not cp.finalizing then
 			cp.finalizing, cp.next = true, finally
@@ -1125,10 +1140,6 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 	cp.status = "running"
 	while cp.next do
 		local node = d.byId[cp.next]
-		-- A person's note is for the node they sent the run to, and no other.
-		if cp.told and cp.told.to ~= node.id then
-			cp.told = nil
-		end
 		local pending = cp.checked[node.id]
 		if not pending and flush() then
 			checkpoint(dir, cp)
@@ -1171,6 +1182,7 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			entry, nextId = pending, node.next
 			d.say(`{entry.status}  {node.id} ({node.kind}, as a check): {entry.summary}`)
 		elseif node.kind == "human" then
+			cp.told = nil
 			local chosen: types.Answer
 			if answer then
 				local person: types.Answer = { option = answer, by = "person", note = note, name = by, to = to }
@@ -1214,8 +1226,8 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			local asked: NodeRecord = { n = 0, id = node.id, kind = node.kind, status = "passed", summary = describe(chosen), seconds = 0, answer = chosen }
 			entry = asked
 			nextId = chosen.to or (node.on :: { [string]: string })[chosen.option]
-			if chosen.by == "person" and string.match(chosen.note or "", "%S") and nextId then
-				cp.told = { by = by or "a person", note = chosen.note :: string, to = nextId :: string }
+			if chosen.by == "person" and string.match(chosen.note or "", "%S") and nextId and validate.reaches(d.byId, nextId :: string, node.id) then
+				cp.told = { by = by or "a person", note = chosen.note :: string, to = nextId :: string, from = node.id }
 			end
 			-- Every answer, in the shared state, for the nodes that act on one.
 			cp.state.answers = cp.state.answers or {}
@@ -1824,6 +1836,7 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		local at = if view.awaiting then view.awaiting.node else (cp.next or "its start")
 		cp.stopped = { at = at, reason = options.reason or "stopped by a person" }
 		cp.working = nil
+		cp.told = nil
 		cp.status = "running"
 		local finally = view.run.workflow.finally
 		cp.finalizing = if finally then true else nil

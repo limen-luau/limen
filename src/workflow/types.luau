@@ -189,9 +189,9 @@ export type AgentContext = {
 	read attempt: number,
 	-- The failed check's feedback, from the attempt before this one.
 	read feedback: { string },
-	-- What the person who sent the node back said, for every attempt of the
-	-- visit they sent it back to: with an answer, or with a retry.
-	read told: { by: string, note: string }?,
+	-- What the person who sent the work back said, for every attempt of each
+	-- agent node in the pass they reopened: with a review answer, or a retry.
+	read told: { by: string, note: string, to: string?, from: string? }?,
 	-- The commits made from the plans of this node's earlier visits that
 	-- passed, in order, as the commit node after each recorded them.
 	read committed: { { sha: string, subject: string } }?,
@@ -223,9 +223,9 @@ export type Answer = {
 	to: string?,
 }
 
--- A person's note for the agent node their answer or retry sends the run to,
--- until that node's visit opens.
-export type Told = { by: string, note: string, to: string }
+-- A person's note from a review send-back or retry, carried across the pass
+-- it reopens until the next review clears or replaces it.
+export type Told = { by: string, note: string, to: string, from: string? }
 
 -- nodes/<n>-<node>.json: one visit.
 export type NodeRecord = {
@@ -368,8 +368,8 @@ export type Working = {
 	-- What the node's clients spent, in US dollars, as their launchers report it.
 	cost: number,
 	sessions: { ClientSession },
-	-- What the person who sent the run to this visit said, if they said anything.
-	told: { by: string, note: string }?,
+	-- What the person who sent the work back said, if they said anything.
+	told: { by: string, note: string, to: string?, from: string? }?,
 	-- A node that receives handoffs keeps its own state between opening and closing.
 	state: { [string]: any }?,
 	-- The launcher whose client works the attempt, while one does.
