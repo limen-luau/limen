@@ -557,37 +557,44 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	local init: harness.Init? = nil
 	local done: any = nil
 	local readerFailed: string? = nil
-	while true do
-		local line = child:readLine()
-		if line == nil then
-			break
-		end
-		wroteLine = true
-		runtime.appendFile(transcriptPath, line .. "\n")
-		if reader then
-			local found, readErr = reader:read(line)
-			if readErr then
-				readerFailed = readErr
+	local loopOk, loopErr = pcall(function(activeReader: harness.Reader?)
+		while true do
+			local line = child:readLine()
+			if line == nil then
 				break
 			end
-			for _, event in found :: { harness.Event } do
-				table.insert(events, event)
-				if event.kind == "init" then
-					init = event.init
-				elseif event.kind == "done" then
-					done = event
+			wroteLine = true
+			runtime.appendFile(transcriptPath, line .. "\n")
+			if activeReader then
+				local found, readErr = activeReader:read(line)
+				if readErr then
+					readerFailed = readErr
+					break
+				end
+				for _, event in found :: { harness.Event } do
+					table.insert(events, event)
+					if event.kind == "init" then
+						init = event.init
+					elseif event.kind == "done" then
+						done = event
+					end
+				end
+				-- A client that has reported its result may not exit by itself.
+				if done then
+					break
 				end
 			end
-			-- A client that has reported its result may not exit by itself.
-			if done then
-				break
-			end
 		end
-	end
+	end, reader)
 	ended = true
 	cancel()
 	if reader then
 		reader:close()
+	end
+	if not loopOk then
+		pcall(child.kill, child)
+		pcall(child.wait, child)
+		error(loopErr, 0)
 	end
 	if done or readerFailed then
 		-- Stopped, but not gone until it exits: on Windows a process holds its
