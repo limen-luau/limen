@@ -124,6 +124,11 @@ export type HarnessPins = {
 	id: string,
 	-- The client's version, when recorded; nil for a launcher.
 	version: string?,
+	-- The pack layer that declared the launcher, when started with one.
+	pack: string?,
+	packVersion: string?,
+	file: string?,
+	sha256: string?,
 	upward: { harnessTypes.Upward },
 	userConfig: string?,
 	fileTools: { string },

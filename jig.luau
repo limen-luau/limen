@@ -855,7 +855,7 @@ end
 
 -- A launcher by id, from the layers of the pack of the target a run's brief
 -- is for, the person's layer among them.
-local function launcherFor(id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
+local function launcherFor(id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?, schema.FileOrigin?)
 	return lookup.launcher(absoluteRoot(), id, inputs, pins)
 end
 

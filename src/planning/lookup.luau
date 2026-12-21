@@ -71,24 +71,24 @@ end
 
 -- A launcher by id: from the composed pack of the run's brief's target (the
 -- person's layer included) when it declares one, else from the client pack
--- `packs/<id>`; or nil and why.
-function lookup.launcher(root: string, id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
+-- `packs/<id>`; or nil and why. Returns the declaring pack's origin too.
+function lookup.launcher(root: string, id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?, schema.FileOrigin?)
 	local target, loaded, problem = packOf(root, inputs, pins)
 	if loaded and loaded.launchers[id] then
-		return loaded.launchers[id], nil
+		return loaded.launchers[id], nil, loaded.launcherOrigins[id]
 	end
 	if not loaded and problem ~= "the run has no brief" then
-		return nil, problem
+		return nil, problem, nil
 	end
 	if not loaded then
 		local personDir = schema.person.chosen()
 		if personDir then
 			local personPack, personIssues = schema.load.pack(personDir, { person = false })
 			if not personPack then
-				return nil, table.concat(personIssues, "; ")
+				return nil, table.concat(personIssues, "; "), nil
 			end
 			if personPack.launchers[id] then
-				return personPack.launchers[id], nil
+				return personPack.launchers[id], nil, personPack.launcherOrigins[id]
 			end
 		end
 	end
@@ -100,12 +100,12 @@ function lookup.launcher(root: string, id: string, inputs: { [string]: any }, pi
 		table.insert(dirs, own)
 	end
 	for _, packsDir in dirs do
-		local launcher, issues = schema.load.clientLauncher(packsDir, id)
+		local launcher, issues, origin = schema.load.clientLauncher(packsDir, id)
 		if #issues > 0 then
-			return nil, table.concat(issues, "; ")
+			return nil, table.concat(issues, "; "), nil
 		end
 		if launcher then
-			return launcher, nil
+			return launcher, nil, origin
 		end
 	end
 
@@ -124,7 +124,7 @@ function lookup.launcher(root: string, id: string, inputs: { [string]: any }, pi
 	end
 	table.sort(ids)
 	local where = if target then ` in the layers of {target.pack} or packs/{id}` else ` in packs/{id}`
-	return nil, `no launcher is called {id}{where}; there are {if #ids > 0 then table.concat(ids, ", ") else "none"}`
+	return nil, `no launcher is called {id}{where}; there are {if #ids > 0 then table.concat(ids, ", ") else "none"}`, nil
 end
 
 return table.freeze(lookup)

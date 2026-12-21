@@ -36,11 +36,11 @@ local FIXTURE_LAUNCHER: schema.Launcher = {
 
 local options: command.Options = {
 	runs = runtime.args[1],
-	launcher = function(id: string): (schema.Launcher?, string?)
+	launcher = function(id: string): (schema.Launcher?, string?, schema.FileOrigin?)
 		if id == "fixture" then
-			return FIXTURE_LAUNCHER, nil
+			return FIXTURE_LAUNCHER, nil, nil
 		end
-		return nil, `no launcher is called {id}`
+		return nil, `no launcher is called {id}`, nil
 	end,
 }
 

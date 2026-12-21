@@ -34,7 +34,7 @@ local options: command.Options = {
 		local parsed = brief.parse(runtime.readFile(file))
 		return if parsed then parsed.workflow else nil
 	end,
-	launcher = function(id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
+	launcher = function(id: string, inputs: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?, schema.FileOrigin?)
 		return lookup.launcher(root, id, inputs, pins)
 	end,
 	held = queue.held,

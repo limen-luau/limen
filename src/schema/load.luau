@@ -45,13 +45,37 @@ export type Issues = validate.Issues
 -- is the person's layer.
 export type Layer = { id: string, version: string, dir: string, person: boolean? }
 
--- One check declared by a pack layer, with the directory of the layer that
--- declared it so `{pack}` resolves to where its files live.
+-- One file from a pack layer: the layer's id and version, the file's path
+-- relative to that layer's folder, and the sha256 of the bytes read.
+export type FileOrigin = {
+	pack: string,
+	version: string,
+	file: string,
+	sha256: string,
+}
+
+-- Where a composed role came from: the highest layer that gave or patched it,
+-- plus every contributing layer in composition order, lowest first.
+export type RoleOrigin = {
+	pack: string,
+	version: string,
+	file: string,
+	sha256: string,
+	layers: { FileOrigin },
+}
+
+-- One check declared by a pack layer, with the layer's id, version, directory
+-- (so `{pack}` resolves to where its files live), file below that folder, and
+-- sha256 of the bytes read.
 export type LoadedCheck = {
 	id: string,
 	claim: string,
 	run: { string },
 	dir: string,
+	pack: string,
+	version: string,
+	file: string,
+	sha256: string,
 }
 
 export type LoadedPack = {
@@ -62,6 +86,8 @@ export type LoadedPack = {
 	-- The person's layer, when one was composed in.
 	person: Layer?,
 	roles: { types.Role },
+	-- Where each role came from, by role id.
+	roleOrigins: { [string]: RoleOrigin },
 	-- Each policy, by kind, composed.
 	policies: { [string]: types.ComposedPolicy },
 	-- Each template's file, by name.
@@ -70,6 +96,8 @@ export type LoadedPack = {
 	workflows: { [string]: string },
 	-- Each launcher, by id, validated.
 	launchers: { [string]: types.Launcher },
+	-- Where each launcher came from, by launcher id.
+	launcherOrigins: { [string]: FileOrigin },
 	-- Each check declared by the pack, in order.
 	checks: { LoadedCheck },
 }
@@ -77,21 +105,23 @@ export type LoadedPack = {
 local load = {}
 
 -- `label` begins every issue about the file: where it is named, and as what.
-local function readJson(file: string, label: string, issues: Issues): (boolean, unknown)
+-- Reads the file once and returns the sha256 of the decoded bytes.
+local function readJson(file: string, label: string, issues: Issues): (boolean, unknown, string?)
 	if not runtime.isFile(file) then
 		table.insert(issues, `{label} does not exist`)
-		return false, nil
+		return false, nil, nil
 	end
-	local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(file))
+	local bytes = runtime.readFile(file)
+	local ok, decoded = pcall(runtime.jsonDecode, bytes)
 	if not ok then
 		table.insert(issues, `{label} is not valid JSON: {decoded}`)
-		return false, nil
+		return false, nil, nil
 	end
-	return true, decoded
+	return true, decoded, runtime.sha256(bytes)
 end
 
--- A layer read: its pack.json, validated, and where issues about it begin.
-type Read = { layer: Layer, pack: types.Pack, prefix: string }
+-- A layer read: its pack.json, validated, its manifest hash, and where issues about it begin.
+type Read = { layer: Layer, pack: types.Pack, prefix: string, sha256: string }
 
 local function parentOf(dir: string): string
 	local normalized = string.gsub(dir, "\\", "/")
@@ -111,7 +141,7 @@ local function layersOf(
 	issues: Issues,
 	packsDir: string?
 ): boolean
-	local ok, decoded = readJson(dir .. "/pack.json", `{prefix}{dir}/pack.json`, issues)
+	local ok, decoded, sha = readJson(dir .. "/pack.json", `{prefix}{dir}/pack.json`, issues)
 	if not ok then
 		return false
 	end
@@ -150,7 +180,7 @@ local function layersOf(
 	chain[pack.id] = nil
 	if not seen[pack.id] then
 		seen[pack.id] = true
-		table.insert(out, { layer = { id = pack.id, version = pack.version, dir = dir }, pack = pack, prefix = prefix })
+		table.insert(out, { layer = { id = pack.id, version = pack.version, dir = dir }, pack = pack, prefix = prefix, sha256 = sha :: string })
 	end
 	return true
 end
@@ -162,18 +192,18 @@ local function each<T>(
 	validator: (unknown, string?) -> (T?, Issues),
 	name: string,
 	issues: Issues
-): { { value: T, label: string } }
+): { { value: T, label: string, file: string, sha256: string } }
 	local found = {}
 	for index, path in paths do
 		local label = `{read.prefix}{path}`
-		local ok, decoded = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.{field}[{index}]: {path}`, issues)
+		local ok, decoded, sha = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.{field}[{index}]: {path}`, issues)
 		if ok then
 			local value, problems = validator(decoded, name)
 			for _, problem in problems do
 				table.insert(issues, `{label}: {problem}`)
 			end
 			if value then
-				table.insert(found, { value = value, label = label })
+				table.insert(found, { value = value, label = label, file = path, sha256 = sha :: string })
 			end
 		end
 	end
@@ -233,8 +263,8 @@ local function idsOf(items: { { value: any, label: string } }): { [string]: bool
 end
 
 -- One layer's policy laid over the composition below it.
-local function layPolicy(composed: types.ComposedPolicy, policy: types.Policy, read: Read, label: string, issues: Issues)
-	table.insert(composed.layers, { pack = read.layer.id, source = policy.source })
+local function layPolicy(composed: types.ComposedPolicy, policy: types.Policy, read: Read, file: string, sha256: string, label: string, issues: Issues)
+	table.insert(composed.layers, { pack = read.layer.id, version = read.layer.version, source = policy.source, file = file, sha256 = sha256 })
 	local own: { [string]: boolean } = {}
 	for _, rule in policy.rules do
 		own[rule.id] = true
@@ -287,7 +317,7 @@ end
 -- The person's layer read from `dir`, and placed among `reads`: directly
 -- over base, or lowest.
 local function layPerson(dir: string, reads: { Read }, issues: Issues): Layer?
-	local ok, decoded = readJson(`{dir}/pack.json`, `the person's layer: {dir}/pack.json`, issues)
+	local ok, decoded, sha = readJson(`{dir}/pack.json`, `the person's layer: {dir}/pack.json`, issues)
 	if not ok then
 		return nil
 	end
@@ -314,7 +344,7 @@ local function layPerson(dir: string, reads: { Read }, issues: Issues): Layer?
 		end
 	end
 	local layer: Layer = { id = pack.id, version = pack.version, dir = dir, person = true }
-	table.insert(reads, at, { layer = layer, pack = pack, prefix = prefix })
+	table.insert(reads, at, { layer = layer, pack = pack, prefix = prefix, sha256 = sha :: string })
 	return layer
 end
 
@@ -339,6 +369,22 @@ export type PackForOptions = {
 	person: (string | false)?,
 }
 
+-- The file and sha256 for a pack check: the script named under `{pack}/` when
+-- present in the layer's folder, else the layer's `pack.json` manifest.
+local function checkOrigin(dir: string, run: { string }, manifestSha: string): (string, string)
+	for _, part in run do
+		local norm = string.gsub(part, "\\", "/")
+		local rel = string.match(norm, "^{pack}/(.+)$")
+		if rel then
+			local full = `{dir}/{rel}`
+			if runtime.isFile(full) then
+				return rel, runtime.sha256(runtime.readFile(full))
+			end
+		end
+	end
+	return "pack.json", manifestSha
+end
+
 function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local issues: Issues = {}
 	local reads: { Read } = {}
@@ -354,12 +400,13 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	end
 	local personLayer = if personDir then layPerson(personDir, reads, issues) else nil
 
-	local roles: ById<{ value: { [string]: any }, label: string }> = { order = {}, byId = {} }
+	local roles: ById<{ value: { [string]: any }, label: string, origin: RoleOrigin }> = { order = {}, byId = {} }
 	local policies: { [string]: types.ComposedPolicy } = {}
 	local policyOrder: { string } = {}
 	local templates: { [string]: string } = {}
 	local workflows: { [string]: string } = {}
 	local launchers: { [string]: types.Launcher } = {}
+	local launcherOrigins: { [string]: FileOrigin } = {}
 	local checks: ById<LoadedCheck> = { order = {}, byId = {} }
 
 	for _, read in reads do
@@ -371,7 +418,25 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		removeFrom(roles, removal.roles, idsOf(roleParts), `{where}.roles`, "a role", issues)
 		for _, part in roleParts do
 			local below = roles.byId[part.value.id]
-			put(roles, part.value.id, { value = merge.patch(if below then below.value else nil, part.value) :: any, label = part.label })
+			local layerOrigin: FileOrigin = {
+				pack = read.layer.id,
+				version = read.layer.version,
+				file = part.file,
+				sha256 = part.sha256,
+			}
+			local roleLayers: { FileOrigin } = if below then table.clone(below.origin.layers) else {}
+			table.insert(roleLayers, layerOrigin)
+			put(roles, part.value.id, {
+				value = merge.patch(if below then below.value else nil, part.value) :: any,
+				label = part.label,
+				origin = {
+					pack = layerOrigin.pack,
+					version = layerOrigin.version,
+					file = layerOrigin.file,
+					sha256 = layerOrigin.sha256,
+					layers = roleLayers,
+				},
+			})
 		end
 
 		local kinds = {}
@@ -382,7 +447,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		for _, kind in kinds do
 			local path = (pack.policies :: { [string]: string })[kind]
 			local label = `{read.prefix}{path}`
-			local ok, decoded = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.policies.{kind}: {path}`, issues)
+			local ok, decoded, sha = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.policies.{kind}: {path}`, issues)
 			if ok then
 				local policy, problems = validate.policy(decoded)
 				for _, problem in problems do
@@ -393,7 +458,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 						policies[kind] = { kind = kind, layers = {}, rules = {} }
 						table.insert(policyOrder, kind)
 					end
-					layPolicy(policies[kind], policy, read, label, issues)
+					layPolicy(policies[kind], policy, read, path, sha :: string, label, issues)
 				end
 			end
 		end
@@ -415,7 +480,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		for _, id in ids do
 			local path = (pack.launchers :: { [string]: string })[id]
 			local label = `{read.prefix}{path}`
-			local ok, decoded = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.launchers.{id}: {path}`, issues)
+			local ok, decoded, sha = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.launchers.{id}: {path}`, issues)
 			if ok then
 				local launcher, problems = validate.launcher(decoded)
 				for _, problem in problems do
@@ -436,6 +501,12 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 						launcher.reader = expanded
 					end
 					launchers[id] = launcher
+					launcherOrigins[id] = {
+						pack = read.layer.id,
+						version = read.layer.version,
+						file = path,
+						sha256 = sha :: string,
+					}
 				end
 			end
 		end
@@ -445,11 +516,16 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				table.insert(issues, `{read.prefix}pack.json: two checks have the id {item.id}`)
 			else
 				seenChecks[item.id] = true
+				local checkFile, checkSha = checkOrigin(read.layer.dir, item.run, read.sha256)
 				put(checks, item.id, {
 					id = item.id,
 					claim = item.claim,
 					run = merge.copy(item.run),
 					dir = read.layer.dir,
+					pack = read.layer.id,
+					version = read.layer.version,
+					file = checkFile,
+					sha256 = checkSha,
 				})
 			end
 		end
@@ -457,6 +533,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 
 	-- Each role whole once every layer has been laid over it.
 	local composed: { types.Role } = {}
+	local roleOrigins: { [string]: RoleOrigin } = {}
 	for _, id in roles.order do
 		local entry = roles.byId[id]
 		local role, problems = validate.role(entry.value)
@@ -465,6 +542,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		end
 		if role then
 			table.insert(composed, role)
+			roleOrigins[role.id] = entry.origin
 		end
 	end
 	for _, kind in policyOrder do
@@ -493,10 +571,12 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		layers = layers,
 		person = personLayer,
 		roles = composed,
+		roleOrigins = roleOrigins,
 		policies = policies,
 		templates = templates,
 		workflows = workflows,
 		launchers = launchers,
+		launcherOrigins = launcherOrigins,
 		checks = composedChecks,
 	},
 		issues
@@ -548,17 +628,17 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 end
 
 -- Loads the launcher declared by a client pack `<packsDir>/<id>`, if one
--- exists there. Returns (nil, {}) when no client pack exists for `id`.
-function load.clientLauncher(packsDir: string, id: string): (types.Launcher?, Issues)
+-- exists there. Returns (nil, {}, nil) when no client pack exists for `id`.
+function load.clientLauncher(packsDir: string, id: string): (types.Launcher?, Issues, FileOrigin?)
 	local dir = `{string.gsub(string.gsub(packsDir, "\\", "/"), "/+$", "")}/{id}`
 	if not runtime.isFile(`{dir}/pack.json`) then
-		return nil, {}
+		return nil, {}, nil
 	end
 	local loaded, issues = load.pack(dir, { person = false, packs = packsDir })
 	if not loaded then
-		return nil, issues
+		return nil, issues, nil
 	end
-	return loaded.launchers[id], {}
+	return loaded.launchers[id], {}, loaded.launcherOrigins[id]
 end
 
 -- Every launcher declared by a client pack directly under `packsDir`.
@@ -676,18 +756,18 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 	return out, issues
 end
 
-function load.target(file: string): (types.Target?, Issues)
+function load.target(file: string): (types.Target?, Issues, string?)
 	local issues: Issues = {}
-	local ok, decoded = readJson(file, `{file}:`, issues)
+	local ok, decoded, sha = readJson(file, `{file}:`, issues)
 	if not ok then
-		return nil, issues
+		return nil, issues, nil
 	end
 	local target, problems = validate.target(decoded)
 	for _, problem in problems do
 		table.insert(issues, `{file}: {problem}`)
 	end
 	if not target then
-		return nil, issues
+		return nil, issues, nil
 	end
 	if locate.isSeat(file) then
 		local seatRoot = locate.seatRoot(file)
@@ -698,7 +778,7 @@ function load.target(file: string): (types.Target?, Issues)
 		end
 	elseif (target :: any).path == nil then
 		table.insert(issues, `{file}: target.path: is required`)
-		return nil, issues
+		return nil, issues, nil
 	end
 	if target.bin then
 		local checkout = locate.checkout(target, file, ".")
@@ -710,10 +790,10 @@ function load.target(file: string): (types.Target?, Issues)
 			end
 		end
 		if #issues > 0 then
-			return nil, issues
+			return nil, issues, nil
 		end
 	end
-	return target, issues
+	return target, issues, sha
 end
 
 -- Reads and validates schemas/glossary.json under `dir` (the schemas directory).

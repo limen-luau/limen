@@ -153,11 +153,20 @@ export type Policy = {
 	remove: { string }?,
 }
 
+-- One pack layer that contributed to a composed policy.
+export type PolicyLayer = {
+	pack: string,
+	source: string,
+	version: string?,
+	file: string?,
+	sha256: string?,
+}
+
 -- A policy once every layer has been laid over the ones below it.
 export type ComposedPolicy = {
 	kind: string,
 	-- Each layer that holds the policy, lowest first, and its source.
-	layers: { { pack: string, source: string } },
+	layers: { PolicyLayer },
 	-- The rules that are on, in the order they were first declared.
 	rules: { PolicyRule },
 }

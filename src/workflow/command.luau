@@ -33,7 +33,7 @@ export type Options = {
 	resolve: ((name: string, inputs: { [string]: string }) -> string?)?,
 	-- The launcher of an id, for a run with these inputs (and recorded pins on
 	-- resume), from the layers of its target's pack; or nil and why.
-	launcher: ((id: string, inputs: { [string]: any }, pins: { [string]: any }?) -> (schema.Launcher?, string?))?,
+	launcher: ((id: string, inputs: { [string]: any }, pins: { [string]: any }?) -> (schema.Launcher?, string?, schema.FileOrigin?))?,
 	-- The workflow a brief names.
 	workflowOf: ((brief: string) -> string?)?,
 	-- The directory `jig work` was run from, for a client that names no run.
@@ -183,13 +183,22 @@ end
 
 -- What a launcher pins about the client it starts, for nodes that check what
 -- a client reads from above its directory.
-local function pinsOf(launcher: schema.Launcher): any
+local function pinsOf(launcher: schema.Launcher, origin: schema.FileOrigin?): any
 	local home = runtime.env("USERPROFILE") or runtime.env("HOME")
 	local config = launcher.config
 	if config and string.sub(config, 1, 1) == "~" and home then
 		config = string.gsub(home, "\\", "/") .. string.sub(config, 2)
 	end
-	return { id = launcher.id, upward = launcher.upward or {}, userConfig = config, fileTools = {} }
+	return {
+		id = launcher.id,
+		pack = if origin then origin.pack else nil,
+		packVersion = if origin then origin.version else nil,
+		file = if origin then origin.file else nil,
+		sha256 = if origin then origin.sha256 else nil,
+		upward = launcher.upward or {},
+		userConfig = config,
+		fileTools = {},
+	}
 end
 
 -- The command a client runs to see the packet again, as a run's packet names it.
@@ -254,19 +263,19 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		local dir = if runtime.isDir(id) then id else `{runs}/{id}`
 		return if runtime.isFile(`{dir}/run.json`) then dir else nil
 	end
-	local function launcherFor(id: string?, given: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?)
+	local function launcherFor(id: string?, given: { [string]: any }, pins: { [string]: any }?): (schema.Launcher?, string?, schema.FileOrigin?)
 		if not id or id == "none" then
-			return nil, nil
+			return nil, nil, nil
 		end
 		local find = options and options.launcher
 		if not find then
-			return nil, "no launchers are known here"
+			return nil, "no launchers are known here", nil
 		end
-		local launcher, why = find(id :: string, given, pins)
+		local launcher, why, origin = find(id :: string, given, pins)
 		if not launcher then
-			return nil, why or `no launcher is called {id}`
+			return nil, why or `no launcher is called {id}`, nil
 		end
-		return launcher, nil
+		return launcher, nil, origin
 	end
 	-- The run driven on with a launcher, when one was named.
 	local function carry(view: workflow.View, launcher: schema.Launcher?, model: string?): number
@@ -436,7 +445,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 				values[pair[1]] = pair[2]
 			end
 		end
-		local launcher, why = launcherFor(named.launcher, values)
+		local launcher, why, launcherOrigin = launcherFor(named.launcher, values)
 		if named.launcher and not none and not launcher then
 			return refuse(why :: string)
 		end
@@ -446,7 +455,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			runs = runs,
 			inputs = values,
 			policy = named.policy :: any,
-			client = if launcher then pinsOf(launcher) else nil,
+			client = if launcher then pinsOf(launcher, launcherOrigin) else nil,
 			implementations = implementations,
 		}
 		local ok, created = pcall(workflow.create, createOptions)
