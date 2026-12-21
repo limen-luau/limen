@@ -31,6 +31,7 @@
 -- commands gate builds one again from the work, so a count it compares with
 -- the preflight's is taken in the same kind of tree.
 
+local glob = require("@scope/glob")
 local schema = require("@schema")
 local scope = require("@scope")
 local workspace = require("@workspace")
@@ -64,6 +65,8 @@ export type Plan = {
 	environment: { string },
 	-- Whether the role works in a silo of its own rather than the worktree.
 	siloed: boolean,
+	-- The role's forbidden path globs in the target, withheld from setup outputs.
+	forbids: { string }?,
 }
 
 -- jig's own folder in a workspace, which git never shows.
@@ -79,15 +82,6 @@ local function lines(text: string): { string }
 		table.insert(out, line)
 	end
 	return out
-end
-
-local function matches(globs: { string }, path: string): boolean
-	for _, glob in globs do
-		if scope.glob.match(glob, path) then
-			return true
-		end
-	end
-	return false
 end
 
 -- Every file git tracks in `dir`, sorted as git lists them.
@@ -124,13 +118,15 @@ function silo.plan(tools: Tools, target: schema.Target, role: schema.Role, roles
 	for _, path in readable do
 		reads[path] = true
 	end
+	local envGlobs = glob.compileAll(target.environment or {})
 	local environment = {}
 	for _, path in tracked do
-		if not reads[path] and matches(target.environment or {}, path) then
+		if not reads[path] and glob.matchesAny(envGlobs, path) then
 			table.insert(environment, path)
 		end
 	end
-	return { tracked = tracked, readable = readable, environment = environment, siloed = #readable < #tracked }, nil
+	local forbids = table.clone(role.forbids.paths[target.id] or {})
+	return { tracked = tracked, readable = readable, environment = environment, siloed = #readable < #tracked, forbids = forbids }, nil
 end
 
 -- The environment files of the target in `dir`: what a silo was given
@@ -140,9 +136,10 @@ function silo.environmentOf(tools: Tools, target: schema.Target, dir: string, re
 	for _, path in readable do
 		reads[path] = true
 	end
+	local envGlobs = glob.compileAll(target.environment or {})
 	local out = {}
 	for _, path in silo.current(tools, dir) do
-		if not reads[path] and matches(target.environment or {}, path) then
+		if not reads[path] and glob.matchesAny(envGlobs, path) then
 			table.insert(out, path)
 		end
 	end
@@ -183,19 +180,25 @@ function silo.inside(outputs: { string }, path: string): boolean
 	return false
 end
 
-local function copyTree(tools: Tools, from: string, to: string): number
-	workspace.makeDirs(tools, to)
-	local bytes = 0
+-- Copies files under `from` into `to` (at worktree-relative `rel`), omitting
+-- files `forbids` match and creating directories only when a file is copied.
+local function copyTree(tools: Tools, from: string, to: string, rel: string, forbids: { glob.Glob }): boolean
+	local copied = false
 	for _, name in tools.listDir(from) do
-		if tools.isDir(`{from}/{name}`) then
-			bytes += copyTree(tools, `{from}/{name}`, `{to}/{name}`)
-		else
-			local contents = tools.readFile(`{from}/{name}`)
-			tools.writeFile(`{to}/{name}`, contents)
-			bytes += #contents
+		local src = `{from}/{name}`
+		local dst = `{to}/{name}`
+		local childRel = if rel == "" then name else `{rel}/{name}`
+		if tools.isDir(src) then
+			if copyTree(tools, src, dst, childRel, forbids) then
+				copied = true
+			end
+		elseif tools.isFile(src) and not glob.matchesAny(forbids, childRel) then
+			workspace.makeDirs(tools, to)
+			tools.writeFile(dst, tools.readFile(src))
+			copied = true
 		end
 	end
-	return bytes
+	return copied
 end
 
 -- `path` as a line of a git exclude file that matches it alone, from the
@@ -266,32 +269,35 @@ local function repository(tools: Tools, plan: Plan, from: string, to: string, gi
 	return refProblem
 end
 
--- A silo for `plan` at `to`, which must not exist: the role's reads and the
--- environment files from the worktree at `from`, the setup `outputs` the
--- silo is given, and a repository of the reads alone. Returns the outputs it
--- copied, or nil and why the repository could not be made.
+-- A silo for `plan` at `to`, which must not exist: reads, environment files,
+-- given setup `outputs` minus `plan.forbids`, and a repository of reads alone.
 function silo.build(tools: Tools, plan: Plan, from: string, to: string, outputs: { string }): ({ string }?, string?)
 	local files = table.clone(plan.readable)
 	table.move(plan.environment, 1, #plan.environment, #files + 1, files)
 	workspace.materialize(tools, from, files, to)
+	local forbids = glob.compileAll(plan.forbids or {})
 	local given = silo.provided(outputs, plan.readable)
+	local copied = {}
 	for _, output in given do
 		local path = string.gsub(output, "/$", "") :: string
 		if tools.isDir(`{from}/{path}`) then
-			copyTree(tools, `{from}/{path}`, `{to}/{path}`)
-		elseif tools.isFile(`{from}/{path}`) then
+			if copyTree(tools, `{from}/{path}`, `{to}/{path}`, path, forbids) then
+				table.insert(copied, output)
+			end
+		elseif tools.isFile(`{from}/{path}`) and not glob.matchesAny(forbids, path) then
 			local parent = string.match(path, "^(.*)/[^/]+$")
 			if parent then
 				workspace.makeDirs(tools, `{to}/{parent}`)
 			end
 			tools.writeFile(`{to}/{path}`, tools.readFile(`{from}/{path}`))
+			table.insert(copied, output)
 		end
 	end
-	local problem = repository(tools, plan, from, to, given)
+	local problem = repository(tools, plan, from, to, copied)
 	if problem then
 		return nil, `the workspace's repository could not be made: {problem}`
 	end
-	return given, nil
+	return copied, nil
 end
 
 return table.freeze(silo)

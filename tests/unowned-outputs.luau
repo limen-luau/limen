@@ -185,7 +185,7 @@ return function(report: Report)
 	local at = if view.awaiting and view.awaiting.node == "implement" then view.awaiting.workspace :: string else ""
 	local siloHasOutputs = at ~= ""
 		and runtime.isFile(`{at}/types/api.d.luau`)
-		and runtime.isFile(`{at}/types/private/internal.d.luau`)
+		and not runtime.isFile(`{at}/types/private/internal.d.luau`)
 		and runtime.isFile(`{at}/deps/pkg/index.txt`)
 
 	local all = child(f, { "files", dir })
