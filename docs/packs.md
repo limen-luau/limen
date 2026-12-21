@@ -199,8 +199,12 @@ inherited packs, no roles, and no embedded project names. It validates declared
 manifest versions across TOML and JSON documents under either `semver` or the
 four-part dotted `cargo-build` scheme through two checks, `versions-agree` and
 `bump-follows-commits`, and ships a standalone JSON-emitting `scheme` CLI
-alongside a reusable `schemes` library. Version pack checks require Lune
-whenever any configured manifest uses TOML, because Lute lacks native TOML
+alongside a reusable `schemes` library. It supports single-version
+repositories, multi-package repositories where independently versioned units
+live in separate directories, and hybrid repositories combining both in one
+configuration. Checks strictly verify version agreement and bump sufficiency
+without modifying manifests or creating git tags, and they require Lune
+whenever any configured manifest uses TOML because Lute lacks native TOML
 decoding and raises an unsupported error (see [runtimes.md](runtimes.md)). Each
 check reads configuration solely from its settings JSON document and inspects
 manifests solely inside the target worktree, never reading a project's `.jig/`
@@ -225,14 +229,61 @@ folder.
 
 | Setting | Required | Rules |
 | :--- | :--- | :--- |
-| `scheme` | Yes | `"semver"` or `"cargo-build"` |
-| `build` | Required for `cargo-build`; optional for `semver` | `"commits"` (total commits in `HEAD` ancestry) or `"release-count"` (total git tags reachable from `HEAD`). Omitting `build` or supplying an unknown value under `cargo-build` exits with status `2` |
-| `declared` | Yes | Non-empty array of `{ "file", "key" }` entries. Each `file` is a relative worktree path using forward slashes only, disallowing drive roots, leading slashes, backslashes, and `..` traversal, and ending in `.toml` or `.json` regardless of case. Each `key` is a non-empty dotted path with no empty segments descending strictly through nested key-value tables to a string value |
+| `scheme` | Yes | `"semver"` or `"cargo-build"`. Shared across all units and any top-level `declared` entries |
+| `build` | Required for `cargo-build`; optional for `semver` | `"commits"` (total commits in `HEAD` ancestry in repository mode, or path-filtered commits touching each unit's directory in unit mode) or `"release-count"` (all git tags reachable from `HEAD` in repository mode, or reachable valid tags matching each unit's prefix in unit mode). Shared across all scopes; omitting `build` or supplying an unknown value under `cargo-build` exits with status `2` |
+| `declared` | Required when `units` is omitted; optional otherwise | Non-empty array of `{ "file", "key" }` entries resolved from the repository root. Can be combined with `units`; omitting both top-level `declared` and `units` exits with status `2`. Each `file` is a relative worktree path using forward slashes only, disallowing drive roots, leading slashes, backslashes, and `..` traversal, and ending in `.toml` or `.json` regardless of case. Each `key` is a non-empty dotted path with no empty segments descending strictly through nested key-value tables to a string value |
+| `units` | Required when `declared` is omitted; optional otherwise | Array of unit rule objects (`glob`, `declared`, `tag`) for multi-package repositories. Omitting `units` runs repository-wide mode using top-level `declared` entries only |
+| `units[].glob` | Required on each unit rule | Worktree-relative directory glob supporting single-segment wildcards (`*`, `?`) and recursive multi-segment wildcards (`**`). Forbids empty segments, `.` segments, and `..` traversal; trailing separators are stripped, non-directory entries and hidden `.git` and `.jig` folders are skipped, and matched folders run in sorted lexicographical order |
+| `units[].declared` | Required on each unit rule | Non-empty array of `{ "file", "key" }` entries following the same path, `.toml` or `.json`, and dotted-key rules as top-level `declared`, resolved relative to each matched unit directory |
+| `units[].tag` | Required on each unit rule | Non-empty, whitespace-free tag prefix template string; every `{name}` placeholder expands literally to the matched unit's leaf directory name |
 
 Dotted keys address nested key-value tables unambiguously, so stepping through
 any array or TOML table array aborts with an explicit finding naming the array
 segment rather than guessing an index. Reading version values nested inside
 TOML arrays of tables is not built yet.
+
+#### Multi-package units
+
+When a repository holds independently versioned packages in separate folders,
+configure `units` with one or more directory glob rules, either alone or
+alongside top-level `declared` entries for root artifacts:
+
+```json
+{
+  "seats": {
+    "jig/versions": {
+      "version": "0.1.0",
+      "settings": {
+        "scheme": "semver",
+        "units": [
+          {
+            "glob": "packages/*",
+            "declared": [
+              { "file": "package.json", "key": "version" }
+            ],
+            "tag": "{name}-v"
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+Each matched directory becomes a unit named after its final path segment, and
+every configured scope runs to completion in sorted lexicographical order so a
+single check run reports every failing unit at once. Summary and finding lines
+for each unit are prefixed with its unit name to isolate failures to the
+package that caused them. Because `{name}` always expands literally to the leaf
+directory name, folder names containing punctuation expand safely without
+pattern escaping, though identically named folders under separate parent trees
+collide if they share the same tag template.
+
+Worktree layout issues discovered while resolving units fail the check with
+exit status `1` so they report together with version findings in one pass,
+while invalid settings fail with exit status `2`. A check fails with status `1`
+if any unit rule matches no directories, if more than one rule matches the same
+directory, or if two resolved units expand to the same tag prefix.
 
 Both `semver` and `cargo-build` support prereleases and core-only ordering.
 Version strings must be non-empty and free of whitespace; core numbers, numeric
@@ -245,19 +296,34 @@ manifests or git tags work cleanly, while four-part versions are emitted
 whenever a build number is computed or supplied.
 
 `versions-agree` validates every declared manifest entry and verifies that they
-agree. Under `semver`, it compares exact raw version strings including build
-metadata so formatting or metadata drift is caught; under `cargo-build`, it
-compares parsed cores so three-part and four-part entries with equal cores
-agree while dynamic build counters vary.
+agree. When `units` is configured, it checks agreement inside each unit
+independently (and at repository scope when top-level `declared` is also set),
+allowing packages to hold distinct versions. Under `semver`, it compares exact
+raw version strings including build metadata so formatting or metadata drift is
+caught; under `cargo-build`, it compares parsed cores so three-part and
+four-part entries with equal cores agree while dynamic build counters vary.
 
 `bump-follows-commits` enforces manifest agreement first and then confirms that
-the declared version meets or exceeds the bump implied by Conventional Commits
-after the newest version tag reachable on `HEAD` ancestry. Scoping tag
+each scope's declared version meets or exceeds the bump implied by Conventional
+Commits after its newest version tag reachable on `HEAD` ancestry. Scoping tag
 discovery to tags merged into `HEAD` prevents higher tags on unmerged branches
-from inflating the expected bump; discovery accepts at most one optional
-leading `v` prefix, prefers the closest decorated reachable tag, and breaks
-same-commit ties by highest version then lexicographical tag order. If no
-reachable version tag exists, the check passes with an explanation.
+from inflating the expected bump, and caching merged tag and commit lookups
+once per run keeps multi-package repositories fast. In repository-wide mode,
+discovery accepts at most one optional leading `v` prefix, prefers the closest
+decorated reachable tag, and breaks same-commit ties by highest version then
+lexicographical tag order. In unit mode, discovery walks date-ordered decorated
+commits merged into `HEAD` to locate each unit's newest tag whose exact literal
+prefix is followed immediately by a valid version under the active scheme,
+breaking same-commit ties by highest parsed version. Requiring an exact literal
+prefix plus strict version parsing prevents one package's tag from matching
+another package whose name is a leading substring, though skewed commit
+timestamps across merged branches can affect which commit's tag is chosen when
+multiple commits carry tags for the same unit. Commit inspection for a unit
+filters history with native git pathspecs scoped to that unit's current
+directory, so commits touching only files outside the folder (such as shared
+internal libraries or root workspace files) never trigger a bump for that unit.
+If no matching reachable version tag exists for a scope, that scope passes with
+an explanatory notice.
 
 Only breaking indicators (an exclamation mark before the subject colon or a
 breaking-change footer line), `feat`, `fix`, and `perf` trigger a version bump;
@@ -276,21 +342,28 @@ line when commit impact stays at or below the active prerelease boundary, and
 escalates the numeric core while resetting a trailing numeric prerelease token
 to `1` whenever commit impact surpasses that boundary. Under `cargo-build`,
 `bump-follows-commits` reports the active build source (`commits` or
-`release-count`) and count in its output; with `release-count`, the counter
-tallies all git tags reachable in `HEAD` history rather than only tags that
-parse under the active scheme.
+`release-count`) and count in its output. With `commits`, repository-wide mode
+counts full `HEAD` ancestry while unit mode counts path-filtered commits
+touching that unit's current directory (which can differ from release tools
+that count repository-wide commits, follow folder renames, retain simplified
+merge commits, count from a baseline, or include shared dependency changes).
+With `release-count`, repository-wide mode tallies all git tags reachable in
+`HEAD` history regardless of version validity, whereas unit mode counts only
+reachable tags merged into `HEAD` that match the unit's prefix and parse as
+valid versions so unrelated tags and other packages' releases do not inflate a
+unit's build number.
 
 Both checks accept a version-1 snapshot JSON document or repository directory
 as their first argument and a settings JSON location (resolved relative to the
 worktree when not absolute) as their second argument. They exit `0` on success,
-`1` on manifest, version, agreement, or insufficient-bump findings printed to
-standard output, and `2` on bad arguments, invalid settings or snapshot,
-missing TOML capability, or git errors printed to standard error.
+`1` on manifest, version, agreement, unit-resolution, or insufficient-bump
+findings printed to standard output, and `2` on bad arguments, invalid settings
+or snapshot, missing TOML capability, or git errors printed to standard error.
 
 | Interface | Arguments / Exports | Output and defaults |
 | :--- | :--- | :--- |
-| `versions-agree` check | `<snapshot \| dir> <settings-json>` | Both arguments required. Writes summary and finding lines to stdout; exits `0`, `1`, or `2` |
-| `bump-follows-commits` check | `<snapshot \| dir> <settings-json>` | Both arguments required; passes when no version tag is reachable from `HEAD`. Writes summary, manifest findings, driving commits, and `cargo-build` source count to stdout; exits `0`, `1`, or `2` |
+| `versions-agree` check | `<snapshot \| dir> <settings-json>` | Both arguments required. Validates internal agreement independently per resolved unit (and at repository scope when top-level `declared` is set), writing summary and finding lines to stdout (prefixed with unit names in unit mode); exits `0`, `1`, or `2` |
+| `bump-follows-commits` check | `<snapshot \| dir> <settings-json>` | Both arguments required; passes a scope with a notice when no matching version tag is reachable from `HEAD`. Evaluates each resolved unit against path-filtered commits since its newest reachable prefixed tag (plus optional repository scope), writing summary, manifest findings, driving commits, and `cargo-build` source count to stdout; exits `0`, `1`, or `2` |
 | `scheme` CLI `parse` | `<scheme> parse <version>` | All three arguments required. Prints one-line JSON with `scheme`, `raw`, `version`, `core`, `major`, `minor`, `patch`, `prerelease`, and optional `build`; exits `0`, `1`, or `2` |
 | `scheme` CLI `compare` | `<scheme> compare <versionA> <versionB>` | All four arguments required. Prints one-line JSON with `scheme`, `a`, `b`, `order` (`-1`, `0`, or `1`), and `relation` (`lt`, `eq`, or `gt`); exits `0`, `1`, or `2` |
 | `scheme` CLI `next` | `<scheme> next <version> <impact> [--build <n>]` | `impact` is `none`, `patch`, `minor`, or `major`; optional `--build` is a non-negative integer. Prints one-line JSON with `scheme`, `current`, `impact`, `next`, `core`, and `build`. When `--build` is omitted, `cargo-build` keeps its current numeric build or defaults to `0`, while `semver` carries over build metadata solely when `impact` equals `none`; exits `0`, `1`, or `2` |
@@ -298,9 +371,10 @@ missing TOML capability, or git errors printed to standard error.
 
 The standalone `scheme` CLI exits `0` with a single JSON line on success, `1`
 when parsing a malformed version or computing an invalid bump, and `2` for bad
-flags, unrecognized actions, or invalid scheme or impact names. A
-`contract-bumped` check, git tag creation, changelog or release-note authoring,
-and an automated release workflow are not built yet.
+flags, unrecognized actions, or invalid scheme or impact names. Per-unit
+versioning schemes, non-glob unit discovery, relative-path tag placeholders,
+manifest editing, git tag creation, a `contract-bumped` check, changelog or
+release-note authoring, and an automated release workflow are not built yet.
 
 ## The commit policy
 
