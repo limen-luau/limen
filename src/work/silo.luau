@@ -133,7 +133,7 @@ function silo.plan(tools: Tools, target: schema.Target, role: schema.Role, roles
 	return { tracked = tracked, readable = readable, environment = environment, siloed = #readable < #tracked }, nil
 end
 
--- The environment files of the target among `paths`: what a silo was given
+-- The environment files of the target in `dir`: what a silo was given
 -- beyond the role's reads, found again from the target and the worktree.
 function silo.environmentOf(tools: Tools, target: schema.Target, dir: string, readable: { string }): { string }
 	local reads: { [string]: boolean } = {}
@@ -141,7 +141,7 @@ function silo.environmentOf(tools: Tools, target: schema.Target, dir: string, re
 		reads[path] = true
 	end
 	local out = {}
-	for _, path in silo.tracked(tools, dir) do
+	for _, path in silo.current(tools, dir) do
 		if not reads[path] and matches(target.environment or {}, path) then
 			table.insert(out, path)
 		end

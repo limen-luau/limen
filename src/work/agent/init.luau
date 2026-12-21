@@ -573,16 +573,24 @@ function session.open(ctx: Ctx): Opened
 	if not guides then
 		return { ok = false, summary = guidesProblem :: string }
 	end
-	local plan, planProblem = silo.plan(tools :: any, target, role, loaded.roles, worktree.dir)
-	if not plan then
-		return { ok = false, summary = planProblem :: string }
+	local base, baseProblem = silo.plan(tools :: any, target, role, loaded.roles, worktree.dir)
+	if not base then
+		return { ok = false, summary = baseProblem :: string }
+	end
+	local plan = base
+	if base.siloed then
+		local current, planProblem = silo.plan(tools :: any, target, role, loaded.roles, worktree.dir, silo.current(tools :: any, worktree.dir))
+		if not current then
+			return { ok = false, summary = planProblem :: string }
+		end
+		plan = current
 	end
 	local readable = plan.readable
 	local profile = if node.profile == "read" then "read" else "write"
 
 	-- A role that may read every file of the worktree works in it; any other
 	-- works where only what it may read exists, with what its commands need.
-	local siloed = plan.siloed
+	local siloed = base.siloed
 	local at = worktree.dir
 	if siloed then
 		local fresh, why = freshDir(ctx, "workspaces")
@@ -698,15 +706,50 @@ local function owned(globs: { string }, path: string): boolean
 	return false
 end
 
+-- Which of `paths` the worktree's git ignores, as a set.
+local function ignoredIn(tools: workflow.Tools, dir: string, paths: { string }): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	if #paths == 0 then
+		return out
+	end
+	local batch: { string } = {}
+	local bytes = 0
+	local function flush()
+		if #batch == 0 then
+			return
+		end
+		local args = { "-C", dir, "-c", "core.quotePath=false", "check-ignore", "--" }
+		table.move(batch, 1, #batch, #args + 1, args)
+		local result = tools.run("git", args)
+		if result.code == 0 and result.stdout ~= "" then
+			for _, matched in lines(result.stdout) do
+				out[matched] = true
+			end
+		end
+		table.clear(batch)
+		bytes = 0
+	end
+	for _, path in paths do
+		if #batch > 0 and bytes + #path + 1 > 16000 then
+			flush()
+		end
+		table.insert(batch, path)
+		bytes += #path + 1
+	end
+	flush()
+	return out
+end
+
 -- A materialized workspace's changes copied back into the worktree: every
 -- file the client added, changed or removed, if the role owns it. The commit
--- plan goes with them. What the role does not own stays behind, named, and so
--- does any change to an environment file the workspace was given read only.
+-- plan goes with them. New files the worktree's git ignores stay behind,
+-- named; what the role does not own stays behind, named, and so does any
+-- change to an environment file the workspace was given read only.
 -- What setup made is neither copied back nor judged, and nor is the silo's
 -- own repository: a commit or reset there reaches the worktree only as the
 -- files it leaves. Environment files and setup outputs are found again
 -- from the target and the run, not from the packet, which never names them.
-local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.Target): ({ string }, { string }, { string })
+local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.Target): ({ string }, { string }, { string }, { string })
 	local tools = ctx.tools
 	local at = packet.workspace
 	local had: { [string]: boolean } = {}
@@ -718,9 +761,23 @@ local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.
 		environment[path] = true
 	end
 	local provided = silo.provided(outputsOf(ctx), packet.materialized or {})
+	local listed = workspace.list(tools, at)
+	local added: { string } = {}
+	for _, path in listed do
+		if
+			not environment[path]
+			and not had[path]
+			and string.sub(path, 1, #OWN_ROOT + 1) ~= `{OWN_ROOT}/`
+			and string.sub(path, 1, #silo.REPOSITORY + 1) ~= `{silo.REPOSITORY}/`
+			and not silo.inside(provided, path)
+		then
+			table.insert(added, path)
+		end
+	end
+	local skipped = ignoredIn(tools, worktree.dir, added)
 	local now: { [string]: boolean } = {}
-	local copied, refused, readOnly = {}, {}, {}
-	for _, path in workspace.list(tools, at) do
+	local copied, refused, readOnly, ignored = {}, {}, {}, {}
+	for _, path in listed do
 		if environment[path] then
 			now[path] = true
 			if tools.readFile(`{at}/{path}`) ~= tools.readFile(`{worktree.dir}/{path}`) then
@@ -728,16 +785,20 @@ local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.
 			end
 		elseif string.sub(path, 1, #OWN_ROOT + 1) ~= `{OWN_ROOT}/` and string.sub(path, 1, #silo.REPOSITORY + 1) ~= `{silo.REPOSITORY}/` and not silo.inside(provided, path) then
 			now[path] = true
-			local text = tools.readFile(`{at}/{path}`)
-			local target = `{worktree.dir}/{path}`
-			local same = had[path] and tools.isFile(target) and tools.readFile(target) == text
-			if not same then
-				if owned(packet.owns, path) then
-					workspace.makeDirs(tools, string.match(target, "^(.*)/[^/]+$") :: string)
-					tools.writeFile(target, text)
-					table.insert(copied, path)
-				else
-					table.insert(refused, path)
+			if skipped[path] then
+				table.insert(ignored, path)
+			else
+				local text = tools.readFile(`{at}/{path}`)
+				local dest = `{worktree.dir}/{path}`
+				local same = had[path] and tools.isFile(dest) and tools.readFile(dest) == text
+				if not same then
+					if owned(packet.owns, path) then
+						workspace.makeDirs(tools, string.match(dest, "^(.*)/[^/]+$") :: string)
+						tools.writeFile(dest, text)
+						table.insert(copied, path)
+					else
+						table.insert(refused, path)
+					end
 				end
 			end
 		end
@@ -750,7 +811,9 @@ local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.
 	for path in had do
 		if not now[path] then
 			if owned(packet.owns, path) then
-				tools.removeFile(`{worktree.dir}/{path}`)
+				if tools.isFile(`{worktree.dir}/{path}`) then
+					tools.removeFile(`{worktree.dir}/{path}`)
+				end
 				table.insert(copied, path)
 			else
 				table.insert(refused, path)
@@ -769,7 +832,8 @@ local function copyBack(ctx: Ctx, packet: Packet, worktree: any, target: schema.
 	table.sort(copied)
 	table.sort(refused)
 	table.sort(readOnly)
-	return copied, refused, readOnly
+	table.sort(ignored)
+	return copied, refused, readOnly, ignored
 end
 
 function session.close(ctx: Ctx, _closing: workflow.Closing, packet: Packet): Result
@@ -784,8 +848,11 @@ function session.close(ctx: Ctx, _closing: workflow.Closing, packet: Packet): Re
 	ctx.state.worktree = worktree
 	local details: { [string]: any } = {}
 	if packet.profile == "write" and packet.siloed then
-		local copied, refused, readOnly = copyBack(ctx, packet, worktree, target :: schema.Target)
+		local copied, refused, readOnly, ignored = copyBack(ctx, packet, worktree, target :: schema.Target)
 		details.copied = ctx.tools.jsonArray(copied)
+		if #ignored > 0 then
+			details.ignored = ignored
+		end
 		if #refused > 0 or #readOnly > 0 then
 			local said, feedback = {}, {}
 			if #refused > 0 then
