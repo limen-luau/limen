@@ -6,14 +6,59 @@ test suite or one installed pack's test suite (with no default target).
 
 ## Output, timing report, and failure summary
 
+Both `tests/run` and `tests/only` delegate check reporting, timing collection,
+failure summary tracking, and protected module execution to one shared suite
+runner so full-suite and single-module runs produce identical output and error
+handling across both Lune and Lute. Passing checks begin with `pass` followed
+by two spaces, failing checks begin with `FAIL` followed by two spaces, and
+detail lines are indented with six spaces.
+
 Every full suite run appends a timing report after all checks finish: a
 heading, per-module elapsed durations ordered longest to shortest, and an
-overall total. When checks fail, a compact list naming each failing check and
-its module appears before the failure tally.
+overall total. When checks fail in either `tests/run` or `tests/only`, a
+compact failure summary appears before the failure tally and the process exits
+with status `1`. Each summary entry combines the module name, check label, and
+detail text on one line, collapsing embedded line breaks to single spaces and
+truncating detail text at 160 characters.
 
 Timing lines and failure-summary lines are indented and never begin with the
 status prefixes used by automated result counters, keeping timing output
 compatible with scripts that tally passing and failing check lines.
+
+### Uncaught module errors and shared runner
+
+The shared runner executes each test module inside an error trap so a crashing
+module registers as a failure instead of aborting or stalling the run. When a
+module throws an uncaught error, the runner extracts the first non-empty line
+of the stringified error (or a placeholder message if blank), emits a single
+`FAIL` line pairing the module name with that line, adds the failure to the
+summary, records the module's elapsed duration, and continues to any remaining
+modules before exiting with status `1`. Extra lines and stack traces beyond the
+first non-empty line are omitted so uncaught crashes keep the one-line format
+expected by automated result counters.
+
+`tests/only` also traps errors raised while loading the requested module and
+prints the failure summary; in `tests/run`, upfront module imports execute
+outside the shared runner, so error trapping applies while running loaded
+module functions. Both entrypoints wrap post-suite shared fixture cleanup in an
+error trap and silently suppress cleanup errors so partial state left by a
+crashing module cannot suppress timing output, failure summaries, or a nonzero
+exit code.
+
+Constructing a runner accepts optional `print`, `clock`, and `initialModule`
+overrides so regression tests can drive the same runner logic in memory and
+inspect captured output without spawning external processes.
+
+| Runner interface | Signature and behavior | Default |
+| :--- | :--- | :--- |
+| `runner.new` | Accepts an optional options table with `print`, `clock`, and `initialModule` fields and returns a `Runner` | `print` uses runtime output, `clock` uses runtime clock, and `initialModule` defaults to `suite` |
+| `runner.firstLine` | Accepts an unknown error value and returns its first non-empty line as a single-line string | Returns a placeholder string indicating no error message when the converted text contains no non-empty line |
+| `Runner.run` | Accepts a module name string and a module callback receiving a `Report` function; returns `true` whenever the module returns normally (even if checks inside it failed) and `false` only when the module throws an uncaught error | Required parameters |
+| `Runner.report` | Accepts a boolean outcome, a label string, and a detail string; emits a formatted result line and records failures under the active module name | Required parameters |
+| `Runner.recordTiming` | Accepts a module name string and elapsed seconds number; appends an entry to recorded timings | Required parameters |
+| `Runner.failures` | Takes no arguments and returns the current failure count | Starts at `0` |
+| `Runner.failedChecks` | Takes no arguments and returns a list of failure summary strings | Starts empty |
+| `Runner.timings` | Takes no arguments and returns a list of timing objects with `name` and `seconds` fields | Starts empty |
 
 ## Self-contained fixtures and runtime efficiency
 
@@ -64,9 +109,10 @@ techniques:
 
 Flag-answering workflow tests execute in memory on both Lune and Lute instead
 of skipping when subprocess control is absent. Launcher, live streaming
-transcript, budget-ceiling, and retry tests that require spawning and
-terminating external client processes skip on runtimes without subprocess
-termination support, such as Lute. Client pack tests exercising reader
+transcript, budget-ceiling, retry, and spawned-client timer-cleanup tests that
+require spawning and terminating external client processes skip on runtimes
+without subprocess termination support, such as Lute (printing a skip notice
+when spawning is unavailable). Client pack tests exercising reader
 processes or self-timing launchers likewise skip when the host runtime cannot
 spawn subprocesses.
 
@@ -101,5 +147,6 @@ model, or binary location.
 | `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` | First installed client pack alphabetically and client default model (`options` omitted) |
 | `tests/pull-live` | CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model, and hardening enabled (pass `--bare` to disable hardening) |
 
-Running Lune and Lute test suites concurrently and replacing the hand-written
-schema validation suites are not built yet.
+Per-module timeout limits (so modules that block indefinitely without raising
+an error are not interrupted), running Lune and Lute test suites concurrently,
+and replacing the hand-written schema validation suites are not built yet.

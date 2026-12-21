@@ -691,6 +691,14 @@ period to stop on its own, and still records a timeout if it does. The run
 record captures each launched session's launcher id, MCP servers, spend, turns,
 ending status, and initial tool list.
 
+The launcher guards its child output reading loop so an error raised while
+reading or handling client output cancels any active wall-time timer, closes any
+attached stream reader, and terminates and reaps the child process before
+re-throwing the original error intact without adding a wrapper prefix. Child
+termination and reaping during error teardown are themselves error-trapped so
+cleanup errors on an already-exited process never hang the runtime or mask the
+root read-loop error.
+
 If a client's stream ends in a non-interruption error before taking a turn, jig
 records the error message, skips checks and retry advancement, and keeps the
 same attempt open for resume. A client that ends with a non-interruption error
