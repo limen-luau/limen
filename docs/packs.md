@@ -1,11 +1,11 @@
 # Packs and layers
 
 A project refines what jig provides without copying it. Each pack declares the
-packs it extends, lowest first and pinned to a version, such as
-`"extends": ["base@0.2.0"]`. Extended packs resolve against jig's `packs/`
-folder (or, for direct `extends` entries in a target's local pack, against
-installed external packs declared in the target's `sources` map) and compose
-recursively. Every pack composes in this order:
+packs it extends, lowest first and pinned to an exact version, such as
+`"extends": ["base@0.2.0"]`. Extended packs resolve against jig's bundled
+`packs/` folder or against installed external packs declared in the target's
+`sources` map, composing recursively through direct and transitive `extends`
+chains. Every pack composes in this order:
 
 1. `base`, the starting point for every project: `engineer` and
    `technical-writer` roles, the base commit policy, and the default record
@@ -110,9 +110,11 @@ own, give it a pack that extends the product pack (or `base`) and point the
 target manifest at it. Target manifests never hold inline overrides; like
 Kustomize overlays, every layer is a pack composed by the same rules and
 validated by `jig validate`. Project-local `./` packs do not pin a version on
-the target itself, though direct `extends` entries inside them resolve and
-version-check against installed packs declared in `target.sources` or against
-jig's `packs/` folder.
+the target itself, though their `extends` entries resolve and version-check
+recursively against installed packs declared in `target.sources` and jig's
+bundled `packs/` folder, while also permitting direct extensions to resolve an
+unlocked sibling pack directory. Direct sourced `id@version` target packs
+likewise compose any transitive sourced or bundled extensions.
 
 `jig validate` on a pack verifies its schema, composed layers, policies, roles,
 and boundaries, printing its identity, version, and role count. It resolves
@@ -124,16 +126,23 @@ validate cleanly.
 
 Targets can use external packs maintained in standalone git repositories
 alongside bundled and local packs. A pack repository keeps `pack.json` at its
-root and publishes version `X.Y.Z` as a genuine git tag named `vX.Y.Z`, whose
-manifest passes pack validation and declares that exact `id` and `version`.
-Requiring genuine release tags prevents silently installing moving branches or
-mislabeled tags; branch names matching `vX.Y.Z` without an actual tag ref are
-rejected, and version ranges are not supported.
+root and publishes version `X.Y.Z` as a genuine git tag named `vX.Y.Z` pointing
+to a valid commit whose root manifest passes pack validation and declares that
+exact `id` and `version`. Requiring genuine release tags prevents silently
+installing moving branches or mislabeled tags; branch names matching `vX.Y.Z`
+without an actual tag ref are rejected, and only exact version pins are
+accepted.
 
 To pull external packs into a target, declare an optional `sources` map in
 `.jig/jig.json` (target schema `0.6.0`) mapping each external pack identifier
-to its git URL or repository path, and reference that pack from the target's
-`pack` pin, its local pack's `extends` list, or its `seats` map:
+to its git URL or repository path, and reference the topmost packs from the
+target's `pack` pin, its local pack's `extends` list, or its `seats` map.
+Every unbundled pack reachable directly or transitively must appear in the
+target's own `sources` map, because individual packs cannot declare repository
+sources for their dependencies; keeping fetch locations in the target manifest
+governs every remote explicitly without changing the pack manifest schema. A
+layered target only needs to extend or pin the topmost pack while listing every
+unbundled upstream dependency in `target.sources`:
 
 ```json
 {
@@ -141,6 +150,7 @@ to its git URL or repository path, and reference that pack from the target's
   "pack": "./recipe-box",
   "sources": {
     "company-base": "https://example.com/packs/company-base.git",
+    "company-web": "https://example.com/packs/company-web.git",
     "audit-checks": "../shared-packs/audit-checks"
   },
   "seats": {
@@ -152,59 +162,99 @@ to its git URL or repository path, and reference that pack from the target's
 }
 ```
 
-Then fetch and lock every referenced sourced pack with:
+Then fetch and lock every direct and transitive sourced pack with:
 
 ```sh
 lune run jig install ../recipe-box
 ```
 
-`jig install` fetches every sourced pack referenced by the target's `pack` pin,
-local pack `extends` list, or `seats`, stages each pack inside a temporary
-directory, checks that the requested tag exists and its root `pack.json` passes
-validation with matching `id` and `version`, and hashes every installed file
-path and content (excluding git metadata). Only after every referenced pack
-passes validation does `jig install` unpack each pack without git metadata into
-`.jig/packs/<id>/` and write `.jig/jig.lock` atomically. Any missing tag,
-branch-only ref, network error, or manifest mismatch fails naming the source,
-tag, and mismatch while leaving earlier installs and the existing `jig.lock`
-untouched. Unpacking inside `.jig/packs/` keeps installed packs untracked
-without modifying tracked ignore files, relying on `.jig/` already being
-excluded locally.
+`jig install` traverses the dependency graph depth-first from the target's
+`pack` pin, local pack `extends` list, and `seats`, recursively following parent
+`extends` entries across local packs, direct sourced target packs, and sourced
+seat packs. For each sourced pack, jig reads `pack.json` from a shallow clone
+of its pinned `v<X.Y.Z>` tag rather than the repository's working branch,
+keeping installs deterministic even when upstream repositories hold newer
+untagged commits. Each pack is staged inside a temporary workspace, checked
+that its `v<X.Y.Z>` tag points to a valid commit and that its root `pack.json`
+passes validation with matching `id` and `version`, and hashed across every
+installed file path and content (excluding git metadata). Shared diamond
+dependencies pinned to matching versions are fetched once, and staged entries
+are sorted alphabetically by pack identifier before updating disk state so
+`jig.lock` bytes stay identical regardless of parent extension order.
 
-Each sourced pack id may be pinned to only one version per target across its
-`pack` pin, local pack `extends` entries, and `seats`; conflicting pins fail
-before fetching. If a sourced pack's installation folder under `.jig/packs/`
-collides case-insensitively with the target's own local pack folder,
-`jig install` refuses before modifying disk state. When a target references no
-sourced packs, `jig install` leaves a missing `jig.lock` absent or clears an
-existing `jig.lock` to an empty `packs` object. Targets without `sources`
-produce no `jig.lock` and no `source` or `commit` provenance.
+Only after every direct and transitive pack succeeds does `jig install` unpack
+each pack without git metadata into `.jig/packs/<id>/` and write
+`.jig/jig.lock` atomically. Recursive fetching halts on the first graph,
+validation, or git error encountered rather than collecting every error across
+the tree in one pass, and any failure leaves earlier installed files and the
+existing `jig.lock` untouched. Unpacking inside `.jig/packs/` keeps installed
+packs untracked without modifying tracked ignore files, relying on `.jig/`
+already being excluded locally. Packs installed earlier that are no longer
+reachable from the dependency graph remain in `.jig/packs/` rather than being
+removed automatically.
 
-Once installed, validation, seats, checks, and workflow runs resolve sourced
-packs strictly offline through `.jig/jig.lock` and never invoke git or contact
-external repositories; only `jig install` accesses pack sources. Offline
-resolution checks that `jig.lock` exists and is valid, confirms the locked
-entry matches the target's pinned version and normalized source, verifies that
-`pack.json` exists inside `.jig/packs/<id>/` with matching `id` and `version`,
-and hashes every file inside that folder (excluding git metadata) against the
-locked `sha256` digest. If `jig.lock` is missing, malformed, lacks the pack,
-mismatches version or source, or diverges from files on disk, jig refuses with
-a single line prompting you to run `jig install`. Once loaded, every role
-ownership, policy, guide, check, and seat rule applies identically to installed
-and bundled packs.
+Depth-first traversal tracks an active ancestry stack, a completed-pack set,
+and a first-seen version registry to catch graph errors with full provenance:
+
+- **Missing sources:** Extending an unbundled pack omitted from
+  `target.sources` fails installation and reports the requesting chain,
+  one-based extension position, and missing pack identifier with its version.
+  For a local pack's direct `extends` entries, an unlocked sibling pack
+  directory remains allowed without a `sources` entry.
+- **Version conflicts:** Every pack identifier may be pinned to only one
+  version across the entire direct and transitive dependency graph. Pinning one
+  pack to mismatched versions across any two points halts installation, naming
+  the disputed pack, both requested versions, and the origin or full
+  arrow-separated ancestry path and one-based extension position for each
+  requester.
+- **Extension cycles:** Self-extensions and multi-pack cycles, including
+  transitive chains returning to the target's local pack, are detected and
+  refused with the loop path rather than looping.
+- **Local install collisions:** If any direct or transitive sourced pack would
+  install to the same directory path as the target's local pack, compared
+  case-insensitively, `jig install` aborts without modifying disk state.
+- **Empty sourced graphs:** When a target references no sourced packs,
+  `jig install` leaves a missing `jig.lock` absent or clears an existing
+  `jig.lock` to an empty `packs` object. Targets without `sources` produce no
+  `jig.lock` and no `source` or `commit` provenance.
+
+Once installed, `jig validate`, seats, checks, and workflow runs compose every
+direct and transitive sourced layer strictly offline through `.jig/jig.lock`
+across local packs, direct sourced target packs, and sourced seat packs,
+recording `source` and `commit` provenance for every nested sourced layer
+without ever invoking git or contacting external repositories. During offline
+loading, non-sourced `extends` entries declared by a sourced pack resolve
+against jig's bundled `packs/` folder rather than sibling directories in
+`.jig/packs/`, preventing installed packs from accidentally loading unrelated
+cached packs. Offline resolution checks that `jig.lock` exists and is valid,
+confirms each locked entry matches its pinned version and normalized source,
+verifies that `pack.json` exists inside `.jig/packs/<id>/` with matching `id`
+and `version`, and hashes every file inside that folder (excluding git
+metadata) against the locked `sha256` digest. If `jig.lock` is missing or
+malformed, or any direct or nested sourced pack is missing, mismatched, or
+altered on disk, offline loading aborts immediately with a single actionable
+error prompting you to run `jig install` rather than cascading errors through
+upper layers. Once loaded, every role ownership, policy, guide, check, and
+seat rule applies identically to installed and bundled packs.
 
 | Interface / File | Default | Shape and rules |
 | :--- | :--- | :--- |
-| `jig install` | None (`<target dir>` required) | `lune run jig install <target dir>`; fetches, verifies, stages, and unpacks every referenced sourced pack into `.jig/packs/<id>/` without git metadata and writes `.jig/jig.lock` atomically |
-| `target.sources` | Omitted (all referenced packs resolve as bundled or local packs) | Optional map in `jig.json` (schema `0.6.0`) from pack `id` to a non-empty single-line git URL or filesystem path without outer whitespace. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
-| Release tag | None (exact tag required per pinned version) | Genuine git tag `v<X.Y.Z>` on a pack repository whose root `pack.json` passes validation and declares matching `id` and `version` `X.Y.Z` |
-| `.jig/jig.lock` | Absent until `jig install` runs for a target referencing sourced packs | JSON file holding `version` (`1`) and a `packs` map keyed by pack `id`, where each entry stores `id`, `version`, normalized `source`, full git `commit` SHA, and content `sha256` |
+| `jig install` | None (`<target dir>` required); uses jig's built-in bundled packs directory | `lune run jig install <target dir>`; recursively fetches direct and transitive unbundled extensions from pinned `v<version>` tags using `target.sources`, deduplicates matching diamonds, sorts entries by pack id, verifies and hashes in a temporary workspace, unpacks into `.jig/packs/<id>/` without git metadata, and writes `.jig/jig.lock` atomically |
+| Programmatic install bundled packs option | Jig's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
+| `jig validate` | None (`<target dir>` required) | `lune run jig validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline against `.jig/jig.lock` digests and recorded commits, reporting any tampering or mismatch with one error advising `jig install` |
+| `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.jig` or a pinned `id@version` pack; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
+| `target.sources` | Empty when omitted (all referenced packs resolve as bundled or local packs) | Optional map in `jig.json` (schema `0.6.0`) from pack `id` to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
+| `target.seats` | Empty when omitted | Optional map of seat entries pinned to pack versions; sourced seat packs resolve transitive sourced extensions during install and offline loading |
+| `pack.extends` | Empty list when a pack extends no parent pack | Pack manifest list of parent references formatted as `<id>@<version>` with exact semantic versions, listed lowest first |
+| Release tag | None (exact tag required per pinned version) | Genuine git tag `v<X.Y.Z>` on a pack repository pointing to a valid commit whose root `pack.json` passes validation and declares matching `id` and `version` `X.Y.Z` |
+| `.jig/jig.lock` | Absent until `jig install` runs for a target referencing sourced packs | JSON file holding `version` (`1`) and a `packs` map keyed alphabetically by pack `id` for all direct and transitive sourced packs, where each entry stores `id`, `version`, normalized `source`, full git `commit` SHA, and content `sha256` |
 
-Transitive sourced `extends` (a sourced pack's own `extends` resolves only
-against bundled or sibling packs), version ranges, editable working-copy pack
-links without tagging each revision, a shared pack registry, and automatic
-cleanup of orphaned directories under `.jig/packs/` after a pack id is dropped
-from `jig.lock` are not built yet.
+Version ranges and automatic version negotiation, upstream packs declaring
+repository sources for their own dependencies, editable working-copy pack links
+without tagging each revision, a shared pack registry, aggregating multiple
+graph errors in a single install pass, and automatic cleanup of obsolete
+directories under `.jig/packs/` after a pack id is no longer reachable are not
+built yet.
 
 ## Seated packs
 
@@ -241,9 +291,10 @@ Omitting `seats` or supplying an empty object seats no packs. Exact version
 pinning keeps upgrades explicit and prevents silent drift. Seated packs always
 load without personal user layers so checks behave consistently across
 machines. Both `jig validate` and the `commands` gate resolve every declared
-seat strictly offline from jig's bundled `packs/` catalog or from `.jig/packs/`
-via `jig.lock`, rejecting missing packs, unsupported namespaces, undeclared
-bare seat keys, lockfile mismatches, manifest identifier mismatches, and
+seat and any transitive sourced or bundled layers it extends strictly offline
+from jig's bundled `packs/` catalog or from `.jig/packs/` via `jig.lock`,
+rejecting missing packs, unsupported namespaces, undeclared bare seat keys,
+lockfile mismatches, tampered nested packs, manifest identifier mismatches, and
 version mismatches while naming both expected and actual versions.
 
 A pack manifest (schema `0.2.0`) can declare an optional ordered `checks` list
