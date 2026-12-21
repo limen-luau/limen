@@ -323,6 +323,8 @@ export type RunPolicyMode = "interactive" | "chained"
 export type SessionOutcome = "finished" | "failed" | "timed-out" | "unstarted" | "exhausted" | "interrupted" | "refused"
 export type ActiveRunState = "working" | "waiting-for-client" | "awaiting-answer"
 
+export type PinValue = string | number | boolean
+
 export type RunEventKind =
 	"run.started"
 	| "run.resumed"
@@ -335,6 +337,7 @@ export type RunEventKind =
 	| "check.failed"
 	| "answer.awaited"
 	| "answer.given"
+	| "run.pinned"
 	| "node.closed"
 	| "run.finished"
 	| "run.stopped"
@@ -366,6 +369,7 @@ export type RunEvent = {
 	name: string?,
 	to: string?,
 	note: string?,
+	pins: { [string]: PinValue }?,
 	status: ("passed" | "failed")?,
 }
 

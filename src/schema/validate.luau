@@ -468,6 +468,43 @@ local ActiveRunState = check.oneOf({ "working", "waiting-for-client", "awaiting-
 local AnswerBy = check.oneOf({ "person", "policy" })
 local ClosedStatus = check.oneOf({ "passed", "failed" })
 
+local function PinValue(value: unknown, path: string, issues: check.Issues)
+	local kind = typeof(value)
+	if kind == "string" or kind == "boolean" then
+		return
+	end
+	if kind == "number" then
+		if value ~= value or value == math.huge or value == -math.huge then
+			check.issue(issues, path, "expected a finite number")
+		end
+		return
+	end
+	check.issue(issues, path, `expected string, number or boolean, got {kind}`)
+end
+
+local function PinsMap(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" then
+		check.issue(issues, path, "expected a table of fields")
+		return
+	end
+	local tbl = value :: { [unknown]: unknown }
+	local count = 0
+	for key, item in tbl do
+		if typeof(key) ~= "string" then
+			check.issue(issues, path, "expected a table of fields, got a list")
+			return
+		end
+		count += 1
+		if key == "" then
+			check.issue(issues, `{path}. (property name)`, "must not be empty")
+		end
+		PinValue(item, `{path}.{key}`, issues)
+	end
+	if count == 0 then
+		check.issue(issues, path, "must have at least 1 pin")
+	end
+end
+
 local function constString(expected: string): check.Check
 	return function(value: unknown, path: string, issues: check.Issues)
 		if value ~= expected then
@@ -549,6 +586,10 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		name = { check = Text, optional = true },
 		to = { check = WorkflowId, optional = true },
 		note = { check = Text, optional = true },
+	}),
+	["run.pinned"] = eventRecord("run.pinned", {
+		node = { check = WorkflowId },
+		pins = { check = PinsMap },
 	}),
 	["node.closed"] = eventRecord("node.closed", {
 		node = { check = WorkflowId },

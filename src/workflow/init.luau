@@ -456,9 +456,29 @@ local function checksOf(d: Drive, node: Node): { Node }
 	return checkNodes
 end
 
+-- Scalar pins (strings, finite numbers, booleans) kept for the run.pinned event.
+local function scalarPins(returned: { [string]: unknown }): { [string]: schema.PinValue }?
+	local scalars: { [string]: schema.PinValue } = {}
+	local anyScalar = false
+	for key, value in returned do
+		if typeof(key) == "string" and key ~= "" then
+			local kind = typeof(value)
+			if
+				kind == "string"
+				or kind == "boolean"
+				or (kind == "number" and value == value and value ~= math.huge and value ~= -math.huge)
+			then
+				scalars[key] = value :: schema.PinValue
+				anyScalar = true
+			end
+		end
+	end
+	return if anyScalar then scalars else nil
+end
+
 -- Merges pins returned by a node or check into run.json so later nodes and
--- retries read them immediately.
-local function applyPins(d: Drive, returned: { [string]: unknown }?)
+-- retries read them immediately, then appends run.pinned for any scalar keys.
+local function applyPins(d: Drive, nodeId: string, returned: { [string]: unknown }?, activeNode: string?)
 	if returned and next(returned) ~= nil then
 		local pins = d.run.pins :: { [string]: any }
 		for key, value in returned do
@@ -467,6 +487,14 @@ local function applyPins(d: Drive, returned: { [string]: unknown }?)
 		local stored = table.clone(d.run) :: any
 		stored.dir = nil
 		saveRun(d.view.dir, stored)
+		local scalars = scalarPins(returned)
+		if scalars then
+			emit(d, {
+				kind = "run.pinned",
+				node = nodeId,
+				pins = scalars,
+			}, activeNode or nodeId, "working")
+		end
 	end
 end
 
@@ -535,7 +563,7 @@ local function runChecks(
 			local registered = (d.implementations :: any)[checkNode.kind]
 			checkResult = attempt(registered[checkNode.run :: string], checkCtx)
 		end
-		applyPins(d, checkResult.pins)
+		applyPins(d, checkNode.id, checkResult.pins, node.id)
 		last[checkNode.id] = { result = checkResult, seconds = os.clock() - checkBegan }
 		table.insert(checks, { attempt = attempts, node = checkNode.id, ok = checkResult.ok, summary = checkResult.summary, details = checkResult.details })
 		emit(d, {
@@ -1217,7 +1245,7 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 				cp.handoffs[node.id] = result.handoff
 				save(`{dir}/handoffs/{node.id}.json`, result.handoff)
 			end
-			applyPins(d, result.pins)
+			applyPins(d, node.id, result.pins)
 			if node.kind == "agent" and entry.status == "failed" then
 				-- A check that failed its last attempt is still recorded in its
 				-- own place, and the run goes where that check fails to; any

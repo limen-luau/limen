@@ -36,6 +36,7 @@ export type RunNodeKind = types.RunNodeKind
 export type RunPolicyMode = types.RunPolicyMode
 export type SessionOutcome = types.SessionOutcome
 export type ActiveRunState = types.ActiveRunState
+export type PinValue = types.PinValue
 export type RunEventKind = types.RunEventKind
 export type RunEvent = types.RunEvent
 export type ActiveRun = types.ActiveRun

@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/run-event.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Run event",
-	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, agent attempts, client sessions, checks, and human answers.",
+	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, pins, agent attempts, client sessions, checks, and human answers.",
 	"type": "object",
 	"oneOf": [
 		{ "$ref": "#/$defs/runStarted" },
@@ -18,6 +18,7 @@
 		{ "$ref": "#/$defs/checkFailed" },
 		{ "$ref": "#/$defs/answerAwaited" },
 		{ "$ref": "#/$defs/answerGiven" },
+		{ "$ref": "#/$defs/runPinned" },
 		{ "$ref": "#/$defs/nodeClosed" },
 		{ "$ref": "#/$defs/runFinished" },
 		{ "$ref": "#/$defs/runStopped" }
@@ -47,6 +48,10 @@
 			"description": "How a client session ended.",
 			"type": "string",
 			"enum": ["finished", "failed", "timed-out", "unstarted", "exhausted", "interrupted", "refused"]
+		},
+		"pinValue": {
+			"description": "A scalar pin value recorded in the event log.",
+			"type": ["string", "number", "boolean"]
 		},
 		"runStarted": {
 			"description": "Emitted when a new run is created.",
@@ -220,6 +225,25 @@
 				"name": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"to": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
 				"note": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+			}
+		},
+		"runPinned": {
+			"description": "Emitted when a node merges scalar pins into run.json.",
+			"type": "object",
+			"required": ["at", "run", "seq", "kind", "node", "pins"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "#/$defs/timestamp" },
+				"run": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "run.pinned" },
+				"node": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
+				"pins": {
+					"type": "object",
+					"minProperties": 1,
+					"propertyNames": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+					"additionalProperties": { "$ref": "#/$defs/pinValue" }
+				}
 			}
 		},
 		"nodeClosed": {
