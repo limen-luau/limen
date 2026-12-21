@@ -495,11 +495,11 @@ return function(report: Report)
 		}
 		local code = command.run({ "--resume", dir, "--launcher", "silent" }, f.root, impl, {
 			runs = `{f.base}/runs`,
-			launcher = function(id: string): (schema.Launcher?, string?)
+			launcher = function(id: string): (schema.Launcher?, string?, schema.FileOrigin?)
 				if id == "silent" then
-					return launcher, nil
+					return launcher, nil, nil
 				end
-				return nil, `no launcher {id}`
+				return nil, `no launcher {id}`, nil
 			end,
 		})
 		local logOk, logEvents, logDetail = checkEvents(dir, eventListSchema, loadedSchemas)
