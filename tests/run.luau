@@ -181,6 +181,7 @@ timed("versions", require("./versions"))
 timed("versions-units", require("./versions-units"))
 timed("pins", require("./pins"))
 timed("pins-lock", require("./pins-lock"))
+timed("analyze-warnings", require("./analyze-warnings"))
 
 -- Pack test modules discovered under packs/<id>/test.luau.
 local loadPackTest: (string) -> any = require :: any

@@ -7,6 +7,7 @@
 -- under the old one they report errors of their own. `standard` because no file
 -- here runs inside Roblox.
 
+local analyzeFindings = require("./analyze-findings")
 local runtime = require("@runtime")
 
 local result = runtime.run("luau-lsp", {
@@ -19,16 +20,11 @@ local result = runtime.run("luau-lsp", {
 	"scripts",
 	"tests",
 })
-for _, stream in { result.stdout, result.stderr } do
-	for line in string.gmatch(stream, "[^\r\n]+") do
-		-- luau-lsp logs its configuration loading at INFO and WARN; findings are bare lines.
-		if not string.match(line, "^%[") then
-			runtime.print(line)
-		end
-	end
+local summary = analyzeFindings.collect({ result.stdout, result.stderr }, result.ok)
+for _, line in summary.lines do
+	runtime.print(line)
 end
-if not result.ok then
-	runtime.print("luau-lsp analyze reported errors")
+runtime.print(analyzeFindings.formatSummary(summary))
+if not summary.ok then
 	runtime.exit(1)
 end
-runtime.print("luau-lsp analyze: no errors")
