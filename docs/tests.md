@@ -28,9 +28,11 @@ fixture client packs, passthrough readers, and dynamically loaded neutrality
 lists to verify launcher templating, pack override precedence, quoting safety,
 reader lifecycle, and withholding without hardcoding real client or project
 names. Client-specific tests (launcher, quoting, program-refusal, upward-file,
-and reader checks) and recorded stream fixtures live inside their owning client
+and reader checks) and stream fixtures live inside their owning client
 packs and are discovered automatically by `tests/run` and `tests/only` whenever
-an installed pack follows the pack test convention.
+an installed pack follows the pack test convention. Interrupted and refusal
+stream fixtures in client packs are constructed synthetically to match each
+client's stream shape until live interrupted streams are captured.
 
 The suite keeps runtime low while preserving fixture coverage through four
 techniques:
@@ -52,9 +54,11 @@ techniques:
   spawns per simulated turn while exercising real launcher spawning, reporting,
   and budget caps.
 - **Trimmed concurrency pacing:** Artificial sleeps and polling intervals in
-  concurrency tests are kept short, and locked queue runners terminate right
-  after verifying lock refusal, while behavioral timeouts such as wall-clock
-  session limits keep their real semantics.
+  concurrency tests are kept short, launcher interruption retry tests pass
+  zero-second `launch.Options.retryWaits` overrides instead of waiting on the
+  production 5-second and 15-second backoff delays, and locked queue runners
+  terminate right after verifying lock refusal, while behavioral timeouts such
+  as wall-clock session limits keep their real semantics.
 
 ## Runtime coverage, pack tests, and live runners
 

@@ -405,10 +405,10 @@ period to stop on its own, and still records a timeout if it does. The run
 record captures each launched session's launcher id, MCP servers, spend, turns,
 ending status, and initial tool list.
 
-If a client's stream ends in an error before taking a turn, jig records the
-error message, skips checks and retry advancement, and keeps the same attempt
-open for resume. A client that errors after taking turns is judged on what it
-left.
+If a client's stream ends in a non-interruption error before taking a turn, jig
+records the error message, skips checks and retry advancement, and keeps the
+same attempt open for resume. A client that ends with a non-interruption error
+after taking turns is judged on what it left.
 
 A run's `model` input applies only to the launcher that started the run.
 Resuming with a different launcher omits `{model}` so the new client uses its
@@ -417,6 +417,38 @@ across clients. The record logs which model each session requested and why. On
 Lute, which lacks streaming subprocess spawning and child termination,
 `jig run --launcher` and external stream readers are refused; `jig work` runs
 on both runtimes.
+
+#### Interrupted sessions
+
+Agent sessions cut short by transient network errors, dropped connections, or
+unavailable or overloaded services are distinguished from ordinary failures and
+consume no attempt. Transient outages leave half-finished work that does not
+reflect agent quality, so skipping evaluation preserves attempts while
+increasing backoff gives brief outages time to clear. When an interruption
+occurs before any turn completes, interruption handling takes precedence over
+the unstarted classification (clearing the unstarted flag) so the launcher
+retries automatically rather than halting immediately.
+
+If a launcher attaches a stream reader, no timeout occurred, and the reader
+process itself succeeded, a client exit without a `done` event is also
+classified as interrupted because abrupt stream drops or crashes often
+terminate a client before it can emit a final result record. Every client
+paired with a reader must therefore emit a `done` event upon normal completion;
+launchers without a reader cannot detect silent exits as interruptions.
+
+After an interruption, the launcher deletes any stale completion marker left in
+the session workspace so incomplete output is never evaluated as finished,
+skips checks, keeps the same attempt open, records the interruption and wait
+duration on the session log, rewrites the run report immediately, and retries
+up to twice on that attempt (three tries per launch invocation) after 5-second
+and 15-second waits. If every retry within one launch invocation ends in an
+interruption, the CLI exits with status `1` and leaves the node open on that
+attempt awaiting manual resumption (`jig run --resume <id>`), matching
+unstarted-session handling without spending attempts. Resuming manually starts
+a fresh retry allowance while preserving earlier interruption records.
+User-configurable retry counts and wait intervals are not built yet, though
+programmatic callers can override backoff delays through
+`launch.Options.retryWaits`.
 
 #### Bundled client launcher notes
 
@@ -470,18 +502,41 @@ readers require subprocess spawning and are unavailable on Lute.
 
 Among bundled client packs, `antigravity`, `claude-code`, and `gemini` ship
 stream readers targeting Antigravity CLI 1.5, Claude Code stream-JSON, and
-Gemini CLI 0.36 respectively, while `codex` leaves output unparsed. Antigravity
-and Gemini streams omit spend and MCP server lists (recorded as unreported),
-and Antigravity streams omit tool calls made inside nested subagents. Every
-agent node reaches its client through a launcher and its pack's reader; plain
-function agent implementations are refused.
+Gemini CLI 0.36 respectively, while `codex` leaves output unparsed and performs
+no interruption detection. Antigravity and Gemini streams omit spend and MCP
+server lists (recorded as unreported), and Antigravity streams omit tool calls
+made inside nested subagents. Every agent node reaches its client through a
+launcher and its pack's reader; plain function agent implementations are
+refused.
+
+The `antigravity`, `claude-code`, and `gemini` readers classify transient
+infrastructure failures from each client's error fields (such as fallback error
+arrays in `claude-code` and structured result errors in `gemini`) and flag
+`interrupted` on the `done` event alongside the reported error message.
+Timeouts, exhausted turn or spend budgets, disallowed commands, and model or
+tool refusals are excluded so only infrastructure faults trigger automatic
+retries. All three readers match socket and transport phrases
+case-insensitively (`broken pipe`, `epipe`, `socket hang up`, `unexpected eof`,
+`disconnect`, `connection`, `econnaborted`, `econnreset`, and `econnrefused`)
+and network or capacity phrases (`enotfound`, `network`, `ehostunreach`,
+`enetunreach`, `bad gateway`, `overloaded`, and `unavailable`), while
+`claude-code` and `gemini` also match `fetch failed` (omitted in
+`antigravity`). Because matching relies on heuristic substrings, novel
+transient phrasing can be missed and unrelated errors containing a matched term
+can trigger a retry.
 
 | Interface | Signature / Contract | Default and behavior |
 | :--- | :--- | :--- |
 | `launcher.reader` | Optional array of one or more non-empty strings specifying the reader command | Omitted by default (client output stays unparsed); `{pack}` expands to declaring pack directory; leading `lune` substitutes active Lune binary under Lune |
-| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers while `codex` leaves output unparsed |
+| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers with interruption classification while `codex` leaves output unparsed |
 | `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching client pack (workspace before built-in) |
-| Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open |
+| Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open. Every client paired with a reader must emit a `done` event upon normal completion |
+| `Event (done).interrupted` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a client reader classifies the result as interrupted |
+| `ClientSession.interrupted` | Optional boolean field on workflow `ClientSession` | Omitted (`nil`) unless the session ended due to an interruption |
+| `ClientSession.wait` | Optional number field on workflow `ClientSession` giving seconds waited before retrying | Omitted (`nil`) when not interrupted or when no retry followed |
+| `launch.RETRY_WAITS` | Frozen list of numbers specifying retry backoff delays in seconds | `5` seconds before the first retry, then `15` seconds before the second retry |
+| `launch.Options.retryWaits` | Optional list of numbers overriding retry backoff delays in seconds | Falls back to `launch.RETRY_WAITS` (`5` then `15` seconds) |
+| `launch.Outcome.interrupted` | Optional string identifying the node left open after all retries were interrupted | Omitted (`nil`) unless every retry on a node was interrupted |
 | `launch.Options.readerTimeout` | Optional positive number of seconds per reader response line | Defaults to 10 seconds |
 | `harness.openReader` | Starts a stream reader subprocess from command array and optional settings (`name`, `timeout`, `cwd`, `env`), returning `{ read, close }` or an error reason | `timeout` defaults to 10 seconds (`harness.READER_TIMEOUT`); `name` defaults to joined command |
 | `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from every client pack launcher, optionally for a custom packs directory | Uses built-in `packs/` directory and caches the resulting set |
@@ -611,17 +666,23 @@ sprint override (see [plugs.md](plugs.md)).
 files: the brief, inputs, pins, every visit, each gate's last result, agent
 claims extracted from final answers beside those results, handoffs, setup steps
 and preflight commands with results, brief flags paired with answers captured
-from the commit plan at write-profile session close, and every human answer
-with its note. It then renders `record.json` through the template named in
-`target.record` (defaulting to `record`) and writes the Markdown record into
-the target's planning directory on integration, or the run directory otherwise.
+from the commit plan at write-profile session close, every human answer with
+its note, and `interruptions` (a list of objects holding `node`, `attempt`,
+`launcher`, `reason`, and `wait` description, defaulting to an empty list).
+When gathering interruptions, `record` reads dedicated interruption lists from
+closed agent node details when present and falls back to scanning session
+records for interrupted entries so open or legacy runs remain visible. It then
+renders `record.json` through the template named in `target.record` (defaulting
+to `record`) and writes the Markdown record into the target's planning
+directory on integration, or the run directory otherwise.
 
 `base`'s default template displays the outcome, inputs, work and commits,
-checks, flags and answers (or unanswered markers), claims, steps, setup and
-preflight, decisions, and the brief verbatim. Templates use a Mustache subset:
-`{{name}}` (escaped for Markdown tables), `{{{name}}}` (raw), and `{{#name}}`,
-`{{^name}}`, `{{/name}}` sections. A higher pack layer's template of the same
-name overrides `base`'s.
+checks, flags and answers (or unanswered markers), claims, steps, an
+`Interruptions` section (omitted when the `interruptions` list is empty), setup
+and preflight, decisions, and the brief verbatim. Templates use a Mustache
+subset: `{{name}}` (escaped for Markdown tables), `{{{name}}}` (raw), and
+`{{#name}}`, `{{^name}}`, `{{/name}}` sections. A higher pack layer's template
+of the same name overrides `base`'s.
 
 The record date is pinned into `run.json` before rendering so `record.json` and
 the rendered Markdown regenerate byte for byte from the run directory. Gate

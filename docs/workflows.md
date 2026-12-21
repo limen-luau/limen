@@ -210,14 +210,14 @@ the run directory, separate from the worktree.
 | :--- | :--- |
 | `run.json` | The workflow as validated, the inputs, the policy, the harness or launcher used to start it, and the pins nodes and check nodes returned. Rewritten atomically through a temporary file and rename whenever a node or check returns pins. |
 | `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, and every handoff. Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
-| `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. |
+| `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). |
 | `handoffs/<node>.json` | Each value a node handed on. |
 | `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a `.json` file holding the data it renders from. Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
-| `sessions/<node>-<attempt>-<n>.txt` | The output of each client started by a launcher, along with how it was started. |
+| `sessions/<node>-<attempt>-<n>.txt` | The output of each client started by a launcher, along with how it was started. Session records carry optional `interrupted` (boolean, omitted unless interrupted) and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
 | `record.json` | The run's record as structured data, once a `record` node writes it. |
-| `report.md` | What ran, in order, and how the run ended, rendered from the files above. |
+| `report.md` | What ran, in order, and how the run ended, rendered from the files above. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries. |
 
 ## Running a workflow
 
@@ -258,12 +258,25 @@ by its retry outcome).
 
 Resuming a run whose process exited mid-way with `--resume <id>` continues at
 the first unfinished node without repeating completed nodes, preserving shared
-state such as the worktree path, resolved target location, and pins. Because a
-run records its resolved target location during brief intake (avoiding upward
-discovery from a worktree, where git-ignored `.jig/` folders are absent),
-resuming fails with an error naming that path if the target has moved or been
-removed rather than falling back to jig's `targets/` folder. Runs whose state
-omits a stored target location fall back to `targets/` by target identifier.
+state such as the worktree path, resolved target location, and pins;
+interruptions of the orchestrator process itself rely on this checkpoint
+resumption. Because a run records its resolved target location during brief
+intake (avoiding upward discovery from a worktree, where git-ignored `.jig/`
+folders are absent), resuming fails with an error naming that path if the
+target has moved or been removed rather than falling back to jig's `targets/`
+folder. Runs whose state omits a stored target location fall back to `targets/`
+by target identifier.
+
+When a launched client session is interrupted by a transient network or service
+outage, or exits silently without emitting a `done` event while a healthy
+reader is attached and no timeout occurred, jig deletes any stale workspace
+completion marker, skips checks, keeps the same attempt open, updates
+`report.md`, and retries up to twice after fixed 5-second and 15-second waits
+(see [sprint.md#interrupted-sessions](sprint.md#interrupted-sessions)). If all
+retries end with interruptions, `jig run` leaves the node paused on that
+attempt for manual resumption and exits with status `1`; resuming manually
+starts a fresh retry allowance while preserving earlier interruption records.
+Configurable retry schedules for end users are not built yet.
 
 A resume that omits `--launcher` drives the run with the launcher recorded on
 the run's last client session and prints which launcher it chose, regardless of
@@ -280,7 +293,8 @@ waiting run through its `finally` node so a record is written, recording that a
 person stopped the run or quoting `--note "<why>"`.
 
 `jig run` exits with `0` when a run completes or pauses for a person, `1` when
-it stops at a failure or limit, and `2` when the command is refused.
+it stops at a failure or limit or pauses on an agent node after exhausting
+interruption retries, and `2` when the command is refused.
 
 ## Running a queue
 
