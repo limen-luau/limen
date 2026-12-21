@@ -77,4 +77,34 @@ function glob.match(source: string, path: string): boolean
 	return glob.matches(glob.compile(source), path)
 end
 
+-- Whether `source`'s literal leading path (segments before its first wildcard)
+-- reaches into `output`: for a folder ending in `/`, into or below it with at
+-- least one segment beneath; for a file, naming it literally with no wildcards.
+function glob.reaches(source: string, output: string): boolean
+	local target = split(output)
+	if #target == 0 then
+		return false
+	end
+	local segments = glob.compile(source).segments
+	local literal = 0
+	for _, segment in segments do
+		if string.find(segment, "[*?]") then
+			break
+		end
+		literal += 1
+	end
+	if literal < #target then
+		return false
+	end
+	for i = 1, #target do
+		if segments[i] ~= target[i] then
+			return false
+		end
+	end
+	if string.sub(output, -1) == "/" then
+		return #segments > #target
+	end
+	return #segments == #target
+end
+
 return table.freeze(glob)

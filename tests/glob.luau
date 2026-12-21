@@ -43,6 +43,28 @@ local CASES: { { any } } = {
 	{ "**/**/x", "x", true },
 }
 
+local REACHES: { { any } } = {
+	{ "types/**", "types/", true },
+	{ "types/sub/*.json", "types/", true },
+	{ "types/api.json", "types/", true },
+	{ "types", "types/", false },
+	{ "typesetting/**", "types/", false },
+	{ "types*/**", "types/", false },
+	{ "type?/**", "types/", false },
+	{ "**", "types/", false },
+	{ "*.md", "types/", false },
+	{ "**/types/**", "types/", false },
+	{ "a/types/**", "a/types/", true },
+	{ "a/**", "a/types/", false },
+	{ "defs.d.luau", "defs.d.luau", true },
+	{ "src/defs.d.luau", "src/defs.d.luau", true },
+	{ "src/**", "src/defs.d.luau", false },
+	{ "src/*.d.luau", "src/defs.d.luau", false },
+	{ "defs.d.luau/**", "defs.d.luau", false },
+	{ "defs.d.lua?", "defs.d.luau", false },
+	{ "**", "defs.d.luau", false },
+}
+
 return function(report: Report)
 	local wrong = {}
 	for _, case in CASES do
@@ -52,4 +74,13 @@ return function(report: Report)
 		end
 	end
 	report(#wrong == 0, `the glob matcher agrees on {#CASES} cases`, if #wrong == 0 then "all agree" else table.concat(wrong, "; "))
+
+	local bad = {}
+	for _, case in REACHES do
+		local pattern, output, expected = case[1] :: string, case[2] :: string, case[3] :: boolean
+		if glob.reaches(pattern, output) ~= expected then
+			table.insert(bad, `{pattern} {if expected then "should reach" else "should not reach"} {output}`)
+		end
+	end
+	report(#bad == 0, `glob.reaches agrees on {#REACHES} cases`, if #bad == 0 then "all agree" else table.concat(bad, "; "))
 end

@@ -751,8 +751,27 @@ local function within(at: string, folder: string?): (string?, string?)
 	return table.concat(parts, "/"), nil
 end
 
+-- The setup outputs hidden from a silo's listing: each output none of the
+-- role's read patterns names by its literal leading path.
+local function hiddenOutputs(outputs: { string }, patterns: { string }): { string }
+	local hidden = {}
+	for _, output in outputs do
+		local named = false
+		for _, pattern in patterns do
+			if scope.glob.reaches(pattern, output) then
+				named = true
+				break
+			end
+		end
+		if not named then
+			table.insert(hidden, output)
+		end
+	end
+	return hidden
+end
+
 -- Every file under `dir`, by its path below it, but the folder jig keeps, a
--- silo's own repository, and any of the setup `outputs` a silo was given.
+-- silo's own repository, and any hidden setup `outputs` a silo was given.
 local function present(tools: workflow.Tools, dir: string, given: { string }?): { string }
 	local out = {}
 	local outputs: { string } = given or {}
@@ -1249,7 +1268,7 @@ function session.files(ctx: Ctx, packet: Packet, folder: string?): ({ string }?,
 	end
 	local here: { string }
 	if packet.siloed then
-		here = present(ctx.tools, at, outputsOf(ctx))
+		here = present(ctx.tools, at, hiddenOutputs(outputsOf(ctx), role.reads.targets[target.id] or {}))
 	else
 		-- A worktree: what git tracks, and what it would, but not what it ignores.
 		here = {}
