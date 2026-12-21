@@ -112,6 +112,7 @@ function nodes.worktree(ctx: Ctx): Result
 		dir = dir,
 		branch = `jig/{run.id}`,
 		env = target.env,
+		bin = target.bin,
 	})
 	if not worktree then
 		return fail(added :: string)

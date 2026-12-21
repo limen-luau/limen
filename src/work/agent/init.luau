@@ -243,7 +243,19 @@ local function worktreeOf(ctx: Ctx, target: schema.Target?): any
 		return nil
 	end
 	local pins: { [string]: any } = ctx.run.pins or {}
-	return { dir = dir, checkout = checkout, branch = pins.branch, base = pins.base, commit = pins.base, env = workspace.envFor(target.env, dir) }
+	return {
+		dir = dir,
+		checkout = checkout,
+		branch = pins.branch,
+		base = pins.base,
+		commit = pins.base,
+		env = workspace.envFor(target.env, dir, {
+			bin = target.bin,
+			checkout = checkout,
+			os = ctx.tools.os,
+			env = ctx.tools.env,
+		}),
+	}
 end
 
 -- What a client would read as instructions from above a directory: what the

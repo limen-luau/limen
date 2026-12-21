@@ -85,12 +85,110 @@ local function removeDir(path: string)
 	fs.rmdir(path)
 end
 
+local isWindows = string.match(string.lower(system.os), "^windows") ~= nil
+
+local function processEnv(name: string): string?
+	local value = process.env[name]
+	if value ~= nil then
+		return value
+	end
+	if isWindows then
+		local wanted = string.lower(name)
+		for key, entry in process.env do
+			if string.lower(key) == wanted then
+				return entry
+			end
+		end
+	end
+	return nil
+end
+
+local function envLookup(env: { [string]: string }?, name: string): string?
+	if env then
+		local direct = env[name]
+		if direct ~= nil then
+			return direct
+		end
+		if isWindows then
+			local wanted = string.lower(name)
+			for key, value in env do
+				if string.lower(key) == wanted then
+					return value
+				end
+			end
+		end
+	end
+	return processEnv(name)
+end
+
+local function isExecutableFile(path: string): boolean
+	if not fs.exists(path) then
+		return false
+	end
+	local ok, kind = pcall(fs.type, path)
+	return ok and (kind == "file" or kind == "link")
+end
+
+-- Resolves a bare program name against `env`'s PATH (and PATHEXT on Windows)
+-- so a child finds tools on a modified PATH the way a shell does.
+local function resolve(program: string, env: { [string]: string }?): string
+	if not isWindows then
+		local envPath = if env then env.PATH else nil
+		if not string.find(program, "/") and envPath then
+			for dir in string.gmatch(envPath, "[^:]+") do
+				if dir ~= "" then
+					local clean = if dir == "/" then "" else string.gsub(dir, "/+$", "")
+					local candidate = `{clean}/{program}`
+					if isExecutableFile(candidate) then
+						return candidate
+					end
+				end
+			end
+		end
+		return program
+	end
+	if string.find(program, "[/\\]") then
+		return program
+	end
+	local extensions: { string } = {}
+	if string.find(program, "%.[%w]+$") then
+		table.insert(extensions, "")
+	else
+		for extension in string.gmatch(envLookup(env, "PATHEXT") or ".COM;.EXE;.BAT;.CMD", "[^;]+") do
+			table.insert(extensions, string.lower(extension))
+		end
+	end
+	for rawDir in string.gmatch(envLookup(env, "PATH") or "", "[^;]+") do
+		local dir = string.gsub(rawDir, '^"(.*)"$', "%1")
+		dir = string.gsub(dir, "[/\\]+$", "")
+		if dir ~= "" then
+			for _, extension in extensions do
+				local candidate = (string.gsub(`{dir}/{program}{extension}`, "/", "\\"))
+				if isExecutableFile(candidate) then
+					return candidate
+				end
+			end
+		end
+	end
+	return program
+end
+
 local function run(program: string, args: { string }, options: types.SpawnOptions?): types.RunResult
-	local argv = { program }
-	table.move(args, 1, #args, 2, argv)
+	local env = options and options.env
+	local resolved = resolve(program, env)
+	local argv: { string }
+	local lowered = string.lower(resolved)
+	if isWindows and (string.sub(lowered, -4) == ".cmd" or string.sub(lowered, -4) == ".bat") then
+		local comspec = envLookup(env, "ComSpec") or "cmd.exe"
+		argv = { comspec, "/d", "/c", "call", (string.gsub(resolved, "/", "\\")) }
+		table.move(args, 1, #args, 6, argv)
+	else
+		argv = { resolved }
+		table.move(args, 1, #args, 2, argv)
+	end
 	local result = process.run(argv, {
 		cwd = options and options.cwd,
-		env = options and options.env,
+		env = env,
 	})
 	return { ok = result.ok, code = result.exitcode, stdout = result.stdout, stderr = result.stderr }
 end
@@ -100,6 +198,7 @@ local hosted = host(system.os, run)
 local runtime: Runtime = {
 	name = "lute",
 	version = "1.0.0",
+	os = if isWindows then "windows" else string.lower(system.os),
 	executable = (string.gsub(process.execPath(), "\\", "/")),
 	lacks = {
 		spawn = LACKS_SPAWN,
@@ -187,9 +286,7 @@ local runtime: Runtime = {
 	end,
 
 	cwd = process.cwd,
-	env = function(name: string): string?
-		return process.env[name]
-	end,
+	env = processEnv,
 	tempDir = function(): string
 		return (string.gsub(system.tmpdir(), "\\", "/"))
 	end,

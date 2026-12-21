@@ -83,19 +83,39 @@ local function windowsEnv(name: string): string?
 	return nil
 end
 
-local function resolve(program: string): string
-	if process.os ~= "windows" or string.find(program, "[/\\]") or string.find(program, "%.[%w]+$") then
+local function envLookup(env: { [string]: string }?, name: string): string?
+	local wanted = string.lower(name)
+	if env then
+		for key, value in env do
+			if string.lower(key) == wanted then
+				return value
+			end
+		end
+	end
+	return windowsEnv(name)
+end
+
+local function resolve(program: string, env: { [string]: string }?): string
+	if process.os ~= "windows" or string.find(program, "[/\\]") then
 		return program
 	end
-	local extensions = {}
-	for extension in string.gmatch(windowsEnv("PATHEXT") or ".COM;.EXE;.BAT;.CMD", "[^;]+") do
-		table.insert(extensions, string.lower(extension))
+	local extensions: { string } = {}
+	if string.find(program, "%.[%w]+$") then
+		table.insert(extensions, "")
+	else
+		for extension in string.gmatch(envLookup(env, "PATHEXT") or ".COM;.EXE;.BAT;.CMD", "[^;]+") do
+			table.insert(extensions, string.lower(extension))
+		end
 	end
-	for dir in string.gmatch(windowsEnv("PATH") or "", "[^;]+") do
-		for _, extension in extensions do
-			local candidate = `{dir}/{program}{extension}`
-			if fs.isFile(candidate) then
-				return candidate
+	for rawDir in string.gmatch(envLookup(env, "PATH") or "", "[^;]+") do
+		local dir = string.gsub(rawDir, '^"(.*)"$', "%1")
+		dir = string.gsub(dir, "[/\\]+$", "")
+		if dir ~= "" then
+			for _, extension in extensions do
+				local candidate = `{dir}/{program}{extension}`
+				if fs.isFile(candidate) then
+					return candidate
+				end
 			end
 		end
 	end
@@ -103,7 +123,7 @@ local function resolve(program: string): string
 end
 
 local function spawn(program: string, args: { string }, options: types.SpawnOptions?): Child
-	local child = process.create(resolve(program), args, {
+	local child = process.create(resolve(program, options and options.env), args, {
 		cwd = options and options.cwd,
 		env = options and options.env,
 	})
@@ -131,7 +151,7 @@ local function spawn(program: string, args: { string }, options: types.SpawnOpti
 end
 
 local function run(program: string, args: { string }, options: types.SpawnOptions?): types.RunResult
-	local result = process.exec(resolve(program), args, {
+	local result = process.exec(resolve(program, options and options.env), args, {
 		cwd = options and options.cwd,
 		env = options and options.env,
 		-- Lune's default is already empty and closed; stated, since the interface promises it.
@@ -145,6 +165,7 @@ local system = host(process.os, run)
 local runtime: Runtime = {
 	name = "lune",
 	version = (string.match(_VERSION, "^Lune (%S+)") or _VERSION),
+	os = process.os,
 	lacks = {},
 	executable = executable(),
 

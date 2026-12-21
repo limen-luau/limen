@@ -111,6 +111,7 @@ export type Tools = {
 	read jsonArray: (items: { any }) -> { any },
 	read tempDir: () -> string,
 	read env: (name: string) -> string?,
+	read os: string,
 	read log: (line: string) -> (),
 	-- The runtime running this, by its path, to start this repository's
 	-- scripts as a child from any directory.

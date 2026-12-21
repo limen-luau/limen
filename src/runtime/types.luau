@@ -60,6 +60,8 @@ export type Capability = "spawn" | "childStdin" | "stderr" | "toml"
 export type Runtime = {
 	name: "lune" | "lute",
 	version: string,
+	-- Operating system reported by the runtime ("windows", "macos", "linux", ...).
+	os: string,
 	-- The program running this script, by its path, so a child started from
 	-- any directory runs this runtime and not whichever one that directory pins.
 	executable: string,

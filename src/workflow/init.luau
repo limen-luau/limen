@@ -120,6 +120,7 @@ function workflow.tools(log: (string) -> ()): Tools
 		jsonArray = runtime.jsonArray,
 		tempDir = runtime.tempDir,
 		env = runtime.env,
+		os = runtime.os,
 		log = log,
 		executable = runtime.executable,
 	}

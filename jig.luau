@@ -894,7 +894,14 @@ local function checksRun(subject: string)
 	if string.lower(at) == string.lower(own) then
 		fail({ `{at} is {t.id}'s own checkout: run the checks in a worktree of it, such as a run's` }, t.id)
 	end
-	local runOptions: steps.RunOptions = { env = workspace.envFor(t.env, at) }
+	local runOptions: steps.RunOptions = {
+		env = workspace.envFor(t.env, at, {
+			bin = t.bin,
+			checkout = own,
+			os = runtime.os,
+			env = runtime.env,
+		}),
+	}
 	local setupResults, setupFailed = steps.setup(runtime :: any, at, setup, runOptions)
 	for _, step in setupResults do
 		runtime.print(`setup {step.status}: {step.command}`)

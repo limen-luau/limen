@@ -30,6 +30,8 @@ export type Tools = {
 	read readFile: (path: string) -> string,
 	read writeFile: (path: string, contents: string) -> (),
 	read run: (program: string, args: { string }, options: { cwd: string?, env: { [string]: string }? }?) -> { ok: boolean, stdout: string, stderr: string },
+	read env: ((name: string) -> string?)?,
+	read os: string?,
 }
 
 export type Hazard = {
@@ -247,13 +249,59 @@ function workspace.worktreesOf(checkout: string, target: { id: string, worktrees
 	return normalize(`{checkout}/{relative}`)
 end
 
--- `env` with `{worktree}` in each value replaced by `dir`.
-function workspace.envFor(env: { [string]: string }?, dir: string): { [string]: string }
+export type EnvOptions = {
+	bin: { string }?,
+	checkout: string?,
+	os: string?,
+	env: ((name: string) -> string?)?,
+}
+
+local function isAbsolute(path: string): boolean
+	return string.match(path, "^%a:") ~= nil or string.match(path, "^/") ~= nil
+end
+
+-- `env` with `{worktree}` in each value replaced by `dir`, and optional `bin`
+-- directories placed first on `Path` (Windows, `;`) or `PATH` (elsewhere, `:`)
+-- ahead of any `PATH` in `env` and the inherited `PATH`.
+function workspace.envFor(env: { [string]: string }?, dir: string, options: EnvOptions?): { [string]: string }
 	local out: { [string]: string } = {}
-	for name, value in env or {} do
-		out[name] = (string.gsub(value, "{worktree}", function()
+	local bin = options and options.bin
+	local hasBin = bin ~= nil and #bin > 0
+	local isWindows = if options and options.os then string.match(string.lower(options.os), "^windows") ~= nil else false
+	local envPath: string? = nil
+	local names: { string } = {}
+	for name in env or {} do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	for _, name in names do
+		local value = (env :: { [string]: string })[name]
+		local expanded = (string.gsub(value, "{worktree}", function()
 			return dir
 		end))
+		if hasBin and (name == "PATH" or (isWindows and string.lower(name) == "path")) then
+			envPath = expanded
+		else
+			out[name] = expanded
+		end
+	end
+	if hasBin then
+		local pathKey = if isWindows then "Path" else "PATH"
+		local pathSep = if isWindows then ";" else ":"
+		local checkout = (options and options.checkout) or dir
+		local parts: { string } = {}
+		for _, entry in bin :: { string } do
+			local resolved = if isAbsolute(entry) then normalize(entry) else normalize(`{checkout}/{entry}`)
+			table.insert(parts, if isWindows then (string.gsub(resolved, "/", "\\")) else resolved)
+		end
+		if envPath and envPath ~= "" then
+			table.insert(parts, envPath)
+		end
+		local inherited = if options and options.env then options.env("PATH") else nil
+		if inherited and inherited ~= "" then
+			table.insert(parts, inherited)
+		end
+		out[pathKey] = table.concat(parts, pathSep)
 	end
 	return out
 end
@@ -284,7 +332,7 @@ end
 -- A new worktree of `checkout` at `base`, in `dir`, on a new branch.
 function workspace.addWorktree(
 	tools: Tools,
-	options: { checkout: string, base: string, dir: string, branch: string, env: { [string]: string }? }
+	options: { checkout: string, base: string, dir: string, branch: string, env: { [string]: string }?, bin: { string }? }
 ): (Worktree?, string?)
 	local commit, problem = git(tools, options.checkout, { "rev-parse", "--verify", `{options.base}^\{commit}` })
 	if not commit then
@@ -307,7 +355,12 @@ function workspace.addWorktree(
 		branch = options.branch,
 		base = options.base,
 		commit = commit :: string,
-		env = workspace.envFor(options.env, options.dir),
+		env = workspace.envFor(options.env, options.dir, {
+			bin = options.bin,
+			checkout = options.checkout,
+			os = tools.os,
+			env = tools.env,
+		}),
 	}, nil
 end
 
