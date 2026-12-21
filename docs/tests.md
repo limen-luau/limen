@@ -74,11 +74,16 @@ The `guards` suite runs automatically inside `tests/run` and standalone via
 `lune run tests/only guards`. It tests all four guardrail plugs on fixtures,
 default no-settings behavior, worktree settings resolution, this repository,
 the `check-imports` and `check-neutrality` wrappers, the `jig` sprint workflow
-override, and whole-tree published schema and glossary checks. Schema-checker
-unit tests live in `schema`, and validator parity tests live in `agreement`
-(which loads repository base workflows when checking overrides). Installed client
-packs following the pack test convention run automatically in `tests/run` and
-individually via `lune run tests/only <pack-id>`.
+override, and whole-tree published schema and glossary checks. The
+`analyze-warnings` suite runs in `tests/run` and standalone via
+`lune run tests/only analyze-warnings`, testing the shared static analysis
+classifier (`isLogLine`, `classifyLine`, `collect`, and `formatSummary`; see
+[runtimes.md#type-checking](runtimes.md#type-checking)) without spawning
+`luau-lsp`. Schema-checker unit tests live in `schema`, and validator parity
+tests live in `agreement` (which loads repository base workflows when checking
+overrides). Installed client packs following the pack test convention run
+automatically in `tests/run` and individually via
+`lune run tests/only <pack-id>`.
 
 Live client integration runners (`tests/run --live`, `tests/canary`, and
 `tests/pull-live`) are opt-in and excluded from the default suite. Omitting
@@ -91,6 +96,7 @@ model, or binary location.
 | Runner / Interface | Signature or flags | Default |
 | :--- | :--- | :--- |
 | `tests/only` | `only <name>` accepting a core test suite name or an installed pack identifier | None |
+| `analyze-warnings` | Registered test suite entry point invoking a reporter callback with assertion status, description, and diagnostic detail | None |
 | `tests/canary` (`confinement.run`) | `(report: Report, options?: { launcher?, model?, bare? }) -> number`; CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model (`model` omitted), and hardening enabled (`bare = false`) |
 | `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` | First installed client pack alphabetically and client default model (`options` omitted) |
 | `tests/pull-live` | CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model, and hardening enabled (pass `--bare` to disable hardening) |

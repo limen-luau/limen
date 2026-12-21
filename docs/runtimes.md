@@ -87,3 +87,43 @@ because Lute's type definitions are written for it: under the old solver they
 report errors of their own. `src/runtime/lute.luau` uses `@lute/fs` rather than
 `@std/fs`, because the definitions `lute setup` writes for `@std/fs` require a
 `batteries` folder it does not write.
+
+Because `luau-lsp` exits with status `0` when only lint warnings occur,
+`lune run scripts/analyze` scans standard output and standard error together
+and fails on every diagnostic, treating lint warnings as fatal alongside
+errors. Stream scanning splits on runs of carriage returns and line feeds,
+omitting blank lines. Any line starting with `[` is treated as an internal
+analyzer log (such as configuration loader logs) and discarded before printing
+or counting, so log entries neither clutter output nor cause false failures;
+any non-log text beginning with `[` is therefore also discarded. Remaining
+non-empty lines are printed as-is.
+
+Each retained line carrying a file location, parenthesized numeric line and
+column coordinates, a kind identifier, and a message is parsed as a finding.
+Categorization relies strictly on the kind identifier suffix: kinds ending with
+`Error` count as errors, and every other kind counts as a lint while still
+failing the run. Non-bracketed lines that do not match that diagnostic layout
+are printed unchanged without being counted as findings or failing a clean
+analyzer exit. Analysis passes only when the `luau-lsp` process exits cleanly
+and both error and lint counts are zero; otherwise `scripts/analyze` exits with
+status `1`. Every run ends with a single summary line showing a pass or fail
+prefix alongside singular or pluralized error and lint counts.
+
+Only `luau-lsp` default lint rules are active; custom lint configuration beyond
+those defaults and external code formatters such as StyLua are not configured
+yet.
+
+Diagnostic parsing, stream aggregation, and summary formatting live in a shared
+frozen (immutable) classifier module reused by `scripts/analyze` and the
+`analyze-warnings` test suite, so unit tests verify the exact classification
+rules without spawning `luau-lsp`.
+
+| Interface / Type | Default | Signature and behavior |
+| :--- | :--- | :--- |
+| `isLogLine` | None | Accepts one output line string and returns a boolean indicating whether it begins with `[` |
+| `classifyLine` | None | Accepts one output line string and returns a parsed `Finding` record, or `nil` for bracketed log lines and non-diagnostic text |
+| `collect` | Optional subprocess status flag defaults to `true` | Accepts a list of output stream strings and an optional boolean subprocess status flag, returning a `Summary` record |
+| `formatSummary` | None | Accepts a `Summary` record and returns a single pass or fail status line reporting singular or pluralized error and lint counts |
+| `Category` | None | Exported string union type whose values are `"error"` or `"lint"` |
+| `Finding` | None | Exported record type holding `category` (`Category`), numeric `row` and `col` coordinates, and string fields `file`, `kind`, `line`, and `message` |
+| `Summary` | None | Exported record type holding boolean `ok`, numeric `errors` and `lints` totals, parsed `findings` (`Finding` list), and retained non-log `lines` |

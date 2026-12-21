@@ -70,7 +70,7 @@ lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers p
                                       # gate node, or external check script reaches a harness; pure shared
                                       # commit convention logic reaches neither runtime helpers nor any harness;
                                       # the engine reaches no workflow
-lune run scripts/analyze              # luau-lsp analyze, strict, on every file
+lune run scripts/analyze              # luau-lsp analyze, strict, failing on every error and lint warning
 lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
                                       # thin wrapper delegating to the neutrality plug with jig settings:
                                       # isolates project and client references repository-wide and bounds
@@ -97,7 +97,10 @@ baseline. Passing `--prune` shrinks stale baseline entries directly inside the
 neutrality settings JSON.
 
 Running `lune setup` and `lute setup` writes the type definitions that
-`luau-lsp` reads during `scripts/analyze`.
+`luau-lsp` reads during `scripts/analyze`. `scripts/analyze` treats both errors
+and lint warnings as failures and prints a pass or fail summary with separate
+error and lint counts (see
+[runtimes.md#type-checking](runtimes.md#type-checking)).
 
 `jig validate <pack-folder | target-json | project-folder>` and
 `jig scope check` read each target's checkout at the path resolved from its
@@ -145,5 +148,5 @@ target file, or a project directory containing `.jig/jig.json`, while
 | `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher, optional stream reader, pack-owned tests, and recorded stream fixtures; seatable check packs such as `versions` and `pins`; and `jig`, this repository's own pack holding the roles that own files in `jig`, its sprint workflow override, and its guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository: `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
-| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only`, the confinement and handoff canaries, and their fixtures, including a scripted client in `fixtures/pull/`. |
+| `tests/` | Schema, schema-validator agreement, guardrails (`guards`), static analysis (`analyze-warnings`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only`, the confinement and handoff canaries, and their fixtures, including a scripted client in `fixtures/pull/`. |
 | `docs/` | Reference documentation (`commands.md`, `workflows.md`, `schemas.md`, `packs.md`, `sprint.md`, `plugs.md`, `notes.md`, `targets.md`, `tests.md`), `runtimes.md` (the measured runtime matrix), and `conformance.md` (each frontier standard and its evidence). |
