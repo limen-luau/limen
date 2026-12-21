@@ -179,15 +179,19 @@ running `Done when` commands, standing checks, or seated checks.
 Git-ignored artifacts created by setup, such as installed packages, are
 recorded in the run's pinned setup `outputs` list (directory entries ending
 with a trailing slash and single-file entries without one) and copied into
-siloed workspaces rather than re-running setup in non-git workspaces. Setup
-outputs stay excluded from copy-back, ownership refusal, ignored-file
-reporting, and verification gates. In siloed workspaces, provided setup outputs
-appear in `jig work files` listings without requiring an owning role when a
-role's target read pattern identifies an output through literal leading
-segments before any wildcard, listing only files matched by those reaching
-globs and not excluded by `forbids.paths`; unreached outputs stay hidden, while
-non-output silo files, unsiloed worktree listings, and direct boundary checks
-require every file to have an owning role (see
+siloed workspaces rather than re-running setup in non-git workspaces. During
+silo creation, jig enforces the active role's target `forbids.paths` globs
+against worktree-relative paths, skipping forbidden single-file outputs and
+forbidden regular files inside directory outputs without creating empty
+subdirectories, and adding only outputs that copied at least one file to the
+silo's local git exclude list. Setup outputs stay excluded from copy-back,
+ownership refusal, ignored-file reporting, and verification gates. In siloed
+workspaces, provided setup outputs appear in `jig work files` listings without
+requiring an owning role when a role's target read pattern identifies an output
+through literal leading segments before any wildcard, listing only files
+matched by those reaching globs and not excluded by `forbids.paths`; unreached
+outputs stay hidden, while non-output silo files, unsiloed worktree listings,
+and direct boundary checks require every file to have an owning role (see
 [sprint.md#isolated-workspaces-and-copy-back](sprint.md#isolated-workspaces-and-copy-back)).
 When a `commands` gate setup rerun finishes cleanly,
 any new git-ignored paths it creates are merged into pinned setup `outputs`,
@@ -205,8 +209,9 @@ can run allowed commands in their own workspace during a session.
 workspace even though the role may not read them, such as toolchain manifests.
 Jig resolves `environment` files from the worktree's live non-ignored files so
 read-only tracking stays aligned with the live file set copied into the
-isolated workspace. They are copied into the workspace read-only: editing one
-fails the attempt (outside git-ignore filtering), and they never appear in
+isolated workspace; they follow their own inclusion rules and are not filtered
+by role `forbids.paths`. They are copied into the workspace read-only: editing
+one fails the attempt (outside git-ignore filtering), and they never appear in
 packets, notes, or `jig work files`.
 
 `fetch` names a git remote (such as `origin`) that a sprint fetches before
@@ -269,7 +274,7 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | `details.setup` | `[]` | Ordered array of per-step execution records for every setup step that re-executed at the gate, preserving each step's original positional identifier; empty when no setup step matched the attempt's edits |
 | `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
 | `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
-| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored directory entries (ending with a trailing slash) and single-file entries (without a trailing slash) copied into siloed workspaces. Excluded from copy-back, ownership refusal, ignored-file reporting, and verification gates; hidden from silo `jig work files` listings unless literally reached by a role's target read pattern, in which case matching files not excluded by `forbids.paths` appear without requiring an owning role; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
+| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored directory entries (ending with a trailing slash) and single-file entries (without a trailing slash) copied into siloed workspaces with role `forbids.paths` filtering (skipping forbidden single files and forbidden regular files inside directories without creating empty folders, and recording only outputs that copied at least one file in the silo's local git exclude list). Excluded from copy-back, ownership refusal, ignored-file reporting, and verification gates; hidden from silo `jig work files` listings unless literally reached by a role's target read pattern, in which case matching files not excluded by `forbids.paths` appear without requiring an owning role; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
 
 ### Tool directories
 

@@ -67,13 +67,21 @@ and every target pinned to it:
 Forbidden paths apply last: `scope.reads` returns the files matched by `reads`
 inside the boundary minus `forbids.paths`, and direct boundary validation and
 unsiloed worktree listings strictly require every file to have an owning role.
-Tracked files always come from `git ls-files` rather than a directory walk, so
-git-ignored directories are excluded. In siloed workspaces, `jig work files`
-enforces ownership strictly on non-output files first, then uses a role's
-target read patterns (`reads.targets`) to include files from provided
-git-ignored setup outputs without requiring an owning role when a pattern names
-the output by literal leading segments before any wildcard, keeping only files
-matched by those reaching globs and not excluded by `forbids.paths` (see
+Scope resolution, `jig work files`, environment matching, and silo
+setup-output filtering all share the precompiled multi-glob helpers in
+`src/scope/` (`glob.compileAll` and `glob.matchesAny`), ensuring identical
+`forbids.paths` semantics everywhere. Tracked files always come from
+`git ls-files` rather than a directory walk, so git-ignored directories are
+excluded. When populating siloed workspaces, jig enforces `forbids.paths` on
+candidate git-ignored setup outputs (leaving target `environment` files
+governed by their own inclusion rules), skipping forbidden single-file outputs
+and forbidden regular files inside directory outputs without creating empty
+folders. In siloed workspaces, `jig work files` enforces ownership strictly on
+non-output files first, then uses a role's target read patterns
+(`reads.targets`) to include files from provided setup outputs without
+requiring an owning role when a pattern names the output by literal leading
+segments before any wildcard, keeping only files matched by those reaching
+globs and not excluded by `forbids.paths` (see
 [sprint.md#isolated-workspaces-and-copy-back](sprint.md#isolated-workspaces-and-copy-back)).
 
 ## A person's layer

@@ -486,7 +486,37 @@ live set. Uncommitted non-ignored files created by an earlier attempt appear in
 later retries or revisions with their saved contents intact, while new files
 outside the role's read scope stay excluded. Read-only `environment` files are
 discovered from the same live non-ignored worktree files so read-only edit
-checks during copy-back stay aligned with the workspace contents.
+checks during copy-back stay aligned with the workspace contents; they follow
+their own inclusion rules and are not filtered by role `forbids.paths`.
+
+When copying candidate git-ignored setup `outputs` into a silo, silo creation
+enforces the active role's target `forbids.paths` patterns so forbidden setup
+files never reach disk inside the workspace. Candidate setup output selection
+is separate from forbid filtering, which governs only which files are
+materialized from outputs offered to the silo. Planning (`silo.plan`) clones
+the role's target-specific forbidden glob list onto the silo plan so later
+plan changes cannot alter the role definition; making `forbids` optional on
+the plan preserves compatibility for callers constructing a plan directly
+without forbids while letting planned builds enforce them automatically.
+
+Forbidden globs are evaluated against paths rooted at the worktree. Any
+single-file setup output matching a forbidden glob is skipped. Directory setup
+outputs are walked recursively one entry at a time (stripping the trailing
+slash before joining child names), copying only directories and regular files
+while skipping forbidden regular files and silently ignoring other filesystem
+entry kinds such as symlinks. Destination subdirectories are created lazily
+right before writing a permitted file, avoiding empty directory shells for
+fully forbidden subtrees and letting silo building detect when a folder output
+yields zero copied files. Only setup outputs that produce at least one copied
+file are returned from `silo.build` and added to the silo's local git exclude
+list, keeping `git status` clean without recording omitted outputs; when a
+folder output contains both permitted and forbidden files, its output name is
+returned and excluded locally while forbidden files remain absent from disk.
+Scope resolution, `jig work files`, environment matching, and silo
+setup-output filtering all share the precompiled multi-glob helpers in
+`src/scope/` (`glob.compileAll` and `glob.matchesAny`), ensuring identical
+forbid semantics so materialized setup files agree with what `jig work files`
+permits for the role.
 
 In a siloed workspace, `jig work files` hides git-ignored setup `outputs` by
 default because most setup outputs hold installed dependencies that roles with
@@ -518,27 +548,36 @@ by any requested subfolder.
 Wildcard characters (`*` and `?`) end the literal leading portion of a read
 pattern, and matching compares complete path segments rather than character
 prefixes so a longer folder name sharing starting characters never exposes a
-shorter output directory. Because setup outputs copied into a silo for command
-execution stay hidden whenever no pattern reaches them by a literal leading
-prefix, a file misses the reaching glob, or `forbids.paths` excludes it, a silo
-on disk can hold setup files that do not appear in `jig work files`, and
-querying a hidden output directory reports no readable files underneath it.
+shorter output directory. Because non-forbidden setup outputs copied into a
+silo for command execution stay hidden whenever no pattern reaches them by a
+literal leading prefix or a file misses the reaching glob, a silo on disk can
+hold setup files that do not appear in `jig work files`, and querying a hidden
+output directory reports no readable files underneath it; files excluded by
+`forbids.paths` are skipped during silo creation and never appear on disk.
 Ownership bypass applies exclusively to provided setup outputs inside siloed
 `jig work files` listings: unsiloed worktree listings and direct read-boundary
 validation require an owning role for every file, and copy-back, ownership
 checks, ignored-file reporting, and verification gates keep setup outputs
 excluded regardless of listing visibility. Explicitly declaring ownership or
-exposure rules for generated setup outputs, as well as surfacing generated
-outputs in packet workspace summaries, silo repository status, inputs, and
-notes, is not built yet.
+exposure rules for generated setup outputs, surfacing generated outputs in
+packet workspace summaries, silo repository status, inputs, and notes,
+excluding completely forbidden outputs during candidate selection before
+copying, applying role forbids to target `environment` files, and copying
+non-regular, non-directory entries such as symlinks inside folder setup outputs
+are not built yet.
 
-| Interface or output kind | Default | Silo listing rule |
+| Interface or output kind | Default | Materialization and listing rules |
 | :--- | :--- | :--- |
+| `glob.compileAll` | None | Accepts an array of glob pattern strings and returns an array of compiled glob objects; shared by scope resolution, `jig work files`, environment matching, and silo setup-output filtering |
+| `glob.matchesAny` | Returns `false` when the compiled pattern array is empty | Accepts an array of compiled glob objects and a relative path string, returning `true` if any pattern matches |
+| `silo.Plan.forbids` | Absent when omitted (treated as an empty array by `silo.build`) | Optional array of glob pattern strings naming paths forbidden to the role within the target |
+| `silo.plan` | Populates `forbids` as an empty array when the role defines no forbidden paths for the target | Accepts runtime tools, target definition, active role, all pack roles, and worktree directory; returns a silo plan with cloned `forbids` or an error |
+| `silo.build` | Treats an omitted `forbids` field on the plan as an empty array | Accepts runtime tools, a silo plan, source worktree directory, new silo destination directory, and candidate setup output names; filters candidate setup outputs against `plan.forbids` and returns the subset of outputs with at least one copied file (added to the silo's local git exclude list) or an error message |
 | `jig work files <run> [folder]` | Lists all readable files from the workspace root in sorted order when `folder` is omitted; setup outputs hidden unless literally reached | Validates ownership on non-output files first, then merges deduplicated files from unlocked provided setup outputs without checking ownership, sorts the combined paths, and filters by `folder` when given; reports no readable files when querying a hidden output directory |
-| Directory setup output (trailing `/`) | Hidden in silo listings | Unlocked without requiring an owning role when a role's target read pattern has literal leading segments matching every segment of the output directory followed by at least one deeper segment; recursively walks nested directories (skipping entries whose normalized name is empty); a pattern naming only the directory itself with no segment below it keeps the directory hidden |
-| Single-file setup output (no trailing `/`) | Hidden in silo listings | Unlocked without requiring an owning role only when a role's target read pattern names that exact file literally, with identical segments, zero wildcards, and no extra segments |
+| Directory setup output (trailing `/`) | Copied into silos with `forbids.paths` filtering; hidden in silo listings | Silo creation walks directories and regular files recursively (stripping the trailing slash to match worktree-relative paths against `forbids.paths`, skipping forbidden files and non-regular entries, creating destination subdirectories lazily before writing an allowed file, and excluding the output in local git exclude only when at least one file is copied). Unlocked in `jig work files` without requiring an owning role when a role's target read pattern has literal leading segments matching every segment of the output directory followed by at least one deeper segment; a pattern naming only the directory itself with no segment below it keeps the directory hidden |
+| Single-file setup output (no trailing `/`) | Copied into silos unless matched by `forbids.paths`; hidden in silo listings | Skipped during silo creation (and omitted from copied outputs and local git exclude) when its worktree-relative path matches `forbids.paths`. Unlocked in `jig work files` without requiring an owning role only when a role's target read pattern names that exact file literally, with identical segments, zero wildcards, and no extra segments |
 | Role target reads (`reads.targets`) | Empty list (no provided setup outputs included) | Per-target list of glob patterns; `*` or `?` terminates literal leading segments (so leading wildcards never unlock an output), whole-segment comparison prevents prefix collisions, and only files matching the specific globs that literally reached an output are included |
-| Role target forbids (`forbids.paths`) | Empty list (no unlocked setup output files excluded) | Per-target list of glob patterns excluding matching paths from readable listings, including files inside unlocked setup outputs |
+| Role target forbids (`forbids.paths`) | Empty list (no setup output files excluded) | Per-target list of glob patterns evaluated against worktree-relative paths; excludes matching paths from silo setup-output materialization and readable listings (including files inside directory setup outputs), without filtering target `environment` files |
 
 When a restricted write workspace closes, copy-back transfers owned changes to
 the worktree. If a follow-up attempt deletes or renames a previously provided
