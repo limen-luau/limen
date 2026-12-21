@@ -23,6 +23,7 @@
 local briefs = require("@brief")
 local clearance = require("@scope/clearance")
 local commitRules = require("@conventions/commits")
+local glob = require("@scope/glob")
 local planCheck = require("@conventions/plan")
 local notes = require("@notes")
 local record = require("@planning/record")
@@ -751,27 +752,73 @@ local function within(at: string, folder: string?): (string?, string?)
 	return table.concat(parts, "/"), nil
 end
 
--- The setup outputs hidden from a silo's listing: each output none of the
--- role's read patterns names by its literal leading path.
-local function hiddenOutputs(outputs: { string }, patterns: { string }): { string }
-	local hidden = {}
-	for _, output in outputs do
-		local named = false
-		for _, pattern in patterns do
-			if scope.glob.reaches(pattern, output) then
-				named = true
-				break
-			end
-		end
-		if not named then
-			table.insert(hidden, output)
+local function matchesAny(patterns: { glob.Glob }, path: string): boolean
+	for _, pattern in patterns do
+		if glob.matches(pattern, path) then
+			return true
 		end
 	end
-	return hidden
+	return false
+end
+
+-- Files inside `given` setup outputs under `dir` that `reads` name by literal
+-- leading path and match as globs, minus `forbids`, bypassing ownership.
+local function outputFiles(
+	tools: workflow.Tools,
+	dir: string,
+	given: { string },
+	reads: { string },
+	forbids: { string }
+): { string }
+	local compiledForbids: { glob.Glob } = {}
+	for _, pattern in forbids do
+		table.insert(compiledForbids, glob.compile(pattern))
+	end
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	local function add(rel: string, reaching: { glob.Glob })
+		if not seen[rel] and matchesAny(reaching, rel) and not matchesAny(compiledForbids, rel) then
+			seen[rel] = true
+			table.insert(out, rel)
+		end
+	end
+	local function walk(at: string, prefix: string, reaching: { glob.Glob })
+		for _, name in tools.listDir(at) do
+			local full = `{at}/{name}`
+			if tools.isDir(full) then
+				walk(full, `{prefix}{name}/`, reaching)
+			elseif tools.isFile(full) then
+				add(`{prefix}{name}`, reaching)
+			end
+		end
+	end
+	for _, output in given do
+		local reaching: { glob.Glob } = {}
+		for _, pattern in reads do
+			if glob.reaches(pattern, output) then
+				table.insert(reaching, glob.compile(pattern))
+			end
+		end
+		if #reaching == 0 then
+			continue
+		end
+		local clean = (string.gsub(output, "/$", ""))
+		if clean == "" then
+			continue
+		end
+		local full = `{dir}/{clean}`
+		if tools.isDir(full) then
+			walk(full, `{clean}/`, reaching)
+		elseif tools.isFile(full) then
+			add(clean, reaching)
+		end
+	end
+	table.sort(out)
+	return out
 end
 
 -- Every file under `dir`, by its path below it, but the folder jig keeps, a
--- silo's own repository, and any hidden setup `outputs` a silo was given.
+-- silo's own repository, and any setup `outputs` a silo was given.
 local function present(tools: workflow.Tools, dir: string, given: { string }?): { string }
 	local out = {}
 	local outputs: { string } = given or {}
@@ -1240,11 +1287,9 @@ function session.fingerprint(ctx: Ctx): workflow.Fingerprint?
 	return { head = head, files = files, sha256 = ctx.tools.sha256(table.concat(parts, "\n")) }
 end
 
--- Every file the attempt's role may read in its workspace, by its path there,
--- under `folder` when one is given: what the workspace holds now, through the
--- rule its silo was built by and the clearance gate judges by, scope.reads.
--- A silo also holds what the role's commands need and it may not read, such
--- as an environment file; that is never listed.
+-- Every file the attempt's role may read in its workspace, under `folder`:
+-- non-output files through scope.reads, plus files inside given setup outputs
+-- named literally and matched by the role's reads, minus its forbids.
 function session.files(ctx: Ctx, packet: Packet, folder: string?): ({ string }?, string?)
 	local at = packet.workspace :: string
 	local wanted, outside = within(at, folder)
@@ -1267,8 +1312,10 @@ function session.files(ctx: Ctx, packet: Packet, folder: string?): ({ string }?,
 		return nil, `pack {loaded.pack.id} has no role {tostring(packet.role)}`
 	end
 	local here: { string }
+	local provided: { string } = {}
 	if packet.siloed then
-		here = present(ctx.tools, at, hiddenOutputs(outputsOf(ctx), role.reads.targets[target.id] or {}))
+		provided = silo.provided(outputsOf(ctx), packet.materialized or {})
+		here = present(ctx.tools, at, provided)
 	else
 		-- A worktree: what git tracks, and what it would, but not what it ignores.
 		here = {}
@@ -1282,6 +1329,30 @@ function session.files(ctx: Ctx, packet: Packet, folder: string?): ({ string }?,
 	local readable, issues = scope.reads(role, target.id, here, loaded.roles)
 	if not readable then
 		return nil, `{role.id}'s reads in {target.id}: {table.concat(issues, "; ")}`
+	end
+	if packet.siloed and #provided > 0 then
+		local extra = outputFiles(
+			ctx.tools,
+			at,
+			provided,
+			role.reads.targets[target.id] or {},
+			role.forbids.paths[target.id] or {}
+		)
+		if #extra > 0 then
+			local merged = table.clone(readable)
+			local seen: { [string]: boolean } = {}
+			for _, path in merged do
+				seen[path] = true
+			end
+			for _, path in extra do
+				if not seen[path] then
+					seen[path] = true
+					table.insert(merged, path)
+				end
+			end
+			table.sort(merged)
+			readable = merged
+		end
 	end
 	return under(readable, wanted :: string), nil
 end
