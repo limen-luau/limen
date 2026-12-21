@@ -227,10 +227,12 @@ inside it.
 
 `jig work show` with no run argument finds the run whose open workspace matches
 the current working directory. `jig work files <run> [<folder>]` lists paths
-the node's role may read inside its workspace, never listing forbidden files or
-read-only `environment` files present for builds, and hiding git-ignored setup
-outputs in siloed workspaces unless a target read pattern reaches them
-literally (see
+the node's role may read inside its workspace in sorted order from the root (or
+filtered to `<folder>`), never listing forbidden files or read-only
+`environment` files present for builds. In siloed workspaces, it includes files
+inside provided git-ignored setup outputs without requiring an owning role
+whenever a target read pattern reaches them literally, keeping unreached
+outputs hidden (see
 [Isolated workspaces and copy-back](#isolated-workspaces-and-copy-back)).
 `jig work remove <run> <path>...` deletes files or folders inside the open
 workspace for write-capable nodes, providing deletion for hardened clients
@@ -457,34 +459,55 @@ checks during copy-back stay aligned with the workspace contents.
 
 In a siloed workspace, `jig work files` hides git-ignored setup `outputs` by
 default because most setup outputs hold installed dependencies that roles with
-broad read globs do not intend to browse. Rather than adding a separate
-visibility switch that could drift from a role's scope, jig decides which setup
-outputs appear in silo listings directly from the role's target read patterns
-(`reads.targets`). Naming an output literally before any wildcard signals
-deliberate reading material, so both full-workspace listings
-(`jig work files <run>`) and folder-scoped listings
-(`jig work files <run> <folder>`) include files inside that output.
+broad read globs do not intend to browse. Generated outputs also have no
+natural author role, so treating them like tracked repository files would cause
+ownership validation to reject legitimate generated reading material. To keep
+ownership enforcement strict on repository files without blocking readable
+setup artifacts, jig identifies the setup outputs actually provided to the silo
+(using the same provided-output calculation that populates it, taking
+materialized entries into account) and separates them from non-output files
+before running ownership and exposure validation.
+
+Non-output files inside the silo, including stray untracked files outside
+provided setup outputs, go through strict ownership validation first; if any
+non-output file lacks an owning role, validation fails and `jig work files`
+returns no listing. Once non-output files pass, jig inspects the provided setup
+outputs independently without requiring an owning role. Rather than adding a
+separate visibility switch that could drift from a role's scope, jig decides
+which provided outputs appear directly from the role's target read patterns
+(`reads.targets`): naming an output by its literal leading segments before any
+wildcard unlocks that output, while catch-all globs and patterns with leading
+wildcards keep runtime dependencies hidden. Inside an unlocked output, jig
+walks regular files and nested directories (skipping entries whose normalized
+name is empty) and keeps only files matching the specific read globs that
+literally reached that output minus `forbids.paths`. Eligible output files are
+deduplicated, merged with the readable non-output files, sorted, and filtered
+by any requested subfolder.
 
 Wildcard characters (`*` and `?`) end the literal leading portion of a read
-pattern, so catch-all globs or patterns with a wildcard above or inside an
-output's segments keep that output hidden. Matching compares complete path
-segments rather than character prefixes, preventing a longer folder name that
-shares the same starting characters from exposing a shorter output directory,
-and empty output entries match nothing. Revealing an output only lets its files
-enter enumeration; every discovered file passes through the role's read
-patterns and `forbids.paths` rules, keeping unmatched siblings and forbidden
-subtrees excluded. Querying a hidden output directory reports that no readable
-files exist underneath it. This rule applies exclusively to siloed workspaces
-and does not apply to unsiloed worktree listings; copy-back, ownership checks,
-ignored-file reporting, and all verification gates keep setup outputs excluded
-regardless of whether `jig work files` lists them.
+pattern, and matching compares complete path segments rather than character
+prefixes so a longer folder name sharing starting characters never exposes a
+shorter output directory. Because setup outputs copied into a silo for command
+execution stay hidden whenever no pattern reaches them by a literal leading
+prefix, a file misses the reaching glob, or `forbids.paths` excludes it, a silo
+on disk can hold setup files that do not appear in `jig work files`, and
+querying a hidden output directory reports no readable files underneath it.
+Ownership bypass applies exclusively to provided setup outputs inside siloed
+`jig work files` listings: unsiloed worktree listings and direct read-boundary
+validation require an owning role for every file, and copy-back, ownership
+checks, ignored-file reporting, and verification gates keep setup outputs
+excluded regardless of listing visibility. Explicitly declaring ownership or
+exposure rules for generated setup outputs, as well as surfacing generated
+outputs in packet workspace summaries, silo repository status, inputs, and
+notes, is not built yet.
 
 | Interface or output kind | Default | Silo listing rule |
 | :--- | :--- | :--- |
-| `jig work files <run> [folder]` | Setup outputs hidden unless literally reached | Lists readable files in full or folder-scoped silo listings, including files inside revealed setup outputs after role read and forbid filtering; reports no readable files when querying a hidden output directory |
-| Directory setup output (trailing `/`) | Hidden in silo listings | Revealed when a role's target read pattern has literal leading segments matching every segment of the output directory followed by at least one deeper segment; a pattern naming only the directory itself with no segment below it keeps the directory hidden |
-| Single-file setup output (no trailing `/`) | Hidden in silo listings | Revealed only when a role's target read pattern names that exact file literally, with identical segments, zero wildcards, and no extra segments |
-| Role target reads (`reads.targets`) | Broad wildcards hide setup outputs | Per-target list of glob patterns; `*` or `?` terminates the literal leading segments, and whole-segment comparison prevents prefix collisions with similarly named directories |
+| `jig work files <run> [folder]` | Lists all readable files from the workspace root in sorted order when `folder` is omitted; setup outputs hidden unless literally reached | Validates ownership on non-output files first, then merges deduplicated files from unlocked provided setup outputs without checking ownership, sorts the combined paths, and filters by `folder` when given; reports no readable files when querying a hidden output directory |
+| Directory setup output (trailing `/`) | Hidden in silo listings | Unlocked without requiring an owning role when a role's target read pattern has literal leading segments matching every segment of the output directory followed by at least one deeper segment; recursively walks nested directories (skipping entries whose normalized name is empty); a pattern naming only the directory itself with no segment below it keeps the directory hidden |
+| Single-file setup output (no trailing `/`) | Hidden in silo listings | Unlocked without requiring an owning role only when a role's target read pattern names that exact file literally, with identical segments, zero wildcards, and no extra segments |
+| Role target reads (`reads.targets`) | Empty list (no provided setup outputs included) | Per-target list of glob patterns; `*` or `?` terminates literal leading segments (so leading wildcards never unlock an output), whole-segment comparison prevents prefix collisions, and only files matching the specific globs that literally reached an output are included |
+| Role target forbids (`forbids.paths`) | Empty list (no unlocked setup output files excluded) | Per-target list of glob patterns excluding matching paths from readable listings, including files inside unlocked setup outputs |
 
 When a restricted write workspace closes, copy-back transfers owned changes to
 the worktree. If a follow-up attempt deletes or renames a previously provided

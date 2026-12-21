@@ -64,11 +64,15 @@ and every target pinned to it:
    unpinned target would never be checked against real files.
 
 Forbidden paths apply last: `scope.reads` returns the files matched by `reads`
-inside the boundary minus `forbids.paths`. Tracked files always come from
-`git ls-files` rather than a directory walk, so git-ignored directories are
-excluded. In siloed workspaces, a role's target read patterns (`reads.targets`)
-also determine which git-ignored setup outputs appear in `jig work files`
-listings when named literally before any wildcard (see
+inside the boundary minus `forbids.paths`, and direct boundary validation and
+unsiloed worktree listings strictly require every file to have an owning role.
+Tracked files always come from `git ls-files` rather than a directory walk, so
+git-ignored directories are excluded. In siloed workspaces, `jig work files`
+enforces ownership strictly on non-output files first, then uses a role's
+target read patterns (`reads.targets`) to include files from provided
+git-ignored setup outputs without requiring an owning role when a pattern names
+the output by literal leading segments before any wildcard, keeping only files
+matched by those reaching globs and not excluded by `forbids.paths` (see
 [sprint.md#isolated-workspaces-and-copy-back](sprint.md#isolated-workspaces-and-copy-back)).
 
 ## A person's layer
