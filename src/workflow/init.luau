@@ -31,6 +31,7 @@ local schemaChecker = require("@schema/checker")
 
 local events = require("@self/events")
 local commandLogs = require("@self/logs")
+local noteCommands = require("@self/note")
 local override = require("@self/override")
 local report = require("@self/report")
 local resolve = require("@self/resolve")
@@ -1103,6 +1104,62 @@ local function sendBack(view: View, question: string, answer: string, to: string
 	return `{to} has not run, so there is nothing to send back to`
 end
 
+-- The allowed commands of the run: from the brief in state, else from the
+-- latest recorded packet of `targetNode` (or any earlier agent node).
+local function allowedCommands(d: Drive, targetNode: string): { string }
+	local brief = d.view.checkpoint.state.brief
+	if typeof(brief) == "table" and typeof(brief.allow) == "table" then
+		local out: { string } = {}
+		for _, item in brief.allow do
+			if typeof(item) == "string" then
+				table.insert(out, item)
+			end
+		end
+		if #out > 0 then
+			return out
+		end
+	end
+	local function packetCommands(nodeId: string, attempt: number?): { string }?
+		if typeof(attempt) ~= "number" or attempt < 1 then
+			return nil
+		end
+		local file = `{d.view.dir}/packets/{nodeId}-{attempt}.json`
+		if not runtime.isFile(file) then
+			return nil
+		end
+		local ok, decoded = pcall(decode, file)
+		if not ok or typeof(decoded) ~= "table" or typeof((decoded :: any).commands) ~= "table" then
+			return nil
+		end
+		local out: { string } = {}
+		for _, item in (decoded :: any).commands do
+			if typeof(item) == "string" then
+				table.insert(out, item)
+			end
+		end
+		return if #out > 0 then out else nil
+	end
+	for index = #d.view.records, 1, -1 do
+		local entry = d.view.records[index]
+		if entry.id == targetNode and not entry.asCheck then
+			local found = packetCommands(entry.id, entry.attempts)
+			if found then
+				return found
+			end
+		end
+	end
+	for index = #d.view.records, 1, -1 do
+		local entry = d.view.records[index]
+		if entry.kind == "agent" and not entry.asCheck then
+			local found = packetCommands(entry.id, entry.attempts)
+			if found then
+				return found
+			end
+		end
+	end
+	return {}
+end
+
 -- Visits nodes from the checkpoint until the run ends or waits. A person's
 -- `answer` to the node the run waits on carries their `note`, if they gave one,
 -- and their name, `by`, and the node `to` they send the run back to, if they
@@ -1259,6 +1316,18 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			entry = asked
 			nextId = chosen.to or (node.on :: { [string]: string })[chosen.option]
 			if chosen.by == "person" and string.match(chosen.note or "", "%S") and nextId and validate.reaches(d.byId, nextId :: string, node.id) then
+				local found = noteCommands.check(chosen.note :: string, allowedCommands(d, nextId :: string))
+				if found then
+					d.say(found.warning)
+					emit(d, {
+						kind = "answer.warned",
+						node = node.id,
+						to = nextId :: string,
+						warning = found.warning,
+						commands = runtime.jsonArray(found.disallowed),
+						allowed = runtime.jsonArray(found.allowed),
+					}, node.id, "working")
+				end
 				cp.told = { by = by or "a person", note = chosen.note :: string, to = nextId :: string, from = node.id }
 			end
 			-- Every answer, in the shared state, for the nodes that act on one.

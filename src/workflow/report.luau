@@ -2,6 +2,7 @@
 -- A run's report, and two runs side by side, from their run directories alone.
 
 local commandLogs = require("./logs")
+local events = require("./events")
 local types = require("./types")
 
 type View = types.View
@@ -86,6 +87,27 @@ local function interruptionsOf(view: View): { { node: string, attempt: number, r
 	return out
 end
 
+-- Every review-note command warning recorded in the run's event log, in order.
+local function warningsOf(view: View): { { node: string, warning: string } }
+	local out = {}
+	if typeof(view.dir) ~= "string" or view.dir == "" then
+		return out
+	end
+	local ok, list = pcall(events.read, view.dir)
+	if not ok or typeof(list) ~= "table" then
+		return out
+	end
+	for _, entry in list do
+		if entry.kind == "answer.warned" and typeof(entry.warning) == "string" then
+			table.insert(out, {
+				node = entry.node or "review",
+				warning = entry.warning,
+			})
+		end
+	end
+	return out
+end
+
 -- The engine's report: what ran, in order, and how the run ended.
 function report.render(view: View): string
 	local run = view.run
@@ -143,6 +165,15 @@ function report.render(view: View): string
 				then `waited {item.wait}s before the next try`
 				else "no further try, left open"
 			table.insert(lines, `- \`{item.node}\`, attempt {item.attempt}: {why}; {followed}.`)
+		end
+	end
+	local warnings = warningsOf(view)
+	if #warnings > 0 then
+		table.insert(lines, "")
+		table.insert(lines, "## Warnings")
+		table.insert(lines, "")
+		for _, item in warnings do
+			table.insert(lines, `- \`{item.node}\`: {item.warning}`)
 		end
 	end
 	if view.awaiting then

@@ -52,9 +52,9 @@ local HANDOFF = `{OWN}/handoff.json`
 -- The packet format's version: 2 adds committing instructions, 3 adds held,
 -- inherited and told, 4 adds prior commits on the branch, 5 adds the
 -- finishing note's forbidden class and the handoff's clearance word run, 6
--- adds role pack guides, 7 adds provenance under sources, and 8 adds from
--- and to on told.
-nodes.PACKET = 8
+-- adds role pack guides, 7 adds provenance under sources, 8 adds from
+-- and to on told, and 9 adds the client refusal line on reopened packets.
+nodes.PACKET = 9
 
 -- What a version 1 packet said about committing, kept so such a packet renders
 -- again byte for byte from its run directory.
@@ -1729,6 +1729,9 @@ function nodes.render(packet: Packet): string
 		add("", "Run no other command.")
 	else
 		add("", "Run no command but these.")
+	end
+	if packet.told and not packet.handoff and (packet.packet == nil or packet.packet >= 9) then
+		add("A command not on this list is refused by the client; if asked to run one, say so in your commit plan rather than stopping.")
 	end
 
 	if packet.checks and #packet.checks > 0 then
