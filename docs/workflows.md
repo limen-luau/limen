@@ -79,8 +79,47 @@ somewhere and every non-interactive mode has a policy for it; every `gate`
 node's `run` is either a registered built-in identifier or a non-empty array of
 non-empty command strings while `deterministic` and `agent` nodes name
 registered built-in implementations; an optional non-empty `claim` string
-appears solely on `gate` nodes; and every handoff targets a later node that
+appears solely on `gate` nodes; an optional boolean `allowNoChange` property
+appears solely on `agent` nodes; and every handoff targets a later node that
 receives it with an existing schema.
+
+### Zero-edit agent completion
+
+Implementation stages exist to edit code and fail when closed untouched without
+a commit plan, whereas stages such as documentation can legitimately finish
+with no edits after internal refactors. Rather than relaxing commit checks
+globally, workflow authors opt individual `agent` nodes into clean zero-edit
+completion by setting `"allowNoChange": true` in a standalone workflow
+definition or a workflow override `patch` (workflow schema `0.2.0`).
+
+When an `agent` node sets `allowNoChange` to `true` and finishes with an
+untouched worktree, the node succeeds even if the client wrote no commit plan
+or submitted a zero-commit plan omitting the `nothing` field. In that outcome,
+the agent step records a concise no-change summary, the plan gate passes, and a
+downstream commit step completes cleanly without creating a new commit,
+removing the commit plan file only when it exists on disk. Supplying an empty
+or blank `nothing` string in a zero-commit plan is rejected, and required brief
+flags are enforced even during a planless zero-edit close. Whenever pending
+worktree edits exist, omitting the commit plan or submitting a zero-commit plan
+fails regardless of `allowNoChange`, checking for pending edits before
+inspecting `nothing` and listing every modified entry.
+
+To avoid configuration drift between an agent step and its commit step,
+downstream commit steps infer no-change eligibility automatically by tracing
+backward along `next` edges across intervening `gate` nodes only, stopping at
+any other intermediate node kind. A no-change commit step verifies that the run
+branch holds at least one prior commit ahead of base and that no uncommitted
+edits remain outside `.jig/`. Gate scripts run isolated from internal workflow
+definitions, so jig forwards `allowNoChange` into the gate snapshot (snapshot
+schema `0.2.0`) whenever the target agent step enables it. Propagating
+`allowNoChange` across non-gate intermediate nodes or waiving required brief
+flags on zero-edit runs is not built yet.
+
+| Property | Scope | Default | Rules |
+| :--- | :--- | :--- | :--- |
+| `allowNoChange` (node) | `agent` nodes in standalone workflows (schema `0.2.0`) | `false` (omitted) | Optional boolean; rejected on `deterministic`, `gate`, and `human` nodes and for non-boolean values |
+| `allowNoChange` (override) | Patched `agent` nodes in workflow overrides (schema `0.2.0`) | Inherited from base workflow | Optional boolean; rejected on non-agent nodes and for non-boolean values |
+| `allowNoChange` (snapshot) | Gate snapshot exposed to gate scripts (schema `0.2.0`) | Omitted unless the target agent step enables it | Optional boolean forwarding the target agent node's zero-edit setting to isolated plan checks |
 
 ## External gate commands
 
@@ -118,16 +157,18 @@ variables applied (or in the run directory when no worktree exists).
 
 ### Gate snapshot format
 
-The version-1 snapshot is a closed, schema-verified JSON object. Only version
-`1` is accepted, unknown properties are forbidden, and empty strings for
-`plan`, `flags` entries, or `seen`'s input directory, as well as invalid
-receiving node identifiers in `receiver`, are rejected. `changed` and `paths`
-default to empty arrays, `policies` defaults to an empty object, and optional
-fields are omitted when not applicable.
+The version-1 snapshot is a closed, schema-verified JSON object governed by
+gate snapshot schema `0.2.0` (consumers parsing workflow definitions or gate
+snapshots must accept schema version `0.2.0`). Only payload version `1` is
+accepted, unknown properties are forbidden, non-boolean `allowNoChange` values
+are rejected, and empty strings for `plan`, `flags` entries, or `seen`'s input
+directory, as well as invalid receiving node identifiers in `receiver`, are
+rejected. `changed` and `paths` default to empty arrays, `policies` defaults to
+an empty object, and optional fields are omitted when not applicable.
 
 | Field | Required | Contents |
 | :--- | :--- | :--- |
-| `version` | Yes | Schema version (`1`; only version `1` is accepted) |
+| `version` | Yes | Snapshot payload version (`1`; only version `1` is accepted) |
 | `run` | Yes | Run identifier |
 | `node` | Yes | Gate node identifier |
 | `attempt` | Yes | Attempt number (`>= 1`) |
@@ -140,6 +181,7 @@ fields are omitted when not applicable.
 | `flags` | No | Array of non-empty strings listing brief questions the judged session must answer (omitted when no brief questions apply or the checked agent receives handoffs instead of the brief) |
 | `receiver` | No | Object holding the receiving node identifier, resolved role scope, declared inputs list, all target-resolved pack roles, and optional target identifier (omitted when no active handoff targets a node with a role) |
 | `seen` | No | Object holding the recorded input directory and relative file list for the handoff sender (omitted when no sender input manifest was captured) |
+| `allowNoChange` | No | Optional boolean forwarded when the judged agent step enables zero-edit completion (omitted unless the target agent step enables it) |
 
 Several version-1 snapshot fields (`role`, `paths`, `head`, and pack policies
 other than `comments` and `commits`) are emitted for forward compatibility even
@@ -194,8 +236,9 @@ names the base workflow, patches nodes by id, and adds or removes nodes.
 ```
 
 Each entry in `patch` applies over the matching node as a JSON merge patch:
-named fields are replaced, rewired (`next`, `on`, `onFail`), or added, while
-unnamed fields remain untouched. Top-level workflow fields (`id`, `version`,
+named fields are replaced, rewired (`next`, `on`, `onFail`), or added (such as
+setting `allowNoChange` on an `agent` node), while unnamed fields remain
+untouched and inherit their values from the base workflow. Top-level workflow fields (`id`, `version`,
 `description`, `inputs`, `start`, `finally`, `limits`, and `report`) can be
 patched in the same way. `"remove": ["paths"]` deletes nodes by id in the same
 way Kustomize uses `$patch: delete`; any node still referencing a removed id

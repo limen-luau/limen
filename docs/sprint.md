@@ -118,11 +118,11 @@ ignore their planning root.
 | `worktree` | Creates a git worktree of the target at the brief's base on a `jig/<id>` branch; if the target declares a `fetch` remote, fetches first and branches from the remote's commit for `base` |
 | `setup` | Runs the target's setup steps in the worktree (filtering `paths` steps by tracked files owned by the brief's role) and records git-ignored outputs in the run's setup pin for reuse in role workspaces |
 | `preflight` | Runs each `Done when` command on the unchanged base in the brief role's workspace and stops before any client starts if expectations fail (target standing checks do not run during preflight) |
-| `implement` | Agent session as the brief's role with its `allow` list and `budget`; judged by `commands`, `ownership`, `paths`, `comments`, and `plan` |
+| `implement` | Agent session as the brief's role with its `allow` list and `budget` (`allowNoChange` omitted, so closing untouched without a commit plan fails); judged by `commands`, `ownership`, `paths`, `comments`, and `plan` |
 | `commit` | Commits from the client's commit plan (or accepts a clean `nothing` plan), deletes the spent plan, and verifies that at least one commit exists ahead of base on the run branch with no modified or untracked files outside `.jig/` |
 | `condense` | Agent session as the brief's role in a folder holding only its `inputs`, the diff, and the brief, producing a `change-facts` handoff judged by `clearance` |
-| `document` | Agent session as `technical-writer`, given the handoff and no earlier node records (`history: "none"`); judged by `paths` and `document-plan` |
-| `commit-docs` | Commits from the writer's plan (or accepts a clean `nothing` plan when an earlier commit exists on the run branch), deletes the spent plan, verifies branch commits and cleanliness outside `.jig/`, and routes to `commit-rules` on pass or `review` on failure |
+| `document` | Agent session as `technical-writer` with `allowNoChange: true`, given the handoff and no earlier node records (`history: "none"`); judged by `paths` and `document-plan` |
+| `commit-docs` | Commits from the writer's plan (or completes cleanly with no new commit when the worktree is untouched, with or without a commit plan file, because the upstream `document` node sets `allowNoChange: true`), deletes the spent plan when present, verifies that at least one prior commit exists ahead of base with no uncommitted edits outside `.jig/`, and routes to `commit-rules` on pass or `review` on failure |
 | `commit-rules` | Gate checking every non-merge commit ahead of base against the composed commit policy; routes to `review` on both pass and fail |
 | `review` | Human node to accept, revise, or stop; under `--policy chained`, accepts automatically when all gates passed |
 | `integrate` | Applies the target's integration strategy to move accepted work toward the target's base branch |
@@ -203,9 +203,9 @@ plan instead of halting.
 
 When a node opens after earlier visits already committed plans, its packet
 lists those commits under "Already committed" and instructs the agent to commit
-only new changes made on top of them. An empty `commits` list requires a
-non-empty `nothing` reason on a clean worktree (see
-[The commit plan](#the-commit-plan)).
+only new changes made on top of them. Unless the agent node sets
+`allowNoChange: true`, an empty `commits` list requires a non-empty `nothing`
+reason on a clean worktree (see [The commit plan](#the-commit-plan)).
 
 ## Clients
 
@@ -878,12 +878,29 @@ non-empty `nothing` reason:
 { "commits": [], "nothing": "The existing documentation already covers this change." }
 ```
 
-The `nothing` reason appears in the run record and is refused if the worktree
-contains changes. In the deterministic `commit` step, an empty `nothing` plan
+The `nothing` reason appears in the run record. Steps omitting `allowNoChange`,
+including `implement`, enforce strict plan checks and fail if closed untouched
+without a commit plan or without a non-empty `nothing` reason. An agent step
+that sets `"allowNoChange": true` (such as `document` in
+`workflows/sprint.json`) succeeds on an untouched worktree even when no commit
+plan file is written or when a zero-commit plan omits `nothing` entirely; in
+that outcome, the agent step records a concise no-change summary, the plan gate
+passes, and the downstream commit step completes cleanly without creating a new
+commit and removes `.jig/local/run/commits.json` only when it exists on disk.
+Supplying an empty or whitespace-only string for `nothing` is rejected even
+under `allowNoChange`.
+
+Whenever pending edits exist in the worktree, omitting the commit plan or
+submitting a zero-commit plan fails regardless of `allowNoChange`. Plan
+verification checks for pending edits before checking the `nothing` field and
+enumerates every modified entry in its refusal so the agent sees what remains
+uncommitted. In the deterministic `commit` step, upstream no-change eligibility
+is detected by tracing backward along `next` links across intervening `gate`
+nodes only (any other intermediate node kind stops the search). Whether closing
+from an explicit `nothing` plan or an allowed planless no-change step, `commit`
 fails if the run branch has zero commits ahead of base (even on a clean tree)
-and succeeds only when an earlier commit already exists on the run branch with
-no modified or untracked files outside `.jig/`, allowing sprints where the
-documentation step needs no edits.
+and succeeds only when at least one prior commit already exists ahead of base
+with no modified or untracked files outside `.jig/`.
 
 When a brief raises flags, the brief-driven session answers every flag in its
 commit plan using `"version": 2` and an `answers` array matching the packet's
@@ -902,22 +919,26 @@ flag numbers:
 `found` states what was discovered and `evidence` cites how (a file path and
 line, a command and output, or `"none found"` with the search run). Answering
 that work remains undone counts as a deferral and is recorded as written. The
-`plan` gate checks file coverage (ignoring `.jig/` and allowing an empty list
-only with a non-empty `nothing` reason on a clean tree) and refuses unanswered
-flags, granting another attempt. Commit message policy enforcement runs in the
-`commit` step and `commit-rules` gate; `plan`'s pass summary reports commit
-count, single-commit file coverage, and answered flag count without claiming
-message policy compliance. Brief flag answers displayed in run records are
-captured from the commit plan when a write-profile agent session closes on a
-brief-driven node. A plan omitting `version` is version 1 (no flag answers),
-valid when no flags exist, and `commit` accepts either version.
+`plan` gate checks file coverage (ignoring `.jig/`, enumerating every modified
+entry when a dirty worktree lacks a valid plan, and requiring a non-empty
+`nothing` reason on a clean tree unless the snapshot sets
+`allowNoChange: true`) and refuses unanswered brief flags (including during an
+allowed planless zero-edit close), granting another attempt. Commit message
+policy enforcement runs in the `commit` step and `commit-rules` gate; `plan`'s
+pass summary reports commit count, single-commit file coverage, and answered
+flag count without claiming message policy compliance. Brief flag answers
+displayed in run records are captured from the commit plan when a write-profile
+agent session closes on a brief-driven node. A plan omitting `version` is
+version 1 (no flag answers), valid when no flags exist, and `commit` accepts
+either version.
 
 Before creating any commit, the deterministic `commit` step validates every
 message against the composed commit policy, checks that every changed file
 belongs to exactly one commit, and rejects unchanged files. It then creates
-each commit in order from its listed files, deletes the spent plan, and
-verifies that at least one commit sits ahead of base with no modified or
-untracked files outside `.jig/`. Failing either post-commit check fails the
+each commit in order from its listed files, deletes the spent plan (removing
+the plan file conditionally during no-change commits only when it exists on
+disk), and verifies that at least one commit sits ahead of base with no
+modified or untracked files outside `.jig/`. Failing either post-commit check fails the
 step with details of remaining changes. The `commit` step, `commit-rules` gate,
 and `jig commits check` share one pure policy evaluator (see
 [packs.md](packs.md)).
@@ -951,7 +972,7 @@ field so packets never name specific clients.
 | `paths` | Any tool call reported by a client's stream reader (allowed or refused) named a path outside its worktree or workspace. Because allow-list wildcards over commands taking path flags (such as `-F <path>`, `--pathspec-from-file`, or `--manifest-path`) cannot block external reads on their own, `paths` inspects file tools, redirects, existing files or folders, new paths inside existing folders, wildcards reaching existing folders, flag values, quoted and unquoted command substitutions, and unresolvable paths. Null devices (`/dev/null`, `NUL`) and search patterns naming nothing in any existing folder do not fail. Calling a project tool declared through target `bin` by its bare name passes cleanly, whereas invoking the same binary through an explicit external absolute path fails as a workspace escape (see [targets.md#tool-directories](targets.md#tool-directories)) |
 | `clearance` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` with stderr diagnostics on error). Inspects the judged attempt's pending handoff before falling back to a previously accepted handoff, treating every tracked file outside the receiver's readable scope as restricted whenever no sender input manifest (`seen`) was captured. Fails when a handoff carries a path or term forbidden to its receiver, or `8` consecutive words copied from restricted sender inputs (the brief, diff parts, transcripts, or files recorded in `inputs`). Because `condense` reads the brief, details written in the brief that are not forbidden paths, forbidden terms, or 8-word copies of restricted text can pass into the handoff. Embedding a guide in a receiver's packet does not cause `clearance` to reject a handoff that avoids restricted terms from that guide |
 | `comments` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` on invalid snapshot or `git` error). Fails when a newly added comment line in Rust or Luau ahead of base names a milestone, sprint, step, or ADR, matches the commit policy's `planning-references` rule, or sits in an added implementation comment block longer than the composed comment policy's `implementation-lines` limit. Doc comments (`///`, `//!`, `/** */`, `/*! */` in Rust; `---` in Luau) and a file's opening module comment block before any code have no length limit. Pre-existing comments and `.jig/` are untouched |
-| `plan`, `document-plan` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` on pass, `1` with stdout findings on refusal, or `2` with stderr diagnostics on error). Ignores `.jig/`, accepts an empty commit list only with a non-empty `nothing` reason on a clean worktree, verifies single-commit coverage of every changed file and answers for every brief flag, and leaves message policy checks to `commit` and `commit-rules` |
+| `plan`, `document-plan` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument under snapshot schema `0.2.0`; exiting `0` on pass, `1` with stdout findings on refusal, or `2` with stderr diagnostics on error). Ignores `.jig/`, checks for pending worktree edits before inspecting `nothing`, and refuses a missing or zero-commit plan whenever edits exist while enumerating every modified entry. On a clean worktree, requires a commit plan with a non-empty `nothing` reason unless the snapshot sets `allowNoChange: true` (as `document` does in `workflows/sprint.json`), in which case omitting the plan file or omitting `nothing` in a zero-commit plan passes while an empty or blank `nothing` string is rejected. Verifies single-commit coverage of every changed file and answers for every brief flag (even during an allowed planless zero-edit close), and leaves message policy checks to `commit` and `commit-rules` |
 
 Four sprint checks (`comments`, `plan`/`document-plan`, `commit-rules`, and
 `clearance`) run as standalone external scripts in `workflows/sprint.json` with
