@@ -1272,7 +1272,10 @@ function session.close(ctx: Ctx, _closing: workflow.Closing, packet: Packet): Re
 			details.flags = planCheck.answers(body, asked)
 		end
 	end
-	return { ok = true, summary = `closed with {#pending} changed file(s) in the worktree`, details = details }
+	local summary = if #pending == 0 and ctx.node.allowNoChange == true
+		then "changed nothing"
+		else `closed with {#pending} changed file(s) in the worktree`
+	return { ok = true, summary = summary, details = details }
 end
 
 -- What the session's worktree holds: the commit it stands on, each file git

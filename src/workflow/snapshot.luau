@@ -328,6 +328,20 @@ local function flagsOf(input: Input, briefState: any): { string }?
 	return runtime.jsonArray(out) :: { string }
 end
 
+-- Whether the agent node this gate checks may close with no changed files.
+local function allowNoChangeOf(input: Input): boolean?
+	for _, node in input.run.workflow.nodes do
+		if node.kind == "agent" then
+			local matches = (input.judging ~= nil and node.id == input.judging.node)
+				or (node.checks ~= nil and table.find(node.checks, input.node.id) ~= nil)
+			if matches then
+				return if node.allowNoChange == true then true else nil
+			end
+		end
+	end
+	return nil
+end
+
 -- Builds the snapshot table for a gate node run.
 function snapshot.build(input: Input): schema.Snapshot
 	local run, state, shared = input.run, input.state, input.sharedState
@@ -370,6 +384,7 @@ function snapshot.build(input: Input): schema.Snapshot
 		policies = policiesOf(loaded),
 		brief = briefPath,
 		plan = if worktreeDir then `{worktreeDir}/{PLAN}` else nil,
+		allowNoChange = allowNoChangeOf(input),
 		flags = flagsOf(input, briefState),
 		handoff = handoffOf(input),
 		receiver = receiverOf(input, target, loaded),

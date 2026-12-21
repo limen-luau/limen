@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/snapshot.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Gate snapshot",
 	"description": "The run state written outside the worktree before a gate node runs, giving a check script everything it needs without access to internal run state or tools.",
@@ -66,6 +66,10 @@
 		"plan": {
 			"$ref": "schema:/common.json#/$defs/nonEmptyString",
 			"description": "Path to the session's commit plan file in the worktree, when the run has one."
+		},
+		"allowNoChange": {
+			"description": "Whether the judged agent node may close with no changed files and no commit plan, or with an empty commit plan.",
+			"type": "boolean"
 		},
 		"flags": {
 			"description": "Brief flags the judged session's commit plan must answer, when any apply.",

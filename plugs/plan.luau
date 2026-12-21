@@ -77,7 +77,8 @@ if exists then
 	end
 end
 
-local commits, issues, nothing = planCheck.evaluate(exists, planBody, changed, nil, flags)
+local allowNoChange = snapshot.allowNoChange == true
+local commits, issues, nothing = planCheck.evaluate(exists, planBody, changed, nil, flags, allowNoChange)
 local answered = if flags and #flags > 0 then `, and its {#flags} flag(s) answered` else ""
 
 if #issues > 0 then
@@ -89,7 +90,11 @@ if #issues > 0 then
 end
 
 if nothing then
-	runtime.print(`nothing to commit, verified against a clean worktree: "{nothing}"{answered}`)
+	if not exists then
+		runtime.print(`changed nothing, no commit plan needed{answered}`)
+	else
+		runtime.print(`nothing to commit, verified against a clean worktree: "{nothing}"{answered}`)
+	end
 	runtime.exit(0)
 end
 

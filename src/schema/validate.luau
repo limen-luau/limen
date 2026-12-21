@@ -438,6 +438,7 @@ local Snapshot = check.record({
 	policies = { check = check.map(Id, ComposedPolicy) },
 	brief = { check = Text, optional = true },
 	plan = { check = Text, optional = true },
+	allowNoChange = { check = check.boolean(), optional = true },
 	flags = { check = check.array(Text), optional = true },
 	handoff = { check = Text, optional = true },
 	receiver = { check = HandoffReceiver, optional = true },

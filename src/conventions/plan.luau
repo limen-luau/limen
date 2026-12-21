@@ -119,15 +119,16 @@ local function trim(value: string): string
 end
 
 -- Evaluates a decoded commit plan against `changed` (the worktree's pending
--- paths, excluding `.jig/`), an optional commit `policy`, and optional `flags`
--- the plan must answer. When `policy` is nil, commit messages are not judged
--- against the commit policy.
+-- paths, excluding `.jig/`), an optional commit `policy`, optional `flags`
+-- the plan must answer, and whether `allowNoChange` permits an absent or empty
+-- plan when nothing changed. When `policy` is nil, messages are not checked.
 function plan.evaluate(
 	exists: boolean,
 	decoded: unknown,
 	changed: { string },
 	policy: commitRules.Policy?,
-	flags: { string }?
+	flags: { string }?,
+	allowNoChange: boolean?
 ): ({ any }?, { string }, string?, { Answer })
 	local asked = flags or {}
 	local unanswered: { Answer } = {}
@@ -135,6 +136,13 @@ function plan.evaluate(
 		table.insert(unanswered, { flag = index, text = flag })
 	end
 	if not exists then
+		if allowNoChange and #changed == 0 then
+			local answers, answerIssues = plan.answers({}, flags)
+			return if #answerIssues > 0 then nil else {}, answerIssues, "changed nothing", answers
+		end
+		if #changed > 0 then
+			return nil, { `no commit plan: write {PLAN} with the commits to make; {#changed} file(s) changed: {table.concat(changed, ", ")}` }, nil, unanswered
+		end
 		return nil, { `no commit plan: write {PLAN} with the commits to make` }, nil, unanswered
 	end
 	if typeof(decoded) ~= "table" then
@@ -152,12 +160,15 @@ function plan.evaluate(
 		return issues
 	end
 	if #commits == 0 then
-		local reason = if typeof(body.nothing) == "string" then trim(body.nothing) else ""
-		if reason == "" then
-			return nil, with({ `{PLAN} holds an empty "commits" list with no "nothing" reason: list at least one commit, or set "nothing" to a non-empty string` }), nil, answers
-		end
 		if #changed > 0 then
 			return nil, with({ `the plan says there is nothing to commit, but {#changed} file(s) changed in the worktree: {table.concat(changed, ", ")}` }), nil, answers
+		end
+		local reason = if typeof(body.nothing) == "string" then trim(body.nothing) else ""
+		if reason == "" then
+			if allowNoChange and body.nothing == nil then
+				return commits, with({}), "changed nothing", answers
+			end
+			return nil, with({ `{PLAN} holds an empty "commits" list with no "nothing" reason: list at least one commit, or set "nothing" to a non-empty string` }), nil, answers
 		end
 		return commits, with({}), reason, answers
 	end
@@ -204,7 +215,12 @@ end
 -- The plan's commits, or nil; every way the plan is refused; the reason when
 -- the plan commits nothing; and each of `flags`, the flags the plan must
 -- answer, with its answer.
-function plan.check(ctx: Ctx, policy: commitRules.Policy?, flags: { string }?): ({ any }?, { string }, string?, { Answer })
+function plan.check(
+	ctx: Ctx,
+	policy: commitRules.Policy?,
+	flags: { string }?,
+	allowNoChange: boolean?
+): ({ any }?, { string }, string?, { Answer })
 	local asked = flags or {}
 	local unanswered: { Answer } = {}
 	for index, flag in asked do
@@ -215,11 +231,12 @@ function plan.check(ctx: Ctx, policy: commitRules.Policy?, flags: { string }?): 
 		return nil, { "no worktree: a worktree node runs before the plan is read" }, nil, unanswered
 	end
 	local planFile = `{worktree.dir}/{PLAN}`
+	local pending = plan.pending(ctx, worktree.dir)
 	if not ctx.tools.isFile(planFile) then
-		return plan.evaluate(false, nil, {}, policy, flags)
+		return plan.evaluate(false, nil, pending, policy, flags, allowNoChange)
 	end
 	local ok, decoded = pcall(ctx.tools.jsonDecode, ctx.tools.readFile(planFile))
-	return plan.evaluate(true, if ok then decoded else nil, plan.pending(ctx, worktree.dir), policy, flags)
+	return plan.evaluate(true, if ok then decoded else nil, pending, policy, flags, allowNoChange)
 end
 
 -- The layers a composed policy came from, in order.

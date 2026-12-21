@@ -69,6 +69,7 @@
 			"profile": "write",
 			"budget": { "usd": 2, "turns": 60 },
 			"retries": 1,
+			"allowNoChange": true,
 			"receives": ["condense"],
 			"history": "none",
 			"checks": ["document-paths", "document-plan"],

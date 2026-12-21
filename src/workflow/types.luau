@@ -27,6 +27,9 @@ export type Node = {
 	onFail: string?,
 	-- Agent nodes only: retries after a failed attempt, 0 to 2.
 	retries: number?,
+	-- Agent nodes only: whether closing with no changed files is accepted
+	-- without a commit plan or with an empty commit plan.
+	allowNoChange: boolean?,
 	-- Agent nodes only: the gate or deterministic nodes that judge each
 	-- attempt, in order. The first to fail sends its feedback to the next one.
 	checks: { string }?,

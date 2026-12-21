@@ -312,6 +312,7 @@ export type Snapshot = {
 	policies: { [string]: ComposedPolicy },
 	brief: string?,
 	plan: string?,
+	allowNoChange: boolean?,
 	flags: { string }?,
 	handoff: string?,
 	receiver: HandoffReceiver?,

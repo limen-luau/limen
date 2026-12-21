@@ -386,6 +386,40 @@ local function verifyCommitted(ctx: Ctx, worktree: any): Result?
 	return nil
 end
 
+-- Whether an agent node feeding this commit node allows closing with no
+-- changed files, walking backward through any gate nodes on `next` edges.
+local function allowsNoChange(ctx: Ctx): boolean
+	local wf = ctx.run and ctx.run.workflow
+	if typeof(wf) ~= "table" or typeof(wf.nodes) ~= "table" then
+		return false
+	end
+	local prev: { [string]: { workflow.Node } } = {}
+	for _, node in wf.nodes do
+		if node.next then
+			prev[node.next] = prev[node.next] or {}
+			table.insert(prev[node.next], node)
+		end
+	end
+	local seen: { [string]: boolean } = {}
+	local queue = { ctx.node.id }
+	while #queue > 0 do
+		local id = table.remove(queue, 1) :: string
+		for _, node in prev[id] or {} do
+			if not seen[node.id] then
+				seen[node.id] = true
+				if node.kind == "agent" then
+					if node.allowNoChange == true then
+						return true
+					end
+				elseif node.kind == "gate" then
+					table.insert(queue, node.id)
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- The session's commit plan, checked whole before anything is committed, then
 -- committed in order from its files alone, and verified to leave at least one
 -- commit on the branch since its base and a clean worktree.
@@ -399,13 +433,15 @@ function nodes.commit(ctx: Ctx): Result
 	if not policy then
 		return fail(policyProblem :: string)
 	end
-	local found, issues, nothing = planCheck.check(ctx, policy)
+	local found, issues, nothing = planCheck.check(ctx, policy, nil, allowsNoChange(ctx))
 	if #issues > 0 then
 		return fail(`the commit plan is refused, nothing committed: {issues[1]}`, { issues = issues }, issues)
 	end
 	if nothing then
 		-- Spent, so a later commit node reads only the plan of the session before it.
-		ctx.tools.removeFile(planFile)
+		if ctx.tools.isFile(planFile) then
+			ctx.tools.removeFile(planFile)
+		end
 		local problem = verifyCommitted(ctx, worktree)
 		if problem then
 			return problem

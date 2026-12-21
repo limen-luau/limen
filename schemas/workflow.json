@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/workflow.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Workflow",
 	"description": "A workflow file as written on disk: either a standalone graph of typed nodes or an override extending another workflow by patching, adding, or removing nodes.",
@@ -192,6 +192,10 @@
 				"next": { "$ref": "#/$defs/workflowId" },
 				"onFail": { "$ref": "#/$defs/workflowId" },
 				"retries": { "type": "integer", "minimum": 0, "maximum": 2 },
+				"allowNoChange": {
+					"description": "Whether an agent node may close with no changed files and no commit plan, or with an empty commit plan.",
+					"type": "boolean"
+				},
 				"checks": { "$ref": "#/$defs/workflowIdList" },
 				"budget": { "$ref": "#/$defs/budget" },
 				"role": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
@@ -261,6 +265,10 @@
 				"next": { "$ref": "#/$defs/workflowId" },
 				"onFail": { "$ref": "#/$defs/workflowId" },
 				"retries": { "type": "integer", "minimum": 0, "maximum": 2 },
+				"allowNoChange": {
+					"description": "Whether an agent node may close with no changed files and no commit plan, or with an empty commit plan.",
+					"type": "boolean"
+				},
 				"checks": { "$ref": "#/$defs/workflowIdList" },
 				"budget": {
 					"oneOf": [
