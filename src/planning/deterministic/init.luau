@@ -157,6 +157,34 @@ function nodes.record(ctx: Ctx): Result
 	if not source then
 		return fail(if said then `{problem}; {said}` else problem :: string)
 	end
+	local notes: { string } = {}
+	local saved: workspace.SavedUncommitted? = nil
+	local worktree = ctx.state.worktree
+	if typeof(worktree) == "table" and typeof(worktree.dir) == "string" and typeof(worktree.branch) == "string" then
+		local wtCheckout = if typeof(worktree.checkout) == "string" and worktree.checkout ~= "" then worktree.checkout else checkout
+		local base = parsed.base or ctx.inputs.base or worktree.base
+		local retired, retireErr = workspace.retireWorktree(ctx.tools, {
+			checkout = wtCheckout,
+			dir = worktree.dir,
+			branch = worktree.branch,
+			base = base,
+			runDir = ctx.run.dir,
+		})
+		if retireErr then
+			ctx.tools.log(retireErr)
+			table.insert(notes, `worktree kept: {retireErr}`)
+		elseif retired then
+			if retired.saved then
+				saved = retired.saved
+				pins.uncommitted = saved
+				table.insert(notes, `uncommitted changes saved in {ctx.run.dir}/{saved.dir}`)
+			end
+			if retired.warning then
+				ctx.tools.log(retired.warning)
+				table.insert(notes, retired.warning)
+			end
+		end
+	end
 	pins.closed = pins.closed or os.date("!%Y-%m-%d")
 	local data = record.build(current, ctx.node.id)
 	ctx.tools.writeFile(`{ctx.run.dir}/record.json`, ctx.tools.jsonEncode(data) .. "\n")
@@ -164,13 +192,22 @@ function nodes.record(ctx: Ctx): Result
 	if not ok then
 		return fail(`the record template is malformed: {text}{if said then "; " .. said else ""}`)
 	end
+	local extra = if #notes > 0 then "; " .. table.concat(notes, "; ") else ""
 	if said then
 		local written = `{ctx.run.dir}/record.md`
 		ctx.tools.writeFile(written, text)
-		return { ok = true, summary = `not integrated, so recorded in the run, {written}, and {said}`, pins = { closed = pins.closed, record = written } }
+		local outPins: { [string]: unknown } = { closed = pins.closed, record = written }
+		if saved then
+			outPins.uncommitted = saved
+		end
+		return { ok = true, summary = `not integrated, so recorded in the run, {written}, and {said}{extra}`, pins = outPins }
 	end
 	local written = planning.finish(ctx.tools, checkout, layout, parsed :: any, text)
-	return { ok = true, summary = `recorded in {written}`, pins = { closed = pins.closed, record = written } }
+	local outPins: { [string]: unknown } = { closed = pins.closed, record = written }
+	if saved then
+		outPins.uncommitted = saved
+	end
+	return { ok = true, summary = `recorded in {written}{extra}`, pins = outPins }
 end
 
 return table.freeze(nodes)

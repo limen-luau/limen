@@ -475,6 +475,16 @@ function record.build(view: View, self: string): { [string]: any }
 	for _, commit in pins.commits or {} do
 		table.insert(commits, { sha = commit.sha, short = short(commit.sha), subject = commit.subject })
 	end
+	local uncommitted: { [string]: any }? = nil
+	if typeof(pins.uncommitted) == "table" then
+		local saved = pins.uncommitted
+		uncommitted = {
+			dir = saved.dir,
+			patch = saved.patch,
+			untrackedDir = saved.untrackedDir,
+			untracked = saved.untracked,
+		}
+	end
 	local worktree = state.worktree or {}
 	local text = string.gsub(string.gsub(brief.text or "", "\r\n", "\n"), "\n+$", "") :: string
 	local ended = if cp.stopped
@@ -516,6 +526,7 @@ function record.build(view: View, self: string): { [string]: any }
 			baseShort = short(worktree.commit),
 			commits = commits,
 		},
+		uncommitted = uncommitted,
 		integration = integration(pins),
 		nodes = nodes,
 		gates = gates,

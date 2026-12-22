@@ -26,6 +26,21 @@ No worktree was made.
 {{^work.commits}}
 No commit was made.
 {{/work.commits}}
+{{#uncommitted}}
+
+## Uncommitted changes
+
+Uncommitted changes from the worktree were saved in the run directory under `{{dir}}`.
+{{#patch}}
+- Tracked edits patch: `{{patch}}`
+{{/patch}}
+{{#untrackedDir}}
+- Untracked files under `{{untrackedDir}}`:
+{{/untrackedDir}}
+{{#untracked}}
+  - `{{.}}`
+{{/untracked}}
+{{/uncommitted}}
 
 ## Checks
 

@@ -17,6 +17,8 @@
 -- directory from the worktree to the root is checked for instruction files
 -- only.
 
+local gitStatus = require("@workflow/status")
+
 local workspace = {}
 
 -- What any harness picks up from above its working directory. A harness
@@ -410,6 +412,293 @@ function workspace.removeWorktree(tools: Tools, worktree: { checkout: string, di
 	local _, deleted = git(tools, worktree.checkout, { "branch", "-D", worktree.branch })
 	if deleted then
 		return false, `git branch -D failed: {deleted}`
+	end
+	return true, nil
+end
+
+local OWN = ".jig/"
+
+local function isOwn(path: string): boolean
+	return path == ".jig" or string.sub(path, 1, #OWN) == OWN
+end
+
+local function gitLong(tools: Tools, dir: string, args: { string }): (string?, string?)
+	local full = { "-c", "core.longpaths=true", "-C", dir }
+	table.move(args, 1, #args, 5, full)
+	local result = tools.run("git", full)
+	if not result.ok then
+		return nil, (string.gsub(result.stderr .. result.stdout, "%s+$", ""))
+	end
+	return (string.gsub(result.stdout, "%s+$", "")), nil
+end
+
+export type WorktreeEntry = {
+	dir: string,
+	branch: string?,
+}
+
+-- Every worktree registered in `checkout`, the main checkout included.
+function workspace.worktrees(tools: Tools, checkout: string): { WorktreeEntry }
+	local out: { WorktreeEntry } = {}
+	local listed = gitLong(tools, checkout, { "worktree", "list", "--porcelain" })
+	if not listed then
+		return out
+	end
+	local current: WorktreeEntry? = nil
+	for line in string.gmatch(listed .. "\n", "([^\r\n]*)\r?\n") do
+		local at = string.match(line, "^worktree (.+)$")
+		if at then
+			current = { dir = normalize(at) }
+			table.insert(out, current :: WorktreeEntry)
+		elseif current then
+			local branch = string.match(line, "^branch refs/heads/(.+)$")
+			if branch then
+				current.branch = branch
+			end
+		end
+	end
+	return out
+end
+
+local function isWorktreeRegistered(tools: Tools, checkout: string, dir: string): boolean
+	local target = string.lower(normalize(dir))
+	for _, entry in workspace.worktrees(tools, checkout) do
+		if string.lower(entry.dir) == target then
+			return true
+		end
+	end
+	return false
+end
+
+-- Resolves `base` (such as "main" or "refs/heads/main") to a commit-bearing
+-- ref in `checkout`, falling back to the checkout's default branch.
+function workspace.baseRef(tools: Tools, checkout: string, base: string?): string?
+	local function resolves(ref: string): boolean
+		return git(tools, checkout, { "rev-parse", "--verify", "--quiet", `{ref}^\{commit}` }) ~= nil
+	end
+	if base and base ~= "" and base ~= "HEAD" then
+		if string.sub(base, 1, 5) == "refs/" then
+			if resolves(base) then
+				return base
+			end
+		else
+			local headRef = `refs/heads/{base}`
+			if resolves(headRef) then
+				return headRef
+			end
+			if resolves(base) then
+				return base
+			end
+		end
+	end
+	local sym = git(tools, checkout, { "symbolic-ref", "--quiet", "HEAD" })
+	if sym and sym ~= "" and resolves(sym) then
+		return sym
+	end
+	for _, fallback in { "refs/heads/main", "refs/heads/master", "HEAD" } do
+		if resolves(fallback) then
+			return fallback
+		end
+	end
+	return nil
+end
+
+export type SavedUncommitted = {
+	dir: string,
+	patch: string?,
+	untrackedDir: string?,
+	untracked: { string }?,
+}
+
+-- Saves uncommitted tracked edits (as a patch) and untracked non-ignored files
+-- (excluding `.jig/`) from `worktreeDir` into `<runDir>/uncommitted/`. Returns
+-- nil when there is nothing to save, or nil and an error if saving fails.
+function workspace.saveUncommitted(tools: Tools, worktreeDir: string, runDir: string): (SavedUncommitted?, string?)
+	local entries = gitStatus.read(function(program: string, argv: { string })
+		local full = { "-c", "core.longpaths=true" }
+		table.move(argv, 1, #argv, 3, full)
+		return tools.run(program, full)
+	end, worktreeDir, { "--untracked-files=all" })
+	if not entries then
+		return nil, `git status failed in {worktreeDir}`
+	end
+	local hasTracked = false
+	local untracked: { string } = {}
+	for _, entry in entries do
+		if not isOwn(entry.path) then
+			if entry.code == "??" then
+				table.insert(untracked, entry.path)
+			elseif entry.code ~= "!!" then
+				hasTracked = true
+			end
+		end
+	end
+	table.sort(untracked)
+	if not hasTracked and #untracked == 0 then
+		return nil, nil
+	end
+	local saveBase = `{normalize(runDir)}/uncommitted`
+	local patchRel: string? = nil
+	if hasTracked then
+		local diff = tools.run("git", {
+			"-c",
+			"core.longpaths=true",
+			"-C",
+			worktreeDir,
+			"diff",
+			"--binary",
+			"HEAD",
+			"--",
+			".",
+			":(exclude).jig",
+		})
+		if not diff.ok then
+			return nil, `git diff failed in {worktreeDir}: {(string.gsub(diff.stderr .. diff.stdout, "%s+$", ""))}`
+		end
+		if diff.stdout ~= "" then
+			makeDirs(tools, saveBase)
+			local ok, err = pcall(tools.writeFile, `{saveBase}/tracked.patch`, diff.stdout)
+			if not ok then
+				return nil, `could not write tracked.patch: {tostring(err)}`
+			end
+			patchRel = "uncommitted/tracked.patch"
+		end
+	end
+	local untrackedDirRel: string? = nil
+	if #untracked > 0 then
+		local destRoot = `{saveBase}/untracked`
+		for _, relPath in untracked do
+			local src = `{normalize(worktreeDir)}/{relPath}`
+			local dest = `{destRoot}/{relPath}`
+			local parent = string.match(dest, "^(.*)/[^/]+$")
+			if parent then
+				local dirOk, dirErr = pcall(makeDirs, tools, parent)
+				if not dirOk then
+					return nil, `could not create directory for {relPath}: {tostring(dirErr)}`
+				end
+			end
+			local readOk, contents = pcall(tools.readFile, src)
+			if not readOk then
+				return nil, `could not read untracked file {relPath}: {tostring(contents)}`
+			end
+			local writeOk, writeErr = pcall(tools.writeFile, dest, contents)
+			if not writeOk then
+				return nil, `could not copy untracked file {relPath}: {tostring(writeErr)}`
+			end
+		end
+		untrackedDirRel = "uncommitted/untracked"
+	end
+	if not patchRel and not untrackedDirRel then
+		return nil, nil
+	end
+	return {
+		dir = "uncommitted",
+		patch = patchRel,
+		untrackedDir = untrackedDirRel,
+		untracked = if #untracked > 0 then untracked else nil,
+	}, nil
+end
+
+export type RetireResult = {
+	removedWorktree: boolean,
+	leftoverDir: string?,
+	deletedBranch: boolean,
+	branch: string,
+	base: string?,
+	saved: SavedUncommitted?,
+	warning: string?,
+}
+
+-- Retires a run's worktree while keeping its branch: saves uncommitted changes
+-- into `<runDir>/uncommitted/` before removing with force, reports if git
+-- unregisters the worktree while its directory survives, and deletes the
+-- branch only when its head is already in the target's base branch.
+function workspace.retireWorktree(
+	tools: Tools,
+	options: { checkout: string, dir: string, branch: string, base: string?, runDir: string }
+): (RetireResult?, string?)
+	local checkout = normalize(options.checkout)
+	local dir = normalize(options.dir)
+	local branch = options.branch
+	local exists = tools.isDir(dir)
+	local registered = isWorktreeRegistered(tools, checkout, dir)
+	local saved: SavedUncommitted? = nil
+	local removedWorktree = false
+	local leftoverDir: string? = nil
+	local warnings: { string } = {}
+
+	if exists then
+		local gotSaved, saveErr = workspace.saveUncommitted(tools, dir, options.runDir)
+		if saveErr then
+			return nil, `could not save uncommitted changes before removing worktree: {saveErr}`
+		end
+		saved = gotSaved
+		local _, removeErr = gitLong(tools, checkout, { "worktree", "remove", "--force", dir })
+		local stillRegistered = isWorktreeRegistered(tools, checkout, dir)
+		local stillDir = tools.isDir(dir)
+		if removeErr and stillRegistered then
+			return nil, `git worktree remove failed: {removeErr}`
+		end
+		removedWorktree = true
+		if stillDir then
+			leftoverDir = dir
+			local detail = if removeErr and removeErr ~= "" then `: {removeErr}` else ""
+			table.insert(warnings, `git unregistered worktree, but directory survived at {dir}{detail}`)
+		end
+	elseif registered then
+		gitLong(tools, checkout, { "worktree", "prune" })
+		removedWorktree = true
+	end
+
+	local deletedBranch = false
+	local baseRef = workspace.baseRef(tools, checkout, options.base)
+	local branchRef = `refs/heads/{branch}`
+	if git(tools, checkout, { "show-ref", "--verify", "--quiet", branchRef }) ~= nil then
+		if baseRef and baseRef ~= branchRef and git(tools, checkout, { "merge-base", "--is-ancestor", branchRef, baseRef }) ~= nil then
+			local _, delErr = git(tools, checkout, { "branch", "-D", branch })
+			if delErr then
+				table.insert(warnings, `branch {branch} is already in {baseRef} but could not be deleted: {delErr}`)
+			else
+				deletedBranch = true
+			end
+		end
+	end
+
+	return {
+		removedWorktree = removedWorktree,
+		leftoverDir = leftoverDir,
+		deletedBranch = deletedBranch,
+		branch = branch,
+		base = baseRef,
+		saved = saved,
+		warning = if #warnings > 0 then table.concat(warnings, "; ") else nil,
+	}, nil
+end
+
+-- Restores a worktree at `dir` on an existing `branch` of `checkout`.
+function workspace.openWorktree(tools: Tools, options: { checkout: string, dir: string, branch: string }): (boolean, string?)
+	local checkout = normalize(options.checkout)
+	local dir = normalize(options.dir)
+	local branch = options.branch
+	if git(tools, checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }) == nil then
+		return false, `branch {branch} does not exist in {checkout}`
+	end
+	if tools.isDir(dir) or tools.isFile(dir) then
+		return false, `{dir} already exists`
+	end
+	gitLong(tools, checkout, { "worktree", "prune" })
+	for _, entry in workspace.worktrees(tools, checkout) do
+		if entry.branch == branch then
+			return false, `branch {branch} is already checked out at {entry.dir}`
+		end
+	end
+	local parent = string.match(dir, "^(.*)/[^/]+$")
+	if parent then
+		makeDirs(tools, parent)
+	end
+	local _, added = gitLong(tools, checkout, { "worktree", "add", dir, branch })
+	if added then
+		return false, `git worktree add failed: {added}`
 	end
 	return true, nil
 end
