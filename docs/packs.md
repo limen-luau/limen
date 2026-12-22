@@ -24,6 +24,7 @@ Later layers win by identifier.
 | A template, workflow override, or launcher | Replaced whole by a later layer's entry of the same name |
 | A pack file in `reads.pack` | Replaced by a later layer's file at the same pack-relative path |
 | A pack check | A higher layer declaring the same check `id` replaces the lower entry in place, and `{pack}` resolves to the execution directory of whichever layer declared that check |
+| A document kind | A higher layer may override a lower-layer kind identifier only by specializing that exact `<pack>/<kind>@<version>` reference (preserving base fields, required keys, headings, ordering, and constraints) or by raising its semantic version |
 
 A layer can also remove items from lower layers. In `pack.json`,
 `"remove": { "roles": ["engineer"] }` removes a role; in a policy file,
@@ -128,7 +129,9 @@ unlocked sibling pack directory. Direct sourced `id@version` target packs
 likewise compose any transitive sourced or bundled extensions.
 
 `jig validate` on a pack verifies its schema, composed layers, policies, roles,
-and boundaries, printing its identity, version, and role count. It resolves
+boundaries, and declared document kinds (including front matter schemas,
+referenced assets, and specialization chains), printing its identity, version,
+and role count. It resolves
 central targets from jig's installation root rather than the caller's working
 directory and tolerates a missing central `targets/` folder so standalone packs
 validate cleanly.
@@ -357,7 +360,7 @@ entire helper directory and removes obsolete files.
 
 ### Declaring compatibility with `requires.jig`
 
-A pack manifest (schema `0.3.0`) may include an optional `requires` object
+A pack manifest (schema `0.3.0` and later) may include an optional `requires` object
 declaring the `@jig` helper API versions the pack supports. Validating version
 ranges in pure Luau during every pack load path catches incompatibilities early
 with actionable diagnostics before any check script runs. Compatibility is
@@ -415,7 +418,7 @@ rejecting missing packs, unsupported namespaces, undeclared bare seat keys,
 lockfile mismatches, tampered nested packs, manifest identifier mismatches, and
 version mismatches while naming both expected and actual versions.
 
-A pack manifest (schema `0.3.0`) can declare an optional ordered `checks` list
+A pack manifest (schema `0.4.0`) can declare an optional ordered `checks` list
 that runs whenever a target seats that pack. When present, `checks` must be
 non-empty and contain unique check identifiers within the manifest.
 
@@ -874,6 +877,36 @@ implementation comment block may run to at most `max` consecutive lines.
 `examples/person/` sets `max` to `6`. Without a layer setting a limit, the
 `comments` gate enforces only its planning-reference check.
 
+## Document kinds
+
+A pack manifest (schema `0.4.0`) can declare an optional `kinds` socket mapping
+lowercase hyphenated kind identifiers to pack-relative JSON kind definitions
+(kind schema `0.1.0`), omitted when a pack defines no document kinds. Core
+tooling defines no built-in document kinds or planning methodology terminology;
+every kind comes exclusively from packs.
+
+Each kind sets a semantic `version`, an optional `extends` parent reference
+(`<pack>/<kind>@<version>`), a Draft 2020-12 front matter JSON `schema` (whose
+root must be an object), ordered level-2 Markdown `sections` (`heading`,
+boolean `required`, and optional `description`), and optional `description`,
+`template`, and `guide` assets. Pack loading and `jig validate` audit every
+kind eagerly rather than waiting for documents to be checked, rejecting
+malformed JSON, invalid front matter schemas (including keywords unsupported by
+the built-in checker, such as `format`), non-object root schemas, duplicate
+section headings, missing `template` or `guide` assets, cyclic inheritance, and
+invalid specializations.
+
+Across inherited layers of one pack, a higher layer may override an existing
+kind identifier only by specializing that exact lower-layer
+`<pack>/<kind>@<version>` reference (narrowing its front matter schema and
+preserving its headings and order) or by raising its semantic version, which
+skips specialization checks. When a target loads, kinds from its primary pack
+and all seated packs merge into one registry, deduplicating identical
+definitions by version and content hash while failing target loading on
+conflicting definitions for the same qualified `<pack>/<kind>`. See
+[documents.md](documents.md) for the kind definition format, narrowing rules,
+typed Markdown document authoring, and `jig docs` commands.
+
 ## Pack catalog
 
 `jig catalog` prints an on-demand overview of pack sockets, discovered packs
@@ -891,7 +924,7 @@ read-only: it creates, modifies, or deletes nothing in the workspace, pack
 repositories, or target directories. By default it prints Markdown covering
 bundled packs with no target section; passing `--format json` prints a
 version-1 JSON document conforming strictly to the published catalog schema
-(see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
+(version `0.2.0`; see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
 
 | Option | Default | Rules |
 | :--- | :--- | :--- |
@@ -950,7 +983,9 @@ periods, and common abbreviations; packs without a readme or paragraph omit the
 summary.
 
 Contributions list role entries (`id` and `label`), check entries (`id` and
-`claim`), guides, and launcher, policy, template, and workflow names. Because
+`claim`), guides, document kinds (`kinds`), and launcher, policy, template, and
+workflow names. In Markdown output, each pack with declared kinds prints a
+`Kinds` bullet and omits that line when the pack declares none. Because
 partial role overlays often customize ownership or reading rules without
 repeating a human-readable label, `jig catalog` reads each role definition and
 walks extended lower layers to inherit omitted role labels, falling back to the
@@ -958,7 +993,7 @@ raw role identifier if an extended layer is unreachable. Guide contributions
 are inferred from each pack's role reading rules and pack Markdown files:
 wildcard patterns match Markdown files inside that pack, and literal references
 are included when present locally or absent from extended lower layers. Custom
-sockets added to the pack schema outside the seven built-in sockets are
+sockets added to the pack schema outside the eight built-in sockets are
 summarized generically from manifest values (such as array entries or object
 keys) rather than interpreting referenced external files automatically.
 
@@ -980,7 +1015,7 @@ payloads.
 | Root object | `target` omitted when `--target` is not provided | Requires `version` (integer `1`), `sockets`, `packs`, `matrix`, and optional `target`; agrees with the published catalog schema and built-in validator |
 | Socket entry | `description` is `""` when the pack schema property has none | Object with non-empty string `id` and string `description` |
 | Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused | Object with `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local` for authored packs including `.jig/packs/`, or `target-installed` for lock-verified entries inside `.jig/local/packs/<id>/`), optional non-empty `summary`, `extends` list, and `contributions` |
-| Pack contributions | Built-in sockets default to `[]`; custom socket keys omitted when empty | Object requiring `roles` (`id` and `label`), `checks` (`id` and `claim`), `guides`, `launchers`, `policies`, `templates`, and `workflows`, plus optional string arrays for custom pack-schema sockets |
+| Pack contributions | Built-in sockets default to `[]`; custom socket keys omitted when empty | Object requiring `roles` (`id` and `label`), `checks` (`id` and `claim`), `guides`, `kinds` (empty array for packs declaring no kinds), `launchers`, `policies`, `templates`, and `workflows`, plus optional string arrays for custom pack-schema sockets |
 | Matrix row | Every socket maps to `false` without a contribution | Object with `id`, `version`, `location`, and `sockets` mapping each catalog socket identifier to a boolean |
 | Target view | `seats` is `[]` when the target declares no seats | Object with `id`, `file`, `pack`, `layers` (each with `id`, `version`, `location`, and `person` boolean), and `seats` (each with `key`, `version`, and sorted `settings` key list) |
 

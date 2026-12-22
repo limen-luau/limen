@@ -121,16 +121,16 @@ regardless of load order.
 
 Published under these rules in the `socket` layer are the canonical glossary,
 `schemas/handoffs/change-facts.json`, a shared common primitives schema
-(version `0.2.0`), six
+(version `0.2.0`), seven
 authoring and configuration format schemas covering targets (version `0.7.0`),
-pack manifests (version `0.3.0`), roles (complete charters and partial layer
-overlays), client launchers (version `0.2.0`), policies, and workflows
-(standalone graphs and override documents, version `0.2.0`), the gate snapshot
-schema (version `0.2.0`), three live run and session observability schemas
-covering per-run event logs (`run-event`, version `0.7.0`), the runs-level
-active index (`active-runs`), and per-session neutral event logs
-(`session-event`, version `0.2.0`), and the catalog schema describing version-1
-`jig catalog` JSON output. Among the authoring, handoff, and observability
+pack manifests (version `0.4.0`), document kinds, roles (complete charters and
+partial layer overlays), client launchers (version `0.2.0`), policies, and
+workflows (standalone graphs and override documents, version `0.2.0`), the gate
+snapshot schema (version `0.2.0`), three live run and session observability
+schemas covering per-run event logs (`run-event`, version `0.7.0`), the
+runs-level active index (`active-runs`), and per-session neutral event logs
+(`session-event`, version `0.2.0`), and the catalog schema (version `0.2.0`)
+describing version-1 `jig catalog` JSON output. Among the authoring, handoff, and observability
 schemas without an explicit version above, each is at version `0.1.0`. Packaging layers for
 plugs, seats, and packs, along with other run-side formats (briefs, plans,
 and run records), are not built yet. Runtime validation relies on the
@@ -142,16 +142,15 @@ catalog schema) and their Luau validators.
 
 ## Authoring and configuration format schemas
 
-External JSON Schema Draft 2020-12 validators can check six authoring and
-configuration formats without running `jig`: targets, pack manifests, roles
-(both complete charters and partial layer overlays), client launchers,
-policies, and workflows (both standalone graphs and override documents as
-written on disk before inheritance composition). All six format schemas and one
-shared common primitives library are published in the `socket` layer: the
-target schema is at version `0.7.0`, the pack manifest schema is at version
-`0.3.0`, the common primitives, client launcher, and workflow schemas are at
-version `0.2.0`, and the remaining schemas are at
-version `0.1.0`.
+External JSON Schema Draft 2020-12 validators can check seven authoring and
+configuration formats without running `jig`: targets, pack manifests, document
+kinds, roles (both complete charters and partial layer overlays), client
+launchers, policies, and workflows (both standalone graphs and override
+documents as written on disk before inheritance composition). All seven format
+schemas and one shared common primitives library are published in the `socket`
+layer: the target schema is at version `0.7.0`, the pack manifest schema is at
+version `0.4.0`, the common primitives, client launcher and workflow schemas
+are at version `0.2.0`, and the remaining schemas are at version `0.1.0`.
 
 They stay vendor-neutral and project-neutral, declare no schema-level defaults,
 and stay inside the lookaround-free ECMA-262 regular expression subset
@@ -202,7 +201,8 @@ layers or base graphs during composition.
 | Format | Required fields | Optional fields and notable constraints |
 | :--- | :--- | :--- |
 | Target (v`0.7.0`) | `id`, `pack` | `path` (optional in the schema to support `.jig/jig.json`, where omitting it defaults to the enclosing project directory; standalone target files stored elsewhere require an explicit `path`), `bin`, `checks`, `env`, `environment`, `fetch`, `integrate` (`branch`, `fast-forward`, or `pull-request`), `models`, `planning` (`briefs`, `notes`, `records`, `root`), `record`, `review`, `seats`, `setup`, `sources`, `worktrees`. `pack` accepts either an `id@version` reference or a `./`-prefixed relative path under `.jig` (forward slashes only, non-empty segments after `./`, no `.`, `..`, backslash, trailing slash, or Windows drive-letter prefix). `sources` maps pack identifiers (`id`) to non-empty single-line strings without outer whitespace naming git URLs or repository paths. `models` maps valid launcher identifiers (`id`) to non-empty model name strings (empty string values are rejected, while an empty `models` map is permitted). `bin` is an optional non-empty array of non-empty directory strings using forward slashes on all operating systems (backslashes and Windows drive-relative prefixes such as `C:` or `C:tools` are forbidden; entries are absolute or relative to the repository checkout without worktree placeholder expansion). `worktrees` is an optional checkout-relative path template string with `{id}` replaced by the target identifier, always joined against the checkout directory without tilde expansion or standalone absolute-root handling (an empty string counts as configured and resolves to the checkout directory itself; when omitted, jig resolves run worktrees to `~/.jig/worktrees/<target-id>/<run-id>` via `USERPROFILE` then `HOME` and fails with no fallback if neither is set; see [targets.md#worktrees](targets.md#worktrees)). `fetch` remote names start with an ASCII alphanumeric and allow alphanumerics, dots, hyphens, or underscores. Setup steps require `cwd` and `run` with optional `paths`; standing `checks` entries require `id` (identifier), `cwd` (relative directory or `.`), and `run` (non-empty string array) with optional `paths` (non-empty glob array). `seats` maps either `jig/<pack-id>` keys (lowercase hyphenated pack identifiers under the bundled `jig` namespace) or bare pack identifiers (`id`, valid during target loading only when declared in `sources`) to objects requiring a three-part semantic `version` and a JSON object `settings` with optional non-empty `notes`; empty `seats` maps and empty `settings` objects are allowed. `env` keys start with an ASCII letter or underscore, continue with ASCII alphanumerics or underscores, and map to non-empty strings. `bin`, `environment` lists, `checks`, step or check `run` command arrays, step or check `paths` filters, and `review` lists must be non-empty when set (an empty `bin` or `checks` array fails validation); top-level `setup`, `env` maps, `models` maps, `seats` maps, and `planning` objects may be empty |
-| Pack manifest (v`0.3.0`) | `id`, `version`, `extends`, `roles` | `checks`, `launchers`, `policies`, `remove` (optional `roles` list only), `requires` (optional object allowing only optional `jig` matching `versionRange`), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove` and `requires`. Required arrays plus optional `launchers`, `policies`, `remove`, `requires`, `templates`, and `workflows` containers may be empty; `checks`, `review` lists, and `remove.roles` (`idList`) must be non-empty when set. Each `checks` entry requires `id` (identifier), `claim` (non-empty string), and `run` (non-empty array of non-empty strings), and duplicate check identifiers within one manifest are rejected. `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
+| Pack manifest (v`0.4.0`) | `id`, `version`, `extends`, `roles` | `checks`, `kinds`, `launchers`, `policies`, `remove` (optional `roles` list only), `requires` (optional object allowing only optional `jig` matching `versionRange`), `review`, `templates`, `workflows`. Additional properties are disallowed at top level and inside `remove` and `requires`. Required arrays plus optional `kinds`, `launchers`, `policies`, `remove`, `requires`, `templates`, and `workflows` containers may be empty; `checks`, `review` lists, and `remove.roles` (`idList`) must be non-empty when set. Each `checks` entry requires `id` (identifier), `claim` (non-empty string), and `run` (non-empty array of non-empty strings), and duplicate check identifiers within one manifest are rejected. `kinds`, `launchers`, `policies`, and `workflows` map valid identifiers to JSON files (`jsonFile`), whereas `templates` maps valid identifiers to non-wildcard relative files (`relativeFile`) |
+| Document kind (v`0.1.0`) | `version`, `schema`, `sections` | `extends` (`<pack>/<kind>@<version>`), `description`, `template`, and `guide` (each omitted when absent). `version` is a three-part semantic version; `schema` is a JSON Schema Draft 2020-12 object whose root describes an object; `sections` is an ordered array of objects requiring `heading` and boolean `required` with optional `description`. Eager pack loading additionally checks front matter schemas against the built-in Draft 2020-12 checker (refusing unsupported keywords such as `format`), rejects duplicate section headings and cyclic inheritance, verifies `template` and `guide` assets exist, and enforces specialization narrowing and cross-layer override rules (see [documents.md](documents.md)) |
 | Role (complete charter) | `id`, `label`, `audience`, `owns`, `exposes`, `reads` (requiring `pack` and `targets`), `forbids` (requiring `paths` and `vocabulary`) | Built on top of the internal `part` definition so unknown keys stay banned in both modes without duplicating property shapes. Empty maps and empty `pack` or `vocabulary` lists are valid under settled-type handling, while every named target key in a target-glob map requires a valid target identifier and a non-empty glob list |
 | Role overlay (`part` definition) | `id` | Closed internal definition named `part` within the role schema. Optional `audience`, `exposes`, `forbids` (optional `paths` and `vocabulary`), `label`, `owns`, and `reads` (optional `pack` and `targets`) may be omitted to defer to lower pack layers during composition, while unknown keys remain forbidden at every level |
 | Client launcher (v`0.2.0`) | `id`, `command`, `spend` | `allow`, `config`, `description`, `hardening`, `matches` (`glob` or `regex`), `reader` (non-empty array of non-empty strings), `report` (non-empty array of non-empty strings), `slashes` (`either`), `stdin`, `unhardened`, `upward` (`name`, `what`). `spend` must be boolean. `command` arrays must be non-empty; each item in `command`, `hardening`, or `unhardened` is a non-empty string or a non-empty string list; `hardening`, `unhardened`, and `upward` arrays may be empty. `allow` lists must be non-empty with every entry containing `{command}` |
@@ -214,7 +214,7 @@ layers or base graphs during composition.
 
 An extensible, format-driven parity test suite runs inside `tests/run` and
 standalone as `lune run tests/only agreement`. Driven by a declarative table of
-format descriptors covering all six published authoring and configuration
+format descriptors covering published authoring and configuration
 formats, it runs parity, witness, all-field, extra-key, and recursive
 field-omission checks (loading repository workflows when resolving overrides).
 Whole-tree format schema and shared primitive glossary validation run in the
@@ -298,9 +298,9 @@ log preserves compatibility across runs that emit no qualifying scalar pins.
 
 ## Catalog schema
 
-A published JSON Schema Draft 2020-12 catalog schema paired with a matching
-built-in validator and agreement test coverage specifies the machine-readable
-document written by `jig catalog --format json` (see
+A published JSON Schema Draft 2020-12 catalog schema (version `0.2.0`) paired
+with a matching built-in validator and agreement test coverage specifies the
+machine-readable document written by `jig catalog --format json` (see
 [packs.md#pack-catalog](packs.md#pack-catalog)). Publishing a versioned
 contract lets downstream tools parse catalog output reliably while keeping
 schema validation consistent across checkers.
@@ -310,7 +310,7 @@ schema validation consistent across checkers.
 | Catalog root | `version` (integer `1`), `sockets`, `packs`, `matrix` | `target` (omitted when `--target` is not supplied) |
 | Socket entry | `id` (non-empty string), `description` (string) | `description` is an empty string when the pack schema property lacks one; entries are sorted alphabetically by `id` |
 | Pack entry | `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local`, or `target-installed`), `extends` (array, empty when unused), `contributions` | `summary` (non-empty string, omitted when no readme paragraph exists); entries are sorted by `id`, then `version`, then `location` |
-| Pack contributions | `roles` (array of `{ id, label }`), `checks` (array of `{ id, claim }`), `guides`, `launchers`, `policies`, `templates`, `workflows` | Optional string arrays for custom pack-schema sockets (omitted when empty); built-in sockets default to empty arrays |
+| Pack contributions | `roles` (array of `{ id, label }`), `checks` (array of `{ id, claim }`), `guides`, `kinds`, `launchers`, `policies`, `templates`, `workflows` | Optional string arrays for custom pack-schema sockets (omitted when empty); built-in sockets default to empty arrays (`kinds` is empty for packs declaring no kinds) |
 | Matrix row | `id`, `version`, `location`, `sockets` (map from each catalog socket identifier to a boolean) | Each socket maps to `false` unless that pack copy contributes at least one item to it; rows match the pack sort order |
 | Target view | `id`, `file`, `pack`, `layers` (array of `{ id, version, location, person }` in validation order), `seats` (array of `{ key, version, settings }`, empty when no seats are declared) | `person` is a boolean marking any active person layer; `seats` are sorted by `key`, and `settings` holds sorted top-level setting key names only |
 
@@ -324,7 +324,7 @@ schema validation consistent across checkers.
 | `schema.checker.validateGlossary(glossary)` | Audits the glossary itself for published conventions plus the required `$defs` entries (`layer`, `pack`, `plug`, `seat`, `socket`) |
 | `schema.regex.compile(pattern)` / `test(pattern, text)` | Compiles an ECMA-262 subset pattern to `(matcher?, err?)`, or compiles and tests `text`, returning `(nil, err)` when refused |
 | `schema.load.glossary(dir)` / `schemas(dir)` | Loads and audits the glossary in a schemas directory, or loads the glossary and all JSON schemas under `dir` in two passes (loading every file before validating each against the full collection), returning `(schemas?, issues)` |
-| Pack loader | Composes a pack with its layer chain and optional person layer (`nil` when absent), returning the pack definition, layer chain, optional person layer, composed roles, policies, templates, workflow overrides, and launchers |
+| Pack loader | Composes a pack with its layer chain and optional person layer (`nil` when absent), returning the pack definition, layer chain, optional person layer, composed roles, policies, templates, workflow overrides, launchers, and eagerly audited document kinds |
 | Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, `snapshot`, `runEvent`, `sessionEvent`, and `activeRuns`, alongside the built-in catalog validator; authoritative at execution time while published JSON Schemas are checked by tests |
 | `schema.validate.sessionEvent(value, path?)` | Runtime validator mirroring `session-event` schema `0.2.0`, accepting an unknown value and optional path prefix (default `"sessionEvent"`), returning a typed `SessionEvent` or `nil` together with a list of validation error strings; enforces strict object fields with no unexpected properties, valid UTC ISO 8601 timestamps, positive integer `seq` starting at `1`, and non-empty strings for optional `init` `model` and `session` |
 | `SessionEvent` schema types | Exported type definitions `SessionEventKind`, `SessionTool`, `SessionMcpServer`, `SessionInit`, and `SessionEvent` mirroring the `session-event` schema (`0.2.0`); optional fields default to `nil` |
