@@ -704,6 +704,7 @@ instruction file lists across all client packs.
 | `slashes` | `either` for clients that rewrite path separators, allowing `/` in allowed commands to match `\` as well |
 | `spend` | Boolean indicating whether the client reports monetary spend toward `limits.usd` |
 | `reader` | Optional non-empty array of non-empty strings naming the stream reader command; `{pack}` expands to the declaring pack directory, and a leading `lune` substitutes the active Lune executable under Lune. Omitting `reader` leaves output unparsed |
+| `report` | Optional non-empty array of non-empty strings naming a post-session reporting command run once after a client session finishes; `{pack}` expands at load time to the declaring pack directory and `{home}` expands at runtime via the environment lookup (`USERPROFILE` before `HOME`). Omitting `report` runs no post-session reporting command |
 | `stdin` | Optional template string written to the client's standard input |
 | `upward`, `config` | Files and directories the client reads as instructions from its working directory and ancestors, plus its user configuration folder. Aggregated across all client packs so any worktree or workspace under any client's instruction file is refused (removing a newly created worktree when rejected). Upward hazard scanning normalizes home-expanded client configuration folder paths and treats home-based worktrees and temporary workspaces identically, allowing declared client configuration directories inside home while rejecting stray instruction files in home |
 
@@ -726,9 +727,10 @@ as timed out, and keeps the node open for resume. Wall time equals
 hour; a launcher passing `{seconds}` to the client gets a 30-second grace
 period to stop on its own, and still records a timeout if it does. The run
 record captures each launched session's launcher id, requested model (rendered
-in the `Model` column between `Launcher` and `MCP servers`, falling back to
-`client default` when no model was passed), MCP servers, spend, turns, ending
-status, and initial tool list.
+in the `Requested` column between `Launcher` and `Reported`, falling back to
+`client default` when no model was passed), reported answering models (rendered
+in the `Reported` column before `MCP servers`, falling back to `not reported`
+when absent), MCP servers, spend, turns, ending status, and initial tool list.
 
 The launcher guards its child output reading loop so an error raised while
 reading or handling client output cancels any active wall-time timer, closes any
@@ -758,8 +760,9 @@ declare per-launcher defaults:
 Empty string values are rejected for `target.models` entries and
 `session.started` `model` fields; omitted values indicate absence. Each session
 logs its chosen model on `session.started` (omitted when none), and the run
-record logs which model each session requested and why, displaying
-`client default` in its `Model` column whenever no model was explicitly passed.
+record records both what each session requested (`Requested`, displaying
+`client default` when unspecified) and which answering models were reported
+(`Reported`, displaying `not reported` when absent).
 On Lute, which lacks streaming subprocess spawning and child termination,
 `jig run --launcher` and external stream readers are refused; `jig work` runs
 on both runtimes.
@@ -831,7 +834,16 @@ through `launch.Options.retryWaits`.
   reads; gates serve as the boundary. Its terminal sandbox is omitted because
   on Windows it blocks PowerShell and `jig` from starting while failing to
   block external writes. It reads `AGENTS.md`, `GEMINI.md`, `.agents/`, and
-  `.agent/` up to the repository root plus `~/.gemini/GEMINI.md`.
+  `.agent/` up to the repository root plus `~/.gemini/GEMINI.md`. Its stream
+  reader records the conversation identifier on initialization (`Init.session`),
+  and its launcher configures a post-session `report` plug invoked with
+  `{pack}` and `{home}` placeholders that inspects the local conversation log
+  under home to report distinct answering models in first-use order. To prevent
+  path traversal from external stream data, the plug rejects any conversation
+  identifier containing characters outside ASCII letters, digits, and hyphens,
+  returning an empty JSON object without accessing the filesystem. Missing
+  conversation logs or sessions without an initialization event likewise return
+  an empty JSON object with exit status `0` rather than failing.
 
 ### Stream readers
 
@@ -851,7 +863,7 @@ session end signals clean shutdown.
 As each transcript line is parsed, jig streams the reader's events
 incrementally into a dedicated neutral, newline-delimited JSON session event
 log beside the raw transcript under `sessions/` (conforming to `session-event`
-schema `0.1.0`). Each logged entry pairs one of the six reader event kinds
+schema `0.2.0`). Each logged entry pairs one of the six reader event kinds
 (`init`, `text`, `call`, `result`, `scratch`, `done`) with a UTC ISO 8601 `at`
 timestamp and a 1-based per-session `seq` counter, marking every list field as
 a JSON array so empty collections encode as `[]` rather than `{}`. Adjacent
@@ -872,20 +884,22 @@ reader, record the failure, and keep the workflow node open. External stream
 readers require subprocess spawning and are unavailable on Lute.
 
 Core workflow and launcher logic remains client-agnostic: all client-specific
-parsing and optional `init` model extraction live strictly inside pack readers.
-A reader's `init` event may include an optional non-empty `model` string
-(`Init.model`) naming the model reported by the client stream, omitting it when
-absent or empty and never fabricating an unknown model. Among bundled client
-packs, `antigravity`, `claude-code`, and `gemini` ship stream readers targeting
-Antigravity CLI 1.5, Claude Code stream-JSON, and Gemini CLI 0.36 respectively
-(each reporting `Init.model` when present and omitting it when absent or
-empty), while `codex` leaves output unparsed, emits no session event log, and
-performs no interruption detection. Antigravity and Gemini streams omit spend
-and MCP server lists (recorded as unreported), and Antigravity streams omit
-tool calls made inside nested subagents. Every agent node reaches its client
-through a launcher and its pack's reader; plain function agent implementations
-are refused. Reconciling a client-reported `init` model with the
-launcher-requested model shown in run records is not built yet.
+parsing, optional `init` model and session identifier extraction, and
+post-session telemetry lookup live strictly inside client packs. A reader's
+`init` event may include an optional non-empty `model` string (`Init.model`)
+naming the model reported by the client stream and an optional non-empty
+`session` string (`Init.session`) carrying the client conversation or session
+identifier, omitting either when absent or empty and never fabricating an
+unknown value. Among bundled client packs, `antigravity`, `claude-code`, and
+`gemini` ship stream readers targeting Antigravity CLI 1.5, Claude Code
+stream-JSON, and Gemini CLI 0.36 respectively (each reporting `Init.model` when
+present and omitting it when absent or empty, with `antigravity` also recording
+`Init.session`), while `codex` leaves output unparsed, emits no session event
+log, and performs no interruption detection. Antigravity and Gemini streams
+omit spend and MCP server lists (recorded as unreported), and Antigravity
+streams omit tool calls made inside nested subagents. Every agent node reaches
+its client through a launcher and its pack's reader; plain function agent
+implementations are refused.
 
 The `antigravity`, `claude-code`, and `gemini` readers classify transient
 infrastructure failures from each client's error fields (such as fallback error
@@ -953,20 +967,78 @@ commands prefixed with a directory change or chained shell statements, and
 automatically rewriting and executing rejected commands on an agent's behalf
 are not built yet.
 
+#### Post-session reporting
+
+Clients can silently substitute or fall back to another model mid-conversation,
+and some client streams omit answering model identity altogether. Rather than
+hardcoding client storage directories or log parsers in core code, a launcher
+can declare an optional `report` command (`Launcher.report`, launcher schema
+`0.2.0`) that executes once after each client session completes. Core harness,
+schema, planning, and workflow layers stay client-neutral and never name any
+client or client storage location; home-relative conversation log lookup lives
+solely inside client packs.
+
+Before executing the report command through `harness.runReport`, jig expands
+`{pack}` at load time to the declaring pack directory and `{home}` at runtime
+through an injectable environment lookup (`launch.Options.env`, defaulting to
+runtime environment access). Home resolution checks `USERPROFILE` before
+`HOME`, converts backslashes into forward slashes, and strips trailing slashes;
+if `{home}` is required when neither variable is defined, reporting records an
+error rather than guessing a directory. Jig writes the session's normalized
+stream events to the report process's standard input as newline-delimited JSON
+(sending empty standard input when a launcher configures `report` without a
+`reader`) and parses one JSON object from standard output carrying an optional
+`models` list of distinct non-empty answering model names ordered by first
+appearance. Keeping an ordered list rather than a single value exposes both
+the original and any fallback models invoked during one conversation. Duplicate
+names are deduplicated while retaining first-seen order, and empty model arrays
+normalize out so `reported` is omitted rather than persisted empty. When no
+models can be determined (such as a missing conversation log or a session that
+ended without an initialization event), a report plug outputs an empty JSON
+object (`{}`) with exit status `0`, reserving exit status `2` for bad
+arguments or invalid input.
+
+Post-session reporting is strictly non-fatal because telemetry lookup is
+secondary to completed work and local logs may lag stream closure or stay
+absent for unstarted sessions. Spawn failures, runtimes lacking subprocess
+spawning, missing home variables, timeouts (defaulting to
+`harness.REPORT_TIMEOUT`, `10` seconds, and overridable via
+`launch.Options.reportTimeout`), non-zero exit statuses, empty output,
+non-object JSON, or malformed model lists are stored in `reportError` on the
+session record, checkpoint summary, and `session.ended` event without failing
+the session. Successful model findings are stored in `reported` on the same
+records.
+
+Run records separate what was asked from what answered by showing `Requested`
+and `Reported` columns, escaping pipe characters in reported model names and
+report error text so Markdown tables stay intact. Whenever an explicit model
+was requested and at least one reported answering model does not match it, jig
+surfaces a mismatch warning in `report.md` and in a `Warnings` section ahead of
+`Decisions` in the run record so silent model fallbacks stand out beside review
+outcomes. Client-default sessions emit no mismatch warning. Post-session report
+plugs for bundled client packs other than `antigravity`, and retrying or
+waiting briefly when a local conversation log finishes flushing to disk after
+stream closure, are not built yet.
+
 | Interface | Signature / Contract | Default and behavior |
 | :--- | :--- | :--- |
 | `launcher.reader` | Optional array of one or more non-empty strings specifying the reader command | Omitted by default (client output stays unparsed); `{pack}` expands to declaring pack directory; leading `lune` substitutes active Lune binary under Lune |
-| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers with interruption classification while `codex` leaves output unparsed |
+| `launcher.report` | Optional array of one or more non-empty strings specifying the post-session report command (launcher schema `0.2.0`) | Omitted by default (no post-session reporting command runs); expands `{pack}` at load time and `{home}` at runtime via `USERPROFILE` before `HOME`; works with or without `launcher.reader` (receiving empty stdin when `reader` is omitted) |
+| Post-session report plug CLI | Reads newline-delimited JSON stream event objects on stdin and writes one JSON object on stdout with an optional `models` array of distinct non-empty strings | Outputs `{}` with exit status `0` when models are undetermined or logs are absent; exits `2` on bad arguments or invalid input |
+| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers with interruption classification, `antigravity` also ships a post-session `report` plug, and `codex` leaves output unparsed |
 | `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching client pack (workspace before built-in) |
 | Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open. Every client paired with a reader must emit a `done` event upon normal completion |
-| Session event log | Neutral newline-delimited JSON log beside the raw transcript under `sessions/` conforming to `session-event` schema `0.1.0` (`at`, 1-based `seq`, `kind`, kind-specific payload) | Not created when a launcher defines no `reader`. Streamed incrementally per parsed transcript line, merging adjacent intra-line `text` events on disk only while keeping cross-line `text` and in-memory events unmerged, encoding empty list fields as JSON arrays, failing launch if the numbered slot already exists, and preserving partial logs across interruptions |
+| Session event log | Neutral newline-delimited JSON log beside the raw transcript under `sessions/` conforming to `session-event` schema `0.2.0` (`at`, 1-based `seq`, `kind`, kind-specific payload) | Not created when a launcher defines no `reader`. Streamed incrementally per parsed transcript line, merging adjacent intra-line `text` events on disk only while keeping cross-line `text` and in-memory events unmerged, encoding empty list fields as JSON arrays, failing launch if the numbered slot already exists, and preserving partial logs across interruptions |
 | `Init.model` | Optional non-empty string field on the reader `Init` payload representing the model reported by the client stream | `nil` and omitted when the client stream omits or leaves the model empty; pack readers never fabricate an unknown model |
+| `Init.session` | Optional non-empty string field on the reader `Init` payload carrying the client conversation or session identifier (`session-event` schema `0.2.0`) | `nil` and omitted when the client stream provides no session identifier |
 | `launch.model` | `(run, launcher, override?, target?) -> (string?, string)` resolving the session model and human-readable reason across resume override, matching starting-launcher run input, `target.models[launcher]`, or none | Returns `nil` when no resume override, matching run input, or target fallback exists |
 | `Event (done).interrupted` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a client reader classifies the result as interrupted |
 | `Event (done).refused` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a command or tool refusal occurred without timeout, interruption, exhaustion, or unstarted failure |
 | `Event (done).refusedCommands`, `Event (done).refusedPaths` | Optional string arrays on the harness `done` event | Omitted (`nil`) when no refusals were captured; hold unique refused commands and file-read paths in first-seen order |
 | `ClientSession.interrupted` | Optional boolean field on workflow `ClientSession` | Omitted (`nil`) unless the session ended due to an interruption |
 | `ClientSession.refused`, `ClientSession.refusedCommands`, `ClientSession.refusedPaths` | Optional boolean `refused` and optional string arrays `refusedCommands` and `refusedPaths` on session records, summaries, and session-ended checkpoint events | Omitted (`nil`) when no refusals occurred; `refused` marks termination after a policy-denied command or tool refusal without timeout, interruption, exhaustion, or unstarted failure, and the lists preserve full deduplicated entries |
+| `ClientSession.reported` | Optional `Reported` object with an optional non-empty `models` array of distinct non-empty strings ordered by first appearance, persisted on session records, checkpoint summaries, and `session.ended` events | Omitted (`nil`) when no answering models were reported |
+| `ClientSession.reportError` | Optional non-empty string persisted on session records, checkpoint summaries, and `session.ended` events when post-session reporting fails | Omitted (`nil`) when reporting succeeds or no report command is configured |
 | `ClientSession.wait` | Optional number field on workflow `ClientSession` giving seconds waited before retrying | Omitted (`nil`) when not interrupted or when no retry followed |
 | `refused.MAX_SUMMARY` | Integer constant | `3`; maximum number of refused items named inline in single-line summaries before summarizing the remainder as a count |
 | `refused.normalize` | `(command: string) -> string` | No default (`command` required); returns a canonicalized comparison string normalizing outer whitespace, a leading ampersand invocation operator, backslash-to-forward-slash conversion, stripped quotes, and collapsed spaces |
@@ -978,7 +1050,11 @@ are not built yet.
 | `launch.Options.retryWaits` | Optional list of numbers overriding retry backoff delays in seconds | Falls back to `launch.RETRY_WAITS` (`5` then `15` seconds) |
 | `launch.Outcome.interrupted` | Optional string identifying the node left open after all retries were interrupted | Omitted (`nil`) unless every retry on a node was interrupted |
 | `launch.Options.readerTimeout` | Optional positive number of seconds per reader response line | Defaults to 10 seconds |
+| `launch.Options.reportTimeout` | Optional positive number of seconds overriding the post-session report wait limit during workflow execution | Falls back to `10` seconds (`harness.REPORT_TIMEOUT`) |
+| `launch.Options.env` | Optional lookup function taking an environment variable name and returning a string or `nil`, used when expanding `{home}` | Falls back to runtime environment lookup |
 | `harness.openReader` | Starts a stream reader subprocess from command array and optional settings (`name`, `timeout`, `cwd`, `env`), returning `{ read, close }` or an error reason | `timeout` defaults to 10 seconds (`harness.READER_TIMEOUT`); `name` defaults to joined command |
+| `harness.runReport` | Runs a post-session reporting command given an argument list, a list of normalized stream events, and optional settings (`name`, `timeout`, `cwd`, `env`, `processEnv`), returning a `Reported` object or an error message string | `timeout` defaults to `harness.REPORT_TIMEOUT` (`10` seconds); `env` defaults to runtime environment access |
+| `harness.REPORT_TIMEOUT` | Numeric constant giving the standard wait limit in seconds before terminating an unresponsive post-session reporting process | `10` |
 | `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from every client pack launcher, optionally for a custom packs directory | Uses built-in `packs/` directory and caches the resulting set |
 
 ## Integration
@@ -1149,16 +1225,22 @@ directory otherwise.
 
 `base`'s default template displays the outcome, inputs, work and commits,
 checks, flags and answers (or unanswered markers), claims, steps, launched
-clients (with a `Model` column placed between `Launcher` and `MCP servers`
-displaying each session's requested model or `client default` when none was
-passed), an `Interruptions` section (omitted when the `interruptions` list is
-empty), a `Command logs` section (omitted when no failed command has a recorded
-log) listing each failed command's node identifier, optional check or step
-label, single-line command text, optional exit status, and relative log
-location, an `Uncommitted changes` section (omitted when no uncommitted tracked edits or
+clients (with `Requested` and `Reported` model columns placed between
+`Launcher` and `MCP servers`, displaying each session's requested model or
+`client default` when unspecified alongside distinct reported answering models
+in first-use order or `not reported` when absent, escaping pipe characters in
+reported model names and report error text so Markdown tables stay intact), an
+`Interruptions` section (omitted when the `interruptions` list is empty), a
+`Command logs` section (omitted when no failed command has a recorded log)
+listing each failed command's node identifier, optional check or step label,
+single-line command text, optional exit status, and relative log location, an
+`Uncommitted changes` section (omitted when no uncommitted tracked edits or
 non-ignored untracked files exist upon worktree retirement) listing the saved
 folder, `tracked.patch` when present, `untracked` folder when present, and each
-copied untracked file, setup and preflight, decisions, and the brief verbatim.
+copied untracked file, setup and preflight, a `Warnings` section (omitted when
+empty) listing any discrepancies where an explicitly requested model differs
+from a reported answering model, decisions (immediately following `Warnings`),
+and the brief verbatim.
 Templates use a Mustache subset: `{{name}}` (escaped for Markdown tables),
 `{{{name}}}` (raw), and `{{#name}}`, `{{^name}}`, `{{/name}}` sections. A
 higher pack layer's template of the same name overrides `base`'s.

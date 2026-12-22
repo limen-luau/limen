@@ -71,7 +71,9 @@ event logs and live session transcripts line by line.
   client pack tests that exercise reader processes or self-timing launchers
   require a runtime capable of spawning subprocesses, so Lute cannot launch
   reader processes, cannot run clients through `--launcher`, and skips those
-  process-spawning test checks.
+  process-spawning test checks. Post-session report plugs likewise depend on
+  subprocess spawning, returning a report error without failing the session
+  when spawn capability is absent.
 - **Lute has no TOML decoder.** `runtime.tomlDecode` decodes TOML text into
   plain Luau tables on Lune (where `runtime.lacks.toml` is absent), whereas the
   `Capability` union includes `toml`, Lute records a diagnostic string in

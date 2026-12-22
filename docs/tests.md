@@ -79,9 +79,10 @@ an installed pack follows the pack test convention. Interrupted and refusal
 stream fixtures in client packs are constructed synthetically to match each
 client's stream shape until live interrupted streams are captured.
 
-Test fixtures configure explicit checkout-relative `worktrees` paths (or inject
-an isolated temporary home directory) so running the suite never leaves
-worktrees inside your real user home folder. To catch leaks automatically,
+Test fixtures configure explicit checkout-relative `worktrees` paths or supply
+a temporary fake home directory through injected environment callbacks (such as
+`launch.Options.env`), so automated tests never read from or leave worktrees
+inside your real user home folder. To catch leaks automatically,
 `tests/run` runs a post-suite real-home isolation guard (`real-home-guard`)
 whenever `USERPROFILE` or `HOME` is non-empty, comparing entries in the real
 home `.jig/worktrees` directory before and after the suites execute and failing
