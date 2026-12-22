@@ -224,6 +224,7 @@ return function(report: Report)
 		write(`{repo}/.jig/jig.json`, {
 			id = "sample",
 			pack = "./packs/sample",
+			worktrees = "../{id}-runs",
 		})
 		local briefText = (string.gsub(runtime.readFile(`{fixtures.DIR}/brief.md`), "\ntarget: example", "\ntarget: sample", 1))
 		local briefFile = `{repo}/.artifacts/briefs/queued/say-hello.md`

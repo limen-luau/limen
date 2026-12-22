@@ -10,6 +10,7 @@ local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local shared = require("./fixtures/sprint/shared")
+local workspace = require("@workspace")
 
 local FIXTURES = "tests/fixtures"
 
@@ -48,6 +49,31 @@ end
 
 type Timing = runner.Timing
 local suiteStart = runtime.clock()
+
+-- Guard against suites creating worktrees under the real home folder.
+local realHome = runtime.env("USERPROFILE")
+if not realHome or realHome == "" then
+	realHome = runtime.env("HOME")
+end
+local realWorktrees: string? = if realHome and realHome ~= ""
+	then workspace.normalize(`{realHome}/.jig/worktrees`)
+	else nil
+local worktreesExistedBefore = realWorktrees ~= nil and runtime.isDir(realWorktrees)
+local worktreesBeforeTop: { [string]: boolean } = {}
+local worktreesBeforeNested: { [string]: { [string]: boolean } } = {}
+if worktreesExistedBefore and realWorktrees then
+	for _, name in runtime.listDir(realWorktrees) do
+		worktreesBeforeTop[name] = true
+		local childDir = `{realWorktrees}/{name}`
+		if runtime.isDir(childDir) then
+			local nested: { [string]: boolean } = {}
+			for _, sub in runtime.listDir(childDir) do
+				nested[sub] = true
+			end
+			worktreesBeforeNested[name] = nested
+		end
+	end
+end
 
 local function timed(name: string, fn: runner.ModuleFn)
 	suite.run(name, fn)
@@ -201,6 +227,41 @@ else
 end
 
 pcall(shared.cleanup)
+
+if realWorktrees then
+	local appeared: { string } = {}
+	if runtime.isDir(realWorktrees) then
+		local top = runtime.listDir(realWorktrees)
+		table.sort(top)
+		for _, name in top do
+			if not worktreesBeforeTop[name] then
+				table.insert(appeared, `{realWorktrees}/{name}`)
+			else
+				local childDir = `{realWorktrees}/{name}`
+				if runtime.isDir(childDir) then
+					local prev = worktreesBeforeNested[name] or {}
+					local subs = runtime.listDir(childDir)
+					table.sort(subs)
+					for _, sub in subs do
+						if not prev[sub] then
+							table.insert(appeared, `{childDir}/{sub}`)
+						end
+					end
+				end
+			end
+		end
+		if not worktreesExistedBefore and #appeared == 0 then
+			table.insert(appeared, realWorktrees)
+		end
+	end
+	suite.run("real-home-guard", function(guardReport)
+		guardReport(
+			#appeared == 0,
+			"no test suite created folders under the real home's .jig/worktrees",
+			if #appeared == 0 then `{realWorktrees} unchanged` else `appeared: {table.concat(appeared, ", ")}`
+		)
+	end)
+end
 
 local timings = suite.timings()
 table.sort(timings, function(a: Timing, b: Timing): boolean

@@ -94,6 +94,7 @@ local function fixture(base: string, files: { [string]: string }, env: { [string
 			id = "example",
 			path = "../example",
 			pack = "example@0.1.0",
+			worktrees = "../{id}-runs",
 			env = env or { EXAMPLE_MARK = "{worktree}/mark" },
 		})
 	)
