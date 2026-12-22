@@ -115,13 +115,13 @@ ignore their planning root.
 | Node | Does |
 | :--- | :--- |
 | `brief` | Reads the brief, resolves the target (walking upward from the brief for the closest `.jig/jig.json` and falling back to `targets/` by id), verifies that the target `id` matches the brief's `target`, records the resolved target location on the run, and moves the brief to `active/` |
-| `worktree` | Creates a git worktree of the target at the brief's base on a `jig/<id>` branch; if the target declares a `fetch` remote, fetches first and branches from the remote's commit for `base` |
+| `worktree` | Resolves the target worktrees root via the environment lookup (`~/.jig/worktrees/<target-id>/<run-id>` by default using `USERPROFILE` then `HOME`, or checkout-relative `target.worktrees` with `{id}` expanded), creates missing parent folders, and creates a git worktree of the target at the brief's base on a `jig/<id>` branch (failing without creating anything when both home variables are unset or blank and `target.worktrees` is omitted); if the target declares a `fetch` remote, fetches first and branches from the remote's commit for `base` |
 | `setup` | Runs the target's setup steps in the worktree (filtering `paths` steps by tracked files owned by the brief's role) and records git-ignored outputs in the run's setup pin for reuse in role workspaces |
 | `preflight` | Runs each `Done when` command on the unchanged base in the brief role's workspace and stops before any client starts if expectations fail (target standing checks do not run during preflight) |
 | `implement` | Agent session as the brief's role with its `allow` list and `budget` (`allowNoChange` omitted, so closing untouched without a commit plan fails); judged by `commands`, `ownership`, `paths`, `comments`, and `plan` |
 | `commit` | Commits from the client's commit plan (or accepts a clean `nothing` plan), deletes the spent plan, and verifies that at least one commit exists ahead of base on the run branch with no modified or untracked files outside `.jig/` |
 | `condense` | Agent session as the brief's role in a folder holding only its `inputs`, the diff, and the brief, producing a `change-facts` handoff judged by `clearance` |
-| `document` | Agent session as `technical-writer` with `allowNoChange: true`, given the handoff and no earlier node records (`history: "none"`); judged by `paths` and `document-plan` |
+| `document` | Agent session as `technical-writer` with `allowNoChange: true`, given the handoff and no earlier node records (`history: "none"`) while reading persisted run state for any recorded worktree before deriving the default location; judged by `paths` and `document-plan` |
 | `commit-docs` | Commits from the writer's plan (or completes cleanly with no new commit when the worktree is untouched, with or without a commit plan file, because the upstream `document` node sets `allowNoChange: true`), deletes the spent plan when present, verifies that at least one prior commit exists ahead of base with no uncommitted edits outside `.jig/`, and routes to `commit-rules` on pass or `review` on failure |
 | `commit-rules` | Gate checking every non-merge commit ahead of base against the composed commit policy; routes to `review` on both pass and fail |
 | `review` | Human node to accept, revise, or stop; under `--policy chained`, accepts automatically when all gates passed |
@@ -705,7 +705,7 @@ instruction file lists across all client packs.
 | `spend` | Boolean indicating whether the client reports monetary spend toward `limits.usd` |
 | `reader` | Optional non-empty array of non-empty strings naming the stream reader command; `{pack}` expands to the declaring pack directory, and a leading `lune` substitutes the active Lune executable under Lune. Omitting `reader` leaves output unparsed |
 | `stdin` | Optional template string written to the client's standard input |
-| `upward`, `config` | Files and directories the client reads as instructions from its working directory and ancestors, plus its user configuration folder. Aggregated across all client packs so any worktree or workspace under any client's instruction file is refused |
+| `upward`, `config` | Files and directories the client reads as instructions from its working directory and ancestors, plus its user configuration folder. Aggregated across all client packs so any worktree or workspace under any client's instruction file is refused (removing a newly created worktree when rejected). Upward hazard scanning normalizes home-expanded client configuration folder paths and treats home-based worktrees and temporary workspaces identically, allowing declared client configuration directories inside home while rejecting stray instruction files in home |
 
 `jig run --launcher <id>` starts a client for each agent node and waits for it.
 Before spawning the client, the launcher verifies that no file occupies the
@@ -785,9 +785,12 @@ through `launch.Options.retryWaits`.
   connectors), and `--disable-slash-commands` (blocking user skills and slash
   commands). Because those flags do not disable parent instruction discovery
   (`CLAUDE.md` and `AGENTS.md`), jig checks every directory above the workspace
-  or worktree; on Windows, the user's home `~/.claude` folder above the
-  temporary directory is reported rather than refused because the hardening
-  flags suppress its settings. Without `--restricted`, Claude Code creates an
+  or worktree, normalizing home-expanded client configuration paths so declared
+  client configuration folders inside home (such as `~/.claude` above
+  home-based worktrees and Windows temporary workspaces) are reported rather
+  than refused because the hardening flags suppress their settings, while stray
+  instruction files in home fail the check and remove the new worktree. Without
+  `--restricted`, Claude Code creates an
   auto-memory directory under `~/.claude/projects/` for the working directory.
 - **`gemini`:** Runs Gemini CLI headless with `--approval-mode yolo` for
   unattended tool execution; gates serve as the boundary. Hardening disables
@@ -1116,13 +1119,13 @@ script gates omitting `claim`.
 
 ## Worktree retirement and managing runs
 
-Retaining a git worktree after every run accumulates heavy build outputs beside
-the project checkout across many sprints, whereas the run's `jig/` branch
-preserves committed work compactly and can be checked out again whenever
-needed. When a run finishes or stops and runs `record`, jig retires its
-worktree while keeping its `jig/` branch. In contrast, initial setup hazard
-cleanup removes both the newly created worktree and its empty branch when setup
-fails a hazard check.
+Retaining a git worktree after every run accumulates heavy build outputs under
+`~/.jig/worktrees/` (or the target's configured `worktrees` folder) across many
+sprints, whereas the run's `jig/` branch preserves committed work compactly and
+can be checked out again whenever needed. When a run finishes or stops and runs
+`record`, jig retires its worktree while keeping its `jig/` branch. In contrast,
+initial setup hazard cleanup removes both the newly created worktree and its
+empty branch when setup fails a hazard check.
 
 ### Uncommitted backups and branch cleanup
 
@@ -1178,13 +1181,17 @@ lune run jig runs open <run-id> [--target <target>]
 `OUTCOME`, `BRANCH`, commits `AHEAD`, `IN-BASE` status, and `WORKTREE` presence
 (with dashes for missing fields and `yes` or `no` for flags) for every run and
 orphan `jig/` branch belonging to the target, or a no-runs notice when none
-exist. Reusing the run standing labels used elsewhere in jig, it classifies
-entries as `accepted`, `stopped`, `waiting`, `client`, `unfinished`, or
-`orphan`. Local `jig/` branches that lack a matching run record appear with the
-`orphan` outcome so you can inspect, reopen, or clean up merged leftovers after
-manual cleanup or interrupted work. Listing, pruning, and orphan reopening
-inspect only local branches with the `jig/` prefix and ignore every branch
-outside that namespace.
+exist. It checks recorded run directories, active git worktrees, and
+`~/.jig/worktrees/<target-id>/<run-id>` when a home directory is available
+(using `USERPROFILE` then `HOME`), tolerating unset or blank home environment
+variables without error so active and recorded runs stay inspectable in minimal
+environments. Reusing the run standing labels used elsewhere in jig, it
+classifies entries as `accepted`, `stopped`, `waiting`, `client`, `unfinished`,
+or `orphan`. Local `jig/` branches that lack a matching run record appear with
+the `orphan` outcome so you can inspect, reopen, or clean up merged leftovers
+after manual cleanup or interrupted work. Listing, pruning, and orphan
+reopening inspect only local branches with the `jig/` prefix and ignore every
+branch outside that namespace.
 
 `jig runs prune` retires worktrees of ended runs and removes merged local
 `jig/` branches that no longer have a worktree, including merged orphan
@@ -1194,19 +1201,25 @@ worktree. It prints each action taken, or prints a notice and exits `0` when
 nothing requires pruning; if any retirement or branch deletion fails, it exits
 with status `1`.
 
-`jig runs open <run-id>` recreates a retired worktree at the run's usual
-location checked out to its branch, or resolves an orphan `jig/` branch in the
-target when no run record matches (using `--target`, or inferred target
-resolution, only for orphan lookup). Reopening restores only committed branch
-contents and fails with exit code `2` if the branch no longer exists, is
-already checked out elsewhere, the destination worktree directory already
-exists, or the run lacks target checkout and worktree details.
+`jig runs open <run-id>` recreates a retired worktree checked out to its
+branch, reusing the run's recorded worktree directory when present and
+otherwise deriving `~/.jig/worktrees/<target-id>/<run-id>` (via `USERPROFILE`
+then `HOME`) or the checkout-relative `target.worktrees` location (see
+[targets.md#worktrees](targets.md#worktrees)). When no run record matches, it
+resolves an orphan `jig/` branch in the target using `--target` or inferred
+target resolution and places its worktree under the target's default or
+configured worktrees root. Reopening restores only committed branch contents
+and fails with exit code `2` without creating anything if default home
+resolution fails (both `USERPROFILE` and `HOME` unset or blank with no
+`target.worktrees` override), or if the branch no longer exists, is already
+checked out elsewhere, the destination worktree directory already exists, or
+the run lacks target checkout and worktree details.
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `jig runs` | `lune run jig runs [--target <target>]` | Infers the target from a seated `.jig/jig.json` above the working directory, a matching central target checkout, or the sole central target; prints a table sorted by run identifier of `ID`, `BRIEF`, `OUTCOME` (`accepted`, `stopped`, `waiting`, `client`, `unfinished`, or `orphan`), `BRANCH`, `AHEAD`, `IN-BASE`, and `WORKTREE` (dashes for missing fields, `yes` or `no` for flags) for runs and orphan local `jig/` branches, or a no-runs notice |
+| `jig runs` | `lune run jig runs [--target <target>]` | Infers the target from a seated `.jig/jig.json` above the working directory, a matching central target checkout, or the sole central target; checks recorded directories, active git worktrees, and `~/.jig/worktrees/<target-id>/<run-id>` when home is available while tolerating missing `USERPROFILE` and `HOME` without error; prints a table sorted by run identifier of `ID`, `BRIEF`, `OUTCOME` (`accepted`, `stopped`, `waiting`, `client`, `unfinished`, or `orphan`), `BRANCH`, `AHEAD`, `IN-BASE`, and `WORKTREE` (dashes for missing fields, `yes` or `no` for flags) for runs and orphan local `jig/` branches, or a no-runs notice |
 | `jig runs prune` | `lune run jig runs prune [--target <target>]` | Uses the same target resolution as `jig runs`; retires worktrees of ended runs (saving uncommitted backups and persisting metadata), deletes merged local `jig/` branches lacking worktrees when distinct from base, leaves `waiting`, `client`, and `unfinished` runs and checked-out branches untouched, prints each action or a notice and exits `0` when clean, and exits `1` if any retirement or branch deletion fails |
-| `jig runs open` | `lune run jig runs open <run-id> [--target <target>]` | No default run id; `--target` is omitted and used only to resolve an orphan local `jig/` branch when no run record matches. Recreates the retired worktree at its usual location checked out to its branch, restores committed branch contents only, and exits `2` if the branch is missing, already checked out elsewhere, the destination directory exists, or the run lacks target checkout and worktree details |
+| `jig runs open` | `lune run jig runs open <run-id> [--target <target>]` | No default run id; `--target` is omitted and used only to resolve an orphan local `jig/` branch when no run record matches. Reuses the run's recorded worktree directory when present or derives `~/.jig/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, restores committed branch contents only, and exits `2` without creating anything if default home resolution fails without a `target.worktrees` override, or if the branch is missing, already checked out elsewhere, the destination directory exists, or the run lacks target checkout and worktree details |
 | `--target` | `--target <id or directory>` | Omitted by default; target-scoped commands infer the target from the working directory or central targets and exit with status `2` when no target can be inferred or multiple central targets exist without `--target` |
 | `Uncommitted changes` record section | Rendered in Markdown run records under an `Uncommitted changes` heading | Omitted when no uncommitted tracked edits or non-ignored untracked files exist upon worktree retirement; lists the saved `uncommitted` folder, `tracked.patch` when present, `untracked` folder when present, and each copied untracked file |
 

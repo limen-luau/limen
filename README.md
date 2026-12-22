@@ -154,7 +154,8 @@ Manual mode prints a short prompt instructing your client to run
 `jig work done <run>`.
 
 As the sprint runs, jig moves the brief from `queued/` to `active/`, creates a
-worktree on a `jig/<id>` branch, runs target `setup` and `preflight`, and opens
+worktree under `~/.jig/worktrees/<target-id>/<run-id>` on a `jig/<id>` branch,
+runs target `setup` and `preflight`, and opens
 the `implement` step. The agent edits files and writes its commit plan and flag
 answers to `.jig/local/run/commits.json`. Jig then runs every gate (`commands`,
 `ownership`, `paths`, `comments`, and `plan`), commits the planned changes
@@ -229,7 +230,7 @@ merged branches with `lune run jig runs prune` (see
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, records, and worktree retirement |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |
-| [docs/targets.md](docs/targets.md) | `jig init`, `jig install`, project-local `.jig/jig.json` targets, discovery, `sources`, setup, `bin`, `environment`, `fetch`, and standing `checks` |
+| [docs/targets.md](docs/targets.md) | `jig init`, `jig install`, project-local `.jig/jig.json` targets, discovery, `sources`, `worktrees`, setup, `bin`, `environment`, `fetch`, and standing `checks` |
 | [docs/tests.md](docs/tests.md) | Test runners, fixture isolation, pack tests, and live integration canaries |
 | [docs/runtimes.md](docs/runtimes.md) | Measured Lune and Lute runtime capability matrix and adapter differences |
 | [docs/conformance.md](docs/conformance.md) | Conformance table against frontier standards |
