@@ -695,9 +695,9 @@ return function(report: Report)
 	)
 	report(
 		typeof(writerData.workspace) == "string" and writerData.siloed == true and runtime.isFile(`{writerData.workspace}/.jig/local/run/handoffs/condense.json`)
-			and acceptedTree.dir ~= nil and git(acceptedTree.dir, { "status", "--short" }).stdout == "",
-		"the writer, who may not read src/, works in a workspace of its own holding the handoff file, and git status in the worktree shows nothing",
-		if acceptedTree.dir then git(acceptedTree.dir, { "status", "--short" }).stdout else "no worktree"
+			and acceptedTree.dir ~= nil and not runtime.isDir(acceptedTree.dir),
+		"the writer, who may not read src/, works in a workspace of its own holding the handoff file, and the run's worktree is removed on ending",
+		if acceptedTree.dir then `dirExists={tostring(runtime.isDir(acceptedTree.dir))}` else "no worktree"
 	)
 
 	-- A final gate failure, routed to review and stopped there.
@@ -827,12 +827,17 @@ return function(report: Report)
 	-- Fast-forward: the base moves to the run's head when no checkout of it
 	-- has a change.
 	local ff = fixture(nil, { integrate = "fast-forward" })
-	local ffBefore = git(ff.repo, { "rev-parse", "main" }).stdout
+	local ffBefore = (string.gsub(git(ff.repo, { "rev-parse", "main" }).stdout, "%s+$", ""))
 	local ffView = integrateRun(ff)
 	local ffPins = (ffView.run.pins :: any).integrated or {}
-	local ffHead = git(ff.repo, { "rev-parse", (ffView.run.pins :: any).branch or "HEAD" }).stdout
+	local ffAfter = (string.gsub(git(ff.repo, { "rev-parse", "main" }).stdout, "%s+$", ""))
+	local ffBranch = (ffView.run.pins :: any).branch or ""
 	report(
-		git(ff.repo, { "rev-parse", "main" }).stdout == ffHead and ffHead ~= ffBefore and ffPins.strategy == "fast-forward" and string.find(recordOf(ffView), "Fast-forwarded `main`", 1, true) ~= nil,
+		ffAfter == ffPins.to
+			and ffAfter ~= ffBefore
+			and ffPins.strategy == "fast-forward"
+			and not git(ff.repo, { "show-ref", "--verify", "--quiet", `refs/heads/{ffBranch}` }).ok
+			and string.find(recordOf(ffView), "Fast-forwarded `main`", 1, true) ~= nil,
 		"a target integrating by fast-forward has its base moved to the run's head when no checkout of it has a change, and the record says so",
 		(visit(ffView, "integrate") or {} :: any).summary or "no integrate"
 	)

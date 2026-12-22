@@ -270,7 +270,8 @@ return function(report: Report)
 		"the run goes on from the writer's word to its gates, its review by the chained policy, and its record",
 		`{sequence(finished)}`
 	)
-	local log = fixtures.git(finished.checkpoint.state.worktree.dir, { "log", "--format=%s", "main..HEAD" }).stdout
+	local finishedTree = finished.checkpoint.state.worktree
+	local log = fixtures.git(pulled.repo, { "log", "--format=%s", `main..{finishedTree.branch}` }).stdout
 	report(log == "docs: say the example greets the world\nfeat: say hello to the world\n", "each client's work is committed by the system, from its plan", trim(log))
 
 	-- A handoff missing a field is refused, naming it, and the node stays open.
@@ -371,7 +372,7 @@ return function(report: Report)
 	local committed = workflow.read(only(committing))
 	local committedImplement = visit(committed, "implement") or {} :: any
 	local committedTree: any = committed.checkpoint.state.worktree
-	local committedLog = if committedTree then fixtures.git(committedTree.dir, { "log", "--format=%s", "main..HEAD" }).stdout else ""
+	local committedLog = if committedTree then fixtures.git(committing.repo, { "log", "--format=%s", `main..{committedTree.branch}` }).stdout else ""
 	report(
 		(committedImplement.details or {}).undone == 1 and string.find(committedLog, "feat: commit it myself", 1, true) == nil and string.find(committedLog, "feat: say hello to the world", 1, true) ~= nil,
 		"a commit the client made itself is undone when its node closes, its change kept, and only the system's commit from the plan is on the branch",
