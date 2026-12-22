@@ -337,6 +337,7 @@ local Launcher = check.record({
 	slashes = { check = check.oneOf({ "either" }), optional = true },
 	spend = { check = check.boolean() },
 	reader = { check = check.array(Text, true), optional = true },
+	report = { check = check.array(Text, true), optional = true },
 	upward = {
 		check = check.array(check.record({ name = { check = Text }, what = { check = Text } })),
 		optional = true,
@@ -528,6 +529,10 @@ local function eventRecord(kind: string, extra: { [string]: check.Field }): chec
 	return check.record(fields)
 end
 
+local SessionReported = check.record({
+	models = { check = check.array(Text, true), optional = true },
+})
+
 local EVENT_CHECKS: { [string]: check.Check } = {
 	["run.started"] = eventRecord("run.started", {
 		workflow = { check = WorkflowId },
@@ -567,6 +572,8 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		launcher = { check = Text, optional = true },
 		outcome = { check = SessionOutcome },
 		reason = { check = Text, optional = true },
+		reported = { check = SessionReported, optional = true },
+		reportError = { check = Text, optional = true },
 	}),
 	["checks.started"] = eventRecord("checks.started", {
 		node = { check = WorkflowId },
@@ -681,6 +688,7 @@ local SessionInit = check.record({
 	builtins = { check = check.array(Text) },
 	agents = { check = check.array(Text) },
 	model = { check = Text, optional = true },
+	session = { check = Text, optional = true },
 	memory = { check = Text, optional = true },
 	cwd = { check = AnyString },
 })

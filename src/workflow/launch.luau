@@ -507,6 +507,10 @@ export type Options = {
 	bare: boolean?,
 	-- Maximum seconds to wait for a reader process to answer one line.
 	readerTimeout: number?,
+	-- Maximum seconds to wait for a report plug to finish after the session ends.
+	reportTimeout: number?,
+	-- Environment lookup for expanding `{home}` in a report plug; defaults to `runtime.env`.
+	env: ((name: string) -> string?)?,
 	-- Seconds to wait before each retry of an interrupted session; defaults
 	-- to launch.RETRY_WAITS.
 	retryWaits: { number }?,
@@ -720,6 +724,21 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	if packet.remove then
 		table.insert(named, packet.remove)
 	end
+	local reported: harness.Reported? = nil
+	local reportError: string? = nil
+	if launcher.report then
+		local foundReport, err = harness.runReport(launcher.report, events, {
+			name = launcher.id,
+			timeout = options.reportTimeout,
+			env = options.env,
+		})
+		if err then
+			reportError = err
+			say(`  {working.node}: report failed: {err}`)
+		elseif foundReport and foundReport.models and #foundReport.models > 0 then
+			reported = { models = foundReport.models } :: harness.Reported
+		end
+	end
 	local session: workflow.ClientSession = {
 		launcher = launcher.id,
 		attempt = working.attempt,
@@ -745,6 +764,8 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		wait = if interrupted then retryWait else nil,
 		model = model,
 		modelWhy = modelWhy,
+		reported = reported,
+		reportError = reportError,
 	}
 	workflow.client(options.dir, session, say)
 	if readerFailed then

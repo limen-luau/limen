@@ -3,21 +3,26 @@
 -- read from client packs.
 
 local reader = require("@self/reader")
+local report = require("@self/report")
 local schema = require("@schema")
 local types = require("@self/types")
 
 export type Event = types.Event
 export type Init = types.Init
+export type Reported = types.Reported
 export type Upward = types.Upward
 export type Tool = types.Tool
 export type Budget = types.Budget
 export type Reader = reader.Reader
 export type ReaderOptions = reader.ReaderOptions
+export type ReportOptions = report.ReportOptions
 
 local harness = {}
 
 harness.READER_TIMEOUT = reader.DEFAULT_TIMEOUT
 harness.openReader = reader.open
+harness.REPORT_TIMEOUT = report.DEFAULT_TIMEOUT
+harness.runReport = report.run
 
 local function programName(command: { schema.LauncherArg }): string?
 	local first = command[1]

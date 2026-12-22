@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/session-event.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Session event",
 	"description": "One line of a session's append-only neutral event log (sessions/<node>-<attempt>-<n>.events.jsonl), holding one client stream reader event with its UTC timestamp and session-local sequence number.",
@@ -75,6 +75,7 @@
 					"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 				},
 				"model": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"session": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"memory": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"cwd": { "type": "string" }
 			}

@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/launcher.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Launcher",
-	"description": "How to start an agent client in a workspace: command template, hardening and unhardened argument lists, allowed-command formatting, spend and reader capabilities, upward instruction files, and configuration directory.",
+	"description": "How to start an agent client in a workspace: command template, hardening and unhardened argument lists, allowed-command formatting, spend, reader and post-session report capabilities, upward instruction files, and configuration directory.",
 	"type": "object",
 	"required": ["id", "command", "spend"],
 	"additionalProperties": false,
@@ -63,6 +63,12 @@
 		"reader": {
 			"type": "array",
 			"description": "Program and argument list that reads the client's output line by line; {pack} is the client pack's directory.",
+			"minItems": 1,
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+		},
+		"report": {
+			"type": "array",
+			"description": "Program and argument list run once after a session ends, given reader events as JSON lines on stdin; {pack} is the client pack's directory and {home} is the user's home directory.",
 			"minItems": 1,
 			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		},

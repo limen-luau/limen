@@ -38,6 +38,7 @@ export type SessionOutcome = types.SessionOutcome
 export type ActiveRunState = types.ActiveRunState
 export type PinValue = types.PinValue
 export type RunEventKind = types.RunEventKind
+export type SessionReported = types.SessionReported
 export type RunEvent = types.RunEvent
 export type ActiveRun = types.ActiveRun
 export type ActiveRuns = types.ActiveRuns

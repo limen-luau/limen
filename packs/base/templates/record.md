@@ -129,11 +129,11 @@ Each agent node's packet, as the run gave it to a client, by its hash.
 
 Each client a launcher started, as it reported itself.
 
-| Node | Attempt | Launcher | Model | MCP servers | Spent | Turns | Ended |
-| :--- | ---: | :--- | :--- | :--- | ---: | ---: | :--- |
+| Node | Attempt | Launcher | Requested | Reported | MCP servers | Spent | Turns | Ended |
+| :--- | ---: | :--- | :--- | :--- | :--- | ---: | ---: | :--- |
 {{/clients.1}}
 {{#clients}}
-| `{{node}}` | {{attempt}} | {{launcher}} | {{model}} | {{servers}} | {{spent}} | {{turns}} | {{ended}} |
+| `{{node}}` | {{attempt}} | {{launcher}} | {{model}} | {{reported}} | {{servers}} | {{spent}} | {{turns}} | {{ended}} |
 {{/clients}}
 {{#tooled.1}}
 
@@ -204,6 +204,14 @@ Each failed command's full output in the run folder.
 {{#handoffs}}
 - `{{from}}` handed `{{to}}` a `{{schema}}`.
 {{/handoffs}}
+{{#warnings.1}}
+
+## Warnings
+
+{{/warnings.1}}
+{{#warnings}}
+- {{.}}
+{{/warnings}}
 
 ## Decisions
 

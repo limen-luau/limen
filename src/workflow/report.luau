@@ -87,22 +87,65 @@ local function interruptionsOf(view: View): { { node: string, attempt: number, r
 	return out
 end
 
--- Every review-note command warning recorded in the run's event log, in order.
+local function modelMismatchWarning(attempt: number, requested: unknown, reported: unknown): string?
+	if typeof(requested) ~= "string" or requested == "" or typeof(reported) ~= "table" then
+		return nil
+	end
+	local rawModels = (reported :: any).models
+	if typeof(rawModels) ~= "table" or #rawModels == 0 then
+		return nil
+	end
+	local models: { string } = {}
+	local differs = false
+	for _, item in rawModels do
+		if typeof(item) == "string" and item ~= "" then
+			table.insert(models, item)
+			if item ~= requested then
+				differs = true
+			end
+		end
+	end
+	if not differs or #models == 0 then
+		return nil
+	end
+	return `attempt {attempt}: requested model \`{requested}\`, but \`{table.concat(models, "`, `")}\` answered.`
+end
+
+-- Every review-note command warning in the event log and every session model
+-- mismatch recorded in the run's visits or open node, in order.
 local function warningsOf(view: View): { { node: string, warning: string } }
 	local out = {}
-	if typeof(view.dir) ~= "string" or view.dir == "" then
-		return out
+	if typeof(view.dir) == "string" and view.dir ~= "" then
+		local ok, list = pcall(events.read, view.dir)
+		if ok and typeof(list) == "table" then
+			for _, entry in list do
+				if entry.kind == "answer.warned" and typeof(entry.warning) == "string" then
+					table.insert(out, {
+						node = entry.node or "review",
+						warning = entry.warning,
+					})
+				end
+			end
+		end
 	end
-	local ok, list = pcall(events.read, view.dir)
-	if not ok or typeof(list) ~= "table" then
-		return out
+	for _, entry in view.records do
+		local details: any = entry.details
+		if typeof(details) == "table" and not entry.asCheck then
+			for _, session in details.sessions or {} do
+				local warning = modelMismatchWarning(session.attempt, session.model, session.reported)
+				if warning then
+					table.insert(out, { node = entry.id, warning = warning })
+				end
+			end
+		end
 	end
-	for _, entry in list do
-		if entry.kind == "answer.warned" and typeof(entry.warning) == "string" then
-			table.insert(out, {
-				node = entry.node or "review",
-				warning = entry.warning,
-			})
+	local working = view.checkpoint.working
+	if working then
+		for _, session in working.sessions do
+			local warning = modelMismatchWarning(session.attempt, session.model, session.reported)
+			if warning then
+				table.insert(out, { node = working.node, warning = warning })
+			end
 		end
 	end
 	return out

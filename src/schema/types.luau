@@ -104,6 +104,10 @@ export type Launcher = {
 	-- Program and arguments that read the client's output line by line, when
 	-- jig reads it; `{pack}` is the client pack's directory.
 	reader: { string }?,
+	-- Program and arguments run once after a session ends, given reader events
+	-- as JSON lines on stdin; `{pack}` is the client pack's directory and
+	-- `{home}` is the user's home directory.
+	report: { string }?,
 	-- What the client reads as instructions from its directory and every one above.
 	upward: { { name: string, what: string } }?,
 	-- The client's own configuration folder, `~` for the home directory.
@@ -347,6 +351,10 @@ export type RunEventKind =
 	| "run.finished"
 	| "run.stopped"
 
+export type SessionReported = {
+	models: { string }?,
+}
+
 -- One line of a run's append-only event log (events.jsonl).
 export type RunEvent = {
 	at: string,
@@ -366,6 +374,8 @@ export type RunEvent = {
 	transcript: string?,
 	outcome: SessionOutcome?,
 	reason: string?,
+	reported: SessionReported?,
+	reportError: string?,
 	check: string?,
 	summary: string?,
 	question: string?,
@@ -423,6 +433,7 @@ export type SessionInit = {
 	builtins: { string },
 	agents: { string },
 	model: string?,
+	session: string?,
 	memory: string?,
 	cwd: string,
 }

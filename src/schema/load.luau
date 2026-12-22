@@ -560,16 +560,27 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				if launcher and launcher.id ~= id then
 					table.insert(issues, `{label}: launcher.id: is {launcher.id}, and pack.json names it {id}`)
 				elseif launcher then
-					if launcher.reader then
+					if launcher.reader or launcher.report then
 						local packDir = locate.absolute(read.layer.dir)
-						local expanded: { string } = {}
-						for _, part in launcher.reader do
-							table.insert(expanded, (string.gsub(part, "{pack}", function()
-								return packDir
-							end)))
-						end
 						launcher = table.clone(launcher)
-						launcher.reader = expanded
+						if launcher.reader then
+							local expanded: { string } = {}
+							for _, part in launcher.reader do
+								table.insert(expanded, (string.gsub(part, "{pack}", function()
+									return packDir
+								end)))
+							end
+							launcher.reader = expanded
+						end
+						if launcher.report then
+							local expanded: { string } = {}
+							for _, part in launcher.report do
+								table.insert(expanded, (string.gsub(part, "{pack}", function()
+									return packDir
+								end)))
+							end
+							launcher.report = expanded
+						end
 					end
 					launchers[id] = launcher
 					launcherOrigins[id] = {

@@ -353,6 +353,10 @@ export type ClientSession = {
 	-- The model its launcher asked for, nil for the client's default, and why.
 	model: string?,
 	modelWhy: string?,
+	-- Post-session facts reported by the launcher's report plug.
+	reported: harnessTypes.Reported?,
+	-- Why the launcher's report plug failed, when it did; never fails the session.
+	reportError: string?,
 }
 
 -- An agent node that pauses the run, between its packet and its close.

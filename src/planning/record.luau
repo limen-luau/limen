@@ -344,7 +344,7 @@ function record.build(view: View, self: string): { [string]: any }
 	-- Each packet an agent node gave a client, by its hash, and each client
 	-- session a launcher reported: which launcher, what MCP servers the client
 	-- had, what it spent, and how it ended.
-	local packets, clients, tooled, interruptions = {}, {}, {}, {}
+	local packets, clients, tooled, interruptions, warnings = {}, {}, {}, {}, {}
 	-- Each failed agent node a person had judged again, and what it found.
 	local rechecks = {}
 	for _, entry in records do
@@ -393,11 +393,42 @@ function record.build(view: View, self: string): { [string]: any }
 					elseif session.reason then session.reason
 					else "exited"
 				ended = (string.gsub(ended, "|", "\\|"))
+				local requested = if typeof(session.model) == "string" and session.model ~= "" then session.model else nil
+				local reportedModels: { string } = {}
+				if typeof(session.reported) == "table" and typeof(session.reported.models) == "table" then
+					for _, item in session.reported.models do
+						if typeof(item) == "string" and item ~= "" then
+							table.insert(reportedModels, item)
+						end
+					end
+				end
+				local reportedText = if #reportedModels > 0
+					then (string.gsub(table.concat(reportedModels, ", "), "|", "\\|"))
+					elseif typeof(session.reportError) == "string" and session.reportError ~= "" then (string.gsub(`report failed: {session.reportError}`, "|", "\\|"))
+					else "not reported"
+				if requested and #reportedModels > 0 then
+					local differs = false
+					for _, item in reportedModels do
+						if item ~= requested then
+							differs = true
+							break
+						end
+					end
+					if differs then
+						table.insert(
+							warnings,
+							`\`{entry.id}\`, attempt {session.attempt}: requested model \`{requested}\`, but \`{table.concat(reportedModels, "`, `")}\` answered.`
+						)
+					end
+				end
 				table.insert(clients, {
 					node = entry.id,
 					attempt = session.attempt,
 					launcher = session.launcher or "none",
-					model = if typeof(session.model) == "string" and session.model ~= "" then session.model else "client default",
+					model = requested or "client default",
+					reported = reportedText,
+					reportedModels = if #reportedModels > 0 then reportedModels else nil,
+					reportError = if typeof(session.reportError) == "string" and session.reportError ~= "" then session.reportError else nil,
 					servers = if typeof(servers) ~= "table" then "not reported" elseif #servers == 0 then "none" else table.concat(servers, ", "),
 					spent = if typeof(session.cost) == "number" then string.format("$%.4f", session.cost) else "not reported",
 					turns = if typeof(session.turns) == "number" then tostring(session.turns) else "not reported",
@@ -535,6 +566,7 @@ function record.build(view: View, self: string): { [string]: any }
 		claims = claims,
 		handoffs = handoffs,
 		answers = answers,
+		warnings = warnings,
 		found = found,
 		logs = commandLogRows,
 		setup = setup,

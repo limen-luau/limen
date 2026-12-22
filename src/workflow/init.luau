@@ -731,6 +731,10 @@ local function sessionSummary(session: types.ClientSession): { [string]: any }
 		wait = session.wait,
 		model = session.model,
 		modelWhy = session.modelWhy,
+		reported = if session.reported and session.reported.models and #session.reported.models > 0
+			then { models = runtime.jsonArray(session.reported.models) }
+			else nil,
+		reportError = if typeof(session.reportError) == "string" and session.reportError ~= "" then session.reportError else nil,
 		mcpServers = if reported then runtime.jsonArray(servers) else nil,
 		tools = if #tools > 0 then tools else nil,
 	}
@@ -2234,6 +2238,9 @@ function workflow.client(dir: string, session: types.ClientSession, log: ((strin
 		refusedCommands = session.refusedCommands,
 		refusedPaths = session.refusedPaths,
 		wait = session.wait,
+		model = session.model,
+		reported = session.reported,
+		reportError = session.reportError,
 	})
 	checkpoint(dir, cp)
 	local seq, at = events.append(dir, view.run.id, {
@@ -2243,6 +2250,10 @@ function workflow.client(dir: string, session: types.ClientSession, log: ((strin
 		launcher = if typeof(session.launcher) == "string" and session.launcher ~= "" then session.launcher else nil,
 		outcome = events.sessionOutcome(session),
 		reason = if typeof(session.reason) == "string" and session.reason ~= "" then session.reason else nil,
+		reported = if session.reported and session.reported.models and #session.reported.models > 0
+			then { models = runtime.jsonArray(session.reported.models) }
+			else nil,
+		reportError = if typeof(session.reportError) == "string" and session.reportError ~= "" then session.reportError else nil,
 	}, { say = log })
 	if seq and at then
 		local entry = events.activeEntry(dir, view.run, cp, view.awaiting, seq, at, working.node, "waiting-for-client")

@@ -33,6 +33,8 @@ export type Init = {
 	agents: { string },
 	-- Absent when the client does not report a model.
 	model: string?,
+	-- Absent when the client does not report a session identifier.
+	session: string?,
 	-- Where the session may keep memory between sessions, when it can.
 	memory: string?,
 	cwd: string,
@@ -71,6 +73,11 @@ export type Event =
 		refusedCommands: { string }?,
 		refusedPaths: { string }?,
 	}
+
+-- Post-session facts reported by a launcher's report plug.
+export type Reported = {
+	models: { string }?,
+}
 
 -- A file or folder a client reads from its working directory and from every
 -- directory above it.
