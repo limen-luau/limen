@@ -709,17 +709,26 @@ instruction file lists across all client packs.
 
 `jig run --launcher <id>` starts a client for each agent node and waits for it.
 Before spawning the client, the launcher verifies that no file occupies the
-target transcript slot under `sessions/`, writes the JSON metadata header line,
-emits `session.started` with the relative transcript path, and appends each
-complete output line as it arrives for live inspection (see
-[workflows.md#live-run-events](workflows.md#live-run-events)). If the client
-runs past the node's wall time, jig terminates it, records the session as timed
-out, and keeps the node open for resume. Wall time equals
+target raw transcript slot or, when the launcher configures a `reader`, the
+matching numbered session event log slot under `sessions/`, writes the JSON
+metadata header line, emits `session.started` with the relative transcript path
+and optional requested `model`, and appends each complete output line and
+neutral session event as it arrives for live inspection (see
+[workflows.md#live-run-events](workflows.md#live-run-events)). On the opening
+launched agent session of a run, jig pins `launcher` and optional non-empty
+`model` once on `run.json` and emits `run.pinned`, omitting the `model` pin
+when no model was selected and never mutating those pins on subsequent nodes or
+retries so run pins capture the opening execution environment while each
+`session.started` record captures any per-session model differences. If the
+client runs past the node's wall time, jig terminates it, records the session
+as timed out, and keeps the node open for resume. Wall time equals
 `budget.seconds`, else one minute per turn with a two-minute minimum, else one
 hour; a launcher passing `{seconds}` to the client gets a 30-second grace
 period to stop on its own, and still records a timeout if it does. The run
-record captures each launched session's launcher id, MCP servers, spend, turns,
-ending status, and initial tool list.
+record captures each launched session's launcher id, requested model (rendered
+in the `Model` column between `Launcher` and `MCP servers`, falling back to
+`client default` when no model was passed), MCP servers, spend, turns, ending
+status, and initial tool list.
 
 The launcher guards its child output reading loop so an error raised while
 reading or handling client output cancels any active wall-time timer, closes any
@@ -734,11 +743,24 @@ records the error message, skips checks and retry advancement, and keeps the
 same attempt open for resume. A client that ends with a non-interruption error
 after taking turns is judged on what it left.
 
-A run's `model` input applies only to the launcher that started the run.
-Resuming with a different launcher omits `{model}` so the new client uses its
-default unless `--input model=<name>` is passed; jig never guesses model names
-across clients. The record logs which model each session requested and why. On
-Lute, which lacks streaming subprocess spawning and child termination,
+Model selection checks four sources in order (`launch.model`) so model names
+never carry over silently between incompatible clients while targets can still
+declare per-launcher defaults:
+
+1. An explicit resume override (`--input model=<name>` passed on resume).
+2. The run's `model` input, only when the active launcher matches the launcher
+   that initiated the run (switching to a different launcher bypasses the run
+   input because model names are client-specific).
+3. The active launcher's entry in `target.models` (see
+   [targets.md#project-local-targets](targets.md#project-local-targets)).
+4. None (`nil`), omitting `{model}` so the client chooses its own default.
+
+Empty string values are rejected for `target.models` entries and
+`session.started` `model` fields; omitted values indicate absence. Each session
+logs its chosen model on `session.started` (omitted when none), and the run
+record logs which model each session requested and why, displaying
+`client default` in its `Model` column whenever no model was explicitly passed.
+On Lute, which lacks streaming subprocess spawning and child termination,
 `jig run --launcher` and external stream readers are refused; `jig work` runs
 on both runtimes.
 
@@ -772,8 +794,10 @@ unstarted-session handling without spending attempts. Resuming manually starts
 a fresh retry allowance while preserving earlier interruption records. If the
 runner process itself terminates mid-session, resuming the run or finishing
 work records the orphaned active session as interrupted with zero elapsed
-seconds and preserves its partial transcript on disk so the next session
-advances to the next index. User-configurable retry counts and wait intervals
+seconds, forwards its launched `model` to the interrupted client completion
+record, and preserves its partial transcript and partial session event log
+intact on disk so the next session advances to the next numbered slot rather
+than appending. User-configurable retry counts and wait intervals
 are not built yet, though programmatic callers can override backoff delays
 through `launch.Options.retryWaits`.
 
@@ -824,20 +848,44 @@ to the reader's stdin, and the reader replies with one stdout line containing a
 JSON array of normalized event objects (or `[]`). Closing the reader's stdin at
 session end signals clean shutdown.
 
+As each transcript line is parsed, jig streams the reader's events
+incrementally into a dedicated neutral, newline-delimited JSON session event
+log beside the raw transcript under `sessions/` (conforming to `session-event`
+schema `0.1.0`). Each logged entry pairs one of the six reader event kinds
+(`init`, `text`, `call`, `result`, `scratch`, `done`) with a UTC ISO 8601 `at`
+timestamp and a 1-based per-session `seq` counter, marking every list field as
+a JSON array so empty collections encode as `[]` rather than `{}`. Adjacent
+`text` fragments produced within a single transcript line merge into one logged
+entry on disk so heavily fragmented streams stay at or below the raw transcript
+line count, while cross-line `text` entries, all other event kinds, and the
+unmerged in-memory event list passed to internal workflow handling stay
+untouched. Launchers without a configured `reader` produce only a raw
+transcript and never create a session event log. Before launching, jig refuses
+to overwrite an existing numbered session event log slot, matching the raw
+transcript collision guard; on interruption, partial event logs stay intact and
+subsequent attempts write to the next numbered slot.
+
 Both per-line replies and shutdown after stdin closes enforce a timeout
 defaulting to 10 seconds before forced termination. Start failures, early
 exits, malformed or non-array output, and timeouts abort the session naming the
 reader, record the failure, and keep the workflow node open. External stream
 readers require subprocess spawning and are unavailable on Lute.
 
-Among bundled client packs, `antigravity`, `claude-code`, and `gemini` ship
-stream readers targeting Antigravity CLI 1.5, Claude Code stream-JSON, and
-Gemini CLI 0.36 respectively, while `codex` leaves output unparsed and performs
-no interruption detection. Antigravity and Gemini streams omit spend and MCP
-server lists (recorded as unreported), and Antigravity streams omit tool calls
-made inside nested subagents. Every agent node reaches its client through a
-launcher and its pack's reader; plain function agent implementations are
-refused.
+Core workflow and launcher logic remains client-agnostic: all client-specific
+parsing and optional `init` model extraction live strictly inside pack readers.
+A reader's `init` event may include an optional non-empty `model` string
+(`Init.model`) naming the model reported by the client stream, omitting it when
+absent or empty and never fabricating an unknown model. Among bundled client
+packs, `antigravity`, `claude-code`, and `gemini` ship stream readers targeting
+Antigravity CLI 1.5, Claude Code stream-JSON, and Gemini CLI 0.36 respectively
+(each reporting `Init.model` when present and omitting it when absent or
+empty), while `codex` leaves output unparsed, emits no session event log, and
+performs no interruption detection. Antigravity and Gemini streams omit spend
+and MCP server lists (recorded as unreported), and Antigravity streams omit
+tool calls made inside nested subagents. Every agent node reaches its client
+through a launcher and its pack's reader; plain function agent implementations
+are refused. Reconciling a client-reported `init` model with the
+launcher-requested model shown in run records is not built yet.
 
 The `antigravity`, `claude-code`, and `gemini` readers classify transient
 infrastructure failures from each client's error fields (such as fallback error
@@ -911,6 +959,9 @@ are not built yet.
 | Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers with interruption classification while `codex` leaves output unparsed |
 | `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching client pack (workspace before built-in) |
 | Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open. Every client paired with a reader must emit a `done` event upon normal completion |
+| Session event log | Neutral newline-delimited JSON log beside the raw transcript under `sessions/` conforming to `session-event` schema `0.1.0` (`at`, 1-based `seq`, `kind`, kind-specific payload) | Not created when a launcher defines no `reader`. Streamed incrementally per parsed transcript line, merging adjacent intra-line `text` events on disk only while keeping cross-line `text` and in-memory events unmerged, encoding empty list fields as JSON arrays, failing launch if the numbered slot already exists, and preserving partial logs across interruptions |
+| `Init.model` | Optional non-empty string field on the reader `Init` payload representing the model reported by the client stream | `nil` and omitted when the client stream omits or leaves the model empty; pack readers never fabricate an unknown model |
+| `launch.model` | `(run, launcher, override?, target?) -> (string?, string)` resolving the session model and human-readable reason across resume override, matching starting-launcher run input, `target.models[launcher]`, or none | Returns `nil` when no resume override, matching run input, or target fallback exists |
 | `Event (done).interrupted` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a client reader classifies the result as interrupted |
 | `Event (done).refused` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a command or tool refusal occurred without timeout, interruption, exhaustion, or unstarted failure |
 | `Event (done).refusedCommands`, `Event (done).refusedPaths` | Optional string arrays on the harness `done` event | Omitted (`nil`) when no refusals were captured; hold unique refused commands and file-read paths in first-seen order |
@@ -1097,12 +1148,14 @@ Markdown record into the target's planning directory on integration, or the run
 directory otherwise.
 
 `base`'s default template displays the outcome, inputs, work and commits,
-checks, flags and answers (or unanswered markers), claims, steps, an
-`Interruptions` section (omitted when the `interruptions` list is empty), a
-`Command logs` section (omitted when no failed command has a recorded log)
-listing each failed command's node identifier, optional check or step label,
-single-line command text, optional exit status, and relative log location, an
-`Uncommitted changes` section (omitted when no uncommitted tracked edits or
+checks, flags and answers (or unanswered markers), claims, steps, launched
+clients (with a `Model` column placed between `Launcher` and `MCP servers`
+displaying each session's requested model or `client default` when none was
+passed), an `Interruptions` section (omitted when the `interruptions` list is
+empty), a `Command logs` section (omitted when no failed command has a recorded
+log) listing each failed command's node identifier, optional check or step
+label, single-line command text, optional exit status, and relative log
+location, an `Uncommitted changes` section (omitted when no uncommitted tracked edits or
 non-ignored untracked files exist upon worktree retirement) listing the saved
 folder, `tracked.patch` when present, `untracked` folder when present, and each
 copied untracked file, setup and preflight, decisions, and the brief verbatim.

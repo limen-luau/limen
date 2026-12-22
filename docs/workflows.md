@@ -263,13 +263,13 @@ worktree.
 
 | File | Holds |
 | :--- | :--- |
-| `run.json` | The workflow as validated, the inputs, the policy, the `harness` metadata for the client or launcher used to start it (pinning optional `pack`, `packVersion`, layer-relative `file`, and `sha256` when started with a pack-declared launcher, alongside upward instructions and configuration locations), and the pins nodes and check nodes returned. Rewritten atomically through a temporary file and rename whenever a node or check returns pins. |
-| `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, every handoff, optional carried reviewer note (`told`, holding `by`, `note`, `to`, and optional `from` for send-back or retry guidance), and optional active launch state (`Working.launched`, holding `launcher`, `attempt`, and optional relative `transcript` path while a launcher-managed client is running). Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
+| `run.json` | The workflow as validated, the inputs, the policy, the `harness` metadata for the client or launcher used to start it (pinning optional `pack`, `packVersion`, layer-relative `file`, and `sha256` when started with a pack-declared launcher, alongside upward instructions and configuration locations), and the pins nodes and check nodes returned, including the `launcher` and optional non-empty `model` pinned once at the opening launched agent session. Rewritten atomically through a temporary file and rename whenever a node or check returns pins. |
+| `state.json` | The checkpoint: the next node, visit counts per node, total spend, shared state, every handoff, optional carried reviewer note (`told`, holding `by`, `note`, `to`, and optional `from` for send-back or retry guidance), and optional active launch state (`Working.launched`, holding `launcher`, `attempt`, optional relative `transcript` path, and optional `model` while a launcher-managed client is running). Rewritten atomically after every visit through a temporary file and rename so a crash never leaves a partial file. |
 | `events.jsonl` | Append-only JSON Lines log of live run progress events, starting at `seq` 1 on run creation and continuing across pauses, retries, and resumes (see [Live run events](#live-run-events)). |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). Restricted write nodes also store an optional alphabetically sorted `ignored` list of relative path strings inside their details object whenever newly created files matching the worktree's git ignore rules were skipped during copy-back (omitted when none matched), including alongside refused entries when another failure occurs. |
 | `handoffs/<node>.json` | Each value a node handed on. |
 | `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `10` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
-| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. Target slots are never overwritten, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
+| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed launchers, jig also streams a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.1.0`; launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), and `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed). |
 | `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
@@ -348,14 +348,16 @@ not built yet.
 
 ## Live run events
 
-Every workflow run streams live progress through two standalone JSON files:
-`runs/<id>/events.jsonl` for per-run history and `runs/active.json` for a live
-index of unfinished runs. Keeping both files self-contained and backed by
-published JSON schemas lets external viewers in any language discover active
-runs from one file, validate records independently, and follow per-run progress
-without importing engine modules or parsing internal checkpoints. No viewer
-application, terminal display, or server for reading `events.jsonl` or
-`active.json` is built yet.
+Every workflow run streams live progress through standalone JSON files:
+`runs/<id>/events.jsonl` for per-run history, `runs/active.json` for a live
+index of unfinished runs, and, for reader-backed client sessions, a neutral
+newline-delimited JSON session event log beside each raw transcript under
+`sessions/`. Keeping these files self-contained and backed by published JSON
+schemas lets external viewers in any language discover active runs from one
+file, validate records independently, and follow live run and agent activity
+across clients in one shared shape without importing engine modules or parsing
+internal checkpoints. No viewer application, terminal display, or server for
+reading run or session event logs is built yet.
 
 `events.jsonl` is created when a run starts and is strictly append-only. Each
 line holds one complete JSON object, and earlier lines are never rewritten.
@@ -371,27 +373,47 @@ processed `seq` and resume cleanly from the next event.
 
 Timestamps are written in UTC ISO 8601 format at whole-second precision, while
 the published schemas also accept fractional seconds. Only session start and
-end markers appear in `events.jsonl` so the log stays compact and fast to scan,
-while raw client output streams incrementally into `sessions/`. Before launching
-a client, the runner verifies that no file already occupies the target
-transcript slot (aborting before writing metadata or logging `session.started`
-if one is present), writes the JSON metadata header line, and emits
-`session.started` carrying the transcript's relative path under the run
-directory. Because every complete newline-terminated output line is appended
-immediately as it arrives, viewers can open the transcript named by
-`session.started` right away and follow long-running attempts live, while a
-transcript cut off mid-session still holds a valid header and complete lines.
-When a client exits without printing any output lines, jig appends one trailing
-newline so the file ends with a double newline after the header. Consumers
-needing structured events run a client stream reader over the raw transcript
-lines; streaming parsed harness events directly and enforcing transcript size
-limits or rotation are not built yet.
+end markers appear in `events.jsonl` so the run log stays compact and fast to
+scan, while raw client output and neutral session events stream incrementally
+under `sessions/`. Before launching a client, the runner verifies that no file
+already occupies the target raw transcript slot or, when the launcher defines a
+reader, the matching numbered session event log slot (aborting before writing
+metadata or logging `session.started` if either slot is occupied), writes the
+JSON metadata header line, and emits `session.started` carrying the
+transcript's relative path under the run directory and any requested `model`.
+Because every complete newline-terminated output line is appended immediately
+as it arrives, viewers can open the transcript named by `session.started` right
+away and follow long-running attempts live, while a transcript cut off
+mid-session still holds a valid header and complete lines. When a client exits
+without printing any output lines, jig appends one trailing newline so the file
+ends with a double newline after the header.
+
+Whenever a launcher configures a stream `reader`, jig writes a dedicated
+neutral newline-delimited JSON session event log beside the raw transcript
+incrementally as each transcript line is parsed rather than post-processing
+after session completion. Streaming entries line by line lets observers follow
+live activity across clients in one shared shape and preserves earlier events
+if a session is interrupted abruptly; resumed or retried attempts claim the
+next numbered log slot rather than appending. Each line satisfies the
+`session-event` schema (`0.1.0`), pairing one of six reader event kinds
+(`init`, `text`, `call`, `result`, `scratch`, `done`) with a UTC ISO 8601
+timestamp (`at`), a 1-based per-session sequence number (`seq`), and
+kind-specific payload fields with every serialized list field encoded as a JSON
+array rather than an empty object. To keep event log volume at or below the raw
+transcript line count on heavily fragmented streaming output, adjacent `text`
+fragments produced within a single transcript line merge into one logged entry
+on disk, while cross-line `text` entries, all other event kinds, and the
+unmerged in-memory reader events used by internal workflow checks remain
+untouched. Launchers without a configured `reader` emit only the raw transcript
+and never create a session event log. Per-message cost and turn accounting
+inside session event logs and enforcing transcript size limits or rotation are
+not built yet.
 
 ### Event kinds
 
-Both published schemas forbid undeclared properties, so producers and viewers
-adhere strictly to the keys defined for each event kind. Summary text on
-`check.passed`, `check.failed`, and `node.closed` may be an empty string,
+All three published schemas forbid undeclared properties, so producers and
+viewers adhere strictly to the keys defined for each event kind. Summary text
+on `check.passed`, `check.failed`, and `node.closed` may be an empty string,
 whereas identifier, launcher, reason, question, option, sender name, note, and
 warning fields require non-empty strings, `answer.awaited` requires at least
 one option, and `answer.warned` requires at least one non-empty string in both
@@ -401,11 +423,11 @@ one option, and `answer.warned` requires at least one non-empty string in both
 | :--- | :--- | :--- | :--- |
 | `run.started` | `workflow` (workflow id), `version` (semver string), `policy` (`interactive` or `chained`) | `target` (non-empty string, omitted when not supplied in run inputs) | Immediately upon creating a fresh run, starting at `seq` `1` |
 | `run.resumed` | None | `node` (non-empty string, omitted when no node is active) | When a paused, stopped, or interrupted run resumes, including recheck and retry resumes; omitted on the initial drive right after run creation |
-| `run.pinned` | `node` (workflow id), `pins` (non-empty map of non-empty string keys to `PinValue`: boolean, finite number, or string, including empty strings, `0`, and `false`) | None | After a node or check persists returned pins to `run.json` and yields at least one qualifying scalar pin; carries only newly merged scalars and is omitted when none qualify. A node's event appears after `node.opened` and before `node.closed`; a check's event appears after `checks.started` and before `check.passed` or `check.failed`, setting `node` to the check id while keeping `active.json` tracking on the owning node |
+| `run.pinned` | `node` (workflow id), `pins` (non-empty map of non-empty string keys to `PinValue`: boolean, finite number, or string, including empty strings, `0`, and `false`) | None | After a node or check persists returned pins to `run.json` and yields at least one qualifying scalar pin, or once during the opening launched agent session to pin `launcher` and optional non-empty `model` (omitting `model` when no model was selected and never mutating those pins on later sessions or retries); carries only newly merged scalars and is omitted when none qualify. A node's event appears after `node.opened` and before `node.closed`; a check's event appears after `checks.started` and before `check.passed` or `check.failed`, setting `node` to the check id while keeping `active.json` tracking on the owning node |
 | `node.opened` | `node` (workflow id), `nodeKind` (`deterministic`, `gate`, `agent`, or `human`) | `role` (non-empty string, omitted when the resolved node has no role) | When a workflow node starts a visit |
 | `attempt.noted` | `node` (workflow id), `attempt` (integer >= `1`), `by` (`person`), `name` (non-empty string), `note` (non-empty string) | None | Immediately before the matching `attempt.started` when a standalone client resume note opens a new attempt on a client-waiting agent node; omitted when resuming without a note |
 | `attempt.started` | `node` (workflow id), `attempt` (integer >= `1`) | None | When an agent node creates a fresh attempt with its packet; sets `active.json` state to `waiting-for-client` |
-| `session.started` | `node` (workflow id), `attempt` (integer >= `1`), `launcher` (non-empty string) | `transcript` (non-empty relative path confined inside the run directory, rejecting absolute paths and parent-directory traversal segments; omitted when no non-empty transcript location is supplied) | When a launcher starts client execution on an active attempt, after writing the transcript metadata header line; sets `active.json` state to `working`. Clearing active launch state without starting a session emits no event |
+| `session.started` | `node` (workflow id), `attempt` (integer >= `1`), `launcher` (non-empty string) | `transcript` (non-empty relative path confined inside the run directory, rejecting absolute paths and parent-directory traversal segments; omitted when no non-empty transcript location is supplied), `model` (non-empty string capturing the requested model passed to the client; empty strings are rejected and the field is omitted when no model was passed) | When a launcher starts client execution on an active attempt, after writing the transcript metadata header line; sets `active.json` state to `working`. Clearing active launch state without starting a session emits no event |
 | `session.ended` | `node` (workflow id), `attempt` (integer >= `1`), `outcome` (`finished`, `failed`, `timed-out`, `unstarted`, `exhausted`, `interrupted`, or `refused`) | `launcher`, `reason` (non-empty strings, omitted when empty) | When a launched client session ends; sets `active.json` state to `waiting-for-client` |
 | `checks.started` | `node` (agent workflow id), `attempt` (integer >= `1`) | None | Immediately before evaluating an attempt's checks, strictly after `session.ended` and prior to any `check.passed` or `check.failed` event for that attempt; omitted when a node has zero checks |
 | `check.passed` | `node` (agent workflow id), `attempt` (integer >= `1`), `check` (check workflow id), `summary` (string, empty allowed) | None | When an attempt verification check succeeds |
@@ -491,24 +513,26 @@ omitted. If appending a non-terminal event fails, jig skips the matching
 `active.json` update because no new `seq` or `at` was recorded; finishing or
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
-`0.5.0`) and `active.json` (`active-runs`, version `0.1.0`) live in the `socket`
+`0.6.0`), `active.json` (`active-runs`, version `0.1.0`), and per-session
+neutral event logs (`session-event`, version `0.1.0`) live in the `socket`
 layer (see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-schemas)).
 
 ### Active launch state and crash recovery
 
-Because session transcripts are created on disk before a client launches,
-clearing a launch marker after an abrupt runner crash would cause the next
-session to collide with the leftover transcript file. Jig records active
-launcher state in the checkpoint so resuming a run (`jig run --resume`) or
-closing work (`jig work done`) detects any orphaned active session, records it
-as `interrupted` with an elapsed duration of zero seconds while preserving its
-saved transcript path, and clears the launch marker so the following session
-claims the next session index.
+Because session transcripts and reader-backed session event logs are created on
+disk before a client launches, clearing a launch marker after an abrupt runner
+crash would cause the next session to collide with leftover log files. Jig
+records active launcher state in the checkpoint so resuming a run
+(`jig run --resume`) or closing work (`jig work done`) detects any orphaned
+active session, records it as `interrupted` with an elapsed duration of zero
+seconds while forwarding its launched `model` and preserving its saved
+transcript and partial session event log intact, and clears the launch marker
+so the following session claims the next numbered slot.
 
 | Interface | Contract | Default |
 | :--- | :--- | :--- |
-| `workflow.launch` | Accepts a run directory string, an optional launch descriptor `{ launcher: string, attempt: integer, transcript?: string }`, and an optional warning log callback | `transcript` defaults to absent; passing `nil` as the descriptor clears active launch state without emitting an event |
-| `Working.launched` | Optional checkpoint field on `state.json` storing `launcher` (`string`), `attempt` (`integer`), and optional relative `transcript` path (`string`) | Absent when no launcher-managed client is active |
+| `workflow.launch` | Accepts a run directory string, an optional launch descriptor `{ launcher: string, attempt: integer, transcript?: string, model?: string }`, and an optional warning log callback | `transcript` and `model` default to absent (`model` is omitted from run pins and `session.started` events when absent or empty); passing `nil` as the descriptor clears active launch state without emitting an event |
+| `Working.launched` | Optional checkpoint field on `state.json` storing `launcher` (`string`), `attempt` (`integer`), optional relative `transcript` path (`string`), and optional `model` (`string`) | Absent when no launcher-managed client is active; `Working.launched.model` is `nil` when no model was requested |
 
 ## Running a workflow
 
@@ -581,8 +605,9 @@ state such as the worktree path, resolved target location, and pins;
 interruptions of the orchestrator process itself rely on this checkpoint
 resumption. If the runner exits while a launched client session is active,
 resuming the run or closing work with `jig work done` records that orphaned
-session as interrupted with zero elapsed seconds and preserves its partial
-transcript so the next session uses the next index (see
+session as interrupted with zero elapsed seconds, forwards its launched
+`model`, and preserves its partial transcript and partial session event log so
+the next session uses the next index (see
 [Active launch state and crash recovery](#active-launch-state-and-crash-recovery)).
 Because a run records its resolved target location during brief intake (avoiding upward discovery from a worktree, where git-ignored `.jig/`
 folders are absent), resuming fails with an error naming that path if the
@@ -663,7 +688,7 @@ sender name.
 | :--- | :--- | :--- |
 | `run --resume --note` | `--resume <run-id> --note <message> [--launcher <launcher-id> \| none] [--bare] [--input model=<model>]`; requires a non-blank note on a client-waiting agent node with an open attempt and cannot combine with `--stop` or node closing | Omitted; without `--note`, resuming continues the current attempt |
 | `workflow.resume` | Resume options accept optional `note` (string) and `by` (string) without `answer` when resuming an agent node awaiting a client | `note` defaults to unset; `by` defaults to the configured operator identity via CLI or `"a person"` when omitted or blank |
-| `attempt.noted` | Closed run event requiring `kind` (`attempt.noted`), `node`, `attempt` (integer >= `1`), `by` (`person`), `name` (non-empty string), and `note` (non-empty string), plus `seq`, `at`, and `run`, emitted immediately before `attempt.started` under run event schema `0.5.0` | Omitted unless a standalone note opens a new attempt on a client-waiting agent node |
+| `attempt.noted` | Closed run event requiring `kind` (`attempt.noted`), `node`, `attempt` (integer >= `1`), `by` (`person`), `name` (non-empty string), and `note` (non-empty string), plus `seq`, `at`, and `run`, emitted immediately before `attempt.started` under run event schema `0.6.0` | Omitted unless a standalone note opens a new attempt on a client-waiting agent node |
 | Attempt packet note section | Packet metadata `told` carrying `by`, `note`, and `to` (the agent node identifier), rendered under the earlier unaccepted attempt heading with sender attribution and message | Absent unless a client resume note, retry note, or review send-back note applies to that attempt |
 
 ### Send-back command warnings

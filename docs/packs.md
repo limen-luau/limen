@@ -145,7 +145,7 @@ without an actual tag ref are rejected, and only exact version pins are
 accepted.
 
 To pull external packs into a target, declare an optional `sources` map in
-`.jig/jig.json` (target schema `0.6.0`) mapping each external pack identifier
+`.jig/jig.json` (target schema `0.7.0`) mapping each external pack identifier
 to its git URL or repository path, and reference the topmost packs from the
 target's `pack` pin, its local pack's `extends` list, or its `seats` map.
 Every unbundled pack reachable directly or transitively must appear in the
@@ -273,7 +273,7 @@ installed and bundled packs.
 | Programmatic install bundled packs option | Jig's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
 | `jig validate` | None (`<target dir>` required) | `lune run jig validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/<id>/` against `.jig/jig.lock` digests and recorded commits without falling back to `.jig/packs/<id>/`, reporting any missing, partial, tampered, or mismatched install with one error advising `jig install` |
 | `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.jig` outside `.jig/local/` (checked case-insensitively on normalized paths during installation and loading even without `sources`) or a pinned `id@version` pack; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
-| `target.sources` | Empty when omitted (all referenced packs resolve as bundled or local packs) | Optional map in `jig.json` (schema `0.6.0`) from pack `id` to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
+| `target.sources` | Empty when omitted (all referenced packs resolve as bundled or local packs) | Optional map in `jig.json` (schema `0.7.0`) from pack `id` to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
 | `target.seats` | Empty when omitted | Optional map of seat entries pinned to pack versions; sourced seat packs resolve transitive sourced extensions during install and offline loading |
 | `pack.extends` | Empty list when a pack extends no parent pack | Pack manifest list of parent references formatted as `<id>@<version>` with exact semantic versions, listed lowest first |
 | Release tag | None (exact tag required per pinned version) | Genuine git tag `v<X.Y.Z>` on a pack repository pointing to a valid commit whose root `pack.json` passes validation and declares matching `id` and `version` `X.Y.Z` |
