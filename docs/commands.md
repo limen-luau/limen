@@ -132,7 +132,8 @@ target file, or a project directory containing `.jig/jig.json`, while
 `jig install <target dir>` requires a target directory (see
 [targets.md#project-local-targets](targets.md#project-local-targets)).
 `jig runs`, `jig runs prune`, and `jig runs open` accept an optional
-`--target <id or directory>` and infer the target from a seated `.jig/jig.json`
+`--target <id or directory>` (used by `jig runs open` only when resolving an
+orphan `jig/` branch) and infer the target from a seated `.jig/jig.json`
 above the working directory, a matching central target checkout, or the sole
 central target when omitted, exiting with status `2` when no target can be
 inferred or multiple central targets exist without `--target` (see
