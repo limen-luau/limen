@@ -19,6 +19,7 @@
 
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local steps = require("@workspace/steps")
@@ -160,10 +161,11 @@ end
 
 local function gateCtx(f: Fixture, runId: string, role: string?, state: { [string]: any }, pins: { [string]: any }?): workflow.DeterministicContext
 	local wf = runtime.jsonDecode(runtime.readFile(fixtures.SPRINT)) :: any
+	local uniqueRunId = runner.uniqueId(runId)
 	return {
 		state = state,
 		inputs = {},
-		run = { id = runId, root = f.root, dir = `{f.base}/runs/{runId}`, workflow = wf, pins = pins or {} } :: any,
+		run = { id = uniqueRunId, root = f.root, dir = `{f.base}/runs/{uniqueRunId}`, workflow = wf, pins = pins or {} } :: any,
 		node = { id = "commands", kind = "gate", role = role },
 		tools = workflow.tools(function() end),
 		handoffs = {},

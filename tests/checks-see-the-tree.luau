@@ -13,6 +13,7 @@
 
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local workflow = require("@workflow")
 local workspace = require("@workspace")
@@ -41,7 +42,7 @@ local function gateCtx(f: fixtures.Fixture, runId: string, role: string, state: 
 end
 
 return function(report: Report)
-	local runId = "checks-see-the-tree-test"
+	local runId = runner.uniqueId("checks-see-the-tree")
 	local siloDir = `{string.gsub(runtime.tempDir(), "\\", "/")}/jig/{runId}/commands/commands`
 
 	local f = fixtures.new(nil, {

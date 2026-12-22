@@ -5,6 +5,7 @@
 -- queued in the target's planning.
 
 local planning = require("@planning")
+local runner = require("../../runner")
 local runtime = require("@runtime")
 local workspace = require("@workspace")
 
@@ -41,7 +42,7 @@ local function ensureTemplate(): string
 	if templateBase and runtime.isDir(templateBase) then
 		return templateBase
 	end
-	local base = `{runtime.tempDir()}/jig-tests-sprint-tpl-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local base = `{runtime.tempDir()}/jig-tests-{runner.uniqueId("sprint-tpl")}`
 	local root, repo = `{base}/context`, `{base}/example`
 	workspace.makeDirs(runtime :: any, `{root}/targets`)
 	fixture.copyTree(`{fixture.DIR}/pack`, `{root}/packs/example`)
@@ -77,7 +78,7 @@ end
 
 -- A new fixture. `layout` is the target's planning; `fields` adds to the target file.
 function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?): Fixture
-	local base = `{runtime.tempDir()}/jig-tests-sprint-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local base = `{runtime.tempDir()}/jig-tests-{runner.uniqueId("sprint")}`
 	fixture.copyTree(ensureTemplate(), base)
 	local root, repo = `{base}/context`, `{base}/example`
 	local target: { [string]: any } = {

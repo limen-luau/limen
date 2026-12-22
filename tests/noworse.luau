@@ -11,6 +11,7 @@ local act = require("./fixtures/pull/act")
 local brief = require("@brief")
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local work = require("@work")
 local workflow = require("@workflow")
@@ -124,10 +125,11 @@ end
 -- The commands gate, on the run's worktree with the state its preflight left.
 local function gate(f: Fixture, state: { [string]: any }): workflow.Result
 	local wf = runtime.jsonDecode(runtime.readFile(fixtures.SPRINT)) :: any
+	local runId = runner.uniqueId("gate-test")
 	return gates.commands({
 		state = state,
 		inputs = {},
-		run = { id = "gate-test", root = f.root, dir = `{f.base}/runs/gate-test`, workflow = wf, pins = {} },
+		run = { id = runId, root = f.root, dir = `{f.base}/runs/{runId}`, workflow = wf, pins = {} },
 		node = { id = "commands", kind = "gate" },
 		tools = workflow.tools(function() end),
 		handoffs = {},

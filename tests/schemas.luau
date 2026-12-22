@@ -5,8 +5,10 @@
 -- path and keyword; and empty Luau tables work as both empty arrays and empty
 -- objects. Run from tests/run or tests/only schemas.
 
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
@@ -758,12 +760,8 @@ return function(report: Report)
 		)
 
 		-- Mutual structural cross-schema recursion through load.schemas on disk.
-		local tempDir = "scratch/test-cross-schemas"
-		if runtime.isDir(tempDir) then
-			runtime.removeDir(tempDir)
-		end
-		runtime.makeDir(tempDir)
-		runtime.makeDir(`{tempDir}/sub`)
+		local tempDir = `{runtime.tempDir()}/jig-tests-{runner.uniqueId("cross-schemas")}`
+		workspace.makeDirs(runtime :: any, `{tempDir}/sub`)
 		runtime.writeFile(`{tempDir}/glossary.json`, runtime.readFile("schemas/glossary.json"))
 		runtime.writeFile(
 			`{tempDir}/a.json`,
@@ -828,7 +826,7 @@ return function(report: Report)
 			})
 		)
 		local danglingLoaded, danglingIssues = schema.load.schemas(tempDir)
-		runtime.removeDir(tempDir)
+		workspace.remove(runtime, tempDir)
 		report(
 			tempLoaded ~= nil
 				and #tempLoadIssues == 0

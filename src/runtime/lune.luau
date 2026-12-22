@@ -170,9 +170,15 @@ local function spawn(program: string, args: { string }, options: types.SpawnOpti
 	local nextLine = lineReader(function()
 		return child.stdout:read()
 	end)
+	local nextStderrLine = lineReader(function()
+		return child.stderr:read()
+	end)
 	return {
 		readLine = function(_self: Child): string?
 			return nextLine()
+		end,
+		readStderrLine = function(_self: Child): string?
+			return nextStderrLine()
 		end,
 		write = function(_self: Child, data: string)
 			child.stdin:write(data)

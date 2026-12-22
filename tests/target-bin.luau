@@ -20,6 +20,7 @@
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
 local launch = require("@workflow/launch")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local steps = require("@workspace/steps")
@@ -502,7 +503,7 @@ return function(report: Report)
 					},
 				},
 				inputs = {},
-				run = { id = "paths-test", root = f.root, dir = `{f.base}/runs/paths-test`, workflow = wf, pins = {} } :: any,
+				run = { id = runner.uniqueId("paths-test"), root = f.root, dir = `{f.base}/runs/paths-test`, workflow = wf, pins = {} } :: any,
 				node = { id = "paths", kind = "gate" },
 				tools = workflow.tools(function() end),
 				handoffs = {},

@@ -5,6 +5,7 @@
 -- line so the suite continues and exits with a nonzero code.
 
 local runtime = require("@runtime")
+local workspace = require("@workspace")
 
 export type Report = (ok: boolean, label: string, detail: string) -> ()
 export type ModuleFn = (report: Report) -> ...any
@@ -26,6 +27,55 @@ export type Runner = {
 }
 
 local runner = {}
+
+local uniqueCounter = 0
+
+function runner.uniqueId(prefix: string?): string
+	uniqueCounter += 1
+	local raw = `{runtime.name}|{table.concat(runtime.args, ",")}|{tostring(runtime.now())}|{tostring(os.clock())}|{tostring(math.random())}|{tostring({})}|{uniqueCounter}`
+	local hash = string.sub(runtime.sha256(raw), 1, 10)
+	return if prefix and prefix ~= "" then `{prefix}-{hash}` else hash
+end
+
+local function normHome(path: string): string
+	local n = workspace.normalize(path)
+	if runtime.os == "windows" then
+		return string.lower(n)
+	end
+	return n
+end
+
+function runner.redirectHome(tempHome: string)
+	if runtime.env("JIG_TEST_SKIP_HOME_REDIRECT") == "1" then
+		return
+	end
+	runtime.setEnv("USERPROFILE", tempHome)
+	runtime.setEnv("HOME", tempHome)
+end
+
+-- Verifies jig's home resolves inside `tempHome` before any test module runs.
+function runner.assertHomeRedirected(tempHome: string): (boolean, string)
+	local expected = workspace.normalize(tempHome)
+	local expectedKey = normHome(expected)
+	local resolved, err = workspace.worktreesOf(".", { id = "probe" }, runtime.env)
+	if not resolved then
+		return false, `jig home could not be resolved (expected inside {expected}): {tostring(err)}`
+	end
+	local resolvedNorm = workspace.normalize(resolved)
+	local resolvedHome = string.match(resolvedNorm, "^(.*)/%.jig/worktrees/probe$") or resolvedNorm
+	local resolvedKey = normHome(resolvedNorm)
+	if string.sub(resolvedKey, 1, #expectedKey + 1) ~= expectedKey .. "/" then
+		return false, `jig home resolved to {resolvedHome}, outside temporary home {expected}`
+	end
+	for _, key in { "USERPROFILE", "HOME" } do
+		local value = runtime.env(key)
+		if value == nil or normHome(value) ~= expectedKey then
+			local actual = if value == nil then "(unset)" else workspace.normalize(value)
+			return false, `{key} resolved to {actual}, outside temporary home {expected}`
+		end
+	end
+	return true, resolvedHome
+end
 
 function runner.firstLine(err: unknown): string
 	local text = tostring(err)

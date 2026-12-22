@@ -12,6 +12,7 @@
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
 local record = require("@planning/record")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local workNodes = require("@work/deterministic")
 local workflow = require("@workflow")
@@ -51,10 +52,11 @@ local function makeCtx(
 			executable = baseTools.executable,
 		}
 	end
+	local runId = runner.uniqueId("commit-step-test")
 	return {
 		state = { worktree = wt },
 		inputs = { target = "example" },
-		run = { id = "commit-step-test", root = f.root, dir = `{f.base}/runs/commit-step-test`, workflow = wf, pins = {} } :: any,
+		run = { id = runId, root = f.root, dir = `{f.base}/runs/{runId}`, workflow = wf, pins = {} } :: any,
 		node = { id = "commit", kind = "deterministic", run = "commit" },
 		tools = tools,
 		handoffs = {},

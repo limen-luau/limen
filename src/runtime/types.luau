@@ -18,6 +18,7 @@ export type RunResult = {
 -- line, and returns nil once its stdout closes.
 export type Child = {
 	readLine: (self: Child) -> string?,
+	readStderrLine: ((self: Child) -> string?)?,
 	write: (self: Child, data: string) -> (),
 	closeStdin: (self: Child) -> (),
 	wait: (self: Child) -> ExitStatus,

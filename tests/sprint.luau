@@ -16,6 +16,7 @@ local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
 local planning = require("@planning")
 local record = require("@planning/record")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local scope = require("@scope")
@@ -149,10 +150,11 @@ end
 -- A context for one gate, on the fixture's worktree.
 local function gateCtx(f: Fixture, state: { [string]: any }, extra: { [string]: any }?): workflow.DeterministicContext
 	local wf = runtime.jsonDecode(runtime.readFile(SPRINT)) :: any
+	local runId = runner.uniqueId("gate-test")
 	local ctx: { [string]: any } = {
 		state = state,
 		inputs = {},
-		run = { id = "gate-test", root = f.root, dir = `{f.base}/runs/gate-test`, workflow = wf, pins = {} } :: any,
+		run = { id = runId, root = f.root, dir = `{f.base}/runs/{runId}`, workflow = wf, pins = {} } :: any,
 		node = { id = "gate", kind = "gate", role = "engineer" },
 		tools = workflow.tools(function() end),
 		handoffs = {},

@@ -12,6 +12,7 @@
 
 local agent = require("@work/agent")
 local fixtures = require("./fixtures/sprint/fixture")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local shared = require("./fixtures/sprint/shared")
 local workflow = require("@workflow")
@@ -324,11 +325,12 @@ return function(report: Report)
 				break
 			end
 		end
+		local runId = runner.uniqueId("writer-size")
 		local ctx: workflow.AgentContext = {
 			state = { worktree = wt },
 			inputs = {},
 			run = {
-				id = "writer-size",
+				id = runId,
 				name = "sprint",
 				workflow = wf,
 				root = ROOT,
@@ -368,7 +370,7 @@ return function(report: Report)
 			if opened.ok then `before={#beforeText} bytes, after={#afterText} bytes, delta=+{#afterText - #beforeText} bytes` else tostring(opened.summary)
 		)
 		workspace.removeWorktree(runtime :: any, wt, true)
-		local temp = `{runtime.tempDir()}/jig/writer-size`
+		local temp = `{runtime.tempDir()}/jig/{runId}`
 		if runtime.isDir(temp) then
 			pcall(workspace.remove, runtime, temp)
 		end
