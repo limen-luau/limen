@@ -29,6 +29,11 @@ lune run jig run <workflow> --input <name>=<value> --launcher claude-code
                                       # the launcher's hardening off
 lune run jig run show <id>
 lune run jig run diff <id> <id>
+lune run jig runs [--target <target>] # list runs and orphan jig/ branches for a target
+lune run jig runs prune [--target <target>]
+                                      # retire ended run worktrees and delete merged jig/ branches
+lune run jig runs open <run-id> [--target <target>]
+                                      # recreate a retired worktree on its jig/ branch
 lune run jig queue run --target ../project --parallel 2 --launcher claude-code --policy chained
                                       # work every brief queued on the targets, n runs at a time;
                                       # see workflows.md
@@ -126,6 +131,12 @@ fixtures and does not inspect sibling project checkouts (see
 target file, or a project directory containing `.jig/jig.json`, while
 `jig install <target dir>` requires a target directory (see
 [targets.md#project-local-targets](targets.md#project-local-targets)).
+`jig runs`, `jig runs prune`, and `jig runs open` accept an optional
+`--target <id or directory>` and infer the target from a seated `.jig/jig.json`
+above the working directory, a matching central target checkout, or the sole
+central target when omitted, exiting with status `2` when no target can be
+inferred or multiple central targets exist without `--target` (see
+[sprint.md#worktree-retirement-and-managing-runs](sprint.md#worktree-retirement-and-managing-runs)).
 
 ## Repository layout
 

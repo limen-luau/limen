@@ -138,6 +138,9 @@ CLI commands run without a brief accept a project directory containing
 | `jig checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; refuses running directly inside the project's primary checkout |
 | `jig notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
 | `jig queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
+| `jig runs` | `runs [--target <id or directory>]` | `--target` omitted by default; infers the target from a seated `.jig/jig.json` above the working directory, a matching central target checkout, or the sole central target, exiting with status `2` when missing or ambiguous |
+| `jig runs prune` | `runs prune [--target <id or directory>]` | Uses the same target resolution as `jig runs`; retires worktrees of ended runs and removes merged local `jig/` branches lacking worktrees, printing a notice and exiting `0` when nothing needs pruning or `1` if any retirement or deletion fails |
+| `jig runs open` | `runs open <run-id> [--target <id or directory>]` | No default run id; uses the same target resolution as `jig runs`, recreating a retired worktree on its branch (or resolving an orphan `jig/` branch when no run record matches) and exiting with status `2` if the branch is missing, already checked out elsewhere, or the destination directory exists |
 
 Local runtime state directories, nested git repositories under `.jig`, separate
 charter and scope files, automatic external project discovery in no-argument

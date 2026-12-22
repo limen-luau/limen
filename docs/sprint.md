@@ -126,7 +126,7 @@ ignore their planning root.
 | `commit-rules` | Gate checking every non-merge commit ahead of base against the composed commit policy; routes to `review` on both pass and fail |
 | `review` | Human node to accept, revise, or stop; under `--policy chained`, accepts automatically when all gates passed |
 | `integrate` | Applies the target's integration strategy to move accepted work toward the target's base branch |
-| `record` | Writes the run record into the target's planning on integration, or into the run directory otherwise |
+| `record` | Writes the run record into the target's planning on integration, or into the run directory otherwise, retires the run's worktree (backing up uncommitted changes into `runs/<id>/uncommitted/` when dirty), and deletes its `jig/<id>` branch if its tip is already contained in base |
 
 Any node that fails for good routes to `review`. `record` is the workflow's
 `finally` node, guaranteeing every run ends with a record. Failed `setup` or
@@ -1098,11 +1098,14 @@ checks, flags and answers (or unanswered markers), claims, steps, an
 `Interruptions` section (omitted when the `interruptions` list is empty), a
 `Command logs` section (omitted when no failed command has a recorded log)
 listing each failed command's node identifier, optional check or step label,
-single-line command text, optional exit status, and relative log location,
-setup and preflight, decisions, and the brief verbatim. Templates use a Mustache
-subset: `{{name}}` (escaped for Markdown tables), `{{{name}}}` (raw), and
-`{{#name}}`, `{{^name}}`, `{{/name}}` sections. A higher pack layer's template
-of the same name overrides `base`'s.
+single-line command text, optional exit status, and relative log location, an
+`Uncommitted changes` section (omitted when no uncommitted tracked edits or
+non-ignored untracked files exist upon worktree retirement) listing the saved
+folder, tracked edits patch location, untracked folder, and each copied
+untracked file, setup and preflight, decisions, and the brief verbatim.
+Templates use a Mustache subset: `{{name}}` (escaped for Markdown tables),
+`{{{name}}}` (raw), and `{{#name}}`, `{{^name}}`, `{{/name}}` sections. A
+higher pack layer's template of the same name overrides `base`'s.
 
 The record date is pinned into `run.json` before rendering so `record.json` and
 the rendered Markdown regenerate byte for byte from the run directory. Gate
@@ -1110,3 +1113,97 @@ descriptions use the gate node's declared `claim` when set, else look up
 `record.CLAIMS` exclusively for the three built-in gates (`commands`,
 `ownership`, and `paths`), and fall back to a generic exit-zero description for
 script gates omitting `claim`.
+
+## Worktree retirement and managing runs
+
+Retaining a git worktree after every run accumulates heavy build outputs beside
+the project checkout across many sprints, whereas the run's `jig/` branch
+preserves committed work compactly and can be checked out again whenever
+needed. When a run finishes or stops and runs `record`, jig retires its
+worktree while keeping its `jig/` branch. This retirement flow runs alongside
+initial setup hazard cleanup, which still removes both the worktree and its
+branch when setup fails a hazard check.
+
+### Uncommitted backups and branch cleanup
+
+Git refuses to remove a dirty worktree without force, and forcing removal
+directly would lose unsaved work from stopped or interrupted runs. Before
+retiring a dirty worktree, jig backs up uncommitted edits into an `uncommitted`
+folder inside the run directory (`runs/<id>/uncommitted/`):
+
+- Tracked diffs against `HEAD`, including binary files, are written to
+  `tracked.patch`.
+- Non-ignored untracked files are copied into an `untracked` subfolder
+  mirroring their relative directory hierarchy, skipping `.jig` internal
+  metadata and any files ignored by git so build artifacts are never copied.
+
+If backing up uncommitted edits fails for any reason, jig aborts retirement,
+leaves the worktree intact on disk, and reports the error rather than
+force-removing the directory. Saved backup locations are persisted on the run
+during both record-time retirement and retroactive pruning via `jig runs prune`
+so run records and later inspections accurately report saved edits regardless
+of when retirement occurred. When uncommitted changes are saved, the run record
+renders an `Uncommitted changes` section naming the saved folder, the tracked
+edits patch location, the untracked folder, and each copied untracked file;
+clean worktrees omit the section.
+
+Whenever a run's `jig/` branch head is already contained in the target's base
+branch and differs from the base branch itself, jig deletes the branch during
+retirement or pruning because keeping a landed or empty branch preserves no
+extra history. Branches with unmerged commits ahead of base are preserved. When
+a run does not specify a base branch, base resolution falls back to the
+checkout's current symbolic branch, then `main`, `master`, or `HEAD`.
+
+All git operations for worktree inspection, backup, removal, and reopening
+enable long-path support so deep Windows directory trees do not break cleanup.
+If git unregisters a worktree while its folder survives on disk, such as from
+locked files on Windows, jig prints a warning naming the leftover directory and
+leaves manual deletion to the user instead of ignoring it or attempting
+forceful filesystem removal.
+
+### Inspecting, pruning, and reopening runs
+
+Three CLI commands manage runs and local `jig/` branches for a target:
+
+```sh
+lune run jig runs [--target <target>]
+lune run jig runs prune [--target <target>]
+lune run jig runs open <run-id> [--target <target>]
+```
+
+`jig runs` prints a sorted table showing `ID`, `BRIEF`, `OUTCOME`, `BRANCH`,
+commits `AHEAD`, `IN-BASE` status, and `WORKTREE` presence for every run and
+orphan `jig/` branch belonging to the target. Reusing the run standing labels
+used elsewhere in jig, it classifies entries as `accepted`, `stopped`,
+`waiting`, `client`, `unfinished`, or `orphan`. Local `jig/` branches that lack
+a matching run record appear with the `orphan` outcome so you can inspect,
+reopen, or clean up merged leftovers after manual cleanup or interrupted work.
+Listing and pruning inspect only local branches with the `jig/` prefix and
+ignore every branch outside that namespace.
+
+`jig runs prune` retires worktrees of ended runs and removes merged local
+`jig/` branches that no longer have a worktree, including merged orphan
+branches. It never modifies active or paused runs (`waiting`, `client`, or
+`unfinished`) and never deletes a branch that is still checked out in any
+worktree. When nothing requires pruning, it prints a notice and exits `0`; if
+any retirement or branch deletion fails, it exits with status `1`.
+
+`jig runs open <run-id>` recreates a retired worktree at the run's usual
+location checked out to its branch, or resolves an orphan `jig/` branch in the
+target when no run record matches. Reopening restores only committed branch
+contents and fails with exit code `2` if the branch no longer exists, the
+destination worktree directory already exists, or the branch is already checked
+out elsewhere.
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `jig runs` | `lune run jig runs [--target <target>]` | Infers the target from a seated `.jig/jig.json` above the working directory, a matching central target checkout, or the sole central target; prints a sorted table of `ID`, `BRIEF`, `OUTCOME` (`accepted`, `stopped`, `waiting`, `client`, `unfinished`, or `orphan`), `BRANCH`, `AHEAD`, `IN-BASE`, and `WORKTREE` for runs and orphan local `jig/` branches |
+| `jig runs prune` | `lune run jig runs prune [--target <target>]` | Uses the same target resolution as `jig runs`; retires worktrees of ended runs (saving uncommitted backups and persisting metadata), deletes merged local `jig/` branches lacking worktrees when distinct from base, leaves `waiting`, `client`, and `unfinished` runs and checked-out branches untouched, prints a notice and exits `0` when nothing needs pruning, and exits `1` if any retirement or branch deletion fails |
+| `jig runs open` | `lune run jig runs open <run-id> [--target <target>]` | No default run id; recreates the retired worktree at its usual location checked out to its branch (or resolves an orphan local `jig/` branch in the target when no run record matches), restores committed branch contents only, and exits `2` if the branch is missing, already checked out elsewhere, or the destination directory exists |
+| `--target` | `--target <id or directory>` | Omitted by default; target-scoped commands infer the target from the working directory or central targets and exit with status `2` when no target can be inferred or multiple central targets exist without `--target` |
+| `Uncommitted changes` record section | Rendered in Markdown run records under an `Uncommitted changes` heading | Omitted when no uncommitted tracked edits or non-ignored untracked files exist upon worktree retirement; lists the saved `uncommitted` folder, `tracked.patch` location, `untracked` folder, and each copied untracked file |
+
+Combining multiple accepted, unlanded run branches onto a shared integration
+branch, reporting disk usage for remaining worktrees, and automatically
+reapplying saved `tracked.patch` files or restoring copied untracked files
+during `jig runs open` are not built yet.

@@ -207,6 +207,15 @@ record inside `runs/<id>/`. For unattended runs, pass `--policy chained` to
 accept automatically when every gate passes, or use `jig queue run` to work
 through a target's `queued/` folder in parallel.
 
+When a run finishes or stops and writes its record, jig retires its worktree
+while keeping its `jig/<id>` branch, backing up any uncommitted edits into
+`runs/<id>/uncommitted/` before removal and deleting the branch automatically
+once its commits are contained in the base branch. Inspect runs and branches
+for a target with `lune run jig runs`, recreate a retired worktree on its
+branch with `lune run jig runs open <id>`, or clean up retired worktrees and
+merged branches with `lune run jig runs prune` (see
+[docs/sprint.md#worktree-retirement-and-managing-runs](docs/sprint.md#worktree-retirement-and-managing-runs)).
+
 ## Reference
 
 | Page | Covers |
@@ -215,7 +224,7 @@ through a target's `queued/` folder in parallel.
 | [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, command logs, live run events, and queues |
 | [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas, and agreement tests |
 | [docs/packs.md](docs/packs.md) | Pack layering, external pack sources and `jig install`, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
-| [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, and records |
+| [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, commit plans, gates, records, and worktree retirement |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |
 | [docs/targets.md](docs/targets.md) | `jig init`, `jig install`, project-local `.jig/jig.json` targets, discovery, `sources`, setup, `bin`, `environment`, `fetch`, and standing `checks` |
