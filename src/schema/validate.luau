@@ -297,6 +297,7 @@ local Target = check.record({
 		check = check.map(check.string("^[%a_][%w_]*$", "is not an environment variable name"), check.string()),
 	},
 	bin = { check = check.array(BinDir, true), optional = true },
+	models = { check = check.map(Id, Text), optional = true },
 	planning = {
 		optional = true,
 		check = check.record({
@@ -557,6 +558,7 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		node = { check = WorkflowId },
 		attempt = { check = integer(1) },
 		launcher = { check = Text },
+		model = { check = Text, optional = true },
 		transcript = { check = check.stringWhere(fileIn("")), optional = true },
 	}),
 	["session.ended"] = eventRecord("session.ended", {
@@ -659,6 +661,102 @@ local ActiveRuns = check.record({
 	updated = { check = Timestamp },
 	runs = { check = check.array(ActiveRun) },
 })
+
+local SessionTool = check.record({
+	name = { check = Text },
+	server = { check = Text, optional = true },
+})
+
+local SessionMcpServer = check.record({
+	name = { check = Text },
+	status = { check = AnyString },
+})
+
+local SessionInit = check.record({
+	tools = { check = check.array(SessionTool) },
+	mcpServers = { check = check.array(SessionMcpServer), optional = true },
+	skills = { check = check.array(Text) },
+	commands = { check = check.array(Text) },
+	plugins = { check = check.array(Text) },
+	builtins = { check = check.array(Text) },
+	agents = { check = check.array(Text) },
+	model = { check = Text, optional = true },
+	memory = { check = Text, optional = true },
+	cwd = { check = AnyString },
+})
+
+local function sessionEventRecord(kind: string, extra: { [string]: check.Field }): check.Check
+	local fields: { [string]: check.Field } = {
+		at = { check = Timestamp },
+		seq = { check = Seq },
+		kind = { check = constString(kind) },
+	}
+	for name, field in extra do
+		fields[name] = field
+	end
+	return check.record(fields)
+end
+
+local SESSION_EVENT_CHECKS: { [string]: check.Check } = {
+	init = sessionEventRecord("init", {
+		init = { check = SessionInit },
+	}),
+	call = sessionEventRecord("call", {
+		id = { check = Text },
+		server = { check = Text, optional = true },
+		tool = { check = Text },
+		input = { check = jsonObject },
+		paths = { check = check.array(AnyString) },
+	}),
+	result = sessionEventRecord("result", {
+		id = { check = Text },
+		text = { check = AnyString },
+		isError = { check = check.boolean() },
+	}),
+	text = sessionEventRecord("text", {
+		text = { check = AnyString },
+	}),
+	scratch = sessionEventRecord("scratch", {
+		path = { check = Text },
+	}),
+	done = sessionEventRecord("done", {
+		ok = { check = check.boolean() },
+		output = { check = AnyString },
+		cost = { check = check.number(0) },
+		turns = { check = integer(0) },
+		reason = { check = Text, optional = true },
+		timedOut = { check = check.boolean(), optional = true },
+		exhausted = { check = check.boolean(), optional = true },
+		unstarted = { check = check.boolean(), optional = true },
+		interrupted = { check = check.boolean(), optional = true },
+		refused = { check = check.boolean(), optional = true },
+		refusedCommands = { check = check.array(Text, true), optional = true },
+		refusedPaths = { check = check.array(Text, true), optional = true },
+	}),
+}
+
+local function SessionEvent(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" then
+		check.issue(issues, path, "expected a table of fields")
+		return
+	end
+	local tbl = value :: { [unknown]: unknown }
+	if next(tbl) ~= nil and tbl[1] ~= nil then
+		check.issue(issues, path, "expected a table of fields, got a list")
+		return
+	end
+	local kind = tbl.kind
+	if typeof(kind) ~= "string" then
+		check.issue(issues, `{path}.kind`, "is required")
+		return
+	end
+	local branch = SESSION_EVENT_CHECKS[kind]
+	if not branch then
+		check.issue(issues, `{path}.kind`, `unknown session event kind {string.format("%q", kind)}`)
+		return
+	end
+	branch(value, path, issues)
+end
 
 local CatalogOrigin = check.oneOf({ "bundled", "packs", "target-local", "target-installed" })
 
@@ -791,6 +889,7 @@ return table.freeze({
 	launcher = run(Launcher, "launcher") :: (value: unknown, path: string?) -> (types.Launcher?, Issues),
 	snapshot = run(Snapshot, "snapshot") :: (value: unknown, path: string?) -> (types.Snapshot?, Issues),
 	runEvent = run(RunEvent, "runEvent") :: (value: unknown, path: string?) -> (types.RunEvent?, Issues),
+	sessionEvent = run(SessionEvent, "sessionEvent") :: (value: unknown, path: string?) -> (types.SessionEvent?, Issues),
 	activeRuns = run(ActiveRuns, "activeRuns") :: (value: unknown, path: string?) -> (types.ActiveRuns?, Issues),
 	catalog = run(Catalog, "catalog") :: (value: unknown, path: string?) -> (types.Catalog?, Issues),
 })

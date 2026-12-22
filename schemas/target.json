@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/target.json",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"layer": "socket",
 	"title": "Target",
-	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional pack sources, setup, environment files, tool directories, worktree and integration settings, planning layout, standing checks, and seated packs.",
+	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional pack sources, setup, environment files, tool directories, default models per launcher, worktree and integration settings, planning layout, standing checks, and seated packs.",
 	"type": "object",
 	"required": ["id", "pack"],
 	"additionalProperties": false,
@@ -58,6 +58,12 @@
 			"description": "Ordered tool directories, each absolute or relative to the target checkout, placed first on PATH before target env PATH and the inherited PATH so commands invoke project tools by name without naming paths outside the worktree.",
 			"minItems": 1,
 			"items": { "$ref": "#/$defs/binDir" }
+		},
+		"models": {
+			"type": "object",
+			"description": "Default model name per launcher id, used when a run gives no model input.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		},
 		"planning": {
 			"type": "object",

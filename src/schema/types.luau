@@ -215,6 +215,8 @@ export type Target = {
 	-- Ordered tool directories, each absolute or relative to the target's
 	-- checkout, placed first on PATH before `env` PATH and the inherited PATH.
 	bin: { string }?,
+	-- Default model name per launcher id, used when a run gives no model input.
+	models: { [string]: string }?,
 	-- Where the target keeps its own planning, relative to its checkout.
 	planning: Planning?,
 	-- How accepted work reaches the base branch; "branch" when absent.
@@ -360,6 +362,7 @@ export type RunEvent = {
 	role: string?,
 	attempt: number?,
 	launcher: string?,
+	model: string?,
 	transcript: string?,
 	outcome: SessionOutcome?,
 	reason: string?,
@@ -397,6 +400,59 @@ export type ActiveRuns = {
 	version: number,
 	updated: string,
 	runs: { ActiveRun },
+}
+
+export type SessionEventKind = "init" | "call" | "result" | "text" | "scratch" | "done"
+
+export type SessionTool = {
+	name: string,
+	server: string?,
+}
+
+export type SessionMcpServer = {
+	name: string,
+	status: string,
+}
+
+export type SessionInit = {
+	tools: { SessionTool },
+	mcpServers: { SessionMcpServer }?,
+	skills: { string },
+	commands: { string },
+	plugins: { string },
+	builtins: { string },
+	agents: { string },
+	model: string?,
+	memory: string?,
+	cwd: string,
+}
+
+-- One line of a session's neutral event log (sessions/<node>-<attempt>-<n>.events.jsonl).
+export type SessionEvent = {
+	at: string,
+	seq: number,
+	kind: SessionEventKind,
+	init: SessionInit?,
+	id: string?,
+	server: string?,
+	tool: string?,
+	input: { [string]: unknown }?,
+	paths: { string }?,
+	text: string?,
+	isError: boolean?,
+	path: string?,
+	ok: boolean?,
+	output: string?,
+	cost: number?,
+	turns: number?,
+	reason: string?,
+	timedOut: boolean?,
+	exhausted: boolean?,
+	unstarted: boolean?,
+	interrupted: boolean?,
+	refused: boolean?,
+	refusedCommands: { string }?,
+	refusedPaths: { string }?,
 }
 
 export type CatalogOrigin = "bundled" | "packs" | "target-local" | "target-installed"
