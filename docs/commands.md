@@ -78,7 +78,9 @@ lune run scripts/check-imports [<dir>] # thin wrapper delegating to the layers p
                                       # no runtime modules outside src/runtime/; no deterministic node,
                                       # gate node, or external check script reaches a harness; pure shared
                                       # commit convention logic reaches neither runtime helpers nor any harness;
-                                      # the engine reaches no workflow
+                                      # the engine reaches no workflow; the published @jig helper API stays
+                                      # isolated from engine, gate, workspace, harness, and manifest internals;
+                                      # standalone check packs (versions, pins) use no private host aliases
 lune run scripts/analyze              # luau-lsp analyze, strict, failing on every error and lint warning
 lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
                                       # thin wrapper delegating to the neutrality plug with jig settings:

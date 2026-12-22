@@ -1,7 +1,11 @@
 # Runtimes
 
 Everything here runs on Luau through `src/runtime/`, one interface with an
-implementation per runtime. The capability matrix decided which runtime is
+implementation per runtime. Pack checks running outside jig reach the same
+runtime adapter through the host-supplied `@jig/runtime` alias, which resolves
+consistently on both Lune and Lute (see
+[packs.md#pack-helper-api-and-compatibility](packs.md#pack-helper-api-and-compatibility)).
+The capability matrix decided which runtime is
 primary: the same eight rows were run against each implementation, and a row
 passed only on behaviour it observed.
 
