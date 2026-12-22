@@ -16,6 +16,7 @@
 		"notes": "./src/notes",
 		"planning": "./src/planning",
 		"queue": "./src/queue",
+		"runs": "./src/runs",
 		"gates": "./src/gates",
 		"workspace": "./src/workspace",
 		"imports": "./src/imports",

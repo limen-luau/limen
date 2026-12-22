@@ -66,6 +66,10 @@
 --                                            read from the run records
 --   lune run jig run show <id>               print a run from its directory
 --   lune run jig run diff <id> <id>          two runs' visits side by side
+--   lune run jig runs [--target <id | dir>]  list runs and jig/* branches for a target
+--   lune run jig runs prune [--target <id | dir>]
+--                                            remove ended worktrees and merged jig/* branches
+--   lune run jig runs open <id>              restore a run's worktree on its branch
 --
 -- Options, for running on fixtures instead of a real checkout:
 --   --files <list>   a file of paths, one per line, in place of `git ls-files`
@@ -78,6 +82,7 @@ local lookup = require("@planning/lookup")
 local notes = require("@notes")
 local planning = require("@planning")
 local queue = require("@queue")
+local runs = require("@runs")
 local sourceComments = require("@notes/comments")
 local runtime = require("@runtime")
 local schema = require("@schema")
@@ -111,6 +116,9 @@ local function usage(): never
 	for _, line in queue.USAGE do
 		runtime.eprint(`       {line}`)
 	end
+	for _, line in runs.USAGE do
+		runtime.eprint(`       {line}`)
+	end
 	return runtime.exit(2)
 end
 
@@ -127,8 +135,14 @@ local OPTIONS = {
 local positional: { string }, options: { [string]: string } = {}, {}
 do
 	local index = 1
-	-- `jig run`, `jig work` and `jig queue` read their own arguments.
-	while index <= #runtime.args and runtime.args[1] ~= "run" and runtime.args[1] ~= "work" and runtime.args[1] ~= "queue" do
+	-- `jig run`, `jig work`, `jig queue` and `jig runs` read their own arguments.
+	while
+		index <= #runtime.args
+		and runtime.args[1] ~= "run"
+		and runtime.args[1] ~= "work"
+		and runtime.args[1] ~= "queue"
+		and runtime.args[1] ~= "runs"
+	do
 		local arg = runtime.args[index]
 		local name = string.match(arg, "^%-%-(.+)$")
 		if name then
@@ -1117,6 +1131,8 @@ elseif runtime.args[1] == "queue" then
 		end,
 		workflowOf = workflowOf,
 	}))
+elseif runtime.args[1] == "runs" then
+	runtime.exit(runs.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
 elseif command == "commits" and positional[2] == "check" and #positional == 3 then
 	commitsCheck(positional[3])
 elseif command == "init" and #positional == 2 then
