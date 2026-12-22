@@ -93,6 +93,18 @@ function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?):
 	end
 	runtime.writeFile(`{root}/targets/example.json`, runtime.jsonEncode(target))
 	local resolved = planning.layout(target :: any)
+	-- Exclude the target's planning root locally so `git add .` in tests does
+	-- not depend on a user's global git excludes to keep briefs untracked.
+	if resolved.root ~= "" then
+		local excludeFile = `{repo}/.git/info/exclude`
+		workspace.makeDirs(runtime :: any, `{repo}/.git/info`)
+		local existing = if runtime.isFile(excludeFile) then runtime.readFile(excludeFile) else ""
+		local entry = `{resolved.root}/`
+		if string.find(existing, entry, 1, true) == nil then
+			local sep = if existing ~= "" and string.sub(existing, -1) ~= "\n" then "\n" else ""
+			runtime.writeFile(excludeFile, `{existing}{sep}{entry}\n`)
+		end
+	end
 	local queued = planning.briefs(repo, resolved).queued
 	workspace.makeDirs(runtime :: any, queued)
 	runtime.writeFile(`{queued}/say-hello.md`, runtime.readFile(`{fixture.DIR}/brief.md`))

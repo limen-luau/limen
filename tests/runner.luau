@@ -81,4 +81,57 @@ function runner.new(options: Options?): Runner
 	}
 end
 
+-- Entries found inside `<homeDir>/.jig/worktrees`, or empty when the folder is
+-- absent or empty.
+function runner.leakedWorktrees(homeDir: string): { string }
+	local dir = string.gsub(homeDir, "\\", "/")
+	dir = string.gsub(dir, "/+$", "") :: string
+	local worktreesDir = `{dir}/.jig/worktrees`
+	local found: { string } = {}
+	if runtime.isFile(worktreesDir) then
+		table.insert(found, worktreesDir)
+	elseif runtime.isDir(worktreesDir) then
+		local top = runtime.listDir(worktreesDir)
+		table.sort(top)
+		for _, name in top do
+			local child = `{worktreesDir}/{name}`
+			if runtime.isDir(child) then
+				local subs = runtime.listDir(child)
+				table.sort(subs)
+				if #subs > 0 then
+					for _, sub in subs do
+						table.insert(found, `{child}/{sub}`)
+					end
+				else
+					table.insert(found, child)
+				end
+			else
+				table.insert(found, child)
+			end
+		end
+	end
+	return found
+end
+
+-- Guard check: fails the suite if any test left entries under
+-- `<homeDir>/.jig/worktrees`.
+function runner.checkHomeWorktrees(suite: Runner, homeDir: string): boolean
+	local dir = string.gsub(homeDir, "\\", "/")
+	dir = string.gsub(dir, "/+$", "") :: string
+	local worktreesDir = `{dir}/.jig/worktrees`
+	local leaked = runner.leakedWorktrees(homeDir)
+	local detail = if #leaked > 0
+		then `leaked: {table.concat(leaked, ", ")}`
+		elseif runtime.isDir(worktreesDir) then `{worktreesDir} empty`
+		else `{worktreesDir} absent`
+	suite.run("home-worktrees-guard", function(guardReport)
+		guardReport(
+			#leaked == 0,
+			"no test suite wrote worktrees under the temporary home's .jig/worktrees",
+			detail
+		)
+	end)
+	return #leaked == 0
+end
+
 return table.freeze(runner)

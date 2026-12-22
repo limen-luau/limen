@@ -20,6 +20,7 @@
 
 local agent = require("@work/agent")
 local fixtures = require("./fixtures/sprint/fixture")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local silo = require("@work/silo")
@@ -449,6 +450,90 @@ return function(report: Report)
 			if opened.ok then `workspace={tostring(opened.workspace)}` else tostring(opened.summary)
 		)
 		workspace.removeWorktree(runtime :: any, wt, true)
+		workspace.remove(runtime, f.base)
+	end
+
+	-- 7. runtime.setEnv updates in-process env and propagates to child processes
+	--    (both without options.env and merged beneath per-call options.env).
+	do
+		local key = "JIG_SETENV_TEST"
+		local value = `{base}/env-home`
+		runtime.setEnv(key, value)
+		local inProc = runtime.env(key)
+		local childPlain = runtime.run("sh", { "-c", `printf "%s" "${key}"` })
+		local childExtra = runtime.run("sh", { "-c", `printf "%s|%s" "${key}" "$JIG_EXTRA"` }, { env = { JIG_EXTRA = "extra-1" } })
+		local childOverride = runtime.run("sh", { "-c", `printf "%s" "${key}"` }, { env = { [key] = "per-call-override" } })
+
+		local spawnOk = true
+		local spawnOut = ""
+		if not runtime.lacks.spawn then
+			local child = runtime.spawn("sh", { "-c", `printf "%s\\n" "${key}"` })
+			spawnOut = child:readLine() or ""
+			local status = child:wait()
+			spawnOk = status.ok and spawnOut == value
+		end
+
+		report(
+			inProc == value
+				and childPlain.ok
+				and childPlain.stdout == value
+				and childExtra.ok
+				and childExtra.stdout == `{value}|extra-1`
+				and childOverride.ok
+				and childOverride.stdout == "per-call-override"
+				and spawnOk,
+			"runtime.setEnv updates runtime.env and child processes inherit it while per-call options.env overrides it",
+			`inProc={tostring(inProc)}; plain={childPlain.stdout}; extra={childExtra.stdout}; override={childOverride.stdout}; spawn={spawnOut}`
+		)
+	end
+
+	-- 8. Home worktrees guard: passes when temp home's .jig/worktrees is absent
+	--    or empty (even if another home folder gains a worktree), and fails when
+	--    a worktree is written under the default temp home.
+	do
+		local tempHome = `{base}/isolated-home`
+		local otherHome = `{base}/other-home`
+		workspace.makeDirs(runtime :: any, tempHome)
+		workspace.makeDirs(runtime :: any, `{otherHome}/.jig/worktrees/other-target/run-concurrent`)
+
+		local quiet = function(_text: string) end
+		local absentSuite = runner.new({ print = quiet })
+		local absentOk = runner.checkHomeWorktrees(absentSuite, tempHome)
+
+		workspace.makeDirs(runtime :: any, `{tempHome}/.jig/worktrees`)
+		local emptySuite = runner.new({ print = quiet })
+		local emptyOk = runner.checkHomeWorktrees(emptySuite, tempHome)
+
+		report(
+			absentOk
+				and absentSuite.failures() == 0
+				and emptyOk
+				and emptySuite.failures() == 0,
+			"home worktrees guard passes when temp home .jig/worktrees is absent or empty, regardless of folders elsewhere",
+			`absent={tostring(absentOk)}; empty={tostring(emptyOk)}`
+		)
+
+		-- A test that writes a worktree under the default home trips the guard.
+		local f, targetFile = makeTargetFixture("leaked-default", nil)
+		local leakEnv = makeEnv({ USERPROFILE = tempHome, HOME = tempHome })
+		local leakTools = isolatedTools(base, leakEnv)
+		local leakCtx = worktreeCtx(f, targetFile, "run-leaked-1", leakTools)
+		local leakRes = workNodes.worktree(leakCtx)
+		local leakWt = leakCtx.state.worktree
+		local leakSuite = runner.new({ print = quiet })
+		local leakGuardOk = runner.checkHomeWorktrees(leakSuite, tempHome)
+		local leakFailed = table.concat(leakSuite.failedChecks(), "; ")
+		report(
+			leakRes.ok
+				and not leakGuardOk
+				and leakSuite.failures() == 1
+				and string.find(leakFailed, "example/run-leaked-1", 1, true) ~= nil,
+			"a worktree written under the default home fails the home worktrees guard, naming the leaked path",
+			leakFailed
+		)
+		if typeof(leakWt) == "table" then
+			workspace.removeWorktree(runtime :: any, leakWt, true)
+		end
 		workspace.remove(runtime, f.base)
 	end
 
