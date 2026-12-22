@@ -6,8 +6,8 @@
 	"checks": [
 		{ "id": "analyze", "cwd": ".", "run": ["lune", "run", "scripts/analyze"] },
 		{ "id": "check-imports", "cwd": ".", "run": ["lune", "run", "scripts/check-imports"] },
-		{ "id": "tests", "cwd": ".", "run": ["lune", "run", "tests/run"] },
-		{ "id": "lute-tests", "cwd": ".", "run": ["lune", "run", "scripts/lute-suite"] }
+		{ "id": "tests", "cwd": ".", "run": ["lune", "run", "tests/run", "--jobs", "4"], "concurrent": true },
+		{ "id": "lute-tests", "cwd": ".", "run": ["lune", "run", "scripts/lute-suite", "--jobs", "4"], "concurrent": true }
 	],
 	"integrate": "branch"
 }
