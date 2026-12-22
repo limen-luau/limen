@@ -253,9 +253,11 @@ dedicated `guards` test suite (see [tests.md](tests.md)).
     non-colliding additions, and composed graph validity.
 
 Standalone target schema checks inspect only document structure and syntax;
-verifying that every `bin` entry exists on disk as a directory, confirming that
-bare `seats` keys are declared in `sources`, and validating installed packs
-offline against `.jig/jig.lock` happen during target loading (see
+verifying that every `bin` entry exists on disk as a directory, refusing
+relative `./` `pack` paths pointing inside `.jig/local/` (case-insensitively),
+confirming that bare `seats` keys are declared in `sources`, and validating
+installed packs inside `.jig/local/packs/<id>/` offline against `.jig/jig.lock`
+happen during target loading (see
 [targets.md#tool-directories](targets.md#tool-directories) and
 [packs.md#external-pack-sources](packs.md#external-pack-sources)).
 

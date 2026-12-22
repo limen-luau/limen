@@ -55,7 +55,7 @@ lune run jig checks jig --checkout <worktree>
 lune run jig commits check <range> --target jig
                                       # each commit in the range against the target's commit policy
 lune run jig init ../project          # draft .jig/jig.json and a local pack inside a git repository
-lune run jig install ../project       # fetch sourced external packs into .jig/packs/ and write .jig/jig.lock
+lune run jig install ../project       # fetch sourced external packs into .jig/local/packs/ and write .jig/jig.lock
 lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
                                       # read-only overview of pack sockets, packs, matrix, and optional target view
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
