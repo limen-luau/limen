@@ -399,4 +399,79 @@ export type ActiveRuns = {
 	runs: { ActiveRun },
 }
 
+export type CatalogOrigin = "bundled" | "packs" | "target-local" | "target-installed"
+
+export type CatalogSocket = {
+	id: string,
+	description: string,
+}
+
+export type CatalogRole = {
+	id: string,
+	label: string,
+}
+
+export type CatalogCheck = {
+	id: string,
+	claim: string,
+}
+
+export type CatalogContributions = {
+	roles: { CatalogRole },
+	checks: { CatalogCheck },
+	guides: { string },
+	launchers: { string },
+	policies: { string },
+	templates: { string },
+	workflows: { string },
+	[string]: any,
+}
+
+export type CatalogPack = {
+	id: string,
+	version: string,
+	location: string,
+	origin: CatalogOrigin,
+	summary: string?,
+	extends: { PackRef },
+	contributions: CatalogContributions,
+}
+
+export type CatalogMatrixRow = {
+	id: string,
+	version: string,
+	location: string,
+	sockets: { [string]: boolean },
+}
+
+export type CatalogLayer = {
+	id: string,
+	version: string,
+	location: string,
+	person: boolean,
+}
+
+export type CatalogSeat = {
+	key: string,
+	version: string,
+	settings: { string },
+}
+
+export type CatalogTarget = {
+	id: string,
+	file: string,
+	pack: string,
+	layers: { CatalogLayer },
+	seats: { CatalogSeat },
+}
+
+-- Output of `jig catalog --format json`.
+export type Catalog = {
+	version: number,
+	sockets: { CatalogSocket },
+	packs: { CatalogPack },
+	matrix: { CatalogMatrixRow },
+	target: CatalogTarget?,
+}
+
 return nil

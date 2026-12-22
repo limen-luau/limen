@@ -1,0 +1,60 @@
+{
+	"version": 1,
+	"sockets": [
+		{ "id": "checks", "description": "Ordered checks declared by this pack to run whenever a target seats it." },
+		{ "id": "guides", "description": "Markdown authoring guides referenced through roles' reads.pack." },
+		{ "id": "launchers", "description": "Launcher JSON files inside the pack, keyed by launcher id." },
+		{ "id": "policies", "description": "Policy JSON files inside the pack, keyed by policy kind id." },
+		{ "id": "roles", "description": "Relative paths inside the pack to role JSON files." },
+		{ "id": "templates", "description": "Template files inside the pack, keyed by template name id." },
+		{ "id": "workflows", "description": "Workflow override JSON files inside the pack, keyed by workflow id." }
+	],
+	"packs": [
+		{
+			"id": "example-pack",
+			"version": "0.1.0",
+			"location": "packs/example-pack",
+			"origin": "bundled",
+			"summary": "Validates example projects across every socket.",
+			"extends": ["base@0.2.0"],
+			"contributions": {
+				"roles": [{ "id": "engineer", "label": "Engineer" }],
+				"checks": [{ "id": "example-check", "claim": "Every example invariant holds." }],
+				"guides": ["guides/voice.md"],
+				"launchers": ["example-client"],
+				"policies": ["commits"],
+				"templates": ["record"],
+				"workflows": ["sprint"]
+			}
+		}
+	],
+	"matrix": [
+		{
+			"id": "example-pack",
+			"version": "0.1.0",
+			"location": "packs/example-pack",
+			"sockets": {
+				"checks": true,
+				"guides": true,
+				"launchers": true,
+				"policies": true,
+				"roles": true,
+				"templates": true,
+				"workflows": true
+			}
+		}
+	],
+	"target": {
+		"id": "example-target",
+		"file": "targets/example-target.json",
+		"pack": "example-pack@0.1.0",
+		"layers": [
+			{ "id": "base", "version": "0.2.0", "location": "packs/base", "person": false },
+			{ "id": "person", "version": "0.1.0", "location": "examples/person", "person": true },
+			{ "id": "example-pack", "version": "0.1.0", "location": "packs/example-pack", "person": false }
+		],
+		"seats": [
+			{ "key": "jig/example-seat", "version": "0.1.0", "settings": ["mode", "strict"] }
+		]
+	}
+}

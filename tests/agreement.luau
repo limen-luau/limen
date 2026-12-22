@@ -185,6 +185,10 @@ local function activeRunsFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/active-runs")
 end
 
+local function catalogFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/catalog")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -769,6 +773,70 @@ local EVERY_ACTIVE_RUNS: schema.ActiveRuns = {
 	},
 }
 
+local EVERY_CATALOG: schema.Catalog = {
+	version = 1,
+	sockets = {
+		{ id = "checks", description = "Ordered checks declared by this pack." },
+		{ id = "guides", description = "Markdown guides referenced by roles." },
+		{ id = "hooks", description = "Custom socket added to the pack schema." },
+		{ id = "launchers", description = "Launcher JSON files inside the pack." },
+		{ id = "policies", description = "Policy JSON files inside the pack." },
+		{ id = "roles", description = "Role JSON files inside the pack." },
+		{ id = "templates", description = "Template files inside the pack." },
+		{ id = "workflows", description = "Workflow override JSON files inside the pack." },
+	},
+	packs = {
+		{
+			id = "example-pack",
+			version = "0.1.0",
+			location = "packs/example-pack",
+			origin = "bundled",
+			summary = "First sentence from the pack README.",
+			extends = { "base@0.2.0" },
+			contributions = {
+				roles = { { id = "engineer", label = "Engineer" } },
+				checks = { { id = "example-check", claim = "Every invariant holds." } },
+				guides = { "guides/voice.md" },
+				launchers = { "example-client" },
+				policies = { "commits" },
+				templates = { "record" },
+				workflows = { "sprint" },
+				hooks = { "pre-run" },
+			},
+		},
+	},
+	matrix = {
+		{
+			id = "example-pack",
+			version = "0.1.0",
+			location = "packs/example-pack",
+			sockets = {
+				checks = true,
+				guides = true,
+				hooks = true,
+				launchers = true,
+				policies = true,
+				roles = true,
+				templates = true,
+				workflows = true,
+			},
+		},
+	},
+	target = {
+		id = "example-target",
+		file = "targets/example-target.json",
+		pack = "example-pack@0.1.0",
+		layers = {
+			{ id = "base", version = "0.2.0", location = "packs/base", person = false },
+			{ id = "person", version = "0.1.0", location = "examples/person", person = true },
+			{ id = "example-pack", version = "0.1.0", location = "packs/example-pack", person = false },
+		},
+		seats = {
+			{ key = "jig/example-seat", version = "0.1.0", settings = { "mode", "strict" } },
+		},
+	},
+}
+
 local function runEventEdgeCases(): { Case }
 	return {
 		{
@@ -912,6 +980,169 @@ local function activeRunsEdgeCases(): { Case }
 				updated = "2026-12-21T07:27:00Z",
 				runs = {
 					{ id = "r1", workflow = "sprint", state = "working", seq = 1, at = "2026-12-21T07:27:00Z", dir = "/runs/r1" },
+				},
+			},
+		},
+	}
+end
+
+local function catalogEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:empty-catalog-allowed",
+			value = { version = 1, sockets = {}, packs = {}, matrix = {} },
+		},
+		{
+			label = "edge:version-2-refused",
+			value = { version = 2, sockets = {}, packs = {}, matrix = {} },
+		},
+		{
+			label = "edge:empty-socket-description-allowed",
+			value = {
+				version = 1,
+				sockets = { { id = "custom", description = "" } },
+				packs = {},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:bad-origin-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {
+					{
+						id = "demo",
+						version = "0.1.0",
+						location = "packs/demo",
+						origin = "remote",
+						extends = {},
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+						},
+					},
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:bad-extra-contribution-type-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {
+					{
+						id = "demo",
+						version = "0.1.0",
+						location = "packs/demo",
+						origin = "packs",
+						extends = {},
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+							hooks = "not-a-list",
+						},
+					},
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:non-boolean-matrix-cell-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				matrix = {
+					{
+						id = "demo",
+						version = "0.1.0",
+						location = "packs/demo",
+						sockets = { roles = "yes" },
+					},
+				},
+			},
+		},
+		{
+			label = "edge:empty-summary-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {
+					{
+						id = "demo",
+						version = "0.1.0",
+						location = "packs/demo",
+						origin = "packs",
+						summary = "",
+						extends = {},
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+						},
+					},
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:duplicate-pack-ids-allowed",
+			value = {
+				version = 1,
+				sockets = { { id = "roles", description = "Role files." } },
+				packs = {
+					{
+						id = "shared",
+						version = "0.1.0",
+						location = "/repos/shared",
+						origin = "packs",
+						extends = {},
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+						},
+					},
+					{
+						id = "shared",
+						version = "0.2.0",
+						location = "/proj/.jig/packs/shared",
+						origin = "target-installed",
+						extends = {},
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+						},
+					},
+				},
+				matrix = {
+					{ id = "shared", version = "0.1.0", location = "/repos/shared", sockets = { roles = false } },
+					{ id = "shared", version = "0.2.0", location = "/proj/.jig/packs/shared", sockets = { roles = false } },
 				},
 			},
 		},
@@ -1915,6 +2146,17 @@ local FORMATS: { Format } = {
 		cases = activeRunsEdgeCases,
 		everyFields = {
 			{ label = "activeRuns", value = EVERY_ACTIVE_RUNS },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "catalog",
+		schema = "catalog.json",
+		validate = schema.validate.catalog,
+		files = catalogFiles,
+		cases = catalogEdgeCases,
+		everyFields = {
+			{ label = "catalog", value = EVERY_CATALOG },
 		},
 		luauOnly = {},
 	},

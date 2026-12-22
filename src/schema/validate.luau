@@ -660,6 +660,116 @@ local ActiveRuns = check.record({
 	runs = { check = check.array(ActiveRun) },
 })
 
+local CatalogOrigin = check.oneOf({ "bundled", "packs", "target-local", "target-installed" })
+
+local CatalogSocket = check.record({
+	id = { check = Text },
+	description = { check = AnyString },
+})
+
+local CatalogRole = check.record({
+	id = { check = Id },
+	label = { check = Text },
+})
+
+local CatalogCheck = check.record({
+	id = { check = Id },
+	claim = { check = Text },
+})
+
+local KNOWN_CONTRIBUTIONS: { [string]: check.Check } = {
+	roles = check.array(CatalogRole),
+	checks = check.array(CatalogCheck),
+	guides = check.array(Text),
+	launchers = check.array(Id),
+	policies = check.array(Id),
+	templates = check.array(Id),
+	workflows = check.array(Id),
+}
+
+local KNOWN_CONTRIBUTION_KEYS = { "checks", "guides", "launchers", "policies", "roles", "templates", "workflows" }
+local ExtraContribution = check.array(Text)
+
+local function CatalogContributions(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" then
+		check.issue(issues, path, "expected a table of fields")
+		return
+	end
+	local tbl = value :: { [unknown]: unknown }
+	if next(tbl) ~= nil and tbl[1] ~= nil then
+		check.issue(issues, path, "expected a table of fields, got a list")
+		return
+	end
+	for _, name in KNOWN_CONTRIBUTION_KEYS do
+		local entry = tbl[name]
+		if entry == nil then
+			check.issue(issues, `{path}.{name}`, "is required")
+		else
+			KNOWN_CONTRIBUTIONS[name](entry, `{path}.{name}`, issues)
+		end
+	end
+	local extras: { string } = {}
+	for key in tbl do
+		if typeof(key) ~= "string" then
+			check.issue(issues, path, `has a key that is not a string: {tostring(key)}`)
+		elseif key == "" then
+			check.issue(issues, `{path}[""]`, "must not be empty")
+		elseif KNOWN_CONTRIBUTIONS[key] == nil then
+			table.insert(extras, key)
+		end
+	end
+	table.sort(extras)
+	for _, key in extras do
+		ExtraContribution(tbl[key], `{path}.{key}`, issues)
+	end
+end
+
+local CatalogPack = check.record({
+	id = { check = Id },
+	version = { check = check.stringWhere(version) },
+	location = { check = Text },
+	origin = { check = CatalogOrigin },
+	summary = { check = Text, optional = true },
+	extends = { check = check.array(PackRef) },
+	contributions = { check = CatalogContributions },
+})
+
+local CatalogMatrixRow = check.record({
+	id = { check = Id },
+	version = { check = check.stringWhere(version) },
+	location = { check = Text },
+	sockets = { check = check.map(Text, check.boolean()) },
+})
+
+local CatalogLayer = check.record({
+	id = { check = Id },
+	version = { check = check.stringWhere(version) },
+	location = { check = Text },
+	person = { check = check.boolean() },
+})
+
+local CatalogSeat = check.record({
+	key = { check = Text },
+	version = { check = check.stringWhere(version) },
+	settings = { check = check.array(Text) },
+})
+
+local CatalogTarget = check.record({
+	id = { check = Id },
+	file = { check = Text },
+	pack = { check = Text },
+	layers = { check = check.array(CatalogLayer) },
+	seats = { check = check.array(CatalogSeat) },
+})
+
+local Catalog = check.record({
+	version = { check = versionOne },
+	sockets = { check = check.array(CatalogSocket) },
+	packs = { check = check.array(CatalogPack) },
+	matrix = { check = check.array(CatalogMatrixRow) },
+	target = { check = CatalogTarget, optional = true },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -682,4 +792,5 @@ return table.freeze({
 	snapshot = run(Snapshot, "snapshot") :: (value: unknown, path: string?) -> (types.Snapshot?, Issues),
 	runEvent = run(RunEvent, "runEvent") :: (value: unknown, path: string?) -> (types.RunEvent?, Issues),
 	activeRuns = run(ActiveRuns, "activeRuns") :: (value: unknown, path: string?) -> (types.ActiveRuns?, Issues),
+	catalog = run(Catalog, "catalog") :: (value: unknown, path: string?) -> (types.Catalog?, Issues),
 })
