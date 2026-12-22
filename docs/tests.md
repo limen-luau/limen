@@ -79,6 +79,14 @@ an installed pack follows the pack test convention. Interrupted and refusal
 stream fixtures in client packs are constructed synthetically to match each
 client's stream shape until live interrupted streams are captured.
 
+Test fixtures configure explicit checkout-relative `worktrees` paths (or inject
+an isolated temporary home directory) so running the suite never leaves
+worktrees inside your real user home folder. To catch leaks automatically,
+`tests/run` runs a post-suite real-home isolation guard (`real-home-guard`)
+whenever `USERPROFILE` or `HOME` is non-empty, comparing entries in the real
+home `.jig/worktrees` directory before and after the suites execute and failing
+the run if any new folder appears.
+
 The suite keeps runtime low while preserving fixture coverage through four
 techniques:
 
@@ -142,6 +150,7 @@ model, or binary location.
 | Runner / Interface | Signature or flags | Default |
 | :--- | :--- | :--- |
 | `tests/only` | `only <name>` accepting a core test suite name or an installed pack identifier | None |
+| `real-home-guard` | Automated post-suite verification step in `tests/run` inspecting top-level entries and one level of immediate subdirectories inside the real user home `.jig/worktrees` directory (resolved from `USERPROFILE` before `HOME`) | Runs automatically whenever `USERPROFILE` or `HOME` is non-empty, capturing existing entries beforehand and failing the run naming every folder that appeared afterward; skipped when neither variable is populated |
 | `analyze-warnings` | Registered test suite entry point invoking a reporter callback with assertion status, description, and diagnostic detail | None |
 | `tests/canary` (`confinement.run`) | `(report: Report, options?: { launcher?, model?, bare? }) -> number`; CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model (`model` omitted), and hardening enabled (`bare = false`) |
 | `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` | First installed client pack alphabetically and client default model (`options` omitted) |

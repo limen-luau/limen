@@ -161,11 +161,11 @@ To locate the user's home directory, jig checks `USERPROFILE` first and falls
 back to `HOME` only when `USERPROFILE` is unset or blank. `USERPROFILE` takes
 priority over `HOME` on every platform whenever both hold non-empty values.
 If both variables are unset or blank and the target declares no `worktrees`
-override, worktree creation and unrecorded run opening fail without creating
-any directory, citing both variable names and advising you to set either
-variable or configure `target.worktrees`. Refusing missing home variables
-rather than guessing a fallback prevents runs from creating worktrees in an
-unintended location. Run listing (`jig runs`) tolerates missing home
+override, worktree creation and unrecorded or orphan run opening fail without
+creating any directory, citing both variable names and advising you to set
+either variable or configure `target.worktrees`. Refusing missing home
+variables rather than guessing a fallback prevents runs from creating worktrees
+in an unintended location. Run listing (`jig runs`) tolerates missing home
 variables without error, inspecting active git worktrees and any worktree
 directory already stored in run state so you can still inspect active and
 recorded runs in minimal environments.
@@ -196,7 +196,7 @@ check and remove the newly created worktree.
 | Interface / Field | Signature | Default and behavior |
 | :--- | :--- | :--- |
 | `target.worktrees` | Optional checkout-relative path template string with `{id}` replaced by the target identifier | Omitted by default, resolving the target root to `~/.jig/worktrees/<target-id>` (each run at `~/.jig/worktrees/<target-id>/<run-id>`) via `USERPROFILE` then `HOME`. When set, takes precedence over the home default even without home variables, always joins against the checkout directory without tilde expansion or absolute-root handling, and treats an empty string as configured (resolving to the checkout directory itself) |
-| `USERPROFILE` and `HOME` | Environment variables inspected in priority order (`USERPROFILE` before `HOME`) to locate the user home directory | No fallback directory when both are unset or blank; worktree creation and unrecorded run opening fail with an error citing both names unless `target.worktrees` is configured, while `USERPROFILE` wins whenever both are non-empty on any platform |
+| `USERPROFILE` and `HOME` | Environment variables inspected in priority order (`USERPROFILE` before `HOME`) to locate the user home directory | No fallback directory when both are unset or blank; worktree creation and unrecorded or orphan run opening fail with an error citing both names unless `target.worktrees` is configured, while `USERPROFILE` wins whenever both are non-empty on any platform |
 | `workspace.worktreesOf` | Takes a checkout directory string, a target record containing `id` and optional `worktrees`, and an optional environment lookup callback | Resolves to `<home>/.jig/worktrees/<target-id>` when `target.worktrees` is omitted, returning the normalized worktrees root string or `nil` paired with an error message. Callers that omit the environment lookup callback cannot resolve the home default and receive `nil` paired with an error unless `target.worktrees` is set |
 | `worktree` node | Deterministic workflow step resolving the target worktrees root via the tool environment lookup | Creates missing parent folders and opens the per-run worktree at `~/.jig/worktrees/<target-id>/<run-id>` when `target.worktrees` is omitted, or under the checkout-relative `target.worktrees` root when set; fails without creating anything when home resolution fails |
 | `runs.open` | Run operation attaching to or recreating a run's worktree | Uses the recorded worktree directory when present; otherwise derives `~/.jig/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, returning `nil` paired with an error if default home resolution fails |
