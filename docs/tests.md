@@ -59,6 +59,8 @@ inspect captured output without spawning external processes.
 | `Runner.failures` | Takes no arguments and returns the current failure count | Starts at `0` |
 | `Runner.failedChecks` | Takes no arguments and returns a list of failure summary strings | Starts empty |
 | `Runner.timings` | Takes no arguments and returns a list of timing objects with `name` and `seconds` fields | Starts empty |
+| `runner.leakedWorktrees` | `(homeDir: string) -> list of strings`; inspects the `.jig/worktrees` location under `homeDir` (treating a regular file there as a leak and checking up to one nested directory level beneath it) and returns every leaked entry | Returns an empty list when the worktrees location under `homeDir` is absent or contains no entries |
+| `runner.checkHomeWorktrees` | `(suite: Runner, homeDir: string) -> boolean`; checks `homeDir` with `runner.leakedWorktrees`, records a `home-worktrees-guard` result on `suite` (reporting any leaked entries on failure), and returns whether the guard passed | Records a passing `home-worktrees-guard` check and returns `true` when no leaked entries exist |
 
 ## Self-contained fixtures and runtime efficiency
 
@@ -79,14 +81,20 @@ an installed pack follows the pack test convention. Interrupted and refusal
 stream fixtures in client packs are constructed synthetically to match each
 client's stream shape until live interrupted streams are captured.
 
-Test fixtures configure explicit checkout-relative `worktrees` paths or supply
-a temporary fake home directory through injected environment callbacks (such as
-`launch.Options.env`), so automated tests never read from or leave worktrees
-inside your real user home folder. To catch leaks automatically,
-`tests/run` runs a post-suite real-home isolation guard (`real-home-guard`)
-whenever `USERPROFILE` or `HOME` is non-empty, comparing entries in the real
-home `.jig/worktrees` directory before and after the suites execute and failing
-the run if any new folder appears.
+Before executing suites, `tests/run` creates an isolated temporary directory
+and assigns it to `HOME` and `USERPROFILE` through `Runtime.setEnv`, leaving
+all other environment variables shared with the host. Redirecting those two
+home variables keeps external runs writing worktrees in your real user home
+from interfering with the suite while catching any test that leaks a worktree
+into the default home location. Test fixtures configure explicit
+checkout-relative `worktrees` paths, tests that explicitly require a home
+directory receive it through injected environment lookup functions rather than
+relying solely on process globals, and sprint fixtures append any non-empty
+planning root to their repository-local git exclude list so git staging is
+independent of user-global ignore configuration. After all suites finish,
+`tests/run` runs `home-worktrees-guard` against the temporary home directory
+through `runner.checkHomeWorktrees` and deletes that temporary directory on a
+best-effort basis, suppressing removal errors.
 
 The suite keeps runtime low while preserving fixture coverage through four
 techniques:
@@ -151,12 +159,14 @@ model, or binary location.
 | Runner / Interface | Signature or flags | Default |
 | :--- | :--- | :--- |
 | `tests/only` | `only <name>` accepting a core test suite name or an installed pack identifier | None |
-| `real-home-guard` | Automated post-suite verification step in `tests/run` inspecting top-level entries and one level of immediate subdirectories inside the real user home `.jig/worktrees` directory (resolved from `USERPROFILE` before `HOME`) | Runs automatically whenever `USERPROFILE` or `HOME` is non-empty, capturing existing entries beforehand and failing the run naming every folder that appeared afterward; skipped when neither variable is populated |
+| `home-worktrees-guard` | Automated post-suite verification step in `tests/run` (via `runner.checkHomeWorktrees` and `runner.leakedWorktrees`) inspecting the `.jig/worktrees` location inside the suite's isolated temporary home directory, treating a regular file there as a leak and checking up to one nested directory level beneath it | Runs automatically on every full suite run, passing only when the worktrees location is absent or empty and failing with every leaked entry reported otherwise |
 | `analyze-warnings` | Registered test suite entry point invoking a reporter callback with assertion status, description, and diagnostic detail | None |
 | `tests/canary` (`confinement.run`) | `(report: Report, options?: { launcher?, model?, bare? }) -> number`; CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model (`model` omitted), and hardening enabled (`bare = false`) |
 | `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` | First installed client pack alphabetically and client default model (`options` omitted) |
 | `tests/pull-live` | CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model, and hardening enabled (pass `--bare` to disable hardening) |
 
 Per-module timeout limits (so modules that block indefinitely without raising
-an error are not interrupted), running Lune and Lute test suites concurrently,
-and replacing the hand-written schema validation suites are not built yet.
+an error are not interrupted), isolating test suite environment variables
+beyond `HOME` and `USERPROFILE`, running Lune and Lute test suites
+concurrently, and replacing the hand-written schema validation suites are not
+built yet.

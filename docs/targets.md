@@ -220,15 +220,22 @@ with `jig runs open`. Runs lacking a recorded worktree directory and orphan
 
 Upward ancestor hazard checks normalize home-expanded client configuration
 folder paths and treat home-based worktrees and temporary workspaces
-identically: declared client configuration directories inside the home
-directory pass, whereas stray client instruction files in home fail the
-check and remove the newly created worktree.
+identically. Because Windows system temporary folders reside inside the
+operating system user profile even when `HOME` and `USERPROFILE` point
+elsewhere, `workspace.upwardOf` expands tilde-prefixed client configuration
+locations against both the active home and the Windows OS profile formed from
+`HOMEDRIVE` concatenated with `HOMEPATH`, deduplicating matches
+case-insensitively and keeping the unexpanded entry when neither is set.
+Declared client configuration directories inside those locations pass, whereas
+stray client instruction files fail the check and remove the newly created
+worktree.
 
 | Interface / Field | Signature | Default and behavior |
 | :--- | :--- | :--- |
 | `target.worktrees` | Optional checkout-relative path template string with `{id}` replaced by the target identifier | Omitted by default, resolving the target root to `~/.jig/worktrees/<target-id>` (each run at `~/.jig/worktrees/<target-id>/<run-id>`) via `USERPROFILE` then `HOME`. When set, takes precedence over the home default even without home variables, always joins against the checkout directory without tilde expansion or absolute-root handling, and treats an empty string as configured (resolving to the checkout directory itself) |
 | `USERPROFILE` and `HOME` | Environment variables inspected in priority order (`USERPROFILE` before `HOME`) to locate the user home directory | No fallback directory when both are unset or blank; worktree creation and unrecorded or orphan run opening fail with an error citing both names unless `target.worktrees` is configured, while `USERPROFILE` wins whenever both are non-empty on any platform |
 | `workspace.worktreesOf` | Takes a checkout directory string, a target record containing `id` and optional `worktrees`, and an optional environment lookup callback | Resolves to `<home>/.jig/worktrees/<target-id>` when `target.worktrees` is omitted, returning the normalized worktrees root string or `nil` paired with an error message. Callers that omit the environment lookup callback cannot resolve the home default and receive `nil` paired with an error unless `target.worktrees` is set |
+| `workspace.upwardOf` | `(launchers: map of launcher definitions, env?: lookup function) -> (list of upward names, list of config directories)` | Aggregates upward instruction names and client configuration directories across `launchers`, expanding tilde-prefixed configuration entries against both the active home and the Windows OS profile (`HOMEDRIVE` plus `HOMEPATH`) when available, deduplicating case-insensitively, and preserving the unexpanded entry if neither is set |
 | `worktree` node | Deterministic workflow step resolving the target worktrees root via the tool environment lookup | Creates missing parent folders and opens the per-run worktree at `~/.jig/worktrees/<target-id>/<run-id>` when `target.worktrees` is omitted, or under the checkout-relative `target.worktrees` root when set; fails without creating anything when home resolution fails |
 | `runs.open` | Run operation attaching to or recreating a run's worktree | Uses the recorded worktree directory when present; otherwise derives `~/.jig/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, returning `nil` paired with an error if default home resolution fails |
 | `runs.list` | Run listing operation querying the runtime environment when checking default worktree locations | Checks recorded directories, active git worktrees, and `~/.jig/worktrees/<target-id>/<run-id>` when home is available; tolerates unset or blank `USERPROFILE` and `HOME` without error |

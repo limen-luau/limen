@@ -51,6 +51,7 @@ they can. The last column says what code outside `src/runtime/` sees instead.
 | Decoded JSON objects | Plain tables | Tables carrying a hidden marker key; `null` decodes to a sentinel | Plain tables, and nil for `null` |
 | Script arguments | Without the script path | With the script path first | Without the script path |
 | Encoded JSON | An empty table is `{}` | An empty table is `[]` | One encoder in Luau for both: an empty table is `{}` unless `jsonArray` marked it, `jsonNull` is null, keys are sorted, and a value is one line. `tests/json.luau` has each runtime encode the same cases and compares the bytes |
+| Setting environment variables | `process.env` is a plain table snapshot whose mutations are not inherited by child processes | Updates the live process environment directly | `Runtime.setEnv` updates the in-process environment and, on Lune, tracks overrides merged beneath per-call child environment options in `Runtime.run` and `Runtime.spawn` |
 
 For direct non-shell execution on both runtimes, the adapter resolves bare
 executable names against the supplied child environment search path (`Path` on
@@ -62,6 +63,23 @@ executable extensions; on Unix, manual lookup checks whether a matching file or
 symbolic link exists without separately inspecting execute permission bits.
 Both runtimes also provide an incremental file append primitive used to stream
 event logs and live session transcripts line by line.
+
+Assigning process environment variables goes through `Runtime.setEnv` so both
+runtimes share the same propagation semantics: subsequent in-process lookups
+return the assigned value, and subprocesses launched through `Runtime.run` or
+`Runtime.spawn` inherit the overrides while per-call environment options
+always take precedence. Under Lune, overrides propagate only to subprocesses
+launched through `Runtime.run` and `Runtime.spawn`; on Windows under Lune,
+`Runtime.setEnv` and per-call environment merges also match variable names
+case-insensitively, replacing any earlier entry that differs only in letter
+case so conflicting case-variant keys never accumulate. Assignments accept
+string values only and persist for the remainder of the process lifetime;
+unsetting or restoring a variable after `Runtime.setEnv` is called is not
+built yet.
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `Runtime.setEnv` | `(name: string, value: string) -> ()` | Environment variables retain their inherited process values until explicitly assigned. Updates in-process lookups and propagates string overrides to subprocesses launched through `Runtime.run` and `Runtime.spawn` beneath per-call environment options, removing case-variant duplicate keys on Windows under Lune |
 
 ## What the adapter does not hide yet
 
@@ -85,6 +103,10 @@ event logs and live session transcripts line by line.
   error. Surfacing TOML decoding at the runtime capability boundary avoids
   maintaining a duplicate pure-Luau parser for Lute, and checks that read TOML
   manifests or lockfiles (such as the `versions` and `pins` packs) require Lune.
+- **Lute assigns environment variables directly without case-variant cleanup.**
+  On Windows, Lute's `Runtime.setEnv` writes directly to the process
+  environment without the case-insensitive duplicate key removal performed by
+  the Lune adapter.
 
 ## Type checking
 
