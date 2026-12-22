@@ -398,6 +398,7 @@ return function(report: Report)
 		write(seatFile, {
 			id = "sample",
 			pack = "./packs/sample",
+			worktrees = "../{id}-runs",
 			env = { EXAMPLE_MARK = "{worktree}/mark" },
 			seats = {
 				["jig/settings-gate"] = {

@@ -204,6 +204,7 @@ local function buildFixture()
 		id = "sample",
 		path = "../sample",
 		pack = "child@0.2.0",
+		worktrees = "../{id}-runs",
 		seats = {
 			["jig/settings-gate"] = {
 				version = "0.1.0",

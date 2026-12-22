@@ -84,6 +84,7 @@ function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?):
 		id = "example",
 		path = "../example",
 		pack = "example@0.1.0",
+		worktrees = "../{id}-runs",
 		env = { EXAMPLE_MARK = "{worktree}/mark" },
 		planning = layout,
 	}

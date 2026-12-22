@@ -114,8 +114,8 @@ return function(report: Report)
 
 	local repo = `{base}/example`
 	repository(repo)
-	local runs = workspace.worktreesOf(repo, { id = "example" })
-	report(runs == `{base}/example-runs`, "a target's worktrees go beside its checkout, in <id>-runs, unless it says otherwise", runs)
+	local runs = workspace.worktreesOf(repo, { id = "example", worktrees = "../{id}-runs" }) :: string
+	report(runs == `{base}/example-runs`, "a target's worktrees setting resolves relative to its checkout, with {id} filled in", runs)
 
 	-- A worktree at the base, on its own branch, with {worktree} in the environment.
 	local dir = `{runs}/one`
@@ -188,7 +188,7 @@ return function(report: Report)
 	-- for a client, and closes on what one reports.
 	local root = `{base}/context`
 	workspace.makeDirs(runtime :: any, `{root}/targets`)
-	runtime.writeFile(`{root}/targets/example.json`, runtime.jsonEncode({ id = "example", path = "../example", pack = "example@0.1.0", env = { MARK = "{worktree}/mark" } }))
+	runtime.writeFile(`{root}/targets/example.json`, runtime.jsonEncode({ id = "example", path = "../example", pack = "example@0.1.0", worktrees = "../{id}-runs", env = { MARK = "{worktree}/mark" } }))
 	workspace.makeDirs(runtime :: any, `{root}/packs/example/roles`)
 	runtime.writeFile(`{root}/packs/example/pack.json`, runtime.jsonEncode({ id = "example", version = "0.1.0", extends = {}, roles = { "roles/engineer.json" } }))
 	runtime.writeFile(

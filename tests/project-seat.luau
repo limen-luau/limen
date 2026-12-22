@@ -133,6 +133,7 @@ local function buildSeatFixture(label: string): SeatFixture
 	write(seatFile, {
 		id = "sample",
 		pack = "./packs/sample",
+		worktrees = "../{id}-runs",
 		env = { EXAMPLE_MARK = "{worktree}/mark" },
 		checks = {
 			{ id = "hello-exists", cwd = ".", run = { "sh", "-c", "test -f src/hello.txt" } },

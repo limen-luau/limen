@@ -157,6 +157,7 @@ local function writeTarget(repo: string, sourceRef: string, seatVersion: string)
 	write(`{repo}/.jig/jig.json`, {
 		id = "sample",
 		pack = "./packs/sample",
+		worktrees = "../{id}-runs",
 		sources = {
 			["shared-pack"] = sourceRef,
 		},

@@ -285,7 +285,7 @@ return function(report: Report)
 	-- 8. Safety traps: never force-remove when saving fails, delete any
 	--    surviving worktree directory git unregistered, and warn naming the
 	--    folder if deleting it also fails.
-	local trapDir = `{workspace.worktreesOf(f.repo, target)}/trap-save`
+	local trapDir = `{workspace.worktreesOf(f.repo, target, runtime.env) :: string}/trap-save`
 	local trapWt = workspace.addWorktree(runtime :: any, {
 		checkout = f.repo,
 		base = "main",
@@ -367,7 +367,7 @@ return function(report: Report)
 	)
 
 	-- Simulate git unregistering a worktree and deleting the surviving directory also failing.
-	local trapFailDir = `{workspace.worktreesOf(f.repo, target)}/trap-delete-fail`
+	local trapFailDir = `{workspace.worktreesOf(f.repo, target, runtime.env) :: string}/trap-delete-fail`
 	local trapFailWt = workspace.addWorktree(runtime :: any, {
 		checkout = f.repo,
 		base = "main",
@@ -425,7 +425,7 @@ return function(report: Report)
 	git(cliRepo, { "commit", "-q", "-m", "chore: initial" })
 	runtime.writeFile(
 		`{cliRepo}/.jig/jig.json`,
-		runtime.jsonEncode({ id = "cli-demo", pack = "./packs/cli-demo", integrate = "branch" })
+		runtime.jsonEncode({ id = "cli-demo", pack = "./packs/cli-demo", worktrees = "../{id}-runs", integrate = "branch" })
 	)
 	runtime.writeFile(
 		`{cliRepo}/.jig/packs/cli-demo/pack.json`,
