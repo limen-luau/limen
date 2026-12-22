@@ -143,6 +143,10 @@ local function read(line: string): { Event }
 				table.insert(tools, { name = name })
 			end
 		end
+		local conversation = if typeof(e.conversation_id) == "string" and e.conversation_id ~= ""
+			then e.conversation_id
+			elseif typeof(e.init.conversation_id) == "string" and e.init.conversation_id ~= "" then e.init.conversation_id
+			else nil
 		table.insert(found, {
 			kind = "init",
 			init = {
@@ -153,6 +157,7 @@ local function read(line: string): { Event }
 				builtins = runtime.jsonArray({}),
 				agents = runtime.jsonArray({}),
 				model = if typeof(e.init.model) == "string" and e.init.model ~= "" then e.init.model else nil,
+				session = conversation,
 				cwd = tostring(e.init.cwd or ""),
 			},
 		} :: Event)

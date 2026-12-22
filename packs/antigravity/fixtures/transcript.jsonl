@@ -1,0 +1,5 @@
+{"type":"user_input","step":0,"text":"Read packet.md and complete the task."}
+{"type":"agent_response","step":1,"model":"gemini-3-pro","text":"Checking workspace files."}
+{"type":"tool_result","step":2,"tool":"run_command","output":"ok"}
+{"type":"agent_response","step":3,"model":"gemini-3-pro","text":"Running verification."}
+{"type":"agent_response","step":4,"model":"gemini-3-flash","text":"done\n"}

@@ -18,6 +18,7 @@
 	"unhardened": ["--dangerously-skip-permissions"],
 	"spend": false,
 	"reader": ["lune", "run", "{pack}/reader.luau"],
+	"report": ["lune", "run", "{pack}/report.luau", "{home}"],
 	"upward": [
 		{ "name": "AGENTS.md", "what": "an instruction file Antigravity CLI reads from every parent up to the repository's root" },
 		{ "name": "GEMINI.md", "what": "an instruction file Antigravity CLI reads from every parent up to the repository's root" },

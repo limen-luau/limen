@@ -90,10 +90,17 @@ return function(report: Report)
 		and agy.reader[2] == "run"
 		and string.find(agy.reader[3] or "", "/packs/antigravity/reader.luau", 1, true) ~= nil
 		and string.find(agy.reader[3] or "", "{pack}", 1, true) == nil
+	local reportExpanded = agy ~= nil
+		and agy.report ~= nil
+		and agy.report[1] == "lune"
+		and agy.report[2] == "run"
+		and string.find(agy.report[3] or "", "/packs/antigravity/report.luau", 1, true) ~= nil
+		and string.find(agy.report[3] or "", "{pack}", 1, true) == nil
+		and agy.report[4] == "{home}"
 	report(
-		agy ~= nil and agy.spend == false and readerExpanded and agy.matches == "regex",
-		"the antigravity client pack holds an Antigravity CLI launcher that reports no spend, names its reader with {pack} expanded, and matches allowed commands by regular expression",
-		if agy then `{agy.id} ({table.concat(agy.reader or {}, " ")})` else "missing"
+		agy ~= nil and agy.spend == false and readerExpanded and reportExpanded and agy.matches == "regex",
+		"the antigravity client pack holds an Antigravity CLI launcher that reports no spend, names its reader and report with {pack} expanded, and matches allowed commands by regular expression",
+		if agy then `{agy.id} ({table.concat(agy.reader or {}, " ")}; {table.concat(agy.report or {}, " ")})` else "missing"
 	)
 	if not agy then
 		return
@@ -212,9 +219,14 @@ return function(report: Report)
 	local call = first(ran, "call")
 	local done = first(ran, "done")
 	report(
-		init ~= nil and #init.init.tools == 60 and init.init.mcpServers == nil and init.init.model == nil and init.init.cwd == "C:\\work\\example",
-		"the reader takes the session's tools and directory from its init, and leaves its MCP servers and model unreported when the stream omits them",
-		if init then `{#init.init.tools} tools in {init.init.cwd}; model={tostring(init.init.model)}` else "no init"
+		init ~= nil
+			and #init.init.tools == 60
+			and init.init.mcpServers == nil
+			and init.init.model == nil
+			and init.init.session == "00000000-0000-0000-0000-000000000001"
+			and init.init.cwd == "C:\\work\\example",
+		"the reader takes the session's tools, conversation id, and directory from its init, and leaves its MCP servers and model unreported when the stream omits them",
+		if init then `{#init.init.tools} tools in {init.init.cwd}; session={tostring(init.init.session)}; model={tostring(init.init.model)}` else "no init"
 	)
 	local scratches: { string } = {}
 	local others = 0
@@ -502,6 +514,88 @@ return function(report: Report)
 		workspace.remove(runtime, sf.base)
 	end
 
+	-- Post-session report plug: reads distinct models in order of first use
+	-- from a fixture conversation log under a fake home, returns {} when absent
+	-- or unstarted, and exits 2 on bad input.
+	do
+		local reportCmd = agy.report :: { string }
+		local fakeBase = `{runtime.tempDir()}/jig-agy-report-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+		local fakeHome = `{fakeBase}/home`
+		local emptyHome = `{fakeBase}/empty-home`
+		local logDir = `{fakeHome}/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000001/.system_generated/logs`
+		workspace.makeDirs(runtime :: any, logDir)
+		workspace.makeDirs(runtime :: any, emptyHome)
+		runtime.writeFile(`{logDir}/transcript.jsonl`, runtime.readFile(`{FIXTURES}/transcript.jsonl`))
+
+		local function envWithHome(home: string): (name: string) -> string?
+			return function(name: string): string?
+				local upper = string.upper(name)
+				if upper == "USERPROFILE" or upper == "HOME" then
+					return home
+				end
+				return runtime.env(name)
+			end
+		end
+
+		local found, foundErr = harness.runReport(reportCmd, ran, { name = "antigravity", env = envWithHome(fakeHome) })
+		local models = if found and found.models then found.models else {}
+		report(
+			foundErr == nil and #models == 2 and models[1] == "gemini-3-pro" and models[2] == "gemini-3-flash",
+			"report.luau reads distinct models in order of first use from the conversation log under a fake home",
+			if foundErr then foundErr else table.concat(models, ", ")
+		)
+
+		local missing, missingErr = harness.runReport(reportCmd, ran, { name = "antigravity", env = envWithHome(emptyHome) })
+		report(
+			missingErr == nil and missing ~= nil and missing.models == nil,
+			"report.luau returns {} when the conversation log is absent",
+			if missingErr then missingErr else runtime.jsonEncode(missing or {})
+		)
+
+		local unstartedEvents = events(readerCmd, "unstarted.jsonl")
+		local noInit, noInitErr = harness.runReport(reportCmd, unstartedEvents, { name = "antigravity", env = envWithHome(fakeHome) })
+		report(
+			noInitErr == nil and noInit ~= nil and noInit.models == nil,
+			"report.luau returns {} when the session never emitted an init event",
+			if noInitErr then noInitErr else runtime.jsonEncode(noInit or {})
+		)
+
+		local unsafeEvents: { harness.Event } = {
+			{
+				kind = "init",
+				init = {
+					tools = {},
+					skills = {},
+					commands = {},
+					plugins = {},
+					builtins = {},
+					agents = {},
+					session = "../../etc",
+					cwd = "",
+				},
+			},
+		}
+		local unsafeRes, unsafeErr = harness.runReport(reportCmd, unsafeEvents, { name = "antigravity", env = envWithHome(fakeHome) })
+		report(
+			unsafeErr == nil and unsafeRes ~= nil and unsafeRes.models == nil,
+			"report.luau returns {} for a conversation id that is not a plain identifier",
+			if unsafeErr then unsafeErr else runtime.jsonEncode(unsafeRes or {})
+		)
+
+		local noArg = runtime.run(runtime.executable, { "run", `{ROOT}/packs/antigravity/report.luau` })
+		local badChild = runtime.spawn(runtime.executable, { "run", `{ROOT}/packs/antigravity/report.luau`, fakeHome })
+		badChild:write("not valid json\n")
+		badChild:closeStdin()
+		while badChild:readLine() ~= nil do end
+		local badStatus = badChild:wait()
+		report(
+			noArg.code == 2 and badStatus.code == 2,
+			"report.luau exits 2 on missing home argument or malformed stdin",
+			`noArg={noArg.code}; badStdin={badStatus.code}`
+		)
+		workspace.remove(runtime, fakeBase)
+	end
+
 	-- A client that stops itself at the limit its launcher gave it is recorded
 	-- as timed out, and the run waits on the same attempt to resume.
 	local f = fixtures.new(nil)
@@ -556,7 +650,7 @@ return function(report: Report)
 	report(
 		resumed.ok
 			and after.checkpoint.status == "finished"
-			and string.find(record, "| self-timing | client default | not reported | not reported | 1 | stopped: timed out after 4 seconds |", 1, true) ~= nil
+			and string.find(record, "| self-timing | client default | not reported | not reported | not reported | 1 | stopped: timed out after 4 seconds |", 1, true) ~= nil
 			and string.find(record, "- `implement`, attempt 1, 60: ask_custom_permission, ask_permission,", 1, true) ~= nil,
 		"the run resumes and finishes, and its record lists the stopped session's tools from its init and says its MCP servers were not reported",
 		`{after.checkpoint.status}; {trim(string.sub(resumed.stdout .. resumed.stderr, -200))}`
