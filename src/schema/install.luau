@@ -660,7 +660,7 @@ function install.run(target: types.Target, targetFile: string, options: RunOptio
 	-- Every pack fetched and verified: replace installed directories and lock.
 	local packsRoot = install.packsDir(jigDir)
 	makeDirs(packsRoot)
-	runtime.writeFile(`{jigDir}/{install.LOCAL}/.luaurc`, locate.apiLuaurc())
+	locate.provisionApi(`{jigDir}/{install.LOCAL}`)
 	local lockPacks: { [string]: LockEntry } = {}
 	local installed: { Installed } = {}
 

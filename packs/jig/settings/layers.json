@@ -54,8 +54,7 @@
 				"src/api/**",
 				"src/runtime/**",
 				"src/scope/glob.luau",
-				"src/conventions/commits.luau",
-				"src/schema/types.luau"
+				"src/conventions/commits.luau"
 			],
 			"reason": "the pack helper API exposes only its published helpers and never reaches jig's engine, work, gates, schema loader, or harnesses"
 		},

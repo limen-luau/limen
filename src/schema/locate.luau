@@ -4,7 +4,19 @@
 -- root. Never stops at a bare `.jig/` folder, since a worktree keeps run files
 -- there without a `jig.json`.
 
+local apiVersion = require("../api/version")
 local runtime = require("@runtime")
+
+export type ApiFs = {
+	read readFile: (path: string) -> string,
+	read writeFile: (path: string, contents: string) -> (),
+	read isFile: (path: string) -> boolean,
+	read isDir: (path: string) -> boolean,
+	read makeDir: (path: string) -> (),
+	read removeDir: (path: string) -> (),
+	read sha256: (data: string) -> string,
+	read jsonEncode: (value: unknown) -> string,
+}
 
 local locate = {}
 
@@ -246,13 +258,124 @@ function locate.jigApi(): string
 	return `{JIG_ROOT}/src/api`
 end
 
--- `.luaurc` contents exposing only `@jig` to pack checks.
-function locate.apiLuaurc(): string
+local API_STAMP = ".api-version"
+
+local API_SOURCES: { { dest: string, src: string } } = {
+	{ dest = "init.luau", src = "src/api/init.luau" },
+	{ dest = "version.luau", src = "src/api/version.luau" },
+	{ dest = "glob.luau", src = "src/scope/glob.luau" },
+	{ dest = "runtime/init.luau", src = "src/runtime/init.luau" },
+	{ dest = "runtime/lune.luau", src = "src/runtime/lune.luau" },
+	{ dest = "runtime/lute.luau", src = "src/runtime/lute.luau" },
+	{ dest = "runtime/host.luau", src = "src/runtime/host.luau" },
+	{ dest = "runtime/json.luau", src = "src/runtime/json.luau" },
+	{ dest = "runtime/types.luau", src = "src/runtime/types.luau" },
+}
+
+local COMMITS_EXPORT = table.concat({
+	"return table.freeze({",
+	"\tparse = commits.parse,",
+	"\tlogArgs = commits.logArgs,",
+	"\tentries = commits.entries,",
+	"\tvalidate = commits.validate,",
+	"\tfindings = commits.findings,",
+	"\tcheck = commits.check,",
+	"\tlog = commits.log,",
+	"\tdescribe = commits.describe,",
+	"\texample = commits.example,",
+	"})",
+}, "\n") .. "\n"
+
+type ApiFile = { dest: string, content: string }
+
+local function makeDirs(io: ApiFs, dir: string)
+	local norm = string.gsub(slashes(dir), "/+$", "")
+	if norm == "" or io.isDir(norm) then
+		return
+	end
+	local parent = string.match(norm, "^(.*)/[^/]+$")
+	if parent and parent ~= "" and not string.match(parent, "^%a:$") then
+		makeDirs(io, parent)
+	end
+	if not io.isDir(norm) then
+		io.makeDir(norm)
+	end
+end
+
+local function apiFiles(io: ApiFs): ({ ApiFile }, string)
+	local files: { ApiFile } = {}
+	local hashParts: { string } = {}
+	for _, spec in API_SOURCES do
+		local content = io.readFile(`{JIG_ROOT}/{spec.src}`)
+		table.insert(files, { dest = spec.dest, content = content })
+		table.insert(hashParts, `{spec.dest}\0{io.sha256(content)}\n`)
+	end
+	local rawCommits = io.readFile(`{JIG_ROOT}/src/conventions/commits.luau`)
+	local commitsContent, replaced = string.gsub(rawCommits, "return table%.freeze%(commits%)%s*$", function()
+		return COMMITS_EXPORT
+	end, 1)
+	if replaced ~= 1 then
+		error("src/conventions/commits.luau did not end with return table.freeze(commits)", 0)
+	end
+	table.insert(files, { dest = "commits.luau", content = commitsContent })
+	table.insert(hashParts, `commits.luau\0{io.sha256(commitsContent)}\n`)
+	local stamp = `{apiVersion}\n{io.sha256(table.concat(hashParts))}\n`
+	return files, stamp
+end
+
+-- `.luaurc` contents exposing only `@jig` to pack checks, pointing at `apiPath`
+-- (default `./api`, a self-contained copy beside `.luaurc`).
+function locate.apiLuaurc(apiPath: string?): string
 	return runtime.jsonEncode({
 		aliases = {
-			jig = locate.jigApi(),
+			jig = apiPath or "./api",
 		},
 	}) .. "\n"
+end
+
+-- Copies the published `@jig` modules as a self-contained tree into `apiDir`,
+-- refreshing whenever the API version, contents, or files differ.
+function locate.syncApi(apiDir: string, fs: ApiFs?): string
+	local io: ApiFs = fs or (runtime :: any)
+	local target = string.gsub(locate.absolute(apiDir), "/+$", "")
+	local files, stamp = apiFiles(io)
+	local stampPath = `{target}/{API_STAMP}`
+	if io.isFile(stampPath) and io.readFile(stampPath) == stamp then
+		local complete = true
+		for _, file in files do
+			if not io.isFile(`{target}/{file.dest}`) then
+				complete = false
+				break
+			end
+		end
+		if complete then
+			return target
+		end
+	end
+	if io.isDir(target) then
+		io.removeDir(target)
+	end
+	makeDirs(io, `{target}/runtime`)
+	for _, file in files do
+		io.writeFile(`{target}/{file.dest}`, file.content)
+	end
+	io.writeFile(stampPath, stamp)
+	return target
+end
+
+-- Materializes the self-contained `@jig` API copy at `<parentDir>/api` and
+-- writes `<parentDir>/.luaurc` pointing `@jig` to `./api`.
+function locate.provisionApi(parentDir: string, fs: ApiFs?): string
+	local io: ApiFs = fs or (runtime :: any)
+	local base = string.gsub(locate.absolute(parentDir), "/+$", "")
+	makeDirs(io, base)
+	local apiDir = locate.syncApi(`{base}/api`, io)
+	local rcPath = `{base}/.luaurc`
+	local rcContents = locate.apiLuaurc("./api")
+	if not io.isFile(rcPath) or io.readFile(rcPath) ~= rcContents then
+		io.writeFile(rcPath, rcContents)
+	end
+	return apiDir
 end
 
 -- Whether `path` equals or sits below `dir`, case-insensitively on normalized paths.

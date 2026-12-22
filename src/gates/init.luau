@@ -99,13 +99,6 @@ local function makeDirs(tools: workflow.Tools, dir: string)
 	end
 end
 
-local function writeIfChanged(tools: workflow.Tools, path: string, contents: string)
-	if tools.isFile(path) and tools.readFile(path) == contents then
-		return
-	end
-	tools.writeFile(path, contents)
-end
-
 local function copyPackTree(tools: workflow.Tools, from: string, to: string)
 	makeDirs(tools, to)
 	for _, name in tools.listDir(from) do
@@ -169,39 +162,36 @@ local function packMentionsJigAlias(tools: workflow.Tools, dir: string): boolean
 	return tools.isDir(dir) and scan(dir)
 end
 
--- Ensures `@jig` resolves via `.luaurc` for `check.dir` without writing into
--- the pack or any authored project folder: writes `.jig/local/.luaurc` for
--- installed packs, uses jig's own `.luaurc` for bundled packs, and stages
--- packs elsewhere inside the run's folder with a `.luaurc`.
+-- Ensures `@jig` resolves via `.luaurc` to an isolated copy of the published
+-- API outside jig's tree without writing into the pack or authored project
+-- folders: provisions `.jig/local/api/` for installed packs, and stages
+-- bundled and other external packs into `stageRoot` beside `stageRoot/api/`.
 local function packDirForCheck(
 	tools: workflow.Tools,
 	targetFile: string,
 	seatSlug: string,
 	check: schema.LoadedCheck,
-	runPacksDir: string,
+	stageRoot: string,
 	staged: { [string]: string }
 ): string
-	if schema.locate.isInside(check.dir, schema.locate.jigRoot()) then
-		return check.dir
-	end
 	local jigDir = schema.install.jigDirFor(targetFile)
 	if schema.install.isInsideLocal(check.dir, jigDir) then
 		local localDir = `{jigDir}/{schema.install.LOCAL}`
-		makeDirs(tools, localDir)
-		writeIfChanged(tools, `{localDir}/.luaurc`, schema.locate.apiLuaurc())
+		schema.locate.provisionApi(localDir, tools)
 		return check.dir
 	end
-	local existingRc = ancestorLuaurc(tools, check.dir)
-	if existingRc and not luaurcHasJig(tools, existingRc) and not packMentionsJigAlias(tools, check.dir) then
-		return check.dir
+	if not schema.locate.isInside(check.dir, schema.locate.jigRoot()) then
+		local existingRc = ancestorLuaurc(tools, check.dir)
+		if existingRc and not luaurcHasJig(tools, existingRc) and not packMentionsJigAlias(tools, check.dir) then
+			return check.dir
+		end
 	end
 	local cacheKey = `{seatSlug}|{string.lower(schema.locate.absolute(check.dir))}`
 	if staged[cacheKey] then
 		return staged[cacheKey]
 	end
-	makeDirs(tools, runPacksDir)
-	writeIfChanged(tools, `{runPacksDir}/.luaurc`, schema.locate.apiLuaurc())
-	local dest = `{runPacksDir}/{seatSlug}-{check.pack}`
+	schema.locate.provisionApi(stageRoot, tools)
+	local dest = `{stageRoot}/{seatSlug}-{check.pack}`
 	if tools.isDir(dest) then
 		tools.removeDir(dest)
 	end
@@ -561,6 +551,9 @@ function gates.commands(ctx: Ctx): Result
 		local snapName = string.match(snapshotPath, "([^/]+)$") or `{ctx.node.id}.json`
 		local snapStem = string.gsub(snapName, "%.json$", "")
 		local runPacksDir = `{schema.locate.parentDir(snapDir)}/packs`
+		local stageRoot = if schema.locate.isInside(runPacksDir, schema.locate.jigRoot())
+			then `{ctx.tools.tempDir()}/jig/{ctx.run.id}/packs`
+			else runPacksDir
 		local stagedPacks: { [string]: string } = {}
 		makeDirs(ctx.tools, snapDir)
 		for _, loadedSeat in loadedSeats do
@@ -568,7 +561,7 @@ function gates.commands(ctx: Ctx): Result
 			for _, check in loadedSeat.pack.checks do
 				local settingsPath = `{snapDir}/{snapStem}-{seatSlug}-{check.id}.settings.json`
 				ctx.tools.writeFile(settingsPath, ctx.tools.jsonEncode(loadedSeat.seat.settings) .. "\n")
-				local packDir = packDirForCheck(ctx.tools, targetFile, seatSlug, check, runPacksDir, stagedPacks)
+				local packDir = packDirForCheck(ctx.tools, targetFile, seatSlug, check, stageRoot, stagedPacks)
 				local argv: { string } = {}
 				for _, part in check.run do
 					local expanded = string.gsub(part, "{pack}", function()

@@ -4,11 +4,14 @@
 
 local types = require("@self/types")
 
+export type ExitStatus = types.ExitStatus
 export type Runtime = types.Runtime
 export type Child = types.Child
 export type Request = types.Request
 export type Response = types.Response
 export type Server = types.Server
+export type RequestOptions = types.RequestOptions
+export type Capability = types.Capability
 export type RunResult = types.RunResult
 export type SpawnOptions = types.SpawnOptions
 

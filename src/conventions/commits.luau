@@ -18,10 +18,28 @@
 --   summary-words     the summary starts with none of `notImperative` or
 --                     `declarative`
 
-local schemaTypes = require("../schema/types")
+export type Rule = {
+	id: string,
+	check: string?,
+	off: boolean?,
+	[string]: any,
+}
 
-export type Policy = schemaTypes.ComposedPolicy
-export type Rule = schemaTypes.PolicyRule
+export type PolicyLayer = {
+	pack: string,
+	source: string,
+	version: string?,
+	file: string?,
+	sha256: string?,
+	packSource: string?,
+	commit: string?,
+}
+
+export type Policy = {
+	kind: string,
+	layers: { PolicyLayer },
+	rules: { Rule },
+}
 
 export type Finding = { rule: string, says: string }
 
