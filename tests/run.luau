@@ -213,6 +213,7 @@ timed("pins-lock", require("./pins-lock"))
 timed("analyze-warnings", require("./analyze-warnings"))
 timed("module-throws", require("./module-throws"))
 timed("catalog", require("./catalog"))
+timed("kinds", require("./kinds"))
 
 -- Pack test modules discovered under packs/<id>/test.luau.
 local loadPackTest: (string) -> any = require :: any

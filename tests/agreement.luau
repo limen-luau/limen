@@ -193,6 +193,10 @@ local function catalogFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/catalog")
 end
 
+local function kindFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/kinds")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -258,6 +262,7 @@ local EVERY_PACK: schema.Pack = {
 	templates = { record = "templates/record.md" },
 	workflows = { sprint = "workflows/sprint.json" },
 	launchers = { client = "launchers/client.json" },
+	kinds = { report = "kinds/report.json" },
 	checks = {
 		{ id = "example-check", claim = "Every example invariant holds", run = { "lune", "run", "{pack}/check.luau", "{snapshot}", "{settings}" } },
 	},
@@ -268,6 +273,26 @@ local EVERY_PACK: schema.Pack = {
 	remove = {
 		roles = { "engineer" },
 	},
+}
+
+local EVERY_KIND: schema.Kind = {
+	version = "1.0.0",
+	extends = "example/base-report@1.0.0",
+	description = "Example document kind holding every declared field.",
+	schema = {
+		type = "object",
+		required = { "title" },
+		additionalProperties = false,
+		properties = {
+			title = { type = "string", minLength = 1 },
+		},
+	},
+	sections = {
+		{ heading = "Summary", required = true, description = "Brief summary of the document." },
+		{ heading = "Notes", required = false },
+	},
+	template = "templates/report.md",
+	guide = "guides/report.md",
 }
 
 local EVERY_ROLE: schema.Role = {
@@ -791,6 +816,7 @@ local EVERY_CATALOG: schema.Catalog = {
 		{ id = "checks", description = "Ordered checks declared by this pack." },
 		{ id = "guides", description = "Markdown guides referenced by roles." },
 		{ id = "hooks", description = "Custom socket added to the pack schema." },
+		{ id = "kinds", description = "Document kind JSON files inside the pack." },
 		{ id = "launchers", description = "Launcher JSON files inside the pack." },
 		{ id = "policies", description = "Policy JSON files inside the pack." },
 		{ id = "roles", description = "Role JSON files inside the pack." },
@@ -809,6 +835,7 @@ local EVERY_CATALOG: schema.Catalog = {
 				roles = { { id = "engineer", label = "Engineer" } },
 				checks = { { id = "example-check", claim = "Every invariant holds." } },
 				guides = { "guides/voice.md" },
+				kinds = { "report" },
 				launchers = { "example-client" },
 				policies = { "commits" },
 				templates = { "record" },
@@ -826,6 +853,7 @@ local EVERY_CATALOG: schema.Catalog = {
 				checks = true,
 				guides = true,
 				hooks = true,
+				kinds = true,
 				launchers = true,
 				policies = true,
 				roles = true,
@@ -1053,6 +1081,7 @@ local function catalogEdgeCases(): { Case }
 							roles = {},
 							checks = {},
 							guides = {},
+							kinds = {},
 							launchers = {},
 							policies = {},
 							templates = {},
@@ -1079,6 +1108,7 @@ local function catalogEdgeCases(): { Case }
 							roles = {},
 							checks = {},
 							guides = {},
+							kinds = {},
 							launchers = {},
 							policies = {},
 							templates = {},
@@ -1123,6 +1153,7 @@ local function catalogEdgeCases(): { Case }
 							roles = {},
 							checks = {},
 							guides = {},
+							kinds = {},
 							launchers = {},
 							policies = {},
 							templates = {},
@@ -1149,6 +1180,7 @@ local function catalogEdgeCases(): { Case }
 							roles = {},
 							checks = {},
 							guides = {},
+							kinds = {},
 							launchers = {},
 							policies = {},
 							templates = {},
@@ -1165,6 +1197,7 @@ local function catalogEdgeCases(): { Case }
 							roles = {},
 							checks = {},
 							guides = {},
+							kinds = {},
 							launchers = {},
 							policies = {},
 							templates = {},
@@ -1505,6 +1538,7 @@ local function packEdgeCases(): { Case }
 				templates = {},
 				workflows = {},
 				launchers = {},
+				kinds = {},
 				remove = {},
 			},
 		},
@@ -1571,6 +1605,55 @@ local function packEdgeCases(): { Case }
 		{
 			label = "edge:requires-unknown-host",
 			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { other = "^0.1.0" } },
+		},
+		{
+			label = "edge:kind-bad-key",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, kinds = { Bad_Kind = "kinds/report.json" } },
+		},
+		{
+			label = "edge:kind-not-json",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, kinds = { report = "kinds/report.md" } },
+		},
+	}
+end
+
+local function kindEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:minimal-kind",
+			value = { version = "0.1.0", schema = {}, sections = {} },
+		},
+		{
+			label = "edge:bad-version",
+			value = { version = "1.0", schema = {}, sections = {} },
+		},
+		{
+			label = "edge:bad-extends-unqualified",
+			value = { version = "0.1.0", extends = "report@1.0.0", schema = {}, sections = {} },
+		},
+		{
+			label = "edge:bad-extends-no-version",
+			value = { version = "0.1.0", extends = "example/report", schema = {}, sections = {} },
+		},
+		{
+			label = "edge:schema-not-object",
+			value = { version = "0.1.0", schema = { "a" }, sections = {} },
+		},
+		{
+			label = "edge:section-empty-heading",
+			value = { version = "0.1.0", schema = {}, sections = { { heading = "", required = true } } },
+		},
+		{
+			label = "edge:section-non-boolean-required",
+			value = { version = "0.1.0", schema = {}, sections = { { heading = "Summary", required = "yes" } } },
+		},
+		{
+			label = "edge:template-wildcard",
+			value = { version = "0.1.0", schema = {}, sections = {}, template = "templates/*.md" },
+		},
+		{
+			label = "edge:guide-escapes-root",
+			value = { version = "0.1.0", schema = {}, sections = {}, guide = "../outside.md" },
 		},
 	}
 end
@@ -2098,6 +2181,58 @@ local FORMATS: { Format } = {
 			{ label = "launcher", value = EVERY_LAUNCHER },
 		},
 		luauOnly = {},
+	},
+	{
+		name = "kind",
+		schema = "kind.json",
+		validate = schema.validate.kind,
+		files = kindFiles,
+		cases = kindEdgeCases,
+		everyFields = {
+			{ label = "kind", value = EVERY_KIND },
+		},
+		luauOnly = {
+			{
+				name = "kind-frontmatter-schema-valid",
+				why = "schemas/kind.json accepts any JSON object for schema; runtime kind loading audits it with the JSON Schema 2020-12 checker and refuses unsupported keywords.",
+				value = {
+					version = "1.0.0",
+					schema = { type = "object", properties = { link = { type = "string", format = "uri" } } },
+					sections = {},
+				},
+				luauRefuses = function(): (boolean, string)
+					local issues = schema.kind.check({
+						version = "1.0.0",
+						schema = { type = "object", properties = { link = { type = "string", format = "uri" } } },
+						sections = {},
+					})
+					return #issues > 0, joined(issues)
+				end,
+			},
+			{
+				name = "kind-unique-section-headings",
+				why = "JSON Schema cannot enforce uniqueness of a single field (heading) across distinct section objects.",
+				value = {
+					version = "1.0.0",
+					schema = { type = "object" },
+					sections = {
+						{ heading = "Summary", required = true },
+						{ heading = "Summary", required = false },
+					},
+				},
+				luauRefuses = function(): (boolean, string)
+					local issues = schema.kind.check({
+						version = "1.0.0",
+						schema = { type = "object" },
+						sections = {
+							{ heading = "Summary", required = true },
+							{ heading = "Summary", required = false },
+						},
+					})
+					return #issues > 0, joined(issues)
+				end,
+			},
+		},
 	},
 	{
 		name = "policy",

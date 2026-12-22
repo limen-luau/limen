@@ -1,0 +1,17 @@
+{
+	"version": "1.0.0",
+	"description": "A neutral fixture document kind for schema agreement tests.",
+	"schema": {
+		"type": "object",
+		"required": ["title", "status"],
+		"additionalProperties": false,
+		"properties": {
+			"title": { "type": "string", "minLength": 1 },
+			"status": { "type": "string", "enum": ["draft", "open", "closed"] }
+		}
+	},
+	"sections": [
+		{ "heading": "Summary", "required": true, "description": "High-level overview." },
+		{ "heading": "Details", "required": false }
+	]
+}
