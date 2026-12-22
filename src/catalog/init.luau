@@ -23,6 +23,7 @@ local NON_SOCKET_PROPERTIES: { [string]: boolean } = {
 	id = true,
 	version = true,
 	extends = true,
+	requires = true,
 	remove = true,
 	review = true,
 }

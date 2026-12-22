@@ -4,6 +4,7 @@
 -- with the path of the field it is about.
 
 local check = require("./check")
+local compat = require("./compat")
 local types = require("./types")
 
 export type Issues = check.Issues
@@ -154,6 +155,12 @@ local Pack = check.record({
 	workflows = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	launchers = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	checks = { check = check.array(PackCheck, true), optional = true },
+	requires = {
+		optional = true,
+		check = check.record({
+			jig = { check = check.stringWhere(compat.validateRange), optional = true },
+		}),
+	},
 	review ={ check = check.array(Text, true), optional = true },
 	remove = {
 		optional = true,

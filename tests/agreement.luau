@@ -261,6 +261,9 @@ local EVERY_PACK: schema.Pack = {
 	checks = {
 		{ id = "example-check", claim = "Every example invariant holds", run = { "lune", "run", "{pack}/check.luau", "{snapshot}", "{settings}" } },
 	},
+	requires = {
+		jig = "^0.1.0",
+	},
 	review = { "Confirm role ownership covers every tracked path." },
 	remove = {
 		roles = { "engineer" },
@@ -1544,6 +1547,30 @@ local function packEdgeCases(): { Case }
 		{
 			label = "edge:check-bad-id",
 			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, checks = { { id = "Bad_Id", claim = "Lint passes", run = { "echo" } } } },
+		},
+		{
+			label = "edge:requires-empty-allowed",
+			value = { id = "ok", version = "0.1.0", extends = {}, roles = {}, requires = {} },
+		},
+		{
+			label = "edge:requires-valid-ranges",
+			value = { id = "ok", version = "0.1.0", extends = {}, roles = {}, requires = { jig = ">=0.1.0 <0.2.0 || ^1.0.0" } },
+		},
+		{
+			label = "edge:requires-bad-range",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { jig = "^0.1" } },
+		},
+		{
+			label = "edge:requires-empty-range",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { jig = "" } },
+		},
+		{
+			label = "edge:requires-trailing-space",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { jig = "^0.1.0 " } },
+		},
+		{
+			label = "edge:requires-unknown-host",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { other = "^0.1.0" } },
 		},
 	}
 end

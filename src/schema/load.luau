@@ -32,6 +32,7 @@
 -- it, so whatever depended on it is named too.
 
 local checker = require("./checker")
+local compat = require("./compat")
 local install = require("./install")
 local locate = require("./locate")
 local merge = require("./merge")
@@ -171,6 +172,15 @@ local function layersOf(
 	end
 	if not pack then
 		return false, false
+	end
+	if pack.requires and pack.requires.jig then
+		if not compat.satisfies(compat.API_VERSION, pack.requires.jig) then
+			table.insert(
+				issues,
+				`{prefix}pack.json: pack.requires.jig: pack {pack.id}@{pack.version} requires jig API {pack.requires.jig}, but the running API version is {compat.API_VERSION}`
+			)
+			return false, false
+		end
 	end
 	chain[pack.id] = true
 	for index, ref in pack.extends do
@@ -391,6 +401,15 @@ local function layPerson(dir: string, reads: { Read }, issues: Issues): Layer?
 	end
 	if not pack then
 		return nil
+	end
+	if pack.requires and pack.requires.jig then
+		if not compat.satisfies(compat.API_VERSION, pack.requires.jig) then
+			table.insert(
+				issues,
+				`{prefix}pack.json: pack.requires.jig: pack {pack.id}@{pack.version} requires jig API {pack.requires.jig}, but the running API version is {compat.API_VERSION}`
+			)
+			return nil
+		end
 	end
 	if #pack.extends > 0 then
 		table.insert(issues, `{prefix}pack.json: pack.extends: a person's layer extends nothing; it is laid over base wherever base is`)

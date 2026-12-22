@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/pack.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Pack manifest",
 	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides and launchers, optional checks declared for seated runs, plus entries removed from lower layers.",
@@ -56,6 +56,17 @@
 			"description": "Ordered checks declared by this pack to run whenever a target seats it.",
 			"minItems": 1,
 			"items": { "$ref": "#/$defs/packCheck" }
+		},
+		"requires": {
+			"type": "object",
+			"description": "Compatible host API version ranges required by this pack.",
+			"additionalProperties": false,
+			"properties": {
+				"jig": {
+					"$ref": "schema:/common.json#/$defs/versionRange",
+					"description": "Semantic version range for the published pack helper API."
+				}
+			}
 		},
 		"review": {
 			"type": "array",

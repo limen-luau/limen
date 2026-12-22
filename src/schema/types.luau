@@ -56,6 +56,8 @@ export type Pack = {
 	launchers: { [string]: string }?,
 	-- Checks declared by this pack to run whenever a target seats it.
 	checks: { PackCheck }?,
+	-- Compatible host API version ranges required by this pack.
+	requires: PackRequires?,
 	-- What a person should check before the pack is trusted, when it was drafted.
 	review: { string }?,
 	-- Entries of lower layers this layer takes out, by id. An id no lower
@@ -116,6 +118,10 @@ export type Launcher = {
 
 export type PackRemoval = {
 	roles: { string }?,
+}
+
+export type PackRequires = {
+	jig: string?,
 }
 
 -- One check declared by a pack, run when a target seats the pack.
