@@ -81,6 +81,21 @@ local function homeOf(env: ((name: string) -> string?)?): string?
 	return normalize(home)
 end
 
+-- On Windows, `%TEMP%` lives under the OS user profile (`HOMEDRIVE` + `HOMEPATH`),
+-- so client configuration folders there still lie above temporary workspaces
+-- when `USERPROFILE` and `HOME` are redirected.
+local function profileHomeOf(env: ((name: string) -> string?)?): string?
+	if not env then
+		return nil
+	end
+	local drive = env("HOMEDRIVE")
+	local path = env("HOMEPATH")
+	if not drive or drive == "" or not path or path == "" then
+		return nil
+	end
+	return normalize(`{drive}{path}`)
+end
+
 -- `dir` and every directory above it, nearest first, ending at the root.
 function workspace.ancestors(dir: string): { string }
 	local path = string.gsub(slashes(dir), "/+$", "") :: string
@@ -236,8 +251,16 @@ function workspace.upwardOf(launchers: { [string]: any }, env: (name: string) ->
 		table.insert(ids, id)
 	end
 	table.sort(ids)
-	local names, seen, configs = {}, {}, {}
+	local names, seen, configs, seenConfig = {}, {}, {}, {}
 	local home = homeOf(env)
+	local profileHome = profileHomeOf(env)
+	local function addConfig(folder: string)
+		local key = string.lower(folder)
+		if not seenConfig[key] then
+			seenConfig[key] = true
+			table.insert(configs, folder)
+		end
+	end
 	for _, id in ids do
 		local launcher = launchers[id]
 		for _, upward in launcher.upward or {} do
@@ -248,10 +271,20 @@ function workspace.upwardOf(launchers: { [string]: any }, env: (name: string) ->
 		end
 		if launcher.config then
 			local folder = launcher.config
-			if string.sub(folder, 1, 1) == "~" and home then
-				folder = normalize(`{home}{string.sub(folder, 2)}`)
+			if string.sub(folder, 1, 1) == "~" then
+				local suffix = string.sub(folder, 2)
+				if home then
+					addConfig(normalize(`{home}{suffix}`))
+				end
+				if profileHome then
+					addConfig(normalize(`{profileHome}{suffix}`))
+				end
+				if not home and not profileHome then
+					addConfig(folder)
+				end
+			else
+				addConfig(folder)
 			end
-			table.insert(configs, folder)
 		end
 	end
 	return names, configs
