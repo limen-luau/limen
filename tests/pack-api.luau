@@ -44,7 +44,7 @@ local function findRuntimeExe(base: string, targetName: "lune" | "lute"): string
 		return runtime.executable
 	end
 	local probeDir = `{base}/find-{targetName}`
-	write(`{probeDir}/.luaurc`, { aliases = { jig = `{ROOT}/src/api` } })
+	schema.locate.provisionApi(probeDir)
 	local probeFile = `{probeDir}/probe.luau`
 	write(probeFile, 'local r = require("@jig/runtime")\nr.print(r.executable)\n')
 	local res = runtime.run(targetName, { "run", probeFile }, { cwd = ROOT })
@@ -168,6 +168,8 @@ local CHECK_SCRIPT = table.concat({
 	"\tand #logArgs >= 4",
 	"\tand #entries == 1",
 	'\tand entries[1].message.kind == "fix"',
+	"\tand (commits :: any).policyIn == nil",
+	"\tand (commits :: any).CHECKS == nil",
 	'\tand typeof(snapshot.worktree) == "string"',
 	'\tand typeof(jig.version) == "string"',
 	'\tand jig.version ~= ""',
@@ -345,6 +347,20 @@ return function(report: Report)
 
 			local projectStatus = trim(git(project, { "status", "--porcelain" }).stdout)
 			local hashAfter = schema.install.hashTree(installedPack)
+			local localRcData = if runtime.isFile(localRc)
+				then runtime.jsonDecode(runtime.readFile(localRc)) :: any
+				else nil
+			local localApiAlias = if localRcData and typeof(localRcData.aliases) == "table"
+				then localRcData.aliases.jig
+				else ""
+			local localApiDir = `{project}/.jig/local/api`
+			local localApiIsolated = localApiAlias == "./api"
+				and runtime.isFile(`{localApiDir}/init.luau`)
+				and runtime.isFile(`{localApiDir}/version.luau`)
+				and runtime.isFile(`{localApiDir}/runtime/init.luau`)
+				and runtime.isFile(`{localApiDir}/glob.luau`)
+				and runtime.isFile(`{localApiDir}/commits.luau`)
+				and not schema.locate.isInside(localApiDir, ROOT)
 			local noAuthoredRc = not runtime.isFile(`{project}/.luaurc`)
 				and not runtime.isFile(`{project}/.jig/.luaurc`)
 				and not runtime.isFile(`{installedPack}/.luaurc`)
@@ -355,6 +371,7 @@ return function(report: Report)
 			report(
 				inst.ok
 					and runtime.isFile(localRc)
+					and localApiIsolated
 					and noAuthoredRc
 					and hashBefore == lockedSha
 					and hashAfter == lockedSha
@@ -367,15 +384,19 @@ return function(report: Report)
 					and luteEntry ~= nil
 					and luteEntry.ok == true
 					and contains(luteEntry.summary, `helper check passed on lute with api {jigApi.version}`),
-				"external pack installed outside jig runs @jig/runtime, @jig/glob, and @jig/commits under both Lune and Lute without editing pack or authored files",
-				`inst={tostring(inst.ok)}; cmd={if cmdCheck then cmdCheck.summary else "missing"}; lune={tostring(luneEntry and luneEntry.summary)}; lute={tostring(luteEntry and luteEntry.summary)}; luteLog={trim(luteLogText)}`
+				"external pack installed outside jig runs @jig/runtime, @jig/glob, and @jig/commits under both Lune and Lute via isolated .jig/local/api/ without editing pack or authored files",
+				`inst={tostring(inst.ok)}; alias={tostring(localApiAlias)}; cmd={if cmdCheck then cmdCheck.summary else "missing"}; lune={tostring(luneEntry and luneEntry.summary)}; lute={tostring(luteEntry and luteEntry.summary)}; luteLog={trim(luteLogText)}`
 			)
 
-			-- Verify `.luaurc` under `.jig/local/` never lets a pack reach
-			-- private jig modules through `@jig/<private>` or internal aliases
-			-- under either Lune or Lute.
+			-- Verify `.luaurc` under `.jig/local/` never lets an installed pack
+			-- reach private jig modules via `@jig/..` traversal, `@jig/<private>`,
+			-- or internal aliases under either Lune or Lute.
 			local probeDir = `{project}/.jig/local/packs/private-probe`
 			local blockedSpecs = {
+				"@jig/../gates",
+				"@jig/../schema",
+				"@jig/../../src/gates",
+				"@jig/../../../src/gates",
 				"@jig/harness",
 				"@jig/workflow",
 				"@jig/schema",
@@ -385,6 +406,7 @@ return function(report: Report)
 				"@runtime",
 				"@schema",
 				"@harness",
+				"@gates",
 			}
 			local luneLeaks: { string } = {}
 			local luteLeaks: { string } = {}
@@ -404,9 +426,125 @@ return function(report: Report)
 
 			report(
 				#luneLeaks == 0 and #luteLeaks == 0,
-				"requiring private jig modules through @jig or private aliases fails under both Lune and Lute",
+				"requiring private jig modules (including @jig/../gates, @jig/../schema, @jig/../../src/gates) from an installed pack fails under both Lune and Lute",
 				`blocked={#blockedSpecs}; luneLeaks={table.concat(luneLeaks, ",")}; luteLeaks={table.concat(luteLeaks, ",")}`
 			)
+
+			-- Verify a bundled pack inside jig's own tree (packs/versions) runs
+			-- isolated outside jig's tree so `@jig/..` traversal and private
+			-- aliases fail under both Lune and Lute.
+			local bundledProject = `{base}/bundled-project`
+			initRepo(bundledProject)
+			write(`{bundledProject}/src/hello.txt`, "hello\n")
+			write(`{bundledProject}/docs/guide.md`, "# Guide\n")
+			write(`{bundledProject}/build.luau`, 'print("BUILD-OK")\n')
+			write(`{bundledProject}/README.md`, "# Bundled\n")
+			write(`{bundledProject}/package.json`, { name = "bundled-sample", version = "0.1.0" })
+			commitAll(bundledProject, "feat: add bundled sample project")
+			write(`{bundledProject}/.git/info/exclude`, ".jig/\n.artifacts/\n")
+			local bundledLocalPack = `{bundledProject}/.jig/packs/bundled-sample`
+			write(`{bundledLocalPack}/pack.json`, {
+				id = "bundled-sample",
+				version = "0.1.0",
+				extends = { "base@0.2.0" },
+				roles = { "roles/engineer.json", "roles/technical-writer.json" },
+			})
+			write(`{bundledLocalPack}/roles/engineer.json`, {
+				id = "engineer",
+				owns = { ["bundled-sample"] = { "src/**", "build.luau", "package.json" } },
+				reads = { targets = { ["bundled-sample"] = { "src/**", "build.luau", "package.json", "docs/**", "README.md" } } },
+				exposes = { ["bundled-sample"] = { "build.luau" } },
+			})
+			write(`{bundledLocalPack}/roles/technical-writer.json`, {
+				id = "technical-writer",
+				owns = { ["bundled-sample"] = { "docs/**", "README.md" } },
+				reads = { targets = { ["bundled-sample"] = { "docs/**", "README.md" } } },
+				forbids = { paths = { ["bundled-sample"] = { "src/**" } }, vocabulary = { "internal" } },
+				exposes = { ["bundled-sample"] = { "docs/**", "README.md" } },
+			})
+			write(`{bundledProject}/.jig/jig.json`, {
+				id = "bundled-sample",
+				pack = "./packs/bundled-sample",
+				worktrees = "../{id}-runs",
+				seats = {
+					["jig/versions"] = {
+						version = "0.1.0",
+						settings = {
+							scheme = "semver",
+							declared = {
+								{ file = "package.json", key = "version" },
+							},
+						},
+					},
+				},
+			})
+			local bundledBriefText = (string.gsub(runtime.readFile(`{fixtures.DIR}/brief.md`), "\ntarget: example", "\ntarget: bundled-sample", 1))
+			local bundledBriefFile = `{bundledProject}/.artifacts/briefs/queued/say-hello.md`
+			write(bundledBriefFile, bundledBriefText)
+			local bundledCreated = workflow.create({
+				file = wfFile,
+				root = ROOT,
+				runs = `{base}/bundled-runs`,
+				inputs = { brief = bundledBriefFile },
+				policy = "interactive",
+				implementations = impl,
+			})
+			workflow.resume({ dir = bundledCreated.dir, implementations = impl })
+			local bundledDriven = shared.drive(bundledCreated.dir, "good", impl)
+			local bundledCmd = commandsCheckOf(bundledDriven)
+			local bundledDetails: any = if bundledCmd then bundledCmd.details else nil
+			local bundledSeated: { any } = if bundledDetails and typeof(bundledDetails.seated) == "table"
+				then bundledDetails.seated
+				else {}
+			local bundledStageDir = `{bundledDriven.dir}/packs/jig-versions-versions`
+			local bundledRcPath = `{bundledDriven.dir}/packs/.luaurc`
+			local bundledRcData = if runtime.isFile(bundledRcPath)
+				then runtime.jsonDecode(runtime.readFile(bundledRcPath)) :: any
+				else nil
+			local bundledCommand = if #bundledSeated > 0 and typeof(bundledSeated[1].command) == "string"
+				then bundledSeated[1].command
+				else ""
+			local bundledLuneLeaks: { string } = {}
+			local bundledLuteLeaks: { string } = {}
+			local bundledPosScript = `{bundledStageDir}/_api-ok-probe.luau`
+			write(
+				bundledPosScript,
+				'local r = require("@jig/runtime")\nlocal g = require("@jig/glob")\nlocal c = require("@jig/commits")\nif typeof(g.compile) ~= "function" or typeof(c.parse) ~= "function" then r.exit(1) end\nr.print("OK-" .. r.name)\n'
+			)
+			local bundledPosLune = runtime.run(LUNE_EXE, { "run", bundledPosScript }, { cwd = bundledProject })
+			local bundledPosLute = runtime.run(LUTE_EXE, { "run", bundledPosScript }, { cwd = bundledProject })
+			for index, spec in blockedSpecs do
+				local script = `{bundledStageDir}/_escape-probe-{index}.luau`
+				write(script, privateProbeScript(spec))
+				local luneRes = runtime.run(LUNE_EXE, { "run", script }, { cwd = bundledProject })
+				if luneRes.ok or contains(luneRes.stdout, "UNEXPECTED-LOAD") then
+					table.insert(bundledLuneLeaks, spec)
+				end
+				local luteRes = runtime.run(LUTE_EXE, { "run", script }, { cwd = bundledProject })
+				if luteRes.ok or contains(luteRes.stdout, "UNEXPECTED-LOAD") then
+					table.insert(bundledLuteLeaks, spec)
+				end
+			end
+			report(
+				bundledCmd ~= nil
+					and bundledCmd.ok
+					and contains(bundledCommand, bundledStageDir)
+					and not contains(bundledCommand, `{ROOT}/packs/versions`)
+					and not runtime.isFile(`{ROOT}/packs/versions/.luaurc`)
+					and bundledRcData ~= nil
+					and typeof(bundledRcData.aliases) == "table"
+					and bundledRcData.aliases.jig == "./api"
+					and runtime.isFile(`{bundledDriven.dir}/packs/api/version.luau`)
+					and bundledPosLune.ok
+					and contains(bundledPosLune.stdout, "OK-lune")
+					and bundledPosLute.ok
+					and contains(bundledPosLute.stdout, "OK-lute")
+					and #bundledLuneLeaks == 0
+					and #bundledLuteLeaks == 0,
+				"bundled pack inside jig's tree runs isolated outside jig so @jig/../gates, @jig/../schema, and @jig/../../src/gates fail under both Lune and Lute",
+				`cmd={if bundledCmd then bundledCmd.summary else "missing"}; luneLeaks={table.concat(bundledLuneLeaks, ",")}; luteLeaks={table.concat(bundledLuteLeaks, ",")}`
+			)
+			cleanupView(bundledDriven)
 
 			-- Verify staging outside `.jig/local/`: a pack under a separate
 			-- root outside jig's tree with no `.luaurc` runs under both Lune
@@ -449,20 +587,31 @@ return function(report: Report)
 			local stagedStarted = shared.start(sf, "interactive", wfFile, impl)
 			local stagedDriven = shared.drive(stagedStarted.dir, "good", impl)
 			local stagedCmd = commandsCheckOf(stagedDriven)
+			local stagedRc = `{stagedDriven.dir}/packs/.luaurc`
+			local stagedRcData = if runtime.isFile(stagedRc)
+				then runtime.jsonDecode(runtime.readFile(stagedRc)) :: any
+				else nil
 			local stagedNoWrite = not runtime.isFile(`{sf.root}/.luaurc`)
 				and not runtime.isFile(`{sf.root}/packs/.luaurc`)
 				and not runtime.isFile(`{sf.root}/packs/ext-staged/.luaurc`)
-				and runtime.isFile(`{stagedDriven.dir}/packs/.luaurc`)
+				and stagedRcData ~= nil
+				and typeof(stagedRcData.aliases) == "table"
+				and stagedRcData.aliases.jig == "./api"
+				and runtime.isFile(`{stagedDriven.dir}/packs/api/version.luau`)
 			report(
 				stagedCmd ~= nil and stagedCmd.ok and stagedNoWrite,
-				"a pack outside jig and outside .jig/local/ resolves @jig through the run folder without writing into the pack",
+				"a pack outside jig and outside .jig/local/ resolves @jig through the run folder's isolated api copy without writing into the pack",
 				if stagedCmd then stagedCmd.summary else "missing commands check"
 			)
 			cleanupView(stagedDriven)
 			workspace.remove(runtime, sf.base)
 
-			-- Deleting .jig/local/.luaurc before a check run is restored by gates.commands.
+			-- Deleting .jig/local/.luaurc or leaving a stale API version under
+			-- .jig/local/api/ is restored and refreshed by gates.commands.
 			runtime.removeFile(localRc)
+			write(`{localApiDir}/.api-version`, "0.0.1\nstale\n")
+			write(`{localApiDir}/version.luau`, 'return "0.0.1"\n')
+			write(`{localApiDir}/obsolete.luau`, "return true\n")
 			local briefFile2 = `{project}/.artifacts/briefs/queued/say-hello-2.md`
 			write(briefFile2, (string.gsub(briefText, "id: say%-hello", "id: say-hello-2", 1)))
 			local created2 = workflow.create({
@@ -476,9 +625,16 @@ return function(report: Report)
 			workflow.resume({ dir = created2.dir, implementations = impl })
 			local driven2 = shared.drive(created2.dir, "good", impl)
 			local cmdCheck2 = commandsCheckOf(driven2)
+			local refreshedVersion = if runtime.isFile(`{localApiDir}/version.luau`)
+				then runtime.readFile(`{localApiDir}/version.luau`)
+				else ""
 			report(
-				cmdCheck2 ~= nil and cmdCheck2.ok and runtime.isFile(localRc),
-				"gates.commands restores .jig/local/.luaurc when absent so installed pack checks always resolve @jig",
+				cmdCheck2 ~= nil
+					and cmdCheck2.ok
+					and runtime.isFile(localRc)
+					and contains(refreshedVersion, jigApi.version)
+					and not runtime.isFile(`{localApiDir}/obsolete.luau`),
+				"gates.commands restores .jig/local/.luaurc and refreshes .jig/local/api/ when the API version changes",
 				if cmdCheck2 then cmdCheck2.summary else "missing commands check"
 			)
 
