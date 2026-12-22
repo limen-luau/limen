@@ -70,6 +70,9 @@
 --   lune run jig runs prune [--target <id | dir>]
 --                                            remove ended worktrees and merged jig/* branches
 --   lune run jig runs open <id>              restore a run's worktree on its branch
+--   lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
+--                                            generated catalog of sockets, packs, matrix,
+--                                            and optional target layers and seats
 --
 -- Options, for running on fixtures instead of a real checkout:
 --   --files <list>   a file of paths, one per line, in place of `git ls-files`
@@ -77,6 +80,7 @@
 --                    (scope check only; its id and version must match the pin)
 
 local brief = require("@brief")
+local catalog = require("@catalog")
 local commitRules = require("@conventions/commits")
 local lookup = require("@planning/lookup")
 local notes = require("@notes")
@@ -119,6 +123,9 @@ local function usage(): never
 	for _, line in runs.USAGE do
 		runtime.eprint(`       {line}`)
 	end
+	for _, line in catalog.USAGE do
+		runtime.eprint(`       {line}`)
+	end
 	return runtime.exit(2)
 end
 
@@ -135,13 +142,14 @@ local OPTIONS = {
 local positional: { string }, options: { [string]: string } = {}, {}
 do
 	local index = 1
-	-- `jig run`, `jig work`, `jig queue` and `jig runs` read their own arguments.
+	-- `jig run`, `jig work`, `jig queue`, `jig runs` and `jig catalog` read their own arguments.
 	while
 		index <= #runtime.args
 		and runtime.args[1] ~= "run"
 		and runtime.args[1] ~= "work"
 		and runtime.args[1] ~= "queue"
 		and runtime.args[1] ~= "runs"
+		and runtime.args[1] ~= "catalog"
 	do
 		local arg = runtime.args[index]
 		local name = string.match(arg, "^%-%-(.+)$")
@@ -1133,6 +1141,8 @@ elseif runtime.args[1] == "queue" then
 	}))
 elseif runtime.args[1] == "runs" then
 	runtime.exit(runs.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
+elseif runtime.args[1] == "catalog" then
+	runtime.exit(catalog.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
 elseif command == "commits" and positional[2] == "check" and #positional == 3 then
 	commitsCheck(positional[3])
 elseif command == "init" and #positional == 2 then

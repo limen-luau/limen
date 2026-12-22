@@ -1,0 +1,944 @@
+--!strict
+-- Generates a read-only catalog of pack sockets, discovered packs with their
+-- socket contributions, a pack-by-socket matrix, and optional target layer
+-- composition and seats. Writes nothing to disk.
+--
+--   lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
+
+local glob = require("@scope/glob")
+local markdown = require("@markdown")
+local runtime = require("@runtime")
+local schema = require("@schema")
+
+local catalog = {}
+
+catalog.USAGE = {
+	"lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]",
+}
+
+catalog.GUIDES_DESCRIPTION = "Markdown authoring guides referenced through roles' reads.pack."
+
+-- Manifest metadata and layering properties of schemas/pack.json that are not sockets a pack fills.
+local NON_SOCKET_PROPERTIES: { [string]: boolean } = {
+	id = true,
+	version = true,
+	extends = true,
+	remove = true,
+	review = true,
+}
+
+local BUILTIN_SOCKETS: { [string]: boolean } = {
+	roles = true,
+	checks = true,
+	guides = true,
+	launchers = true,
+	policies = true,
+	templates = true,
+	workflows = true,
+}
+
+export type BuildOptions = {
+	root: string?,
+	cliRoot: string?,
+	bundled: (string | false)?,
+	packs: { string }?,
+	target: string?,
+	packSchema: string?,
+	person: (string | false)?,
+	displayBase: string?,
+}
+
+export type CommandOptions = {
+	cliRoot: string?,
+}
+
+local function sortedKeys(map: { [string]: any }): { string }
+	local keys: { string } = {}
+	for key in map do
+		table.insert(keys, key)
+	end
+	table.sort(keys)
+	return keys
+end
+
+local function pathKey(path: string): string
+	return string.lower((string.gsub(schema.locate.normalize(path), "/+$", "")))
+end
+
+local function displayPath(absPath: string, relBase: string?): string
+	local norm = schema.locate.normalize(absPath)
+	if relBase and relBase ~= "" then
+		local base = string.gsub(schema.locate.normalize(relBase), "/+$", "")
+		local lowerNorm = string.lower(norm)
+		local lowerBase = string.lower(base)
+		if lowerNorm == lowerBase then
+			return "."
+		elseif string.sub(lowerNorm, 1, #lowerBase + 1) == lowerBase .. "/" then
+			return string.sub(norm, #base + 2)
+		end
+	end
+	return norm
+end
+
+local function isMarkdown(path: string): boolean
+	local lower = string.lower(path)
+	return string.sub(lower, -3) == ".md" or string.sub(lower, -9) == ".markdown"
+end
+
+local function listPackFiles(dir: string): { string }
+	local out: { string } = {}
+	local function walk(at: string, prefix: string)
+		for _, name in runtime.listDir(at) do
+			if name == ".git" then
+				continue
+			end
+			local full = `{at}/{name}`
+			if runtime.isDir(full) then
+				walk(full, `{prefix}{name}/`)
+			elseif runtime.isFile(full) then
+				table.insert(out, `{prefix}{name}`)
+			end
+		end
+	end
+	if runtime.isDir(dir) then
+		walk(dir, "")
+	end
+	table.sort(out)
+	return out
+end
+
+-- Recursively finds every directory holding a pack.json under `rootDir` at any depth.
+local function findPackDirs(rootDir: string): { string }
+	local found: { string } = {}
+	local function walk(at: string)
+		if runtime.isFile(`{at}/pack.json`) then
+			table.insert(found, at)
+		end
+		local entries = runtime.listDir(at)
+		table.sort(entries)
+		for _, name in entries do
+			if name == ".git" then
+				continue
+			end
+			local child = `{at}/{name}`
+			if runtime.isDir(child) then
+				walk(child)
+			end
+		end
+	end
+	if runtime.isDir(rootDir) then
+		walk(rootDir)
+	end
+	return found
+end
+
+local function readJsonFile(path: string): (boolean, unknown, string?)
+	if not runtime.isFile(path) then
+		return false, nil, `{path} does not exist`
+	end
+	local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(path))
+	if not ok then
+		return false, nil, `{path} is not valid JSON: {decoded}`
+	end
+	return true, decoded, nil
+end
+
+local function isClosingPunct(ch: string): boolean
+	return ch == '"' or ch == "'" or ch == ")" or ch == "]" or ch == "*" or ch == "_"
+end
+
+local function isAbbreviation(text: string, dotIndex: number): boolean
+	local tail = string.lower(string.sub(text, math.max(1, dotIndex - 4), dotIndex))
+	return tail == "e.g."
+		or tail == "i.e."
+		or string.match(tail, "[^%a]e%.g%.$") ~= nil
+		or string.match(tail, "[^%a]i%.e%.$") ~= nil
+end
+
+-- First sentence of a paragraph, ignoring dots inside code spans or mid-token.
+local function firstSentence(paragraph: string): string
+	local text = string.gsub(paragraph, "%s+", " ")
+	text = string.match(text, "^%s*(.-)%s*$") or ""
+	if text == "" then
+		return ""
+	end
+	local inCode = false
+	local i = 1
+	local len = #text
+	while i <= len do
+		local ch = string.sub(text, i, i)
+		if ch == "`" then
+			inCode = not inCode
+		elseif not inCode and (ch == "." or ch == "!" or ch == "?") then
+			local endAt = i
+			while endAt < len and isClosingPunct(string.sub(text, endAt + 1, endAt + 1)) do
+				endAt += 1
+			end
+			if endAt == len then
+				return string.sub(text, 1, endAt)
+			end
+			local after = string.sub(text, endAt + 1, endAt + 1)
+			if string.match(after, "%s") ~= nil and not (ch == "." and isAbbreviation(text, i)) then
+				return string.sub(text, 1, endAt)
+			end
+		end
+		i += 1
+	end
+	return text
+end
+
+-- Reads the first sentence of the first paragraph of a pack's README, or nil.
+function catalog.summary(packDir: string): string?
+	if not runtime.isDir(packDir) then
+		return nil
+	end
+	local readmeName: string? = nil
+	local entries = runtime.listDir(packDir)
+	table.sort(entries)
+	for _, name in entries do
+		if string.lower(name) == "readme.md" and runtime.isFile(`{packDir}/{name}`) then
+			readmeName = name
+			break
+		end
+	end
+	if not readmeName then
+		return nil
+	end
+	local page = markdown.parse(runtime.readFile(`{packDir}/{readmeName}`))
+	for _, block in page.blocks do
+		if block.kind == "paragraph" then
+			local sentence = firstSentence(block.text)
+			if sentence ~= "" then
+				return sentence
+			end
+		end
+	end
+	return nil
+end
+
+-- Reads the catalog socket list from a pack JSON schema plus guides.
+function catalog.sockets(packSchemaPath: string): ({ schema.CatalogSocket }?, { string })
+	local ok, decoded, err = readJsonFile(packSchemaPath)
+	if not ok then
+		return nil, { err or `could not read {packSchemaPath}` }
+	end
+	if typeof(decoded) ~= "table" or typeof((decoded :: any).properties) ~= "table" then
+		return nil, { `{packSchemaPath}: expected a schema object with properties` }
+	end
+	local props = (decoded :: { [string]: any }).properties :: { [string]: any }
+	local out: { schema.CatalogSocket } = {}
+	local seen: { [string]: boolean } = {}
+	for _, name in sortedKeys(props) do
+		if not NON_SOCKET_PROPERTIES[name] then
+			local def = props[name]
+			local desc = if typeof(def) == "table" and typeof(def.description) == "string" then def.description else ""
+			table.insert(out, { id = name, description = desc })
+			seen[name] = true
+		end
+	end
+	if not seen.guides then
+		table.insert(out, { id = "guides", description = catalog.GUIDES_DESCRIPTION })
+	end
+	table.sort(out, function(a: schema.CatalogSocket, b: schema.CatalogSocket): boolean
+		return a.id < b.id
+	end)
+	return runtime.jsonArray(out), {}
+end
+
+type Discovered = {
+	dir: string,
+	origin: schema.CatalogOrigin,
+	manifest: { [string]: any },
+}
+
+local function findExtendedDir(
+	packDir: string,
+	extId: string,
+	extVersion: string,
+	bundledDir: string?,
+	targetJigDir: string?,
+	byId: { [string]: { Discovered } }
+): string?
+	local sibling = `{schema.locate.parentDir(packDir)}/{extId}`
+	if runtime.isFile(`{sibling}/pack.json`) then
+		return sibling
+	end
+	if targetJigDir then
+		local installed = `{targetJigDir}/packs/{extId}`
+		if runtime.isFile(`{installed}/pack.json`) then
+			return installed
+		end
+	end
+	if bundledDir then
+		local bundled = `{bundledDir}/{extId}`
+		if runtime.isFile(`{bundled}/pack.json`) then
+			return bundled
+		end
+	end
+	local candidates = byId[extId]
+	if candidates then
+		for _, item in candidates do
+			if item.manifest.version == extVersion then
+				return item.dir
+			end
+		end
+		if #candidates > 0 then
+			return candidates[1].dir
+		end
+	end
+	return nil
+end
+
+local function readRoleFiles(packDir: string, manifest: { [string]: any }): { { [string]: any } }
+	local out: { { [string]: any } } = {}
+	local roles = manifest.roles
+	if typeof(roles) ~= "table" then
+		return out
+	end
+	for _, rel in roles :: { unknown } do
+		if typeof(rel) == "string" then
+			local ok, decoded = readJsonFile(`{packDir}/{rel}`)
+			if ok and typeof(decoded) == "table" then
+				table.insert(out, decoded :: { [string]: any })
+			end
+		end
+	end
+	return out
+end
+
+-- Resolves a role's label from this pack or its extended lower layers.
+local function resolveRoleLabel(
+	packDir: string,
+	manifest: { [string]: any },
+	roleId: string,
+	bundledDir: string?,
+	targetJigDir: string?,
+	byId: { [string]: { Discovered } },
+	visited: { [string]: boolean }
+): string?
+	local key = pathKey(packDir)
+	if visited[key] then
+		return nil
+	end
+	visited[key] = true
+	for _, role in readRoleFiles(packDir, manifest) do
+		if role.id == roleId and typeof(role.label) == "string" and role.label ~= "" then
+			return role.label
+		end
+	end
+	local extends = manifest.extends
+	if typeof(extends) == "table" then
+		for i = #(extends :: { unknown }), 1, -1 do
+			local ref = (extends :: { unknown })[i]
+			if typeof(ref) == "string" then
+				local extId, extVersion = string.match(ref, "^([^@]+)@(.+)$")
+				if extId and extVersion then
+					local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetJigDir, byId)
+					if lowerDir then
+						local ok, lowerManifest = readJsonFile(`{lowerDir}/pack.json`)
+						if ok and typeof(lowerManifest) == "table" then
+							local found = resolveRoleLabel(
+								lowerDir,
+								lowerManifest :: { [string]: any },
+								roleId,
+								bundledDir,
+								targetJigDir,
+								byId,
+								visited
+							)
+							if found then
+								return found
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function lowerLayerHasFile(
+	packDir: string,
+	manifest: { [string]: any },
+	relPath: string,
+	bundledDir: string?,
+	targetJigDir: string?,
+	byId: { [string]: { Discovered } },
+	visited: { [string]: boolean }
+): boolean
+	local extends = manifest.extends
+	if typeof(extends) ~= "table" then
+		return false
+	end
+	for _, ref in extends :: { unknown } do
+		if typeof(ref) == "string" then
+			local extId, extVersion = string.match(ref, "^([^@]+)@(.+)$")
+			if extId and extVersion then
+				local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetJigDir, byId)
+				if lowerDir then
+					local key = pathKey(lowerDir)
+					if not visited[key] then
+						visited[key] = true
+						if runtime.isFile(`{lowerDir}/{relPath}`) then
+							return true
+						end
+						local ok, lowerManifest = readJsonFile(`{lowerDir}/pack.json`)
+						if
+							ok
+							and typeof(lowerManifest) == "table"
+							and lowerLayerHasFile(lowerDir, lowerManifest :: { [string]: any }, relPath, bundledDir, targetJigDir, byId, visited)
+						then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function extractDynamicItems(raw: unknown): { string }
+	local items: { string } = {}
+	if raw == nil then
+		return items
+	end
+	if typeof(raw) == "table" then
+		local tbl = raw :: { [unknown]: unknown }
+		if next(tbl) == nil then
+			return items
+		end
+		if tbl[1] ~= nil then
+			for _, entry in tbl :: { unknown } do
+				if typeof(entry) == "string" and entry ~= "" then
+					table.insert(items, entry)
+				elseif typeof(entry) == "table" and typeof((entry :: any).id) == "string" and (entry :: any).id ~= "" then
+					table.insert(items, (entry :: any).id)
+				else
+					table.insert(items, tostring(entry))
+				end
+			end
+			return items
+		end
+		for _, key in sortedKeys(tbl :: { [string]: any }) do
+			if key ~= "" then
+				table.insert(items, key)
+			end
+		end
+		return items
+	end
+	if typeof(raw) == "string" and raw ~= "" then
+		return { raw }
+	end
+	if typeof(raw) == "boolean" and raw == true then
+		return { "true" }
+	end
+	if typeof(raw) == "number" then
+		return { tostring(raw) }
+	end
+	return items
+end
+
+local function mapIds(raw: unknown): { string }
+	if typeof(raw) ~= "table" then
+		local empty: { string } = {}
+		return runtime.jsonArray(empty)
+	end
+	return runtime.jsonArray(sortedKeys(raw :: { [string]: any }))
+end
+
+-- Builds the full catalog structure in memory without writing any files.
+function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
+	local opts = options or ({} :: BuildOptions)
+	local jigRoot = schema.locate.absolute(opts.root or ".")
+	local cliRoot = schema.locate.absolute(opts.cliRoot or jigRoot)
+	local displayBase = if opts.displayBase ~= nil then opts.displayBase else cliRoot
+	local packSchemaPath = opts.packSchema or `{jigRoot}/schemas/pack.json`
+
+	local sockets, socketIssues = catalog.sockets(packSchemaPath)
+	if not sockets then
+		return nil, socketIssues
+	end
+
+	local bundledDir: string? = nil
+	if opts.bundled ~= false then
+		bundledDir = if typeof(opts.bundled) == "string"
+			then schema.locate.absolute(opts.bundled)
+			else `{jigRoot}/packs`
+	end
+
+	local candidates: { { dir: string, origin: schema.CatalogOrigin } } = {}
+	local seenDirs: { [string]: boolean } = {}
+	local function addCandidate(dir: string, origin: schema.CatalogOrigin)
+		local abs = schema.locate.absolute(dir)
+		local key = pathKey(abs)
+		if not seenDirs[key] then
+			seenDirs[key] = true
+			table.insert(candidates, { dir = abs, origin = origin })
+		end
+	end
+
+	if bundledDir and runtime.isDir(bundledDir) then
+		for _, dir in findPackDirs(bundledDir) do
+			addCandidate(dir, "bundled")
+		end
+	end
+
+	for _, packsDir in opts.packs or {} do
+		if not runtime.isDir(packsDir) then
+			return nil, { `--packs directory does not exist: {packsDir}` }
+		end
+		for _, dir in findPackDirs(packsDir) do
+			addCandidate(dir, "packs")
+		end
+	end
+
+	local targetView: schema.CatalogTarget? = nil
+	local targetJigDir: string? = nil
+	if opts.target then
+		local targetFile = schema.locate.target(cliRoot, opts.target)
+		local target, targetIssues = schema.load.target(targetFile)
+		if not target then
+			return nil, targetIssues
+		end
+		local baseRoot = if schema.locate.isSeat(targetFile)
+			then jigRoot
+			else (string.match(schema.locate.absolute(targetFile), "^(.*)/targets/[^/]+$") or cliRoot)
+		local packOpts: schema.PackForOptions = {
+			root = baseRoot,
+			targetFile = targetFile,
+			packs = bundledDir,
+			person = opts.person,
+		}
+		local loaded, packIssues = schema.load.packFor(target, packOpts)
+		if not loaded then
+			return nil, packIssues
+		end
+
+		local jigDir = schema.locate.parentDir(schema.locate.absolute(targetFile))
+		targetJigDir = jigDir
+		if string.sub(target.pack, 1, 2) == "./" then
+			local localDir = schema.locate.join(jigDir, target.pack)
+			if runtime.isFile(`{localDir}/pack.json`) then
+				addCandidate(localDir, "target-local")
+			end
+		end
+		local lockFile = schema.install.lockFileFor(targetFile)
+		local lockedIds: { [string]: boolean } = {}
+		if runtime.isFile(lockFile) then
+			local lock = schema.install.readLock(lockFile)
+			if lock then
+				for _, id in sortedKeys(lock.packs) do
+					lockedIds[id] = true
+					local instDir = `{jigDir}/packs/{id}`
+					if runtime.isFile(`{instDir}/pack.json`) then
+						addCandidate(instDir, "target-installed")
+					end
+				end
+			end
+		end
+		if (schema.locate.isSeat(targetFile) or runtime.isFile(lockFile)) and runtime.isDir(`{jigDir}/packs`) then
+			for _, dir in findPackDirs(`{jigDir}/packs`) do
+				local okManifest, decodedManifest = readJsonFile(`{dir}/pack.json`)
+				local id = if okManifest and typeof(decodedManifest) == "table" and typeof((decodedManifest :: any).id) == "string"
+					then (decodedManifest :: any).id :: string
+					else ""
+				local isInstalled = lockedIds[id] or (target.sources ~= nil and target.sources[id] ~= nil)
+				addCandidate(dir, if isInstalled then "target-installed" else "target-local")
+			end
+		end
+
+		local layers: { schema.CatalogLayer } = {}
+		for _, layer in loaded.layers do
+			table.insert(layers, {
+				id = layer.id,
+				version = layer.version,
+				location = displayPath(schema.locate.absolute(layer.dir), displayBase),
+				person = layer.person == true,
+			})
+		end
+		local seats: { schema.CatalogSeat } = {}
+		if target.seats then
+			for _, seatKey in sortedKeys(target.seats) do
+				local seat = target.seats[seatKey]
+				table.insert(seats, {
+					key = seatKey,
+					version = seat.version,
+					settings = runtime.jsonArray(sortedKeys(seat.settings)),
+				})
+			end
+		end
+		targetView = {
+			id = target.id,
+			file = displayPath(schema.locate.absolute(targetFile), displayBase),
+			pack = target.pack,
+			layers = runtime.jsonArray(layers),
+			seats = runtime.jsonArray(seats),
+		}
+	end
+
+	local discovered: { Discovered } = {}
+	local byId: { [string]: { Discovered } } = {}
+	local issues: { string } = {}
+	for _, candidate in candidates do
+		local ok, decoded, err = readJsonFile(`{candidate.dir}/pack.json`)
+		if not ok or typeof(decoded) ~= "table" then
+			table.insert(issues, err or `{candidate.dir}/pack.json: expected a JSON object`)
+			continue
+		end
+		local manifest = decoded :: { [string]: any }
+		if typeof(manifest.id) ~= "string" or manifest.id == "" or typeof(manifest.version) ~= "string" or manifest.version == "" then
+			table.insert(issues, `{candidate.dir}/pack.json: id and version are required`)
+			continue
+		end
+		local item: Discovered = {
+			dir = candidate.dir,
+			origin = candidate.origin,
+			manifest = manifest,
+		}
+		table.insert(discovered, item)
+		local list = byId[manifest.id]
+		if not list then
+			list = {}
+			byId[manifest.id] = list
+		end
+		table.insert(list, item)
+	end
+	if #issues > 0 then
+		return nil, issues
+	end
+
+	local packs: { schema.CatalogPack } = {}
+	for _, item in discovered do
+		local manifest = item.manifest
+		local roleFiles = readRoleFiles(item.dir, manifest)
+		local roles: { schema.CatalogRole } = {}
+		local guideSet: { [string]: boolean } = {}
+		local packFilesCache: { string }? = nil
+
+		for _, role in roleFiles do
+			if typeof(role.id) == "string" and role.id ~= "" then
+				local label = resolveRoleLabel(item.dir, manifest, role.id, bundledDir, targetJigDir, byId, {}) or role.id
+				table.insert(roles, { id = role.id, label = label })
+			end
+			local reads = role.reads
+			local readsPack = if typeof(reads) == "table" then (reads :: any).pack else nil
+			if typeof(readsPack) == "table" then
+				for _, entry in readsPack :: { unknown } do
+					if typeof(entry) ~= "string" then
+						continue
+					end
+					if string.find(entry, "[*?]") then
+						if not packFilesCache then
+							packFilesCache = listPackFiles(item.dir)
+						end
+						for _, rel in packFilesCache :: { string } do
+							if isMarkdown(rel) and glob.match(entry, rel) then
+								guideSet[rel] = true
+							end
+						end
+					elseif isMarkdown(entry) then
+						if
+							runtime.isFile(`{item.dir}/{entry}`)
+							or not lowerLayerHasFile(item.dir, manifest, entry, bundledDir, targetJigDir, byId, {})
+						then
+							guideSet[entry] = true
+						end
+					end
+				end
+			end
+		end
+
+		local guides = runtime.jsonArray(sortedKeys(guideSet))
+
+		local checks: { schema.CatalogCheck } = {}
+		if typeof(manifest.checks) == "table" then
+			for _, entry in manifest.checks :: { unknown } do
+				if typeof(entry) == "table" then
+					local e = entry :: { [string]: any }
+					if typeof(e.id) == "string" and e.id ~= "" and typeof(e.claim) == "string" and e.claim ~= "" then
+						table.insert(checks, { id = e.id, claim = e.claim })
+					end
+				end
+			end
+		end
+
+		local extends: { string } = {}
+		if typeof(manifest.extends) == "table" then
+			for _, ref in manifest.extends :: { unknown } do
+				if typeof(ref) == "string" then
+					table.insert(extends, ref)
+				end
+			end
+		end
+
+		local contributions: schema.CatalogContributions = {
+			roles = runtime.jsonArray(roles),
+			checks = runtime.jsonArray(checks),
+			guides = guides,
+			launchers = mapIds(manifest.launchers),
+			policies = mapIds(manifest.policies),
+			templates = mapIds(manifest.templates),
+			workflows = mapIds(manifest.workflows),
+		}
+		for _, socket in sockets do
+			if not BUILTIN_SOCKETS[socket.id] then
+				local extra = extractDynamicItems(manifest[socket.id])
+				if #extra > 0 then
+					contributions[socket.id] = runtime.jsonArray(extra)
+				end
+			end
+		end
+
+		table.insert(packs, {
+			id = manifest.id,
+			version = manifest.version,
+			location = displayPath(item.dir, displayBase),
+			origin = item.origin,
+			summary = catalog.summary(item.dir),
+			extends = runtime.jsonArray(extends),
+			contributions = contributions,
+		})
+	end
+
+	table.sort(packs, function(a: schema.CatalogPack, b: schema.CatalogPack): boolean
+		if a.id ~= b.id then
+			return a.id < b.id
+		end
+		if a.version ~= b.version then
+			return a.version < b.version
+		end
+		return a.location < b.location
+	end)
+
+	local matrix: { schema.CatalogMatrixRow } = {}
+	for _, entry in packs do
+		local filled: { [string]: boolean } = {}
+		for _, socket in sockets do
+			local items = entry.contributions[socket.id]
+			filled[socket.id] = typeof(items) == "table" and #(items :: { unknown }) > 0
+		end
+		table.insert(matrix, {
+			id = entry.id,
+			version = entry.version,
+			location = entry.location,
+			sockets = filled,
+		})
+	end
+
+	return {
+		version = 1,
+		sockets = sockets,
+		packs = runtime.jsonArray(packs),
+		matrix = runtime.jsonArray(matrix),
+		target = targetView,
+	},
+		{}
+end
+
+local function cell(text: string): string
+	local clean = string.gsub(text, "[\r\n]+", " ")
+	return (string.gsub(clean, "|", "\\|"))
+end
+
+local function codeList(items: { string }): string
+	local parts: { string } = {}
+	for _, item in items do
+		table.insert(parts, `\`{item}\``)
+	end
+	return table.concat(parts, ", ")
+end
+
+-- Renders the catalog as Markdown tables and pack listings.
+function catalog.renderMarkdown(doc: schema.Catalog): string
+	local lines: { string } = {}
+	table.insert(lines, "# Pack catalog")
+	table.insert(lines, "")
+	table.insert(lines, "## Sockets")
+	table.insert(lines, "")
+	table.insert(lines, "| Socket | Description |")
+	table.insert(lines, "| :--- | :--- |")
+	for _, socket in doc.sockets do
+		table.insert(lines, `| \`{cell(socket.id)}\` | {cell(socket.description)} |`)
+	end
+
+	table.insert(lines, "")
+	table.insert(lines, "## Packs")
+	if #doc.packs == 0 then
+		table.insert(lines, "")
+		table.insert(lines, "No packs found.")
+	else
+		for _, entry in doc.packs do
+			table.insert(lines, "")
+			table.insert(lines, `### \`{entry.id}\` {entry.version}`)
+			if entry.summary then
+				table.insert(lines, "")
+				table.insert(lines, entry.summary)
+			end
+			table.insert(lines, "")
+			table.insert(lines, `- Location: \`{entry.location}\` ({entry.origin})`)
+			if #entry.extends > 0 then
+				table.insert(lines, `- Extends: {codeList(entry.extends)}`)
+			end
+			local c = entry.contributions
+			if #c.roles > 0 then
+				local labels: { string } = {}
+				for _, role in c.roles do
+					table.insert(labels, role.label)
+				end
+				table.insert(lines, `- Roles: {table.concat(labels, ", ")}`)
+			end
+			if #c.checks > 0 then
+				table.insert(lines, "- Checks:")
+				for _, item in c.checks do
+					table.insert(lines, `  - \`{item.id}\`: {item.claim}`)
+				end
+			end
+			if #c.guides > 0 then
+				table.insert(lines, `- Guides: {codeList(c.guides)}`)
+			end
+			if #c.launchers > 0 then
+				table.insert(lines, `- Launchers: {codeList(c.launchers)}`)
+			end
+			if #c.policies > 0 then
+				table.insert(lines, `- Policies: {codeList(c.policies)}`)
+			end
+			if #c.templates > 0 then
+				table.insert(lines, `- Templates: {codeList(c.templates)}`)
+			end
+			if #c.workflows > 0 then
+				table.insert(lines, `- Workflows: {codeList(c.workflows)}`)
+			end
+			for _, socket in doc.sockets do
+				if not BUILTIN_SOCKETS[socket.id] then
+					local extra = c[socket.id]
+					if typeof(extra) == "table" and #(extra :: { string }) > 0 then
+						table.insert(lines, `- {socket.id}: {codeList(extra :: { string })}`)
+					end
+				end
+			end
+		end
+	end
+
+	table.insert(lines, "")
+	table.insert(lines, "## Matrix")
+	table.insert(lines, "")
+	local header = { "Pack", "Version", "Location" }
+	local sep = { ":---", ":---", ":---" }
+	for _, socket in doc.sockets do
+		table.insert(header, cell(socket.id))
+		table.insert(sep, ":---:")
+	end
+	table.insert(lines, "| " .. table.concat(header, " | ") .. " |")
+	table.insert(lines, "| " .. table.concat(sep, " | ") .. " |")
+	for _, row in doc.matrix do
+		local cells = { `\`{cell(row.id)}\``, cell(row.version), `\`{cell(row.location)}\`` }
+		for _, socket in doc.sockets do
+			table.insert(cells, if row.sockets[socket.id] then "x" else "")
+		end
+		table.insert(lines, "| " .. table.concat(cells, " | ") .. " |")
+	end
+
+	if doc.target then
+		local t = doc.target
+		table.insert(lines, "")
+		table.insert(lines, `## Target: \`{t.id}\``)
+		table.insert(lines, "")
+		table.insert(lines, `- Manifest: \`{t.file}\``)
+		table.insert(lines, `- Pack: \`{t.pack}\``)
+		table.insert(lines, "")
+		table.insert(lines, "### Layers")
+		table.insert(lines, "")
+		table.insert(lines, "| # | Pack | Version | Kind | Location |")
+		table.insert(lines, "| ---: | :--- | :--- | :--- | :--- |")
+		for index, layer in t.layers do
+			local kind = if layer.person then "person layer" else "pack"
+			table.insert(lines, `| {index} | \`{cell(layer.id)}\` | {cell(layer.version)} | {kind} | \`{cell(layer.location)}\` |`)
+		end
+		table.insert(lines, "")
+		table.insert(lines, "### Seats")
+		table.insert(lines, "")
+		if #t.seats == 0 then
+			table.insert(lines, "None.")
+		else
+			table.insert(lines, "| Seat | Version | Settings |")
+			table.insert(lines, "| :--- | :--- | :--- |")
+			for _, seat in t.seats do
+				local settingText = if #seat.settings > 0 then codeList(seat.settings) else ""
+				table.insert(lines, `| \`{cell(seat.key)}\` | {cell(seat.version)} | {settingText} |`)
+			end
+		end
+	end
+
+	return table.concat(lines, "\n")
+end
+
+-- Renders the catalog as one JSON document conforming to schemas/catalog.json.
+function catalog.renderJson(doc: schema.Catalog): string
+	return runtime.jsonEncode(doc)
+end
+
+-- Entry point for `lune run jig catalog`.
+function catalog.command(args: { string }, root: string, options: CommandOptions?): number
+	local opts = options or ({} :: CommandOptions)
+	local packsDirs: { string } = {}
+	local targetArg: string? = nil
+	local formatArg: string? = nil
+
+	local index = 1
+	while index <= #args do
+		local arg = args[index]
+		if arg == "--packs" then
+			local value = args[index + 1]
+			if not value or value == "" then
+				runtime.eprint(`usage: {catalog.USAGE[1]}`)
+				return 2
+			end
+			table.insert(packsDirs, value)
+			index += 2
+		elseif arg == "--target" then
+			local value = args[index + 1]
+			if targetArg ~= nil or not value or value == "" then
+				runtime.eprint(`usage: {catalog.USAGE[1]}`)
+				return 2
+			end
+			targetArg = value
+			index += 2
+		elseif arg == "--format" then
+			local value = args[index + 1]
+			if formatArg ~= nil or (value ~= "markdown" and value ~= "json") then
+				runtime.eprint(`usage: {catalog.USAGE[1]}`)
+				return 2
+			end
+			formatArg = value
+			index += 2
+		else
+			runtime.eprint(`usage: {catalog.USAGE[1]}`)
+			return 2
+		end
+	end
+
+	local doc, issues = catalog.build({
+		root = root,
+		cliRoot = opts.cliRoot or root,
+		packs = packsDirs,
+		target = targetArg,
+	})
+	if not doc then
+		for _, issue in issues do
+			runtime.eprint(issue)
+		end
+		return 1
+	end
+
+	local format = formatArg or "markdown"
+	if format == "json" then
+		runtime.print(catalog.renderJson(doc))
+	else
+		runtime.print(catalog.renderMarkdown(doc))
+	end
+	return 0
+end
+
+return table.freeze(catalog)
