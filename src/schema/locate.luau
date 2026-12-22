@@ -231,9 +231,35 @@ local JIG_ROOT: string = (function(): string
 	return locate.absolute(matched)
 end)()
 
+-- This repository's root directory, normalized and absolute.
+function locate.jigRoot(): string
+	return JIG_ROOT
+end
+
 -- This repository's own `packs/` directory, normalized and absolute.
 function locate.jigPacks(): string
 	return `{JIG_ROOT}/packs`
+end
+
+-- This repository's published pack helper API directory, normalized and absolute.
+function locate.jigApi(): string
+	return `{JIG_ROOT}/src/api`
+end
+
+-- `.luaurc` contents exposing only `@jig` to pack checks.
+function locate.apiLuaurc(): string
+	return runtime.jsonEncode({
+		aliases = {
+			jig = locate.jigApi(),
+		},
+	}) .. "\n"
+end
+
+-- Whether `path` equals or sits below `dir`, case-insensitively on normalized paths.
+function locate.isInside(path: string, dir: string): boolean
+	local normPath = string.lower((string.gsub(locate.absolute(path), "/+$", "")))
+	local normDir = string.lower((string.gsub(locate.absolute(dir), "/+$", "")))
+	return normPath == normDir or string.sub(normPath, 1, #normDir + 1) == normDir .. "/"
 end
 
 return table.freeze(locate)

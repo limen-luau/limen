@@ -99,6 +99,117 @@ local function makeDirs(tools: workflow.Tools, dir: string)
 	end
 end
 
+local function writeIfChanged(tools: workflow.Tools, path: string, contents: string)
+	if tools.isFile(path) and tools.readFile(path) == contents then
+		return
+	end
+	tools.writeFile(path, contents)
+end
+
+local function copyPackTree(tools: workflow.Tools, from: string, to: string)
+	makeDirs(tools, to)
+	for _, name in tools.listDir(from) do
+		if name == ".git" then
+			continue
+		end
+		local src = `{from}/{name}`
+		local dst = `{to}/{name}`
+		if tools.isDir(src) then
+			copyPackTree(tools, src, dst)
+		elseif tools.isFile(src) then
+			tools.writeFile(dst, tools.readFile(src))
+		end
+	end
+end
+
+local function ancestorLuaurc(tools: workflow.Tools, dir: string): string?
+	local current = string.gsub(schema.locate.absolute(dir), "/+$", "")
+	while current ~= "" do
+		local candidate = `{current}/.luaurc`
+		if tools.isFile(candidate) then
+			return candidate
+		end
+		local parent = string.match(current, "^(.*)/[^/]+$")
+		if not parent or parent == current then
+			break
+		end
+		current = parent
+	end
+	return nil
+end
+
+local function luaurcHasJig(tools: workflow.Tools, file: string): boolean
+	local ok, decoded = pcall(tools.jsonDecode, tools.readFile(file))
+	if not ok or typeof(decoded) ~= "table" then
+		return false
+	end
+	local aliases = (decoded :: { [string]: unknown }).aliases
+	return typeof(aliases) == "table" and typeof((aliases :: { [string]: unknown }).jig) == "string"
+end
+
+local function packMentionsJigAlias(tools: workflow.Tools, dir: string): boolean
+	local function scan(at: string): boolean
+		for _, name in tools.listDir(at) do
+			if name == ".git" then
+				continue
+			end
+			local full = `{at}/{name}`
+			if tools.isDir(full) then
+				if scan(full) then
+					return true
+				end
+			elseif (string.sub(name, -5) == ".luau" or string.sub(name, -4) == ".lua") and tools.isFile(full) then
+				if string.find(tools.readFile(full), "@jig", 1, true) ~= nil then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	return tools.isDir(dir) and scan(dir)
+end
+
+-- Ensures `@jig` resolves via `.luaurc` for `check.dir` without writing into
+-- the pack or any authored project folder: writes `.jig/local/.luaurc` for
+-- installed packs, uses jig's own `.luaurc` for bundled packs, and stages
+-- packs elsewhere inside the run's folder with a `.luaurc`.
+local function packDirForCheck(
+	tools: workflow.Tools,
+	targetFile: string,
+	seatSlug: string,
+	check: schema.LoadedCheck,
+	runPacksDir: string,
+	staged: { [string]: string }
+): string
+	if schema.locate.isInside(check.dir, schema.locate.jigRoot()) then
+		return check.dir
+	end
+	local jigDir = schema.install.jigDirFor(targetFile)
+	if schema.install.isInsideLocal(check.dir, jigDir) then
+		local localDir = `{jigDir}/{schema.install.LOCAL}`
+		makeDirs(tools, localDir)
+		writeIfChanged(tools, `{localDir}/.luaurc`, schema.locate.apiLuaurc())
+		return check.dir
+	end
+	local existingRc = ancestorLuaurc(tools, check.dir)
+	if existingRc and not luaurcHasJig(tools, existingRc) and not packMentionsJigAlias(tools, check.dir) then
+		return check.dir
+	end
+	local cacheKey = `{seatSlug}|{string.lower(schema.locate.absolute(check.dir))}`
+	if staged[cacheKey] then
+		return staged[cacheKey]
+	end
+	makeDirs(tools, runPacksDir)
+	writeIfChanged(tools, `{runPacksDir}/.luaurc`, schema.locate.apiLuaurc())
+	local dest = `{runPacksDir}/{seatSlug}-{check.pack}`
+	if tools.isDir(dest) then
+		tools.removeDir(dest)
+	end
+	copyPackTree(tools, check.dir, dest)
+	staged[cacheKey] = dest
+	return dest
+end
+
 -- Returns an absolute snapshot path for seated checks, writing a minimal
 -- snapshot beside the run's snapshots when called outside the workflow runner.
 local function snapshotFor(ctx: Ctx, worktree: any): string
@@ -449,16 +560,19 @@ function gates.commands(ctx: Ctx): Result
 		local snapDir = schema.locate.parentDir(snapshotPath)
 		local snapName = string.match(snapshotPath, "([^/]+)$") or `{ctx.node.id}.json`
 		local snapStem = string.gsub(snapName, "%.json$", "")
+		local runPacksDir = `{schema.locate.parentDir(snapDir)}/packs`
+		local stagedPacks: { [string]: string } = {}
 		makeDirs(ctx.tools, snapDir)
 		for _, loadedSeat in loadedSeats do
 			local seatSlug = string.gsub(loadedSeat.key, "/", "-")
 			for _, check in loadedSeat.pack.checks do
 				local settingsPath = `{snapDir}/{snapStem}-{seatSlug}-{check.id}.settings.json`
 				ctx.tools.writeFile(settingsPath, ctx.tools.jsonEncode(loadedSeat.seat.settings) .. "\n")
+				local packDir = packDirForCheck(ctx.tools, targetFile, seatSlug, check, runPacksDir, stagedPacks)
 				local argv: { string } = {}
 				for _, part in check.run do
 					local expanded = string.gsub(part, "{pack}", function()
-						return check.dir
+						return packDir
 					end)
 					expanded = string.gsub(expanded, "{snapshot}", function()
 						return snapshotPath
