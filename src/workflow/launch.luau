@@ -22,6 +22,7 @@ local runtime = require("@runtime")
 local schema = require("@schema")
 local workflow = require("@workflow")
 
+local runEvents = require("./events")
 local resolve = require("./resolve")
 
 local launch = {}
@@ -416,24 +417,85 @@ function launch.limit(budget: { usd: number, turns: number?, seconds: number? }?
 end
 
 -- The model a launcher's client is asked for, nil for its own default, and
--- why. A run's `model` input names a model of the client the run was started
--- with, so it goes to that launcher alone; another gets none, unless one is
--- `given` for it, since no client's name for a model is guessed from
--- another's.
-function launch.model(run: workflow.Run, launcher: schema.Launcher, given: string?): (string?, string)
-	if given then
+-- why. Resolution order: resume `given`, then the run's `model` input (for
+-- the launcher that started the run), then the target's `models` entry for
+-- the launcher, then none (the client's default).
+function launch.model(run: workflow.Run, launcher: schema.Launcher, given: string?, target: schema.Target?): (string?, string)
+	if typeof(given) == "string" and given ~= "" then
 		return given, `given with the resume, for {launcher.id}`
 	end
 	local input = run.inputs.model
-	if typeof(input) ~= "string" then
-		return nil, "the run names no model, so the client uses its default"
+	local targetModel = if target and target.models then target.models[launcher.id] else nil
+	if typeof(input) == "string" and input ~= "" then
+		local started = run.harness and run.harness.id
+		if started == launcher.id then
+			return input, `the run's model input, for {launcher.id}, which the run was started with`
+		end
+		if targetModel then
+			return targetModel,
+				`target {(target :: schema.Target).id}'s models entry for {launcher.id} (the run's model input {input} is for {started or "no launcher"})`
+		end
+		return nil,
+			`the run's model input {input} is for {started or "no launcher"}, which the run was started with, not {launcher.id}, so the client uses its default`
 	end
-	local started = run.harness and run.harness.id
-	if started == launcher.id then
-		return input, `the run's model input, for {launcher.id}, which the run was started with`
+	if targetModel then
+		return targetModel, `target {(target :: schema.Target).id}'s models entry for {launcher.id}`
 	end
-	return nil,
-		`the run's model input {input} is for {started or "no launcher"}, which the run was started with, not {launcher.id}, so the client uses its default`
+	return nil, "the run names no model, so the client uses its default"
+end
+
+-- Merges consecutive `text` events emitted from one transcript line.
+local function mergeTexts(found: { harness.Event }): { harness.Event }
+	local out: { harness.Event } = {}
+	for _, event in found do
+		local prev = out[#out]
+		if event.kind == "text" and prev and prev.kind == "text" then
+			prev.text ..= event.text
+		else
+			table.insert(out, if event.kind == "text" then { kind = "text", text = event.text } :: harness.Event else event)
+		end
+	end
+	return out
+end
+
+-- Formats one reader event as a session-event record with `at`, `seq`, and
+-- JSON-array markers on list fields so empty lists encode as `[]`.
+local function sessionEventRecord(event: harness.Event, at: string, seq: number): { [string]: any }
+	local raw = event :: any
+	local record: { [string]: any } = table.clone(raw)
+	record.at = at
+	record.seq = seq
+	if raw.kind == "init" and typeof(raw.init) == "table" then
+		local initCopy = table.clone(raw.init)
+		for _, field in { "tools", "skills", "commands", "plugins", "builtins", "agents" } do
+			if typeof(initCopy[field]) == "table" then
+				initCopy[field] = runtime.jsonArray(initCopy[field])
+			end
+		end
+		if typeof(initCopy.mcpServers) == "table" then
+			initCopy.mcpServers = runtime.jsonArray(initCopy.mcpServers)
+		end
+		record.init = initCopy
+	elseif raw.kind == "call" and typeof(raw.paths) == "table" then
+		record.paths = runtime.jsonArray(raw.paths)
+	elseif raw.kind == "done" then
+		if typeof(raw.refusedCommands) == "table" then
+			record.refusedCommands = runtime.jsonArray(raw.refusedCommands)
+		end
+		if typeof(raw.refusedPaths) == "table" then
+			record.refusedPaths = runtime.jsonArray(raw.refusedPaths)
+		end
+	end
+	return record
+end
+
+local function targetOf(view: workflow.View): schema.Target?
+	local targetFile = schema.locate.forRun(view.run, view.checkpoint.state, nil, view.run.inputs)
+	if not targetFile or not runtime.isFile(targetFile) then
+		return nil
+	end
+	local loaded = schema.load.target(targetFile)
+	return loaded
 end
 
 export type Options = {
@@ -489,7 +551,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		table.insert(allow, `{packet.remove} *`)
 	end
 	local workspace = awaiting.workspace or packet.workspace
-	local model, modelWhy = launch.model(view.run, launcher, options.model)
+	local model, modelWhy = launch.model(view.run, launcher, options.model, targetOf(view))
 	local program, args, stdin = launch.argv(launcher, {
 		prompt = launch.prompt(packet.show),
 		workspace = workspace,
@@ -516,6 +578,11 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	if runtime.isFile(transcriptPath) then
 		return nil, `{transcriptPath} already exists, and an attempt never replaces another's files`
 	end
+	local eventsFile: string? = if launcher.reader then string.format("sessions/%s-%d-%d.events.jsonl", working.node, working.attempt, count) else nil
+	local eventsPath: string? = if eventsFile then `{options.dir}/{eventsFile}` else nil
+	if eventsPath and runtime.isFile(eventsPath) then
+		return nil, `{eventsPath} already exists, and an attempt never replaces another's files`
+	end
 	local reader: harness.Reader? = nil
 	if launcher.reader then
 		local opened, openErr = harness.openReader(launcher.reader, {
@@ -533,7 +600,10 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		runtime.jsonEncode({ launcher = launcher.id, bare = options.bare == true, program = program, args = runtime.jsonArray(args), workspace = workspace })
 			.. "\n"
 	)
-	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt, transcript = transcript }, say)
+	if eventsPath then
+		runtime.writeFile(eventsPath, "")
+	end
+	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt, transcript = transcript, model = model }, say)
 	local limit = launch.limit(budget)
 	-- A client told its own limit is given time to stop at it and say so.
 	local deadline = if budget and budget.seconds and timesItself(launcher) then limit + launch.GRACE else limit
@@ -554,6 +624,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	end)
 	local wroteLine = false
 	local events: { harness.Event } = {}
+	local eventSeq = 0
 	local init: harness.Init? = nil
 	local done: any = nil
 	local readerFailed: string? = nil
@@ -571,7 +642,19 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 					readerFailed = readErr
 					break
 				end
-				for _, event in found :: { harness.Event } do
+				local rawFound = found :: { harness.Event }
+				local merged = mergeTexts(rawFound)
+				local targetEventsPath = eventsPath
+				if targetEventsPath and #merged > 0 then
+					local now = runEvents.timestamp()
+					local chunk: { string } = {}
+					for _, event in merged do
+						eventSeq += 1
+						table.insert(chunk, runtime.jsonEncode(sessionEventRecord(event, now, eventSeq)) .. "\n")
+					end
+					runtime.appendFile(targetEventsPath, table.concat(chunk))
+				end
+				for _, event in rawFound do
 					table.insert(events, event)
 					if event.kind == "init" then
 						init = event.init

@@ -129,11 +129,11 @@ Each agent node's packet, as the run gave it to a client, by its hash.
 
 Each client a launcher started, as it reported itself.
 
-| Node | Attempt | Launcher | MCP servers | Spent | Turns | Ended |
-| :--- | ---: | :--- | :--- | ---: | ---: | :--- |
+| Node | Attempt | Launcher | Model | MCP servers | Spent | Turns | Ended |
+| :--- | ---: | :--- | :--- | :--- | ---: | ---: | :--- |
 {{/clients.1}}
 {{#clients}}
-| `{{node}}` | {{attempt}} | {{launcher}} | {{servers}} | {{spent}} | {{turns}} | {{ended}} |
+| `{{node}}` | {{attempt}} | {{launcher}} | {{model}} | {{servers}} | {{spent}} | {{turns}} | {{ended}} |
 {{/clients}}
 {{#tooled.1}}
 

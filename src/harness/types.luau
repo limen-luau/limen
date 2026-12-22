@@ -31,7 +31,8 @@ export type Init = {
 	plugins: { string },
 	builtins: { string },
 	agents: { string },
-	model: string,
+	-- Absent when the client does not report a model.
+	model: string?,
 	-- Where the session may keep memory between sessions, when it can.
 	memory: string?,
 	cwd: string,

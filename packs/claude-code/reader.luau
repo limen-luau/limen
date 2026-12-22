@@ -96,7 +96,7 @@ local function initOf(e: any): Init
 		plugins = runtime.jsonArray(plugins),
 		builtins = runtime.jsonArray(builtins),
 		agents = list(e.agents),
-		model = tostring(e.model or ""),
+		model = if typeof(e.model) == "string" and e.model ~= "" then e.model else nil,
 		memory = memory,
 		cwd = tostring(e.cwd or ""),
 	}

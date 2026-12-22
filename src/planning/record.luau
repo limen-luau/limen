@@ -397,6 +397,7 @@ function record.build(view: View, self: string): { [string]: any }
 					node = entry.id,
 					attempt = session.attempt,
 					launcher = session.launcher or "none",
+					model = if typeof(session.model) == "string" and session.model ~= "" then session.model else "client default",
 					servers = if typeof(servers) ~= "table" then "not reported" elseif #servers == 0 then "none" else table.concat(servers, ", "),
 					spent = if typeof(session.cost) == "number" then string.format("$%.4f", session.cost) else "not reported",
 					turns = if typeof(session.turns) == "number" then tostring(session.turns) else "not reported",

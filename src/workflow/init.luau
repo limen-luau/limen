@@ -2253,7 +2253,7 @@ end
 -- Marks the attempt the run waits on as worked by a launcher's client, or,
 -- with nil, as worked by none. `jig work done` reads it, and leaves closing a
 -- launched attempt to whoever launched it.
-function workflow.launch(dir: string, launched: { launcher: string, attempt: number, transcript: string? }?, log: ((string) -> ())?)
+function workflow.launch(dir: string, launched: { launcher: string, attempt: number, transcript: string?, model: string? }?, log: ((string) -> ())?)
 	local view = workflow.read(dir)
 	local cp = view.checkpoint
 	if not cp.working then
@@ -2262,11 +2262,32 @@ function workflow.launch(dir: string, launched: { launcher: string, attempt: num
 	cp.working.launched = launched
 	checkpoint(dir, cp)
 	if launched then
+		local model = if typeof(launched.model) == "string" and launched.model ~= "" then launched.model else nil
+		local pins = view.run.pins :: { [string]: any }
+		if pins == nil then
+			pins = {}
+			view.run.pins = pins
+		end
+		if pins.launcher == nil then
+			local nextPins: { [string]: schema.PinValue } = { launcher = launched.launcher }
+			pins.launcher = launched.launcher
+			if model then
+				pins.model = model
+				nextPins.model = model
+			end
+			saveRun(dir, view.run)
+			events.append(dir, view.run.id, {
+				kind = "run.pinned",
+				node = cp.working.node,
+				pins = nextPins,
+			}, { say = log })
+		end
 		local seq, at = events.append(dir, view.run.id, {
 			kind = "session.started",
 			node = cp.working.node,
 			attempt = launched.attempt,
 			launcher = launched.launcher,
+			model = model,
 			transcript = if typeof(launched.transcript) == "string" and launched.transcript ~= "" then launched.transcript else nil,
 		}, { say = log })
 		if seq and at then

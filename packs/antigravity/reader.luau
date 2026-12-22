@@ -152,7 +152,7 @@ local function read(line: string): { Event }
 				plugins = runtime.jsonArray({}),
 				builtins = runtime.jsonArray({}),
 				agents = runtime.jsonArray({}),
-				model = tostring(e.init.model or ""),
+				model = if typeof(e.init.model) == "string" and e.init.model ~= "" then e.init.model else nil,
 				cwd = tostring(e.init.cwd or ""),
 			},
 		} :: Event)

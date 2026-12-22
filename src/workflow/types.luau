@@ -382,7 +382,7 @@ export type Working = {
 	-- A node that receives handoffs keeps its own state between opening and closing.
 	state: { [string]: any }?,
 	-- The launcher whose client works the attempt, while one does.
-	launched: { launcher: string, attempt: number, transcript: string? }?,
+	launched: { launcher: string, attempt: number, transcript: string?, model: string? }?,
 	began: number,
 	-- What the workspace held when the latest attempt closed, before its checks.
 	workspace: Fingerprint?,
