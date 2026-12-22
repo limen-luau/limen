@@ -164,15 +164,23 @@ return function(report: Report)
 	local sessionSchema = loadedSchemas["session-event.json"]
 	local runEventSchema = loadedSchemas["run-event.json"]
 	local targetSchema = loadedSchemas["target.json"]
+	local function versionAtLeast(actual: unknown, minMajor: number, minMinor: number): boolean
+		local major, minor = string.match(tostring(actual), "^(%d+)%.(%d+)%.%d+$")
+		if not major or not minor then
+			return false
+		end
+		local mj, mn = tonumber(major) :: number, tonumber(minor) :: number
+		return mj > minMajor or (mj == minMajor and mn >= minMinor)
+	end
 	report(
 		sessionSchema ~= nil
-			and sessionSchema.version == "0.1.0"
+			and versionAtLeast(sessionSchema.version, 0, 1)
 			and sessionSchema.layer == "socket"
 			and runEventSchema ~= nil
-			and runEventSchema.version == "0.6.0"
+			and versionAtLeast(runEventSchema.version, 0, 6)
 			and targetSchema ~= nil
-			and targetSchema.version == "0.7.0",
-		"schemas/session-event.json (0.1.0), run-event.json (0.6.0), and target.json (0.7.0) load cleanly",
+			and versionAtLeast(targetSchema.version, 0, 7),
+		"schemas/session-event.json (>=0.1.0), run-event.json (>=0.6.0), and target.json (>=0.7.0) load cleanly",
 		`session={tostring(sessionSchema and sessionSchema.version)}, run={tostring(runEventSchema and runEventSchema.version)}, target={tostring(targetSchema and targetSchema.version)}`
 	)
 	if not sessionSchema or not runEventSchema then

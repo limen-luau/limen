@@ -295,6 +295,7 @@ local EVERY_LAUNCHER: schema.Launcher = {
 	slashes = "either",
 	spend = true,
 	reader = { "lune", "run", "{pack}/reader.luau" },
+	report = { "lune", "run", "{pack}/report.luau", "{home}" },
 	upward = {
 		{ name = "INSTRUCTIONS.md", what = "instruction file read from ancestor directories" },
 	},
@@ -630,6 +631,8 @@ local EVERY_RUN_EVENTS: { Case } = {
 			launcher = "scripted",
 			outcome = "timed-out",
 			reason = "timed out after 60 seconds",
+			reported = { models = { "example-model" } },
+			reportError = "report exited with 2",
 		} :: schema.RunEvent,
 	},
 	{
@@ -888,6 +891,22 @@ local function runEventEdgeCases(): { Case }
 		{
 			label = "edge:session-started-empty-model",
 			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.started", node = "implement", attempt = 1, launcher = "scripted", model = "" },
+		},
+		{
+			label = "edge:session-ended-empty-reported-object",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.ended", node = "implement", attempt = 1, outcome = "finished", reported = {} },
+		},
+		{
+			label = "edge:session-ended-empty-reported-models",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.ended", node = "implement", attempt = 1, outcome = "finished", reported = { models = {} } },
+		},
+		{
+			label = "edge:session-ended-empty-model-name",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.ended", node = "implement", attempt = 1, outcome = "finished", reported = { models = { "" } } },
+		},
+		{
+			label = "edge:session-ended-empty-report-error",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.ended", node = "implement", attempt = 1, outcome = "finished", reportError = "" },
 		},
 		{
 			label = "edge:checks-started-attempt-zero",
@@ -1585,6 +1604,8 @@ local function launcherEdgeCases(): { Case }
 		{ label = "edge:missing-spend", value = { id = "bad", command = { "tool" } } },
 		{ label = "edge:empty-reader", value = { id = "bad", command = { "tool" }, spend = false, reader = {} } },
 		{ label = "edge:empty-reader-arg", value = { id = "bad", command = { "tool" }, spend = false, reader = { "" } } },
+		{ label = "edge:empty-report", value = { id = "bad", command = { "tool" }, spend = false, report = {} } },
+		{ label = "edge:empty-report-arg", value = { id = "bad", command = { "tool" }, spend = false, report = { "" } } },
 		{ label = "edge:upward-missing-what", value = { id = "bad", command = { "tool" }, spend = false, upward = { { name = "AGENTS.md" } } } },
 	}
 end
@@ -1780,6 +1801,7 @@ local EVERY_SESSION_EVENTS: { Case } = {
 				builtins = { "core@builtin" },
 				agents = { "research" },
 				model = "example-model",
+				session = "session-001",
 				memory = "/tmp/memory",
 				cwd = "/tmp/work",
 			},
@@ -1894,6 +1916,24 @@ local function sessionEventEdgeCases(): { Case }
 					builtins = {},
 					agents = {},
 					model = "",
+					cwd = "",
+				},
+			},
+		},
+		{
+			label = "edge:init-empty-session-refused",
+			value = {
+				at = "2026-12-22T11:20:39Z",
+				seq = 1,
+				kind = "init",
+				init = {
+					tools = {},
+					skills = {},
+					commands = {},
+					plugins = {},
+					builtins = {},
+					agents = {},
+					session = "",
 					cwd = "",
 				},
 			},
