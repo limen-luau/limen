@@ -90,7 +90,11 @@ function nodes.worktree(ctx: Ctx): Result
 		return fail(problem)
 	end
 	local checkout = workspace.normalize(join(run.root, target.path))
-	local dir = `{workspace.worktreesOf(checkout, target)}/{run.id}`
+	local worktreesRoot, rootProblem = workspace.worktreesOf(checkout, target, tools.env)
+	if not worktreesRoot then
+		return fail(rootProblem :: string)
+	end
+	local dir = `{worktreesRoot}/{run.id}`
 	local base = (ctx.state.brief and ctx.state.brief.base) or ctx.inputs.base or "HEAD"
 	-- A target that fetches branches from its remote's commit for the base,
 	-- so a checkout that is behind its remote does not decide where work starts.

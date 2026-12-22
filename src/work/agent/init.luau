@@ -254,17 +254,28 @@ local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role):
 	return guides, origins, nil
 end
 
--- The run's worktree: from the shared state, or, for a node with none, where
--- the worktree node puts it for this run.
+-- The run's worktree: from the shared state, else from the run's saved state
+-- for a node given an empty state, else where the worktree node puts it.
 local function worktreeOf(ctx: Ctx, target: schema.Target?): any
 	if typeof(ctx.state.worktree) == "table" then
 		return ctx.state.worktree
+	end
+	local stateFile = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= "" then `{ctx.run.dir}/state.json` else nil
+	if stateFile and ctx.tools.isFile(stateFile) then
+		local ok, cp = pcall(ctx.tools.jsonDecode, ctx.tools.readFile(stateFile))
+		if ok and typeof(cp) == "table" and typeof((cp :: any).state) == "table" and typeof((cp :: any).state.worktree) == "table" then
+			return (cp :: any).state.worktree
+		end
 	end
 	if not target then
 		return nil
 	end
 	local checkout = workspace.normalize(join(ctx.run.root, target.path))
-	local dir = `{workspace.worktreesOf(checkout, target)}/{ctx.run.id}`
+	local worktreesRoot = workspace.worktreesOf(checkout, target, ctx.tools.env)
+	if not worktreesRoot then
+		return nil
+	end
+	local dir = `{worktreesRoot}/{ctx.run.id}`
 	if not ctx.tools.isDir(dir) then
 		return nil
 	end

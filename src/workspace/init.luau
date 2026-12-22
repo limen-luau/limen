@@ -51,6 +51,36 @@ local function slashes(path: string): string
 	return (string.gsub(path, "\\", "/"))
 end
 
+-- `path` with `.` and `..` segments resolved, `/`-separated.
+local function normalize(path: string): string
+	local prefix = string.match(slashes(path), "^(%a:)") or ""
+	local rooted = string.match(slashes(path), "^%a?:?/") ~= nil
+	local parts = {}
+	for part in string.gmatch(string.sub(slashes(path), #prefix + 1), "[^/]+") do
+		if part == ".." then
+			table.remove(parts)
+		elseif part ~= "." then
+			table.insert(parts, part)
+		end
+	end
+	return prefix .. (if rooted then "/" else "") .. table.concat(parts, "/")
+end
+
+-- The user's home folder, found from `USERPROFILE`, then `HOME`.
+local function homeOf(env: ((name: string) -> string?)?): string?
+	if not env then
+		return nil
+	end
+	local home = env("USERPROFILE")
+	if not home or home == "" then
+		home = env("HOME")
+	end
+	if not home or home == "" then
+		return nil
+	end
+	return normalize(home)
+end
+
 -- `dir` and every directory above it, nearest first, ending at the root.
 function workspace.ancestors(dir: string): { string }
 	local path = string.gsub(slashes(dir), "/+$", "") :: string
@@ -83,7 +113,7 @@ local function scan(tools: Tools, dir: string, names: { Upward }, config: Config
 	local top = string.lower((string.gsub(slashes(dir), "/+$", "")))
 	local own: { [string]: boolean } = {}
 	for _, folder in if typeof(config) == "table" then config elseif config then { config } else {} do
-		own[string.lower(slashes(folder))] = true
+		own[string.lower(normalize(folder))] = true
 	end
 	local noted: string? = nil
 	for _, at in workspace.ancestors(dir) do
@@ -207,7 +237,7 @@ function workspace.upwardOf(launchers: { [string]: any }, env: (name: string) ->
 	end
 	table.sort(ids)
 	local names, seen, configs = {}, {}, {}
-	local home = env("USERPROFILE") or env("HOME")
+	local home = homeOf(env)
 	for _, id in ids do
 		local launcher = launchers[id]
 		for _, upward in launcher.upward or {} do
@@ -219,7 +249,7 @@ function workspace.upwardOf(launchers: { [string]: any }, env: (name: string) ->
 		if launcher.config then
 			local folder = launcher.config
 			if string.sub(folder, 1, 1) == "~" and home then
-				folder = slashes(home) .. string.sub(folder, 2)
+				folder = normalize(`{home}{string.sub(folder, 2)}`)
 			end
 			table.insert(configs, folder)
 		end
@@ -227,28 +257,25 @@ function workspace.upwardOf(launchers: { [string]: any }, env: (name: string) ->
 	return names, configs
 end
 
--- `path` with `.` and `..` segments resolved, `/`-separated.
-local function normalize(path: string): string
-	local prefix = string.match(slashes(path), "^(%a:)") or ""
-	local rooted = string.match(slashes(path), "^%a?:?/") ~= nil
-	local parts = {}
-	for part in string.gmatch(string.sub(slashes(path), #prefix + 1), "[^/]+") do
-		if part == ".." then
-			table.remove(parts)
-		elseif part ~= "." then
-			table.insert(parts, part)
-		end
-	end
-	return prefix .. (if rooted then "/" else "") .. table.concat(parts, "/")
-end
-
 workspace.normalize = normalize
 
--- Where a target's worktrees go: its `worktrees`, "../{id}-runs" by default,
--- relative to its checkout, with `{id}` the target's id.
-function workspace.worktreesOf(checkout: string, target: { id: string, worktrees: string? }): string
-	local relative = string.gsub(target.worktrees or "../{id}-runs", "{id}", target.id)
-	return normalize(`{checkout}/{relative}`)
+-- Where a target's worktrees go: its `worktrees` relative to its checkout
+-- (with `{id}` the target's id) when set, else `~/.jig/worktrees/<id>` under
+-- the home folder (`USERPROFILE`, then `HOME`).
+function workspace.worktreesOf(
+	checkout: string,
+	target: { id: string, worktrees: string? },
+	env: ((name: string) -> string?)?
+): (string?, string?)
+	if target.worktrees then
+		local relative = string.gsub(target.worktrees, "{id}", target.id)
+		return normalize(`{checkout}/{relative}`), nil
+	end
+	local home = homeOf(env)
+	if not home then
+		return nil, `no home directory (neither USERPROFILE nor HOME is set); set one, or set worktrees on target {target.id}`
+	end
+	return normalize(`{home}/.jig/worktrees/{target.id}`), nil
 end
 
 export type EnvOptions = {

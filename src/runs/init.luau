@@ -239,7 +239,7 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 		branchSet[branch] = true
 	end
 	local defaultBase = workspace.baseRef(runtime :: any, checkout, nil) or "HEAD"
-	local worktreesRoot = workspace.worktreesOf(checkout, target)
+	local worktreesRoot = workspace.worktreesOf(checkout, target, runtime.env)
 	local entries: { Entry } = {}
 	local seenBranches: { [string]: boolean } = {}
 
@@ -269,11 +269,12 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 						if branchExists then
 							ahead, inBase = branchStats(checkout, branch, baseRef)
 						end
-						local usualDir = if typeof(wt) == "table" and typeof(wt.dir) == "string" and wt.dir ~= ""
+						local usualDir: string? = if typeof(wt) == "table" and typeof(wt.dir) == "string" and wt.dir ~= ""
 							then workspace.normalize(wt.dir)
-							else `{worktreesRoot}/{id}`
+							elseif worktreesRoot then `{worktreesRoot}/{id}`
+							else nil
 						local activeWt = wtByBranch[branch]
-						local wtExists = (activeWt ~= nil and runtime.isDir(activeWt)) or runtime.isDir(usualDir)
+						local wtExists = (activeWt ~= nil and runtime.isDir(activeWt)) or (usualDir ~= nil and runtime.isDir(usualDir))
 						table.insert(entries, {
 							id = id,
 							brief = briefIdOf(view),
@@ -297,9 +298,9 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 		if not seenBranches[branch] then
 			local orphanId = string.sub(branch, 5)
 			local ahead, inBase = branchStats(checkout, branch, defaultBase)
-			local usualDir = `{worktreesRoot}/{orphanId}`
+			local usualDir: string? = if worktreesRoot then `{worktreesRoot}/{orphanId}` else nil
 			local activeWt = wtByBranch[branch]
-			local wtExists = (activeWt ~= nil and runtime.isDir(activeWt)) or runtime.isDir(usualDir)
+			local wtExists = (activeWt ~= nil and runtime.isDir(activeWt)) or (usualDir ~= nil and runtime.isDir(usualDir))
 			table.insert(entries, {
 				id = orphanId,
 				brief = nil,
@@ -502,7 +503,13 @@ function runs.open(
 				local target = schema.load.target(targetFile)
 				if target then
 					checkout = checkout or schema.locate.checkout(target, targetFile, view.run.root)
-					worktreeDir = worktreeDir or `{workspace.worktreesOf(checkout :: string, target)}/{view.run.id}`
+					if not worktreeDir then
+						local worktreesRoot, rootErr = workspace.worktreesOf(checkout :: string, target, runtime.env)
+						if not worktreesRoot then
+							return nil, rootErr
+						end
+						worktreeDir = `{worktreesRoot}/{view.run.id}`
+					end
 				end
 			end
 		end
@@ -525,7 +532,11 @@ function runs.open(
 	if target and checkout then
 		local branch = `jig/{id}`
 		if git(checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }).ok then
-			local dir = `{workspace.worktreesOf(checkout, target)}/{id}`
+			local worktreesRoot, rootErr = workspace.worktreesOf(checkout, target, runtime.env)
+			if not worktreesRoot then
+				return nil, rootErr
+			end
+			local dir = `{worktreesRoot}/{id}`
 			local ok, err = workspace.openWorktree(runtime :: any, {
 				checkout = checkout,
 				dir = dir,
