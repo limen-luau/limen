@@ -96,6 +96,9 @@ export type Runtime = {
 	cwd: () -> string,
 	-- An environment variable of this process, or nil when it is unset.
 	env: (name: string) -> string?,
+	-- Sets an environment variable of this process so `env` reads it and child
+	-- processes started through `run` and `spawn` inherit it.
+	setEnv: (name: string, value: string) -> (),
 	-- The system's directory for temporary files, `/`-separated.
 	tempDir: () -> string,
 

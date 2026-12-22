@@ -122,10 +122,50 @@ local function resolve(program: string, env: { [string]: string }?): string
 	return program
 end
 
+local envOverrides: { [string]: string } = {}
+
+-- Lune's `process.env` is a plain table snapshot of the starting environment,
+-- so changes to it are not inherited by child processes automatically. Merge
+-- overrides recorded by `setEnv` underneath any per-call `options.env`.
+local function mergedEnv(optionsEnv: { [string]: string }?): { [string]: string }?
+	if next(envOverrides) == nil then
+		return optionsEnv
+	end
+	local combined: { [string]: string } = {}
+	if process.os == "windows" then
+		local lowered: { [string]: string } = {}
+		for key, value in envOverrides do
+			combined[key] = value
+			lowered[string.lower(key)] = key
+		end
+		if optionsEnv then
+			for key, value in optionsEnv do
+				local existing = lowered[string.lower(key)]
+				if existing and existing ~= key then
+					combined[existing] = nil
+				end
+				combined[key] = value
+				lowered[string.lower(key)] = key
+			end
+		end
+	else
+		for key, value in envOverrides do
+			combined[key] = value
+		end
+		if optionsEnv then
+			for key, value in optionsEnv do
+				combined[key] = value
+			end
+		end
+	end
+	return combined
+end
+
 local function spawn(program: string, args: { string }, options: types.SpawnOptions?): Child
-	local child = process.create(resolve(program, options and options.env), args, {
+	local env = mergedEnv(options and options.env)
+	local child = process.create(resolve(program, env), args, {
 		cwd = options and options.cwd,
-		env = options and options.env,
+		env = env,
 	})
 	local nextLine = lineReader(function()
 		return child.stdout:read()
@@ -151,9 +191,10 @@ local function spawn(program: string, args: { string }, options: types.SpawnOpti
 end
 
 local function run(program: string, args: { string }, options: types.SpawnOptions?): types.RunResult
-	local result = process.exec(resolve(program, options and options.env), args, {
+	local env = mergedEnv(options and options.env)
+	local result = process.exec(resolve(program, env), args, {
 		cwd = options and options.cwd,
-		env = options and options.env,
+		env = env,
 		-- Lune's default is already empty and closed; stated, since the interface promises it.
 		stdio = { stdin = "" },
 	})
@@ -247,6 +288,31 @@ local runtime: Runtime = {
 			return windowsEnv(name)
 		end
 		return process.env[name]
+	end,
+	setEnv = function(name: string, value: string)
+		if process.os == "windows" then
+			local wanted = string.lower(name)
+			local staleProcess: { string } = {}
+			for key in process.env do
+				if string.lower(key) == wanted and key ~= name then
+					table.insert(staleProcess, key)
+				end
+			end
+			for _, key in staleProcess do
+				process.env[key] = nil
+			end
+			local staleOverrides: { string } = {}
+			for key in envOverrides do
+				if string.lower(key) == wanted and key ~= name then
+					table.insert(staleOverrides, key)
+				end
+			end
+			for _, key in staleOverrides do
+				envOverrides[key] = nil
+			end
+		end
+		process.env[name] = value
+		envOverrides[name] = value
 	end,
 	tempDir = function(): string
 		local dir = process.env.TMPDIR or windowsEnv("TEMP") or windowsEnv("TMP") or "/tmp"

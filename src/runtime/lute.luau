@@ -287,6 +287,9 @@ local runtime: Runtime = {
 
 	cwd = process.cwd,
 	env = processEnv,
+	setEnv = function(name: string, value: string)
+		process.env[name] = value
+	end,
 	tempDir = function(): string
 		return (string.gsub(system.tmpdir(), "\\", "/"))
 	end,
