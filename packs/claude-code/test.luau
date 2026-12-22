@@ -217,6 +217,7 @@ return function(report: Report)
 		report(
 			err == nil
 				and init ~= nil
+				and init.model == "claude-test"
 				and #init.tools == 2
 				and init.tools[2].server == "srv"
 				and init.tools[2].name == "ping"

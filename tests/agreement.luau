@@ -181,6 +181,10 @@ local function runEventFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/run-events")
 end
 
+local function sessionEventFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/session-events")
+end
+
 local function activeRunsFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/active-runs")
 end
@@ -233,6 +237,7 @@ local EVERY_TARGET: schema.Target = {
 	fetch = "origin",
 	env = { EXAMPLE_VAR = "{worktree}/out" },
 	bin = { "tools/bin", "/opt/example/bin" },
+	models = { ["example-client"] = "example-model" },
 	planning = {
 		root = ".artifacts",
 		briefs = "briefs",
@@ -609,6 +614,7 @@ local EVERY_RUN_EVENTS: { Case } = {
 			node = "implement",
 			attempt = 1,
 			launcher = "scripted",
+			model = "example-model",
 			transcript = "sessions/implement-1-1.txt",
 		} :: schema.RunEvent,
 	},
@@ -878,6 +884,10 @@ local function runEventEdgeCases(): { Case }
 		{
 			label = "edge:bad-transcript-traversal",
 			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.started", node = "implement", attempt = 1, launcher = "scripted", transcript = "../sessions/implement-1-1.txt" },
+		},
+		{
+			label = "edge:session-started-empty-model",
+			value = { at = "2026-12-21T07:27:00Z", run = "r1", seq = 1, kind = "session.started", node = "implement", attempt = 1, launcher = "scripted", model = "" },
 		},
 		{
 			label = "edge:checks-started-attempt-zero",
@@ -1445,6 +1455,18 @@ local function targetEdgeCases(): { Case }
 			label = "edge:bin-drive-bare",
 			value = { id = "bad", pack = "base@0.1.0", bin = { "C:" } },
 		},
+		{
+			label = "edge:models-empty-allowed",
+			value = { id = "ok", pack = "base@0.1.0", models = {} },
+		},
+		{
+			label = "edge:models-bad-launcher-id",
+			value = { id = "bad", pack = "base@0.1.0", models = { Bad_Launcher = "m1" } },
+		},
+		{
+			label = "edge:models-empty-model",
+			value = { id = "bad", pack = "base@0.1.0", models = { scripted = "" } },
+		},
 	}
 end
 
@@ -1734,6 +1756,176 @@ local function snapshotEdgeCases(): { Case }
 		},
 		{ label = "edge:seen-empty-files-allowed", value = with({ seen = { dir = "/tmp/inputs", files = {} } }) },
 		{ label = "edge:seen-empty-dir-refused", value = with({ seen = { dir = "", files = { "brief.md" } } }) },
+	}
+end
+
+local EVERY_SESSION_EVENTS: { Case } = {
+	{
+		label = "session-event:init",
+		value = {
+			at = "2026-12-22T11:20:39Z",
+			seq = 1,
+			kind = "init",
+			init = {
+				tools = {
+					{ name = "read_file" },
+					{ name = "ping", server = "srv" },
+				},
+				mcpServers = {
+					{ name = "srv", status = "connected" },
+				},
+				skills = { "skill-a" },
+				commands = { "/help" },
+				plugins = { "user-plugin" },
+				builtins = { "core@builtin" },
+				agents = { "research" },
+				model = "example-model",
+				memory = "/tmp/memory",
+				cwd = "/tmp/work",
+			},
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:call",
+		value = {
+			at = "2026-12-22T11:20:40Z",
+			seq = 2,
+			kind = "call",
+			id = "call-1",
+			server = "srv",
+			tool = "read_file",
+			input = { path = "src/main.luau" },
+			paths = { "src/main.luau" },
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:result",
+		value = {
+			at = "2026-12-22T11:20:41Z",
+			seq = 3,
+			kind = "result",
+			id = "call-1",
+			text = "return true\n",
+			isError = false,
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:text",
+		value = {
+			at = "2026-12-22T11:20:42Z",
+			seq = 4,
+			kind = "text",
+			text = "All checks passed.",
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:scratch",
+		value = {
+			at = "2026-12-22T11:20:43Z",
+			seq = 5,
+			kind = "scratch",
+			path = "~/.example/scratch/1",
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:done",
+		value = {
+			at = "2026-12-22T11:20:44Z",
+			seq = 6,
+			kind = "done",
+			ok = false,
+			output = "stopped",
+			cost = 0.25,
+			turns = 2,
+			reason = "refused a command",
+			timedOut = false,
+			exhausted = false,
+			unstarted = false,
+			interrupted = false,
+			refused = true,
+			refusedCommands = { "rm -rf /" },
+			refusedPaths = { "/etc/passwd" },
+		} :: schema.SessionEvent,
+	},
+}
+
+local function sessionEventEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:bad-timestamp",
+			value = { at = "not-a-time", seq = 1, kind = "text", text = "hi" },
+		},
+		{
+			label = "edge:seq-zero",
+			value = { at = "2026-12-22T11:20:39Z", seq = 0, kind = "text", text = "hi" },
+		},
+		{
+			label = "edge:unknown-kind",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "other" },
+		},
+		{
+			label = "edge:init-minimal-without-model",
+			value = {
+				at = "2026-12-22T11:20:39Z",
+				seq = 1,
+				kind = "init",
+				init = {
+					tools = {},
+					skills = {},
+					commands = {},
+					plugins = {},
+					builtins = {},
+					agents = {},
+					cwd = "",
+				},
+			},
+		},
+		{
+			label = "edge:init-empty-model-refused",
+			value = {
+				at = "2026-12-22T11:20:39Z",
+				seq = 1,
+				kind = "init",
+				init = {
+					tools = {},
+					skills = {},
+					commands = {},
+					plugins = {},
+					builtins = {},
+					agents = {},
+					model = "",
+					cwd = "",
+				},
+			},
+		},
+		{
+			label = "edge:call-empty-input-and-paths",
+			value = {
+				at = "2026-12-22T11:20:39Z",
+				seq = 2,
+				kind = "call",
+				id = "c1",
+				tool = "ping",
+				input = {},
+				paths = {},
+			},
+		},
+		{
+			label = "edge:done-negative-cost",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "done", ok = true, output = "", cost = -0.1, turns = 0 },
+		},
+		{
+			label = "edge:done-fractional-turns",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "done", ok = true, output = "", cost = 0, turns = 1.5 },
+		},
+		{
+			label = "edge:done-empty-refused-commands",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "done", ok = false, output = "", cost = 0, turns = 1, refusedCommands = {} },
+		},
+		{
+			label = "edge:text-empty-allowed",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "text", text = "" },
+		},
 	}
 end
 
@@ -2136,6 +2328,15 @@ local FORMATS: { Format } = {
 		files = runEventFiles,
 		cases = runEventEdgeCases,
 		everyFields = EVERY_RUN_EVENTS,
+		luauOnly = {},
+	},
+	{
+		name = "sessionEvent",
+		schema = "session-event.json",
+		validate = schema.validate.sessionEvent,
+		files = sessionEventFiles,
+		cases = sessionEventEdgeCases,
+		everyFields = EVERY_SESSION_EVENTS,
 		luauOnly = {},
 	},
 	{

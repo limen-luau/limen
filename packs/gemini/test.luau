@@ -142,12 +142,21 @@ return function(report: Report)
 		"the end is read as a success of three turns, each a reply of the model, with its last reply as the output and no spend",
 		if finished then `{finished.turns} turns, output {finished.output}` else "no result"
 	)
-	local fresh, freshErr = again:read('{"type":"result","status":"success","stats":{}}')
+	local fresh, freshErr = again:read('{"type":"init","session_id":"no-model"}')
+	local freshDone, freshDoneErr = again:read('{"type":"result","status":"success","stats":{}}')
 	again:close()
 	report(
-		freshErr == nil and fresh ~= nil and #fresh == 1 and (fresh[1] :: any).turns == 0,
-		"each session gets a reader of its own, so turns never carry from one to the next",
-		if fresh then `{#fresh} event(s)` else tostring(freshErr)
+		freshErr == nil
+			and fresh ~= nil
+			and #fresh == 1
+			and (fresh[1] :: any).kind == "init"
+			and (fresh[1] :: any).init.model == nil
+			and freshDoneErr == nil
+			and freshDone ~= nil
+			and #freshDone == 1
+			and (freshDone[1] :: any).turns == 0,
+		"each session gets a reader of its own, so turns never carry from one to the next, and init omits model when absent",
+		if freshDone then `{#freshDone} event(s)` else tostring(freshErr or freshDoneErr)
 	)
 
 	-- Unstarted vs after-reply errors.

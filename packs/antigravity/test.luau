@@ -212,9 +212,9 @@ return function(report: Report)
 	local call = first(ran, "call")
 	local done = first(ran, "done")
 	report(
-		init ~= nil and #init.init.tools == 60 and init.init.mcpServers == nil and init.init.cwd == "C:\\work\\example",
-		"the reader takes the session's tools and directory from its init, and leaves its MCP servers unreported, as the stream does not name them",
-		if init then `{#init.init.tools} tools in {init.init.cwd}` else "no init"
+		init ~= nil and #init.init.tools == 60 and init.init.mcpServers == nil and init.init.model == nil and init.init.cwd == "C:\\work\\example",
+		"the reader takes the session's tools and directory from its init, and leaves its MCP servers and model unreported when the stream omits them",
+		if init then `{#init.init.tools} tools in {init.init.cwd}; model={tostring(init.init.model)}` else "no init"
 	)
 	local scratches: { string } = {}
 	local others = 0
@@ -405,6 +405,103 @@ return function(report: Report)
 		)
 	end
 
+	-- Neutral session log on stream.jsonl: validates against session-event
+	-- and has no more lines than the transcript.
+	do
+		local loadedSchemas, schemaIssues = schema.load.schemas(`{ROOT}/schemas`)
+		local sessionEventSchema = loadedSchemas and loadedSchemas["session-event.json"]
+		local sf = fixtures.new(nil)
+		local impl = shared.registry()
+		local wfFile = shared.implementOnlyWorkflow(
+			sf,
+			{ implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 60 } } },
+			{ usd = 10, visits = 6 },
+			{ "plan" }
+		)
+		local started = shared.start(sf, "chained", wfFile, impl)
+		local dir = started.dir
+		local replayLauncher: schema.Launcher = {
+			id = "antigravity-stream",
+			command = { runtime.executable, "run", `{PULL}/replay.luau`, `{FIXTURES}/stream.jsonl`, "0" },
+			spend = false,
+			reader = readerCmd,
+		}
+		local outcome, driveErr = launch.drive({
+			dir = dir,
+			launcher = replayLauncher,
+			implementations = impl,
+			log = function(_line: string) end,
+		})
+		local transcriptPath = `{dir}/sessions/implement-1-1.txt`
+		local eventsPath = `{dir}/sessions/implement-1-1.events.jsonl`
+		local transcriptLines, eventLines = 0, 0
+		if runtime.isFile(transcriptPath) then
+			for _ in string.gmatch(runtime.readFile(transcriptPath), "[^\r\n]+") do
+				transcriptLines += 1
+			end
+		end
+		local validAll = sessionEventSchema ~= nil and runtime.isFile(eventsPath)
+		local invalidDetail = ""
+		local sawInitWithoutModel = false
+		if validAll then
+			local list: { any } = {}
+			for line in string.gmatch(runtime.readFile(eventsPath), "[^\r\n]+") do
+				eventLines += 1
+				local decOk, decoded = pcall(runtime.jsonDecode, line)
+				if not decOk or typeof(decoded) ~= "table" then
+					validAll = false
+					invalidDetail = `line {eventLines}: invalid JSON`
+					break
+				end
+				local item = decoded :: any
+				if item.seq ~= eventLines then
+					validAll = false
+					invalidDetail = `line {eventLines}: expected seq {eventLines}, got {tostring(item.seq)}`
+					break
+				end
+				if item.kind == "init" and typeof(item.init) == "table" and item.init.model == nil then
+					sawInitWithoutModel = true
+				end
+				local val, valIssues = schema.validate.sessionEvent(item)
+				if not val or #valIssues > 0 then
+					validAll = false
+					invalidDetail = `line {eventLines}: {table.concat(valIssues, "; ")}`
+					break
+				end
+				table.insert(list, item)
+			end
+			if validAll and loadedSchemas then
+				local issues, errs = schema.checker.check(
+					{ type = "array", items = { ["$ref"] = "schema:/session-event.json" } },
+					list,
+					{ root = "sessionEvents", schemas = loadedSchemas }
+				)
+				if #errs > 0 or issues == nil or #issues > 0 then
+					validAll = false
+					invalidDetail = `schema={table.concat(errs, "; ")}; value={table.concat(issues or {}, "; ")}`
+				end
+			end
+		else
+			invalidDetail = if sessionEventSchema == nil then table.concat(schemaIssues, "; ") else "missing events file"
+		end
+		report(
+			driveErr == nil
+				and outcome ~= nil
+				and validAll
+				and sawInitWithoutModel
+				and eventLines > 0
+				and eventLines <= transcriptLines,
+			"on stream.jsonl the neutral session log validates against session-event, omits init.model, and has no more lines than the transcript",
+			if validAll then `{eventLines} event line(s) <= {transcriptLines} transcript line(s)` else invalidDetail
+		)
+		local tree = workflow.read(dir).checkpoint.state.worktree
+		if tree then
+			pcall(workspace.removeWorktree, runtime :: any, tree, true)
+		end
+		pcall(workspace.remove, runtime, `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`)
+		workspace.remove(runtime, sf.base)
+	end
+
 	-- A client that stops itself at the limit its launcher gave it is recorded
 	-- as timed out, and the run waits on the same attempt to resume.
 	local f = fixtures.new(nil)
@@ -459,7 +556,7 @@ return function(report: Report)
 	report(
 		resumed.ok
 			and after.checkpoint.status == "finished"
-			and string.find(record, "| self-timing | not reported | not reported | 1 | stopped: timed out after 4 seconds |", 1, true) ~= nil
+			and string.find(record, "| self-timing | client default | not reported | not reported | 1 | stopped: timed out after 4 seconds |", 1, true) ~= nil
 			and string.find(record, "- `implement`, attempt 1, 60: ask_custom_permission, ask_permission,", 1, true) ~= nil,
 		"the run resumes and finishes, and its record lists the stopped session's tools from its init and says its MCP servers were not reported",
 		`{after.checkpoint.status}; {trim(string.sub(resumed.stdout .. resumed.stderr, -200))}`
