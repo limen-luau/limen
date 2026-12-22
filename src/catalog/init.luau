@@ -264,7 +264,7 @@ local function findExtendedDir(
 		return sibling
 	end
 	if targetJigDir then
-		local installed = `{targetJigDir}/packs/{extId}`
+		local installed = `{schema.install.packsDir(targetJigDir)}/{extId}`
 		if runtime.isFile(`{installed}/pack.json`) then
 			return installed
 		end
@@ -525,14 +525,21 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			end
 		end
 		local lockFile = schema.install.lockFileFor(targetFile)
-		local lockedIds: { [string]: boolean } = {}
 		if runtime.isFile(lockFile) then
 			local lock = schema.install.readLock(lockFile)
 			if lock then
+				local installedRoot = schema.install.packsDir(jigDir)
 				for _, id in sortedKeys(lock.packs) do
-					lockedIds[id] = true
-					local instDir = `{jigDir}/packs/{id}`
-					if runtime.isFile(`{instDir}/pack.json`) then
+					local entry = lock.packs[id]
+					local instDir = `{installedRoot}/{id}`
+					local okManifest, decodedManifest = readJsonFile(`{instDir}/pack.json`)
+					if
+						okManifest
+						and typeof(decodedManifest) == "table"
+						and (decodedManifest :: any).id == entry.id
+						and (decodedManifest :: any).version == entry.version
+						and schema.install.hashTree(instDir) == entry.sha256
+					then
 						addCandidate(instDir, "target-installed")
 					end
 				end
@@ -540,12 +547,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		end
 		if (schema.locate.isSeat(targetFile) or runtime.isFile(lockFile)) and runtime.isDir(`{jigDir}/packs`) then
 			for _, dir in findPackDirs(`{jigDir}/packs`) do
-				local okManifest, decodedManifest = readJsonFile(`{dir}/pack.json`)
-				local id = if okManifest and typeof(decodedManifest) == "table" and typeof((decodedManifest :: any).id) == "string"
-					then (decodedManifest :: any).id :: string
-					else ""
-				local isInstalled = lockedIds[id] or (target.sources ~= nil and target.sources[id] ~= nil)
-				addCandidate(dir, if isInstalled then "target-installed" else "target-local")
+				addCandidate(dir, "target-local")
 			end
 		end
 

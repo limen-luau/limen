@@ -42,7 +42,7 @@
 --                                            marked for review, and exclude
 --                                            .jig/ in .git/info/exclude
 --   lune run jig install <target dir>        fetch every sourced pack named by
---                                            the target into .jig/packs/<id>/
+--                                            the target into .jig/local/packs/<id>/
 --                                            and write .jig/jig.lock
 --   lune run jig notes for <target> <path> [--notes <dir>] [--checkout <dir>]
 --                                            the notes for a file, each with the

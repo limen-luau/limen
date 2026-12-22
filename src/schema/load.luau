@@ -658,9 +658,9 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 end
 
 -- Loads the pack a target names: either a `./` path resolved from the `.jig/`
--- directory (its `extends` resolving sourced packs from `.jig/packs/<id>` and
--- bundled packs from `packsDir`), or `id@version` from `.jig/packs/<id>` when
--- sourced, else `packs/<id>`.
+-- directory (never inside `.jig/local/`, its `extends` resolving sourced packs
+-- from `.jig/local/packs/<id>` and bundled packs from `packsDir`), or
+-- `id@version` from `.jig/local/packs/<id>` when sourced, else `packs/<id>`.
 function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPack?, Issues)
 	local opts = options or ({} :: PackForOptions)
 	local rootPacks = if opts.root then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs` else nil
@@ -677,6 +677,9 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 			packDir = opts.dir
 		elseif opts.targetFile then
 			packDir = locate.join(locate.parentDir(opts.targetFile), target.pack)
+			if install.isInsideLocal(packDir, install.jigDirFor(opts.targetFile)) then
+				return nil, { `target {target.id}: target.pack: {target.pack} must not be inside .jig/local/` }
+			end
 		else
 			return nil, { `target {target.id}: target.pack: {target.pack} requires the target file to resolve from` }
 		end
