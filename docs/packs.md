@@ -194,10 +194,11 @@ are sorted alphabetically by pack identifier before updating disk state so
 `jig.lock` bytes stay identical regardless of parent extension order.
 
 Only after every direct and transitive pack succeeds does `jig install` unpack
-each pack without git metadata into `.jig/local/packs/<id>/`, write a
-host-managed Luau alias map inside `.jig/local/` so installed pack checks
-resolve `@jig` without modifying pack files, and write `.jig/jig.lock`
-atomically directly inside `.jig/`. Recursive fetching halts on
+each pack without git metadata into `.jig/local/packs/<id>/`, materialize an
+isolated copy of the published `@jig` helper modules beside a host-managed
+Luau alias configuration inside `.jig/local/` (without modifying pack or
+project-authored files), and write `.jig/jig.lock` atomically directly inside
+`.jig/`. Recursive fetching halts on
 the first graph, validation, or git error encountered rather than collecting
 every error across the tree in one pass, and any failure leaves earlier
 installed files and the existing `jig.lock` untouched. A project's `.jig/`
@@ -271,7 +272,7 @@ installed and bundled packs.
 
 | Interface / File | Default | Shape and rules |
 | :--- | :--- | :--- |
-| `jig install` | None (`<target dir>` required); uses jig's built-in bundled packs directory | `lune run jig install <target dir>`; recursively fetches direct and transitive unbundled extensions from pinned `v<version>` tags using `target.sources`, deduplicates matching diamonds, sorts entries by pack id, verifies and hashes in a temporary workspace, unpacks into `.jig/local/packs/<id>/` without git metadata, writes the host-managed `@jig` Luau alias map inside `.jig/local/`, writes `.jig/jig.lock` atomically, and removes matching copies in `.jig/packs/<id>/` whose `pack.json` declares a locked identifier and does not overlap the target's own pack |
+| `jig install` | None (`<target dir>` required); uses jig's built-in bundled packs directory | `lune run jig install <target dir>`; recursively fetches direct and transitive unbundled extensions from pinned `v<version>` tags using `target.sources`, deduplicates matching diamonds, sorts entries by pack id, verifies and hashes in a temporary workspace, unpacks into `.jig/local/packs/<id>/` without git metadata, writes an isolated `@jig` helper API copy beside a host-managed Luau alias configuration inside `.jig/local/`, writes `.jig/jig.lock` atomically, and removes matching copies in `.jig/packs/<id>/` whose `pack.json` declares a locked identifier and does not overlap the target's own pack |
 | Programmatic install bundled packs option | Jig's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
 | `jig validate` | None (`<target dir>` required) | `lune run jig validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/<id>/` against `.jig/jig.lock` digests and recorded commits without falling back to `.jig/packs/<id>/`, checks `requires.jig` host API compatibility across all loaded layers and seats, and reports any missing, partial, tampered, or mismatched install with one error advising `jig install` |
 | `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.jig` outside `.jig/local/` (checked case-insensitively on normalized paths during installation and loading even without `sources`) or a pinned `id@version` pack; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
@@ -293,20 +294,21 @@ and run exchange artifacts) inside `.jig/local/` are not built yet.
 
 ## Pack helper API and compatibility
 
-Pack checks living outside jig can use a narrow, versioned host helper API
-through the `@jig` Luau alias without bundling a copy of jig or reaching
-internal framework modules. The published helper API is versioned independently
-at `0.1.0` rather than tracking jig's own version, so jig can evolve internal
-engine and CLI behavior without invalidating compatible external packs.
+Pack checks can use a narrow, versioned host helper API through the `@jig`
+Luau alias on both Lune and Lute without bundling a copy of jig or reaching
+internal framework modules. The published helper API carries its own semantic
+version (`0.1.0`) independent of jig's version, so jig can evolve internal
+commands and orchestration without invalidating compatible external packs.
 
-The `@jig` alias exposes solely the published helper modules (`@jig`,
-`@jig/version`, `@jig/runtime`, `@jig/glob`, and `@jig/commits`). Importing
-internal jig subsystems through `@jig` or private host aliases is rejected on
-both Lune and Lute, and repository layering rules keep the published helper API
-isolated from jig's orchestration engine, gate runner, workspace tooling,
-harness adapters, and manifest loading internals. `@jig/commits` operates
-strictly on plain policy tables and intentionally omits internal loaded-pack
-policy lookup so pack checks stay decoupled from jig's pack loader.
+The `@jig` alias resolves strictly to the five published modules (`@jig`,
+`@jig/version`, `@jig/runtime`, `@jig/glob`, and `@jig/commits`). Private host
+aliases, internal jig modules, and upward traversal from `@jig` fail on both
+Lune and Lute for installed and bundled packs alike, and repository
+import-layer rules keep the published helper API isolated from jig's
+orchestration engine, gate runner, workspace tooling, harness adapters, and
+schema loading internals. `@jig/commits` works strictly over plain policy
+tables and intentionally omits loaded-pack policy lookup and internal check
+tables so pack scripts stay decoupled from jig's pack loader.
 
 | Module | Default | Exports and types |
 | :--- | :--- | :--- |
@@ -319,26 +321,39 @@ policy lookup so pack checks stay decoupled from jig's pack loader.
 ### Provisioning `@jig` across pack locations
 
 Both Lune and Lute resolve ancestor Luau alias configurations consistently, so
-jig provisions `@jig` automatically when running pack checks without editing
-installed pack contents, external pack folders, or authored repository files.
-Keeping generated alias maps inside `.jig/local/` or a run-scoped staging
-folder preserves verified SHA-256 content hashes for installed packs and leaves
-project directories clean:
+jig provisions `@jig` automatically without editing installed pack files,
+external pack directories, or project-authored files. Keeping generated alias
+configurations and copied helper modules outside pack trees preserves verified
+SHA-256 lockfile digests and leaves project checkouts untouched.
 
-- **Bundled packs** resolve `@jig` through jig's root alias map and run in
-  place.
-- **Installed packs** under `.jig/local/packs/<id>/` resolve `@jig` through a
-  host-managed alias map maintained in the target's `.jig/local/` directory.
-  `jig install` writes this map during installation, and the `commands` gate
-  recreates it automatically before running checks if it is missing.
-- **Other external packs** outside both jig and `.jig/local/` run from a
-  run-scoped staging copy carrying a generated `@jig` alias map (omitting any
-  nested git metadata folder when staging), with `{pack}` expanding to that
-  staged directory.
-- **Non-`@jig` external packs** outside both jig and `.jig/local/` that sit
-  beneath an ancestor alias configuration lacking `jig` and whose Luau or Lua
-  scripts never reference `@jig` execute in place without staging, so their own
-  Luau aliases continue resolving undisturbed.
+Every provisioned `@jig` target is a self-contained directory containing only
+the published helper modules placed outside jig's repository tree beside a
+generated Luau alias configuration. Keeping the helper copy outside jig's tree
+ensures upward traversal from `@jig` reaches no private framework code on
+either runtime. Each provisioned helper copy stores a version and
+content-digest stamp; whenever that stamp is absent, the helper API version or
+any helper file content differs, or a helper file is missing, jig replaces the
+entire helper directory and removes obsolete files.
+
+- **Installed packs** under `.jig/local/packs/<id>/` resolve `@jig` from a
+  host-maintained local helper copy and Luau alias configuration inside the
+  target's `.jig/local/` directory. `jig install` writes both before writing
+  `.jig/jig.lock`, and the `commands` gate repairs or refreshes them before
+  running installed pack checks.
+- **Bundled packs and external packs needing `@jig`** execute from an isolated
+  run-scoped staged copy placed beside a self-contained helper copy and
+  generated alias configuration outside jig's tree, omitting nested git
+  metadata during staging. Whenever the run directory itself sits inside jig's
+  repository tree, jig places that staging folder inside a run-keyed OS
+  temporary folder instead so upward traversal still reaches no private files.
+  Multiple checks belonging to one seat and pack layer share a single staged
+  copy within one gate execution, and `{pack}` expands to that staged
+  directory.
+- **Exempt non-`@jig` external packs** residing outside both jig's tree and
+  `.jig/local/` execute directly in place without staging whenever an
+  enclosing Luau alias configuration already exists without a `jig` mapping
+  and none of the pack's scripts mention `@jig`, preserving the pack's own
+  alias table.
 
 ### Declaring compatibility with `requires.jig`
 
@@ -353,7 +368,7 @@ and version, the declared range, and the active helper API version.
 | Field | Default | Rules |
 | :--- | :--- | :--- |
 | `requires` | Omitted (no host API compatibility requirement) | Optional pack manifest object allowing only the optional `jig` property; an empty `requires` object is valid, while any unknown host key fails validation. Treated by `jig catalog` as non-socket metadata |
-| `requires.jig` | Omitted (accepts any active helper API version) | Optional semantic version range string requiring full three-part numeric versions (`major.minor.patch`) with no leading or trailing spaces, no tabs or newlines, and no shorthand forms. Accepts exact versions or equality, ordering, caret, and tilde operator prefixes AND-ed with spaces and OR-ed with double-pipe alternation. Caret ranges lock the leftmost non-zero component (`^0.1.0` matches `0.1.x` below `0.2.0`; `^0.0.1` matches only `0.0.1`), and tilde ranges lock major and minor components |
+| `requires.jig` | Omitted (accepts any active helper API version) | Optional semantic version range string requiring complete three-part numeric versions (`major.minor.patch`) with no leading or trailing spaces, no tabs or line breaks, and no shorthand forms. Combines exact versions or `=`, `>`, `>=`, `<`, `<=`, `^`, and `~` comparators by space AND and `||` OR with no blank branches. Caret prefixes cap upgrades at the next leftmost non-zero increment (nonzero major allows minor or patch, zero major with nonzero minor allows patch, and double-zero locks patch), while tilde prefixes allow only patch bumps |
 
 Managing external third-party packages required by an individual pack beyond
 host-supplied `@jig` utilities and declaring host compatibility keys in
@@ -417,7 +432,7 @@ arguments without placeholders unchanged.
 
 | Placeholder | Expands to |
 | :--- | :--- |
-| `{pack}` | Execution directory of the pack layer that declared the check: its original directory for bundled, installed, or non-`@jig` external packs, or a run-scoped staged copy carrying a `@jig` alias map for other external packs |
+| `{pack}` | Execution directory of the pack layer that declared the check: the installed directory for local installed packs, the original directory for exempt non-`@jig` external packs, or an isolated staged copy outside jig's tree beside a self-contained `@jig` helper copy and generated alias configuration for bundled and other external packs |
 | `{snapshot}` | Absolute path to the version-1 run snapshot JSON file |
 | `{settings}` | Absolute path to the per-check JSON settings file written beside the run snapshot outside the worktree |
 
@@ -457,8 +472,8 @@ path, and the optional relative log location.
 
 The bundled `versions` pack (`0.1.0`) is a standalone seatable pack with no
 inherited packs, no roles, and no embedded project names. Its manifest declares
-`requires.jig`, and its scripts depend strictly on `@jig` alongside their own
-local modules, with no imports from private host aliases. It validates declared
+`requires.jig` (`^0.1.0`), and its scripts depend strictly on `@jig` alongside
+their own local modules, with no imports from private host aliases. It validates declared
 manifest versions across TOML and JSON documents under either `semver` or the
 four-part dotted `cargo-build` scheme through two checks, `versions-agree` and
 `bump-follows-commits`, and ships a standalone JSON-emitting `scheme` CLI
@@ -643,8 +658,8 @@ release-note authoring, and an automated release workflow are not built yet.
 
 The bundled `pins` pack (`0.1.0`) is a standalone seatable check pack with no
 parent extensions, no roles, and no project-specific identifiers. Its manifest
-declares `requires.jig`, and its scripts depend strictly on `@jig` alongside
-their own local modules, with no imports from private host aliases. It runs one
+declares `requires.jig` (`^0.1.0`), and its scripts depend strictly on `@jig`
+alongside their own local modules, with no imports from private host aliases. It runs one
 check, `pins-agree`, to verify local commit-pin consistency across pesde TOML
 manifests, their adjacent lockfiles, and locally installed peers inside a
 repository. `pins-agree` operates strictly offline (never contacting a network,

@@ -179,7 +179,7 @@ Its fourteen reusable shapes carry no default values.
 | `idList` | Non-empty array of `id` entries (at least one entry) |
 | `nonNegativeNumber` | Any finite numeric value zero or above |
 | `version` | Three dot-separated unsigned integers |
-| `versionRange` | Full three-part numeric semantic version range expression accepting exact `major.minor.patch` versions or comparison, caret, and tilde prefixes, AND-ed with spaces and OR-ed with double-pipe alternation, with no leading or trailing spaces, tabs, newlines, or shorthand forms |
+| `versionRange` | Complete three-part numeric semantic version range expression accepting exact `major.minor.patch` versions or `=`, `>`, `>=`, `<`, `<=`, `^`, and `~` comparators combined by space AND and `||` OR with no blank branches, outer spaces, tabs, line breaks, or shorthand forms |
 | `packRef` | An identifier and a version joined with `@` |
 | `relativePath` | Forbids leading or trailing slashes, empty segments, drive-letter prefixes, backslashes, and bare `.` or `..` components, while allowing dotfiles |
 | `relativeFile` | Follows `relativePath` rules and excludes wildcards |
