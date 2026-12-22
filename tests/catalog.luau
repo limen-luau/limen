@@ -353,7 +353,7 @@ return function(report: Report)
 		})
 
 		local targetDir = `{base}/sample-project`
-		local installedShared = `{targetDir}/.jig/packs/shared-pack`
+		local installedShared = `{targetDir}/.jig/local/packs/shared-pack`
 		write(`{installedShared}/README.md`, "# Shared Pack\n\nInstalled copy pinned to 0.1.0.\n")
 		write(`{installedShared}/pack.json`, {
 			id = "shared-pack",
@@ -501,7 +501,7 @@ return function(report: Report)
 		local hasInstalledCopy = false
 		local hasSourceCopy = false
 		for _, copy in sharedCopies do
-			if copy.version == "0.1.0" and copy.origin == "target-installed" and string.find(copy.location, ".jig/packs/shared-pack", 1, true) then
+			if copy.version == "0.1.0" and copy.origin == "target-installed" and string.find(copy.location, ".jig/local/packs/shared-pack", 1, true) then
 				hasInstalledCopy = true
 			elseif copy.version == "0.2.0" and copy.origin == "packs" and string.find(copy.location, "repos/shared-pack", 1, true) then
 				hasSourceCopy = true

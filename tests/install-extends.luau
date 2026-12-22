@@ -196,7 +196,7 @@ return function(report: Report)
 		releasePack(cycleBRepo, "cycle-b", "0.1.0", { "cycle-a@0.1.0" })
 
 		-- 1. Target extends only top@0.1.0 with all three in sources: install writes
-		--    top, middle, and bottom into .jig/packs/ and jig.lock, and validate passes.
+		--    top, middle, and bottom into .jig/local/packs/ and jig.lock, and validate passes.
 		local repo = `{base}/sample-project`
 		writeTargetRepo(repo)
 		writeLocalPack(repo, { "top@0.1.0" }, { "guides/top.md", "guides/middle.md", "guides/bottom.md" })
@@ -217,7 +217,7 @@ return function(report: Report)
 		local expectedChainCommits: { [string]: string } = { top = top010, middle = middle010, bottom = bottom010 }
 		local allInstalled = true
 		for id, expectedCommit in expectedChainCommits do
-			local dir = `{repo}/.jig/packs/{id}`
+			local dir = `{repo}/.jig/local/packs/{id}`
 			local entry = packs[id]
 			if
 				not runtime.isFile(`{dir}/pack.json`)
@@ -235,7 +235,7 @@ return function(report: Report)
 
 		report(
 			inst.ok and allInstalled and repoStatus == "",
-			"jig install fetches top, middle, and bottom from pinned tags into .jig/packs/ and records all three in jig.lock",
+			"jig install fetches top, middle, and bottom from pinned tags into .jig/local/packs/ and records all three in jig.lock",
 			`ok={tostring(inst.ok)}; status={string.format("%q", repoStatus)}; out={instOut}`
 		)
 
@@ -271,7 +271,7 @@ return function(report: Report)
 
 		-- Tampering with a transitive installed pack is caught offline by validate.
 		local lockBefore = runtime.readFile(lockFile)
-		local bottomGuide = `{repo}/.jig/packs/bottom/guides/bottom.md`
+		local bottomGuide = `{repo}/.jig/local/packs/bottom/guides/bottom.md`
 		write(bottomGuide, "# Tampered\n")
 		local tamperVal = jig({ "validate", repo })
 		local tamperOut = trim(tamperVal.stdout .. tamperVal.stderr)

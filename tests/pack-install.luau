@@ -1,7 +1,7 @@
 --!strict
 -- Sourced packs: packs living in their own git repositories, released by tags
 -- `vX.Y.Z`, declared under `sources` in `.jig/jig.json`, installed by
--- `jig install <target dir>` into `.jig/packs/<id>/` with `.jig/jig.lock`,
+-- `jig install <target dir>` into `.jig/local/packs/<id>/` with `.jig/jig.lock`,
 -- resolved offline against that lock, and carried in packet provenance.
 --
 -- Run from tests/run or tests/only pack-install.
@@ -249,11 +249,11 @@ return function(report: Report)
 			beforeOut
 		)
 
-		-- 2. jig install fetches v0.1.0 into .jig/packs/shared-pack/ (no .git),
+		-- 2. jig install fetches v0.1.0 into .jig/local/packs/shared-pack/ (no .git),
 		--    writes .jig/jig.lock, keeps git status clean, and prints what it installed.
 		local inst010 = jig({ "install", repo })
 		local inst010Out = trim(inst010.stdout .. inst010.stderr)
-		local installedDir = `{repo}/.jig/packs/shared-pack`
+		local installedDir = `{repo}/.jig/local/packs/shared-pack`
 		local lockFile = `{repo}/.jig/jig.lock`
 		local lockData = if runtime.isFile(lockFile) then runtime.jsonDecode(runtime.readFile(lockFile)) :: any else nil
 		local lockEntry = if lockData and typeof(lockData.packs) == "table" then lockData.packs["shared-pack"] else nil
