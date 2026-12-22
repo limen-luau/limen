@@ -18,10 +18,10 @@
 --   summary-words     the summary starts with none of `notImperative` or
 --                     `declarative`
 
-local schema = require("@schema")
+local schemaTypes = require("../schema/types")
 
-export type Policy = schema.ComposedPolicy
-export type Rule = schema.PolicyRule
+export type Policy = schemaTypes.ComposedPolicy
+export type Rule = schemaTypes.PolicyRule
 
 export type Finding = { rule: string, says: string }
 
@@ -318,7 +318,7 @@ end
 
 -- A composed pack's commit policy, refused when missing or when any rule
 -- cannot be judged by this evaluator.
-function commits.policyIn(loaded: schema.LoadedPack): (Policy?, string?)
+function commits.policyIn(loaded: { read pack: { read id: string }, read policies: { [string]: Policy } }): (Policy?, string?)
 	local policy = loaded.policies.commits
 	if not policy then
 		return nil, `pack {loaded.pack.id} has no commit policy in any of its layers`

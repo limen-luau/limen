@@ -28,8 +28,61 @@
 		{
 			"id": "engine-boundary",
 			"files": ["src/workflow/**"],
-			"allowReach": ["src/workflow/**", "src/runtime/**", "src/schema/**", "src/harness/**"],
+			"allowReach": ["src/workflow/**", "src/runtime/**", "src/schema/**", "src/harness/**", "src/api/version.luau"],
 			"reason": "the engine names no workflow"
+		},
+		{
+			"id": "pack-api-boundary",
+			"files": ["src/api/**"],
+			"forbidAliases": [
+				"harness",
+				"workflow",
+				"work",
+				"gates",
+				"planning",
+				"queue",
+				"runs",
+				"notes",
+				"catalog",
+				"brief",
+				"imports",
+				"markdown",
+				"template",
+				"workspace"
+			],
+			"allowReach": [
+				"src/api/**",
+				"src/runtime/**",
+				"src/scope/glob.luau",
+				"src/conventions/commits.luau",
+				"src/schema/types.luau"
+			],
+			"reason": "the pack helper API exposes only its published helpers and never reaches jig's engine, work, gates, schema loader, or harnesses"
+		},
+		{
+			"id": "standalone-pack-checks",
+			"files": ["packs/versions/**", "packs/pins/**"],
+			"forbidAliases": [
+				"runtime",
+				"schema",
+				"scope",
+				"markdown",
+				"harness",
+				"workflow",
+				"work",
+				"brief",
+				"catalog",
+				"conventions",
+				"notes",
+				"planning",
+				"queue",
+				"runs",
+				"gates",
+				"workspace",
+				"imports",
+				"template"
+			],
+			"reason": "standalone check packs import only @jig/... and their own files"
 		}
 	]
 }

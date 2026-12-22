@@ -21,6 +21,7 @@
 		"gates": "./src/gates",
 		"workspace": "./src/workspace",
 		"imports": "./src/imports",
-		"template": "./src/template"
+		"template": "./src/template",
+		"jig": "./src/api"
 	}
 }
