@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/catalog.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Pack catalog",
 	"description": "Generated catalog of pack sockets, discovered packs and their socket contributions, a pack-by-socket matrix, and optional target composition layers and seats.",
@@ -91,7 +91,7 @@
 		"packContributions": {
 			"description": "What a pack puts in each socket.",
 			"type": "object",
-			"required": ["roles", "checks", "guides", "launchers", "policies", "templates", "workflows"],
+			"required": ["roles", "checks", "guides", "kinds", "launchers", "policies", "templates", "workflows"],
 			"propertyNames": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 			"properties": {
 				"roles": {
@@ -108,6 +108,11 @@
 					"description": "Markdown guide files referenced through roles' reads.pack.",
 					"type": "array",
 					"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+				},
+				"kinds": {
+					"description": "Document kind identifiers declared by this pack.",
+					"type": "array",
+					"items": { "$ref": "schema:/common.json#/$defs/id" }
 				},
 				"launchers": {
 					"description": "Launcher identifiers declared by this pack.",

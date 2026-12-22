@@ -32,6 +32,7 @@ local BUILTIN_SOCKETS: { [string]: boolean } = {
 	roles = true,
 	checks = true,
 	guides = true,
+	kinds = true,
 	launchers = true,
 	policies = true,
 	templates = true,
@@ -680,6 +681,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			roles = runtime.jsonArray(roles),
 			checks = runtime.jsonArray(checks),
 			guides = guides,
+			kinds = mapIds(manifest.kinds),
 			launchers = mapIds(manifest.launchers),
 			policies = mapIds(manifest.policies),
 			templates = mapIds(manifest.templates),
@@ -800,6 +802,9 @@ function catalog.renderMarkdown(doc: schema.Catalog): string
 			end
 			if #c.guides > 0 then
 				table.insert(lines, `- Guides: {codeList(c.guides)}`)
+			end
+			if #c.kinds > 0 then
+				table.insert(lines, `- Kinds: {codeList(c.kinds)}`)
 			end
 			if #c.launchers > 0 then
 				table.insert(lines, `- Launchers: {codeList(c.launchers)}`)
