@@ -119,6 +119,10 @@ export type Tools = {
 	-- The runtime running this, by its path, to start this repository's
 	-- scripts as a child from any directory.
 	read executable: string,
+	-- Optional concurrency primitives provided when the runtime can run
+	-- multiple child commands at once.
+	read defer: ((fn: () -> ()) -> ())?,
+	read sleep: ((seconds: number) -> ())?,
 }
 
 -- What the launcher a run started with pinned about its client, so nodes can

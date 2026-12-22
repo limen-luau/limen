@@ -20,6 +20,7 @@
 local brief = require("@brief")
 local fixtures = require("./fixtures/sprint/fixture")
 local gates = require("@gates")
+local runner = require("./runner")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local shared = require("./fixtures/sprint/shared")
@@ -54,13 +55,15 @@ local function checkById(results: { any }?, id: string): any
 	return nil
 end
 
-local function gateCtx(f: fixtures.Fixture, state: { [string]: any }): workflow.DeterministicContext
+local function gateCtx(f: fixtures.Fixture, state: { [string]: any }, role: string?): workflow.DeterministicContext
 	local wf = runtime.jsonDecode(runtime.readFile(fixtures.SPRINT)) :: any
+	local runId = runner.uniqueId("target-checks")
+	local nodeRole: string? = if role == "" then nil else (role or "engineer")
 	return {
 		state = state,
 		inputs = {},
-		run = { id = "target-checks-test", root = f.root, dir = `{f.base}/runs/target-checks-test`, workflow = wf, pins = {} } :: any,
-		node = { id = "commands", kind = "gate", role = "engineer" },
+		run = { id = runId, root = f.root, dir = `{f.base}/runs/{runId}`, workflow = wf, pins = {} } :: any,
+		node = { id = "commands", kind = "gate", role = nodeRole },
 		tools = workflow.tools(function() end),
 		handoffs = {},
 	} :: any
@@ -305,4 +308,208 @@ return function(report: Report)
 		workspace.removeWorktree(runtime :: any, sprintTree, true)
 	end
 	workspace.remove(runtime, sf.base)
+
+	-- 5. Concurrent target checks: non-concurrent runs first, concurrent checks
+	--    overlap in time with separate logs and are reported by id, and a
+	--    failing concurrent check fails the gate naming its id.
+	do
+		local barrierScript = [[
+my_flag="$1"
+peer_flag="$2"
+if [ ! -f serial-done.flag ]; then
+	echo "serial check had not finished" >&2
+	exit 1
+fi
+printf started > "$my_flag"
+if [ "$peer_flag" != "none" ]; then
+	i=0
+	while [ ! -f "$peer_flag" ] && [ "$i" -lt 80 ]; do
+		sleep 0.05
+		i=$((i + 1))
+	done
+	if [ ! -f "$peer_flag" ]; then
+		echo "peer did not overlap: $peer_flag" >&2
+		exit 1
+	fi
+fi
+echo "overlap ok: $my_flag"
+]]
+		local peerA = if runtime.lacks.spawn then "none" else "b.started"
+		local peerB = if runtime.lacks.spawn then "none" else "a.started"
+		local cf = fixtures.new(nil, {
+			checks = {
+				{ id = "serial-first", cwd = ".", run = { "sh", "-c", "printf done > serial-done.flag && echo serial ok" } },
+				{ id = "conc-a", cwd = ".", run = { "sh", "barrier.sh", "a.started", peerA }, concurrent = true },
+				{ id = "conc-b", cwd = ".", run = { "sh", "barrier.sh", "b.started", peerB }, concurrent = true },
+			},
+		})
+		runtime.writeFile(`{cf.repo}/barrier.sh`, barrierScript)
+		runtime.writeFile(`{cf.repo}/.gitignore`, "serial-done.flag\na.started\nb.started\n")
+		fixtures.git(cf.repo, { "add", "barrier.sh", ".gitignore" })
+		fixtures.git(cf.repo, { "commit", "-q", "-m", "chore: add concurrent check barrier" })
+		local cwt = workspace.addWorktree(runtime :: any, {
+			checkout = cf.repo,
+			base = "main",
+			dir = `{cf.base}/example-runs/concurrent-gate`,
+			branch = "jig/concurrent-gate",
+			env = { EXAMPLE_MARK = "{worktree}/mark" },
+		}) :: any
+		runtime.writeFile(`{cwt.dir}/src/hello.txt`, "hello, world\n")
+		local cBrief = brief.parse(runtime.readFile(cf.brief)) :: any
+
+		local ctx = gateCtx(cf, { worktree = cwt, brief = cBrief })
+		local res = gates.commands(ctx)
+		local details: any = res.details or {}
+		local sEntry = checkById(details.checks, "serial-first")
+		local aEntry = checkById(details.checks, "conc-a")
+		local bEntry = checkById(details.checks, "conc-b")
+		local logsDistinct = aEntry ~= nil
+			and bEntry ~= nil
+			and typeof(aEntry.log) == "string"
+			and typeof(bEntry.log) == "string"
+			and aEntry.log ~= bEntry.log
+			and runtime.isFile(`{ctx.run.dir}/{aEntry.log}`)
+			and runtime.isFile(`{ctx.run.dir}/{bEntry.log}`)
+		report(
+			res.ok
+				and sEntry ~= nil and sEntry.status == "passed"
+				and aEntry ~= nil and aEntry.status == "passed"
+				and bEntry ~= nil and bEntry.status == "passed"
+				and logsDistinct,
+			"non-concurrent checks finish first, concurrent checks overlap in time with distinct logs, and each is reported by id",
+			`ok={tostring(res.ok)}; summary={res.summary}; logs={tostring(aEntry and aEntry.log)},{tostring(bEntry and bEntry.log)}`
+		)
+
+		-- A failing concurrent check fails the gate naming its id while siblings still report.
+		local targetFile = `{cf.root}/targets/example.json`
+		local tData = runtime.jsonDecode(runtime.readFile(targetFile)) :: any
+		tData.checks = {
+			{ id = "conc-ok", cwd = ".", run = { "sh", "-c", "echo sibling ok" }, concurrent = true },
+			{ id = "conc-broken", cwd = ".", run = { "sh", "-c", "echo concurrent failure; exit 1" }, concurrent = true },
+		}
+		runtime.writeFile(targetFile, runtime.jsonEncode(tData))
+		local failCtx = gateCtx(cf, { worktree = cwt, brief = cBrief })
+		local failRes = gates.commands(failCtx)
+		local fDetails: any = failRes.details or {}
+		local okSib = checkById(fDetails.checks, "conc-ok")
+		local badSib = checkById(fDetails.checks, "conc-broken")
+		local fBack = table.concat(failRes.feedback or {}, "\n")
+		report(
+			not failRes.ok
+				and okSib ~= nil and okSib.status == "passed"
+				and badSib ~= nil and badSib.status == "failed"
+				and string.find(failRes.summary, "conc-broken", 1, true) ~= nil
+				and string.find(fBack, "target check conc-broken failed", 1, true) ~= nil,
+			"a failing concurrent check fails the gate naming its id while passing siblings still report",
+			failRes.summary
+		)
+
+		workspace.removeWorktree(runtime :: any, cwt, true)
+		workspace.remove(runtime, cf.base)
+	end
+
+	-- 6. No command twice: a Done when command matching a target check on
+	--    program, arguments, and folder runs once and is reported under both;
+	--    differing folder, arguments, or program runs both.
+	do
+		local tickScript = [[
+printf x >> "$1"
+if [ "$2" = "fail" ]; then
+	echo "tick failed: $1"
+	exit 1
+fi
+echo "tick ok: $1"
+]]
+		local df = fixtures.new(nil, {
+			checks = {
+				{ id = "same-pass", cwd = ".", run = { "sh", "tick.sh", "same-pass.cnt" } },
+				{ id = "diff-cwd", cwd = "sub", run = { "sh", "tick.sh", "diff-cwd.cnt" } },
+				{ id = "diff-arg", cwd = ".", run = { "sh", "tick.sh", "diff-arg.cnt", "b" } },
+				{ id = "diff-prog", cwd = ".", run = { "env", "sh", "tick.sh", "diff-prog.cnt" } },
+			},
+		})
+		runtime.writeFile(`{df.repo}/tick.sh`, tickScript)
+		workspace.makeDirs(runtime :: any, `{df.repo}/sub`)
+		runtime.writeFile(`{df.repo}/sub/tick.sh`, tickScript)
+		runtime.writeFile(`{df.repo}/.gitignore`, "*.cnt\nsub/*.cnt\n")
+		fixtures.git(df.repo, { "add", "tick.sh", "sub/tick.sh", ".gitignore" })
+		fixtures.git(df.repo, { "commit", "-q", "-m", "chore: add deduplication counter script" })
+		local dwt = workspace.addWorktree(runtime :: any, {
+			checkout = df.repo,
+			base = "main",
+			dir = `{df.base}/example-runs/dedup-gate`,
+			branch = "jig/dedup-gate",
+			env = { EXAMPLE_MARK = "{worktree}/mark" },
+		}) :: any
+		runtime.writeFile(`{dwt.dir}/src/hello.txt`, "hello, world\n")
+
+		local dBrief = {
+			target = "example",
+			commands = {
+				"sh tick.sh same-pass.cnt",
+				"sh tick.sh diff-cwd.cnt",
+				"sh tick.sh diff-arg.cnt a",
+				"sh tick.sh diff-prog.cnt",
+			},
+		}
+		-- Pass role = "" so Done when runs in the worktree (same folder as target checks).
+		local dCtx = gateCtx(df, { worktree = dwt, brief = dBrief }, "")
+		local dRes = gates.commands(dCtx)
+		local dDetails: any = dRes.details or {}
+		local sameCheck = checkById(dDetails.checks, "same-pass")
+		local diffCwdCheck = checkById(dDetails.checks, "diff-cwd")
+		local diffArgCheck = checkById(dDetails.checks, "diff-arg")
+		local diffProgCheck = checkById(dDetails.checks, "diff-prog")
+		local sameCount = if runtime.isFile(`{dwt.dir}/same-pass.cnt`) then #runtime.readFile(`{dwt.dir}/same-pass.cnt`) else 0
+		local rootCwdCount = if runtime.isFile(`{dwt.dir}/diff-cwd.cnt`) then #runtime.readFile(`{dwt.dir}/diff-cwd.cnt`) else 0
+		local subCwdCount = if runtime.isFile(`{dwt.dir}/sub/diff-cwd.cnt`) then #runtime.readFile(`{dwt.dir}/sub/diff-cwd.cnt`) else 0
+		local diffArgCount = if runtime.isFile(`{dwt.dir}/diff-arg.cnt`) then #runtime.readFile(`{dwt.dir}/diff-arg.cnt`) else 0
+		local diffProgCount = if runtime.isFile(`{dwt.dir}/diff-prog.cnt`) then #runtime.readFile(`{dwt.dir}/diff-prog.cnt`) else 0
+		local doneOk = dDetails.commands[1] ~= nil and dDetails.commands[1].ok == true
+		report(
+			dRes.ok
+				and sameCount == 1
+				and sameCheck ~= nil and sameCheck.status == "passed"
+				and doneOk
+				and sameCheck.log == dDetails.commands[1].log
+				and rootCwdCount == 1 and subCwdCount == 1
+				and diffCwdCheck ~= nil and diffCwdCheck.status == "passed"
+				and diffArgCount == 2
+				and diffArgCheck ~= nil and diffArgCheck.status == "passed"
+				and diffProgCount == 2
+				and diffProgCheck ~= nil and diffProgCheck.status == "passed",
+			"Done when command equal to a target check runs once and is reported under both, while different folder, arguments, or program run both",
+			`same={sameCount}; rootCwd={rootCwdCount}; subCwd={subCwdCount}; diffArg={diffArgCount}; diffProg={diffProgCount}`
+		)
+
+		-- A failing matching command also runs once and fails both Done when and the target check.
+		local targetFile = `{df.root}/targets/example.json`
+		local tData = runtime.jsonDecode(runtime.readFile(targetFile)) :: any
+		tData.checks = {
+			{ id = "same-fail", cwd = ".", run = { "sh", "tick.sh", "same-fail.cnt", "fail" } },
+		}
+		runtime.writeFile(targetFile, runtime.jsonEncode(tData))
+		local failBrief = {
+			target = "example",
+			commands = { "sh tick.sh same-fail.cnt fail" },
+		}
+		local fCtx = gateCtx(df, { worktree = dwt, brief = failBrief }, "")
+		local fRes = gates.commands(fCtx)
+		local fDetails: any = fRes.details or {}
+		local sameFailCheck = checkById(fDetails.checks, "same-fail")
+		local failCount = if runtime.isFile(`{dwt.dir}/same-fail.cnt`) then #runtime.readFile(`{dwt.dir}/same-fail.cnt`) else 0
+		local doneFailed = fDetails.commands[1] ~= nil and fDetails.commands[1].ok == false
+		report(
+			not fRes.ok
+				and failCount == 1
+				and doneFailed
+				and sameFailCheck ~= nil and sameFailCheck.status == "failed"
+				and sameFailCheck.log == fDetails.commands[1].log,
+			"a failing Done when command equal to a target check runs once and reports failure under both",
+			`failCount={failCount}; summary={fRes.summary}`
+		)
+
+		workspace.removeWorktree(runtime :: any, dwt, true)
+		workspace.remove(runtime, df.base)
+	end
 end

@@ -338,6 +338,130 @@ local function stepIds(results: { steps.StepResult }): { string }
 	return ids
 end
 
+local SHELL_META: { [string]: boolean } = {
+	[";"] = true,
+	["&"] = true,
+	["|"] = true,
+	[">"] = true,
+	["<"] = true,
+	["("] = true,
+	[")"] = true,
+	["`"] = true,
+	["$"] = true,
+	["*"] = true,
+	["?"] = true,
+	["["] = true,
+	["]"] = true,
+	["\n"] = true,
+	["\r"] = true,
+}
+
+-- Splits a simple shell command into argv when it uses no shell operators,
+-- variable expansions, globs, or leading assignments; returns nil otherwise.
+local function parseSimpleCommand(command: string): { string }?
+	local argv: { string } = {}
+	local len = #command
+	local i = 1
+	while i <= len do
+		while i <= len and (string.sub(command, i, i) == " " or string.sub(command, i, i) == "\t") do
+			i += 1
+		end
+		if i > len then
+			break
+		end
+		local first = string.sub(command, i, i)
+		if first == "#" or first == "~" then
+			return nil
+		end
+		local parts: { string } = {}
+		local sawQuoted = false
+		while i <= len do
+			local ch = string.sub(command, i, i)
+			if ch == " " or ch == "\t" then
+				break
+			elseif SHELL_META[ch] then
+				return nil
+			elseif ch == "'" then
+				sawQuoted = true
+				local close = string.find(command, "'", i + 1, true)
+				if not close then
+					return nil
+				end
+				table.insert(parts, string.sub(command, i + 1, close - 1))
+				i = close + 1
+			elseif ch == '"' then
+				sawQuoted = true
+				i += 1
+				local closed = false
+				while i <= len do
+					local q = string.sub(command, i, i)
+					if q == '"' then
+						closed = true
+						i += 1
+						break
+					elseif q == "$" or q == "`" then
+						return nil
+					elseif q == "\\" then
+						if i + 1 > len then
+							return nil
+						end
+						local nextCh = string.sub(command, i + 1, i + 1)
+						if nextCh == '"' or nextCh == "\\" then
+							table.insert(parts, nextCh)
+							i += 2
+						else
+							return nil
+						end
+					else
+						table.insert(parts, q)
+						i += 1
+					end
+				end
+				if not closed then
+					return nil
+				end
+			elseif ch == "\\" then
+				if i + 1 > len then
+					return nil
+				end
+				table.insert(parts, string.sub(command, i + 1, i + 1))
+				i += 2
+			else
+				table.insert(parts, ch)
+				i += 1
+			end
+		end
+		local word = table.concat(parts)
+		if #argv == 0 and not sawQuoted and string.find(word, "=", 1, true) ~= nil then
+			return nil
+		end
+		table.insert(argv, word)
+	end
+	if #argv == 0 then
+		return nil
+	end
+	return argv
+end
+
+local function normDir(dir: string, isWindows: boolean): string
+	local norm = string.gsub(dir, "\\", "/")
+	norm = string.gsub(norm, "/%./", "/") :: string
+	norm = string.gsub(norm, "/%.$", "") :: string
+	norm = string.gsub(norm, "/+$", "") :: string
+	if isWindows then
+		return string.lower(norm)
+	end
+	return norm
+end
+
+local function commandKey(dir: string, argv: { string }, isWindows: boolean): string
+	local parts = { normDir(dir, isWindows) }
+	for _, arg in argv do
+		table.insert(parts, arg)
+	end
+	return table.concat(parts, "\0")
+end
+
 -- Where the Done when commands run: the worktree, unless the gate has a role
 -- that may not read every tracked file, as the preflight found it; then a silo
 -- built as the preflight built its own, from the worktree's files as they
@@ -484,14 +608,31 @@ function gates.commands(ctx: Ctx): Result
 		counted[index] = true
 	end
 	local bases: { [string]: number } = ctx.state.baseCounts or {}
+	local isWindows = ctx.tools.os == "windows"
+	local doneByKey: { [string]: { status: string, seconds: number, code: number, output: string?, log: string? } } = {}
 	local ran, doneFeedback, compared = {}, {}, {}
 	for index, command in commands do
+		local began = os.clock()
 		local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
+		local seconds = os.clock() - began
 		local logPath = if writeLog then writeLog(command, result.code, result.stdout, result.stderr) else nil
 		local logPart = if logPath then ` (log: {logPath})` else ""
 		local output = commandLogs.tailBytes(result.stdout, result.stderr, 2000)
 		local entry: { [string]: any } = { command = command, code = result.code, ok = result.ok, output = output, log = logPath }
 		table.insert(ran, entry)
+		local parsedArgv = parseSimpleCommand(command)
+		if parsedArgv then
+			local key = commandKey(at, parsedArgv, isWindows)
+			if not doneByKey[key] then
+				doneByKey[key] = {
+					status = if result.ok then "passed" else "failed",
+					seconds = seconds,
+					code = result.code,
+					output = if result.ok then nil else commandLogs.tailLines(result.stdout, result.stderr, 40),
+					log = logPath,
+				}
+			end
+		end
 		if counted[index] then
 			local count, base = briefs.count(result.stdout), bases[tostring(index)]
 			entry.count, entry.base = count, base
@@ -519,7 +660,28 @@ function gates.commands(ctx: Ctx): Result
 	local failedIds: { string } = {}
 	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
 	if hasChecks then
-		checkResults = steps.checks(ctx.tools, checkDir, target.checks :: { schema.Check }, { env = checkRun.env, changed = attempted, log = writeLog })
+		local reusedChecks: { [string]: steps.StepResult } = {}
+		for _, item in target.checks :: { schema.Check } do
+			local itemCwd = if item.cwd == "." then checkDir else `{checkDir}/{item.cwd}`
+			local prev = doneByKey[commandKey(itemCwd, item.run, isWindows)]
+			if prev then
+				reusedChecks[item.id] = {
+					id = item.id,
+					status = prev.status,
+					command = table.concat(item.run, " "),
+					seconds = prev.seconds,
+					code = prev.code,
+					output = prev.output,
+					log = prev.log,
+				}
+			end
+		end
+		checkResults = steps.checks(ctx.tools, checkDir, target.checks :: { schema.Check }, {
+			env = checkRun.env,
+			changed = attempted,
+			log = writeLog,
+			reused = reusedChecks,
+		})
 		for _, item in checkResults do
 			if item.status == "passed" then
 				checksPassed += 1

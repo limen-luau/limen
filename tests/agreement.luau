@@ -225,7 +225,7 @@ local EVERY_TARGET: schema.Target = {
 	},
 	environment = { "toolchain.toml", ".config/**" },
 	checks = {
-		{ id = "unit-tests", cwd = "sub", run = { "tool", "test" }, paths = { "sub/**" } },
+		{ id = "unit-tests", cwd = "sub", run = { "tool", "test" }, paths = { "sub/**" }, concurrent = true },
 	},
 	sources = {
 		["example-pack"] = "https://example.invalid/example-pack.git",
@@ -1521,6 +1521,22 @@ local function targetEdgeCases(): { Case }
 		{
 			label = "edge:models-empty-model",
 			value = { id = "bad", pack = "base@0.1.0", models = { scripted = "" } },
+		},
+		{
+			label = "edge:check-concurrent-true",
+			value = { id = "ok", pack = "base@0.1.0", checks = { { id = "tests", cwd = ".", run = { "echo" }, concurrent = true } } },
+		},
+		{
+			label = "edge:check-concurrent-false",
+			value = { id = "ok", pack = "base@0.1.0", checks = { { id = "tests", cwd = ".", run = { "echo" }, concurrent = false } } },
+		},
+		{
+			label = "edge:check-concurrent-non-boolean",
+			value = { id = "bad", pack = "base@0.1.0", checks = { { id = "tests", cwd = ".", run = { "echo" }, concurrent = "yes" } } },
+		},
+		{
+			label = "edge:setup-concurrent-refused",
+			value = { id = "bad", pack = "base@0.1.0", setup = { { cwd = ".", run = { "echo" }, concurrent = true } } },
 		},
 	}
 end

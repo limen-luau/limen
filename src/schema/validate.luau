@@ -238,6 +238,7 @@ local Check = check.record({
 	cwd = { check = Directory },
 	run = { check = check.array(Text, true) },
 	paths = { check = check.array(check.stringWhere(glob), true), optional = true },
+	concurrent = { check = check.boolean(), optional = true },
 })
 
 local function targetPack(value: string): string?

@@ -130,6 +130,8 @@ function workflow.tools(log: (string) -> ()): Tools
 		os = runtime.os,
 		log = log,
 		executable = runtime.executable,
+		defer = if runtime.lacks.spawn then nil else runtime.defer,
+		sleep = if runtime.lacks.spawn then nil else runtime.sleep,
 	}
 	return table.freeze(tools)
 end

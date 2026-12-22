@@ -291,6 +291,9 @@ export type Check = {
 	-- Globs of the target's paths: when given, the check runs only when the
 	-- work changed a file one of them matches, as a CI job's path filter does.
 	paths: { Glob }?,
+	-- When true, runs concurrently with other concurrent checks after all
+	-- non-concurrent checks finish.
+	concurrent: boolean?,
 }
 
 -- One uncommitted change from `git status --porcelain=v1 -z`.

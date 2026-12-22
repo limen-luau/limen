@@ -19,12 +19,22 @@ export type LogWriter = commandLogs.Writer
 
 export type Tools = {
 	read run: (program: string, args: { string }, options: { cwd: string?, env: { [string]: string }? }?) -> { ok: boolean, code: number, stdout: string, stderr: string },
+	read defer: ((fn: () -> ()) -> ())?,
+	read sleep: ((seconds: number) -> ())?,
+	read lacks: { [string]: string }?,
 }
 
 export type RunOptions = {
 	env: { [string]: string }?,
 	changed: { string }?,
 	log: LogWriter?,
+}
+
+export type CheckOptions = {
+	read env: { [string]: string }?,
+	read changed: { string }?,
+	read log: LogWriter?,
+	read reused: { [string]: StepResult }?,
 }
 
 export type RerunOptions = {
@@ -159,20 +169,72 @@ function steps.rerun(tools: Tools, dir: string, commands: { types.Command }, opt
 	return results, nil
 end
 
--- Runs a target's standing checks in order in `dir`, skipping any whose paths
--- match nothing in `changed`. Returns every check's result.
-function steps.checks(tools: Tools, dir: string, list: { types.Check }, options: RunOptions?): { StepResult }
+-- Runs a target's standing checks in `dir`: non-concurrent checks first in
+-- order, then all concurrent checks at once when the runtime supports it.
+-- Skips checks whose paths miss `changed`, reuses any precomputed results by
+-- id, and returns every check's result in declaration order.
+function steps.checks(tools: Tools, dir: string, list: { types.Check }, options: CheckOptions?): { StepResult }
 	local env = options and options.env
 	local changed = options and options.changed
 	local writeLog = options and options.log
+	local reused = options and options.reused
 	local results: { StepResult } = {}
-	for _, item in list do
+	local serialIndices: { number } = {}
+	local concurrentIndices: { number } = {}
+
+	for index, item in list do
 		if not applies(item.paths, changed) then
-			table.insert(results, { id = item.id, status = "skipped", command = command(item.run), seconds = 0 })
-			continue
+			results[index] = { id = item.id, status = "skipped", command = command(item.run), seconds = 0 }
+		elseif reused and reused[item.id] then
+			results[index] = reused[item.id]
+		elseif item.concurrent then
+			table.insert(concurrentIndices, index)
+		else
+			table.insert(serialIndices, index)
 		end
-		table.insert(results, runOne(tools, dir, item.id, item, env, writeLog))
 	end
+
+	for _, index in serialIndices do
+		local item = list[index]
+		results[index] = runOne(tools, dir, item.id, item, env, writeLog)
+	end
+
+	local canConcur = #concurrentIndices > 1
+		and typeof(tools.defer) == "function"
+		and typeof(tools.sleep) == "function"
+		and not (tools.lacks and tools.lacks.spawn)
+	if canConcur then
+		local deferFn = tools.defer :: (fn: () -> ()) -> ()
+		local sleepFn = tools.sleep :: (seconds: number) -> ()
+		local remaining = #concurrentIndices
+		for _, index in concurrentIndices do
+			local item = list[index]
+			deferFn(function()
+				local ok, outcome = pcall(runOne, tools, dir, item.id, item, env, writeLog)
+				if ok then
+					results[index] = outcome :: StepResult
+				else
+					results[index] = {
+						id = item.id,
+						status = "failed",
+						command = command(item.run),
+						seconds = 0,
+						output = tostring(outcome),
+					}
+				end
+				remaining -= 1
+			end)
+		end
+		while remaining > 0 do
+			sleepFn(0.02)
+		end
+	else
+		for _, index in concurrentIndices do
+			local item = list[index]
+			results[index] = runOne(tools, dir, item.id, item, env, writeLog)
+		end
+	end
+
 	return results
 end
 
