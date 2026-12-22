@@ -2,6 +2,9 @@
 	"id": "pins",
 	"version": "0.1.0",
 	"extends": [],
+	"requires": {
+		"jig": "^0.1.0"
+	},
 	"roles": [],
 	"checks": [
 		{

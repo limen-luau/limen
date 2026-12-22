@@ -119,13 +119,6 @@ end
 
 local function installVersionsPack(rootDir: string)
 	fixtures.copyTree(PACK_DIR, `{rootDir}/packs/versions`)
-	write(`{rootDir}/.luaurc`, {
-		aliases = {
-			runtime = `{ROOT}/src/runtime`,
-			conventions = `{ROOT}/src/conventions`,
-			schema = `{ROOT}/src/schema`,
-		},
-	})
 end
 
 return function(report: Report)

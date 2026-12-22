@@ -3,7 +3,7 @@
 -- Reads settings only from `{settings}` and declared files only from the
 -- worktree named by the snapshot (or directory argument).
 
-local runtime = require("@runtime")
+local runtime = require("@jig/runtime")
 local schemes = require("./schemes")
 
 export type BuildSource = "commits" | "release-count"

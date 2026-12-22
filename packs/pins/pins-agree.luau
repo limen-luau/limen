@@ -8,7 +8,7 @@
 -- Exit codes: 0 passes, 1 fails with findings on stdout lines 2+, 2 could not run.
 
 local check = require("./check")
-local runtime = require("@runtime")
+local runtime = require("@jig/runtime")
 
 local worktree, settings = check.loadContext()
 local result = check.evaluate(worktree, settings)

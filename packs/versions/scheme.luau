@@ -6,7 +6,7 @@
 --   lune run packs/versions/scheme.luau <scheme> compare <a> <b>
 --   lune run packs/versions/scheme.luau <scheme> next <version> <impact> [--build <n>]
 
-local runtime = require("@runtime")
+local runtime = require("@jig/runtime")
 local schemes = require("./schemes")
 
 local function die(message: string, code: number?): never

@@ -2,9 +2,9 @@
 -- Settings loading, manifest discovery, cross-manifest pin agreement,
 -- lockfile agreement, and installed-package peer agreement for the pins pack.
 
-local glob = require("@scope/glob")
+local glob = require("@jig/glob")
 local pesde = require("./pesde")
-local runtime = require("@runtime")
+local runtime = require("@jig/runtime")
 
 export type AllowEntry = {
 	repo: string,

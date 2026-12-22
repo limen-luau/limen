@@ -114,13 +114,6 @@ end
 
 local function installPinsPack(rootDir: string)
 	fixtures.copyTree(PACK_DIR, `{rootDir}/packs/pins`)
-	write(`{rootDir}/.luaurc`, {
-		aliases = {
-			runtime = `{ROOT}/src/runtime`,
-			scope = `{ROOT}/src/scope`,
-			schema = `{ROOT}/src/schema`,
-		},
-	})
 end
 
 return function(report: Report)
