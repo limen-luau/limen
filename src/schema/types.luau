@@ -54,6 +54,8 @@ export type Pack = {
 	-- Launchers by id, each a path inside the pack. A later layer's launcher
 	-- of the same id wins.
 	launchers: { [string]: string }?,
+	-- Document kinds by id, each a path inside the pack.
+	kinds: { [string]: string }?,
 	-- Checks declared by this pack to run whenever a target seats it.
 	checks: { PackCheck }?,
 	-- Compatible host API version ranges required by this pack.
@@ -114,6 +116,24 @@ export type Launcher = {
 	upward: { { name: string, what: string } }?,
 	-- The client's own configuration folder, `~` for the home directory.
 	config: string?,
+}
+
+-- One ordered level-2 section heading declared by a document kind.
+export type KindSection = {
+	heading: string,
+	required: boolean,
+	description: string?,
+}
+
+-- One document kind declared by a pack.
+export type Kind = {
+	version: string,
+	extends: string?,
+	description: string?,
+	schema: { [string]: any },
+	sections: { KindSection },
+	template: string?,
+	guide: string?,
 }
 
 export type PackRemoval = {
@@ -493,6 +513,7 @@ export type CatalogContributions = {
 	roles: { CatalogRole },
 	checks: { CatalogCheck },
 	guides: { string },
+	kinds: { string },
 	launchers: { string },
 	policies: { string },
 	templates: { string },

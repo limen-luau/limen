@@ -154,6 +154,7 @@ local Pack = check.record({
 	templates = { check = check.map(Id, check.stringWhere(fileIn(""))), optional = true },
 	workflows = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	launchers = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
+	kinds = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	checks = { check = check.array(PackCheck, true), optional = true },
 	requires = {
 		optional = true,
@@ -284,6 +285,30 @@ local function jsonObject(value: unknown, path: string, issues: check.Issues)
 		end
 	end
 end
+
+local function kindRef(value: string): string?
+	local pack, name, at = string.match(value, "^([^/@]+)/([^/@]+)@(.+)$")
+	if not pack or not name or not at or id(pack) or id(name) or version(at) then
+		return "is not a kind reference: use <pack>/<kind>@<version>, like example/report@1.0.0"
+	end
+	return nil
+end
+
+local KindSection = check.record({
+	heading = { check = Text },
+	required = { check = check.boolean() },
+	description = { check = Text, optional = true },
+})
+
+local Kind = check.record({
+	version = { check = check.stringWhere(version) },
+	extends = { check = check.stringWhere(kindRef), optional = true },
+	description = { check = Text, optional = true },
+	schema = { check = jsonObject },
+	sections = { check = check.array(KindSection) },
+	template = { check = check.stringWhere(fileIn("")), optional = true },
+	guide = { check = check.stringWhere(fileIn("")), optional = true },
+})
 
 local PackSeat = check.record({
 	version = { check = check.stringWhere(version) },
@@ -794,13 +819,14 @@ local KNOWN_CONTRIBUTIONS: { [string]: check.Check } = {
 	roles = check.array(CatalogRole),
 	checks = check.array(CatalogCheck),
 	guides = check.array(Text),
+	kinds = check.array(Id),
 	launchers = check.array(Id),
 	policies = check.array(Id),
 	templates = check.array(Id),
 	workflows = check.array(Id),
 }
 
-local KNOWN_CONTRIBUTION_KEYS = { "checks", "guides", "launchers", "policies", "roles", "templates", "workflows" }
+local KNOWN_CONTRIBUTION_KEYS = { "checks", "guides", "kinds", "launchers", "policies", "roles", "templates", "workflows" }
 local ExtraContribution = check.array(Text)
 
 local function CatalogContributions(value: unknown, path: string, issues: check.Issues)
@@ -902,6 +928,7 @@ return table.freeze({
 	pack = run(Pack, "pack") :: (value: unknown, path: string?) -> (types.Pack?, Issues),
 	target = run(Target, "target") :: (value: unknown, path: string?) -> (types.Target?, Issues),
 	launcher = run(Launcher, "launcher") :: (value: unknown, path: string?) -> (types.Launcher?, Issues),
+	kind = run(Kind, "kind") :: (value: unknown, path: string?) -> (types.Kind?, Issues),
 	snapshot = run(Snapshot, "snapshot") :: (value: unknown, path: string?) -> (types.Snapshot?, Issues),
 	runEvent = run(RunEvent, "runEvent") :: (value: unknown, path: string?) -> (types.RunEvent?, Issues),
 	sessionEvent = run(SessionEvent, "sessionEvent") :: (value: unknown, path: string?) -> (types.SessionEvent?, Issues),

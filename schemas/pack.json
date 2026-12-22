@@ -4,7 +4,7 @@
 	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Pack manifest",
-	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides and launchers, optional checks declared for seated runs, plus entries removed from lower layers.",
+	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides, launchers and document kinds, optional checks declared for seated runs, plus entries removed from lower layers.",
 	"type": "object",
 	"required": ["id", "version", "extends", "roles"],
 	"additionalProperties": false,
@@ -48,6 +48,12 @@
 		"launchers": {
 			"type": "object",
 			"description": "Launcher JSON files inside the pack, keyed by launcher id.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+			"additionalProperties": { "$ref": "schema:/common.json#/$defs/jsonFile" }
+		},
+		"kinds": {
+			"type": "object",
+			"description": "Document kind JSON files inside the pack, keyed by kind id.",
 			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
 			"additionalProperties": { "$ref": "schema:/common.json#/$defs/jsonFile" }
 		},

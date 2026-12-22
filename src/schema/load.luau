@@ -34,6 +34,7 @@
 local checker = require("./checker")
 local compat = require("./compat")
 local install = require("./install")
+local kindMod = require("./kind")
 local locate = require("./locate")
 local merge = require("./merge")
 local person = require("./person")
@@ -94,6 +95,20 @@ export type LoadedCheck = {
 	commit: string?,
 }
 
+-- One document kind declared by a pack layer, composed across layers and
+-- checked against any base kind it extends.
+export type LoadedKind = {
+	id: string,
+	pack: string,
+	qualified: string,
+	version: string,
+	extends: string?,
+	ancestors: { string },
+	kind: types.Kind,
+	dir: string,
+	origin: FileOrigin,
+}
+
 export type LoadedPack = {
 	-- The pack itself, the top layer, as its pack.json says.
 	pack: types.Pack,
@@ -114,6 +129,10 @@ export type LoadedPack = {
 	launchers: { [string]: types.Launcher },
 	-- Where each launcher came from, by launcher id.
 	launcherOrigins: { [string]: FileOrigin },
+	-- Each document kind, by id, validated and composed.
+	kinds: { [string]: LoadedKind },
+	-- Where each document kind came from, by kind id.
+	kindOrigins: { [string]: FileOrigin },
 	-- Each check declared by the pack, in order.
 	checks: { LoadedCheck },
 }
@@ -493,6 +512,11 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local workflows: { [string]: string } = {}
 	local launchers: { [string]: types.Launcher } = {}
 	local launcherOrigins: { [string]: FileOrigin } = {}
+	type KindRecord = { entry: LoadedKind, label: string }
+	local loadedKinds: ById<KindRecord> = { order = {}, byId = {} }
+	local declaredByRef: { [string]: KindRecord } = {}
+	local declaredByQualified: { [string]: KindRecord } = {}
+	local declaredList: { KindRecord } = {}
 	local checks: ById<LoadedCheck> = { order = {}, byId = {} }
 
 	for _, read in reads do
@@ -613,6 +637,77 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				end
 			end
 		end
+		local kindIds: { string } = {}
+		for id in pack.kinds or {} do
+			table.insert(kindIds, id)
+		end
+		table.sort(kindIds)
+		for _, id in kindIds do
+			local path = (pack.kinds :: { [string]: string })[id]
+			local label = `{read.prefix}{path}`
+			local ok, decoded, sha = readJson(`{read.layer.dir}/{path}`, `{read.prefix}pack.json: pack.kinds.{id}: {path}`, issues)
+			if ok then
+				local kindDef, problems = validate.kind(decoded)
+				for _, problem in problems do
+					table.insert(issues, `{label}: {problem}`)
+				end
+				if kindDef then
+					local extraProblems = kindMod.check(kindDef, "kind")
+					for _, problem in extraProblems do
+						table.insert(issues, `{label}: {problem}`)
+					end
+					if kindDef.template and not runtime.isFile(`{read.layer.dir}/{kindDef.template}`) then
+						table.insert(issues, `{label}: kind.template: {kindDef.template} does not exist`)
+					end
+					if kindDef.guide and not runtime.isFile(`{read.layer.dir}/{kindDef.guide}`) then
+						table.insert(issues, `{label}: kind.guide: {kindDef.guide} does not exist`)
+					end
+					if #extraProblems == 0 then
+						local qualified = `{read.layer.id}/{id}`
+						local origin: FileOrigin = {
+							pack = read.layer.id,
+							version = read.layer.version,
+							file = path,
+							sha256 = sha :: string,
+							source = read.layer.source,
+							commit = read.layer.commit,
+						}
+						local entry: LoadedKind = {
+							id = id,
+							pack = read.layer.id,
+							qualified = qualified,
+							version = kindDef.version,
+							extends = kindDef.extends,
+							ancestors = {},
+							kind = kindDef,
+							dir = read.layer.dir,
+							origin = origin,
+						}
+						local record: KindRecord = { entry = entry, label = label }
+						declaredByRef[`{qualified}@{kindDef.version}`] = record
+						declaredByQualified[qualified] = record
+						table.insert(declaredList, record)
+
+						local prev = loadedKinds.byId[id]
+						if prev then
+							local prevRef = `{prev.entry.qualified}@{prev.entry.version}`
+							local extendsPrev = kindDef.extends == prevRef
+							local higherVersion = kindMod.compareVersion(kindDef.version, prev.entry.version) > 0
+							if not extendsPrev and not higherVersion then
+								table.insert(
+									issues,
+									`{label}: kind {id} ({kindDef.version}) cannot replace {prevRef}; extend it or declare a higher version`
+								)
+							else
+								put(loadedKinds, id, record)
+							end
+						else
+							put(loadedKinds, id, record)
+						end
+					end
+				end
+			end
+		end
 		local seenChecks: { [string]: boolean } = {}
 		for _, item in pack.checks or {} do
 			if seenChecks[item.id] then
@@ -634,6 +729,60 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				})
 			end
 		end
+	end
+
+	-- Resolve kind specialization chains and verify narrowing against base kinds.
+	local visitState: { [KindRecord]: number } = {}
+	local function resolveKind(record: KindRecord)
+		local st = visitState[record]
+		if st == 2 then
+			return
+		end
+		if st == 1 then
+			return
+		end
+		visitState[record] = 1
+		local ext = record.entry.extends
+		if ext then
+			local baseRec = declaredByRef[ext]
+			if not baseRec then
+				local basePack, baseId = kindMod.parseRef(ext)
+				local other = if basePack and baseId then declaredByQualified[`{basePack}/{baseId}`] else nil
+				if other then
+					table.insert(
+						issues,
+						`{record.label}: kind.extends: {ext}, but {basePack}/{baseId} is at {other.entry.version}`
+					)
+				else
+					table.insert(issues, `{record.label}: kind.extends: unknown kind {ext}`)
+				end
+			elseif visitState[baseRec] == 1 then
+				table.insert(issues, `{record.label}: kind.extends: {ext}: cyclic kind extension`)
+			else
+				resolveKind(baseRec)
+				local specIssues = kindMod.checkSpecialization(baseRec.entry.kind, record.entry.kind, ext)
+				for _, problem in specIssues do
+					table.insert(issues, `{record.label}: {problem}`)
+				end
+				local seenAnc: { [string]: boolean } = {}
+				local ancestors: { string } = {}
+				local function addAnc(name: string)
+					if not seenAnc[name] then
+						seenAnc[name] = true
+						table.insert(ancestors, name)
+					end
+				end
+				addAnc(baseRec.entry.qualified)
+				for _, anc in baseRec.entry.ancestors do
+					addAnc(anc)
+				end
+				record.entry.ancestors = ancestors
+			end
+		end
+		visitState[record] = 2
+	end
+	for _, record in declaredList do
+		resolveKind(record)
 	end
 
 	-- Each role whole once every layer has been laid over it.
@@ -671,6 +820,13 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	for _, id in checks.order do
 		table.insert(composedChecks, checks.byId[id])
 	end
+	local composedKinds: { [string]: LoadedKind } = {}
+	local kindOrigins: { [string]: FileOrigin } = {}
+	for _, id in loadedKinds.order do
+		local rec = loadedKinds.byId[id]
+		composedKinds[id] = rec.entry
+		kindOrigins[id] = rec.entry.origin
+	end
 	return {
 		pack = top.pack,
 		layers = layers,
@@ -682,6 +838,8 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		workflows = workflows,
 		launchers = launchers,
 		launcherOrigins = launcherOrigins,
+		kinds = composedKinds,
+		kindOrigins = kindOrigins,
 		checks = composedChecks,
 	},
 		issues

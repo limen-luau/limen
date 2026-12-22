@@ -1,0 +1,69 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "schema:/kind.json",
+	"version": "0.1.0",
+	"layer": "socket",
+	"title": "Document kind",
+	"description": "One document kind declared by a pack: its version, optional base kind it specializes, JSON Schema for document front matter, ordered section headings, and optional template and guide file paths.",
+	"type": "object",
+	"required": ["version", "schema", "sections"],
+	"additionalProperties": false,
+	"properties": {
+		"version": {
+			"$ref": "schema:/common.json#/$defs/version",
+			"description": "Kind version in major.minor.patch form."
+		},
+		"extends": {
+			"$ref": "#/$defs/kindRef",
+			"description": "Optional base kind specialized by this kind, as <pack>/<kind>@<version>."
+		},
+		"description": {
+			"$ref": "schema:/common.json#/$defs/nonEmptyString",
+			"description": "Optional human-readable summary of this document kind."
+		},
+		"schema": {
+			"type": "object",
+			"description": "JSON Schema Draft 2020-12 object validating a document's front matter."
+		},
+		"sections": {
+			"type": "array",
+			"description": "Ordered level-2 Markdown section headings for documents of this kind, each required or optional.",
+			"items": { "$ref": "#/$defs/section" }
+		},
+		"template": {
+			"$ref": "schema:/common.json#/$defs/relativeFile",
+			"description": "Optional pack-relative path to a starter template file for this kind."
+		},
+		"guide": {
+			"$ref": "schema:/common.json#/$defs/relativeFile",
+			"description": "Optional pack-relative path to an authoring guide file for this kind."
+		}
+	},
+	"$defs": {
+		"kindRef": {
+			"description": "Qualified pinned kind reference in <pack>/<kind>@<version> form.",
+			"type": "string",
+			"pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[0-9]+\\.[0-9]+\\.[0-9]+$"
+		},
+		"section": {
+			"type": "object",
+			"description": "One ordered section heading in a document kind.",
+			"required": ["heading", "required"],
+			"additionalProperties": false,
+			"properties": {
+				"heading": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"description": "Exact level-2 Markdown heading text."
+				},
+				"required": {
+					"type": "boolean",
+					"description": "Whether every document of this kind must include this section."
+				},
+				"description": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"description": "Optional guidance describing what belongs in this section."
+				}
+			}
+		}
+	}
+}
