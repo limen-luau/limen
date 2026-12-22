@@ -610,11 +610,12 @@ export type RetireResult = {
 }
 
 -- Retires a run's worktree while keeping its branch: saves uncommitted changes
--- into `<runDir>/uncommitted/` before removing with force, reports if git
--- unregisters the worktree while its directory survives, and deletes the
--- branch only when its head is already in the target's base branch.
+-- into `<runDir>/uncommitted/` before removing with force, deletes any
+-- leftover directory git unregistered without removing (warning only if it
+-- still exists afterwards), and deletes the branch only when its head is
+-- already in the target's base branch.
 function workspace.retireWorktree(
-	tools: Tools,
+	tools: Tools & { read removeDir: (path: string) -> () },
 	options: { checkout: string, dir: string, branch: string, base: string?, runDir: string }
 ): (RetireResult?, string?)
 	local checkout = normalize(options.checkout)
@@ -641,9 +642,15 @@ function workspace.retireWorktree(
 		end
 		removedWorktree = true
 		if stillDir then
-			leftoverDir = dir
-			local detail = if removeErr and removeErr ~= "" then `: {removeErr}` else ""
-			table.insert(warnings, `git unregistered worktree, but directory survived at {dir}{detail}`)
+			local rmOk, rmErr = pcall(tools.removeDir, dir)
+			if tools.isDir(dir) then
+				leftoverDir = dir
+				local detail = if not rmOk
+					then `: {tostring(rmErr)}`
+					elseif removeErr and removeErr ~= "" then `: {removeErr}`
+					else ""
+				table.insert(warnings, `git unregistered worktree, but directory at {dir} could not be deleted{detail}`)
+			end
 		end
 	elseif registered then
 		gitLong(tools, checkout, { "worktree", "prune" })

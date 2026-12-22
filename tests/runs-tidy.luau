@@ -282,8 +282,9 @@ return function(report: Report)
 		`dirExists={tostring(runtime.isDir(zeroWt.dir))}; branchExists={tostring(branchExists(f.repo, zeroBranch))}`
 	)
 
-	-- 8. Safety traps: never force-remove when saving fails, and always report
-	--    if git unregisters a worktree while its directory survives.
+	-- 8. Safety traps: never force-remove when saving fails, delete any
+	--    surviving worktree directory git unregistered, and warn naming the
+	--    folder if deleting it also fails.
 	local trapDir = `{workspace.worktreesOf(f.repo, target)}/trap-save`
 	local trapWt = workspace.addWorktree(runtime :: any, {
 		checkout = f.repo,
@@ -296,6 +297,7 @@ return function(report: Report)
 		isFile = runtime.isFile,
 		isDir = runtime.isDir,
 		makeDir = runtime.makeDir,
+		removeDir = runtime.removeDir,
 		readFile = runtime.readFile,
 		writeFile = function(_path: string, _contents: string)
 			error("disk full")
@@ -319,18 +321,25 @@ return function(report: Report)
 		tostring(refusedErr)
 	)
 
-	-- Simulate git unregistering a worktree while its directory survives.
+	-- Simulate git unregistering a worktree while leaving its directory behind.
 	local surviveTools = {
 		isFile = runtime.isFile,
 		isDir = runtime.isDir,
 		makeDir = runtime.makeDir,
+		removeDir = runtime.removeDir,
 		readFile = runtime.readFile,
 		writeFile = runtime.writeFile,
 		run = function(program: string, args: { string }, opts: { cwd: string?, env: { [string]: string }? }?)
 			local res = runtime.run(program, args, opts)
 			if program == "git" and table.find(args, "remove") ~= nil then
-				-- Recreate an empty directory to emulate a leftover directory on Windows.
-				workspace.makeDirs(runtime :: any, trapWt.dir)
+				workspace.makeDirs(runtime :: any, `{trapWt.dir}/leftover`)
+				runtime.writeFile(`{trapWt.dir}/leftover/file.txt`, "leftover\n")
+				return {
+					ok = false,
+					code = 1,
+					stdout = "",
+					stderr = `error: failed to delete '{trapWt.dir}': Directory not empty\n`,
+				}
 			end
 			return res
 		end,
@@ -347,12 +356,62 @@ return function(report: Report)
 	report(
 		survivedRes ~= nil
 			and survivedErr == nil
-			and survivedRes.leftoverDir == workspace.normalize(trapWt.dir)
-			and string.find(survivedRes.warning or "", "directory survived", 1, true) ~= nil,
-		"if git unregisters a worktree but its directory survives, retireWorktree reports it",
-		if survivedRes then tostring(survivedRes.warning) else tostring(survivedErr)
+			and survivedRes.removedWorktree
+			and survivedRes.leftoverDir == nil
+			and survivedRes.warning == nil
+			and not runtime.isDir(trapWt.dir),
+		"if git unregisters a worktree but its directory survives, retireWorktree deletes the folder with no warning",
+		if survivedRes
+			then `leftover={tostring(survivedRes.leftoverDir)}; warning={tostring(survivedRes.warning)}; dirExists={tostring(runtime.isDir(trapWt.dir))}`
+			else tostring(survivedErr)
 	)
-	workspace.remove(runtime, trapWt.dir)
+
+	-- Simulate git unregistering a worktree and deleting the surviving directory also failing.
+	local trapFailDir = `{workspace.worktreesOf(f.repo, target)}/trap-delete-fail`
+	local trapFailWt = workspace.addWorktree(runtime :: any, {
+		checkout = f.repo,
+		base = "main",
+		dir = trapFailDir,
+		branch = "jig/trap-delete-fail",
+	}) :: workspace.Worktree
+	local failDeleteTools = {
+		isFile = runtime.isFile,
+		isDir = runtime.isDir,
+		makeDir = runtime.makeDir,
+		removeDir = function(_path: string)
+			error("permission denied")
+		end,
+		readFile = runtime.readFile,
+		writeFile = runtime.writeFile,
+		run = function(program: string, args: { string }, opts: { cwd: string?, env: { [string]: string }? }?)
+			local res = runtime.run(program, args, opts)
+			if program == "git" and table.find(args, "remove") ~= nil then
+				workspace.makeDirs(runtime :: any, trapFailWt.dir)
+			end
+			return res
+		end,
+		env = runtime.env,
+		os = runtime.os,
+	}
+	local failDeleteRes, failDeleteErr = workspace.retireWorktree(failDeleteTools :: any, {
+		checkout = f.repo,
+		dir = trapFailWt.dir,
+		branch = trapFailWt.branch,
+		base = "main",
+		runDir = `{f.base}/trap-fail-run`,
+	})
+	local normalizedFailDir = workspace.normalize(trapFailWt.dir)
+	report(
+		failDeleteRes ~= nil
+			and failDeleteErr == nil
+			and failDeleteRes.leftoverDir == normalizedFailDir
+			and runtime.isDir(trapFailWt.dir)
+			and string.find(failDeleteRes.warning or "", normalizedFailDir, 1, true) ~= nil
+			and string.find(failDeleteRes.warning or "", "could not be deleted", 1, true) ~= nil,
+		"if deleting a surviving worktree directory also fails, retireWorktree warns naming the folder",
+		if failDeleteRes then tostring(failDeleteRes.warning) else tostring(failDeleteErr)
+	)
+	workspace.remove(runtime, trapFailWt.dir)
 
 	-- 9. End-to-end CLI invocation through `jig.luau runs` and `jig.luau runs prune`
 	--    on a seated temp repository with an orphan branch.

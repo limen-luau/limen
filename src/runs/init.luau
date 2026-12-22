@@ -427,7 +427,7 @@ function runs.prune(
 					table.insert(actions, `saved uncommitted changes for {entry.id} in {entry.runDir}/{retired.saved.dir}`)
 				end
 				if retired.leftoverDir then
-					table.insert(actions, `unregistered worktree for {entry.id}, but directory survived: {retired.leftoverDir}`)
+					table.insert(actions, `unregistered worktree for {entry.id}, but directory could not be deleted: {retired.leftoverDir}`)
 				elseif retired.removedWorktree then
 					table.insert(actions, `removed worktree for {entry.id}: {entry.worktreeDir}`)
 				end
