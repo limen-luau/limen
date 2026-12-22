@@ -759,3 +759,110 @@ implementation comment block may run to at most `max` consecutive lines.
 `base` sets no line limit so comment length stays a personal or project choice;
 `examples/person/` sets `max` to `6`. Without a layer setting a limit, the
 `comments` gate enforces only its planning-reference check.
+
+## Pack catalog
+
+`jig catalog` prints an on-demand overview of pack sockets, discovered packs
+and their contributions, a socket coverage matrix, and an optional target view
+to standard output:
+
+```sh
+lune run jig catalog [--packs <directory>]... [--target <directory-or-id>] [--format markdown | json]
+```
+
+Generating the catalog on demand from live schemas, manifests, and readmes
+keeps output accurate as packs evolve instead of relying on cached or
+hand-maintained inventories that drift out of date. The command is strictly
+read-only: it creates, modifies, or deletes nothing in the workspace, pack
+repositories, or target directories. By default it prints Markdown covering
+bundled packs with no target section; passing `--format json` prints a
+version-1 JSON document conforming strictly to the published catalog schema
+(see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
+
+| Option | Default | Rules |
+| :--- | :--- | :--- |
+| `--packs <directory>` | None (only bundled packs are scanned unless `--target` is also passed) | Repeatable; takes one search directory path per occurrence to scan recursively for packs |
+| `--target <directory-or-id>` | None (target layers and seats are omitted) | Single occurrence; accepts a target directory or target identifier, adds the target's local and installed packs to discovery, and includes the target composition view |
+| `--format markdown \| json` | `markdown` | Single occurrence; accepts only `markdown` or `json` |
+
+Passing unknown options, missing option arguments, repeated `--target` or
+`--format` flags, or any format besides `markdown` or `json` fails with exit
+code `2` and usage output on standard error. Missing search directories,
+unreadable or malformed pack manifests lacking required `id` or `version`
+fields, or invalid targets fail with exit code `1` and diagnostics on standard
+error.
+
+### Sockets and discovery
+
+Sockets come dynamically from the published pack schema rather than a fixed
+table, so any fillable property added to the pack manifest schema appears
+automatically in socket listings, coverage matrix columns, and JSON output.
+Pack metadata and layering properties (`id`, `version`, `extends`, `remove`,
+and `review`) are filtered out through a fixed exclusion list; every remaining
+property in the pack schema becomes a fillable socket, alongside a built-in
+`guides` socket. Guides are supplied separately with a built-in description
+because they are referenced through role definitions rather than a dedicated
+pack manifest property. Sockets are sorted alphabetically by identifier.
+
+Discovery recursively scans bundled packs, every extra directory passed with
+`--packs`, and a target's local and installed packs when `--target` is given.
+Origins are classified as `bundled`, `packs`, `target-local`, or
+`target-installed` using target manifests, lockfiles, and source declarations
+so external pinned installs stay distinct from packs authored locally inside a
+project. Locations inside the invocation working directory are displayed
+relative to it, while external locations appear as normalized absolute paths.
+
+Packs sharing an identifier at separate locations are never merged: each copy
+appears separately in the pack list and coverage matrix with its own location,
+origin, and version. Keeping copies separate preserves visibility when the same
+pack identifier exists both as a source checkout and as an older pinned copy
+installed inside a target. Identical directory paths are deduplicated
+case-insensitively, and both packs and coverage matrix rows are sorted by
+identifier, then version, then location.
+
+### Pack details, matrix, and target view
+
+Each pack entry reports its identifier, semantic version, location, origin,
+extended pack list, optional summary, and per-socket contributions. Summaries
+are taken from the first sentence of the first paragraph of each pack's readme
+rather than a manifest description field, skipping headings, inline code
+periods, and common abbreviations; packs without a readme or paragraph omit the
+summary.
+
+Contributions list role entries (`id` and `label`), check entries (`id` and
+`claim`), guides, and launcher, policy, template, and workflow names. Because
+partial role overlays often customize ownership or reading rules without
+repeating a human-readable label, `jig catalog` reads each role definition and
+walks extended lower layers to inherit omitted role labels, falling back to the
+raw role identifier if an extended layer is unreachable. Guide contributions
+are inferred from each pack's role reading rules and pack Markdown files:
+wildcard patterns match Markdown files inside that pack, and literal references
+are included when present locally or absent from extended lower layers. Custom
+sockets added to the pack schema outside the seven built-in sockets are
+summarized generically from manifest values (such as array entries or object
+keys) rather than interpreting referenced external files automatically.
+
+The coverage matrix lists every discovered pack copy alongside a boolean flag
+for each catalog socket, marking a socket `true` when that pack contributes at
+least one item to it and `false` otherwise.
+
+When `--target` is passed, output includes a target view showing the target
+identifier, manifest file path, configured pack reference, composition layers,
+and seated packs. Layers follow the exact lowest-to-highest order used during
+validation, marking any active person layer with a `person` boolean in JSON and
+a distinct kind label in Markdown. Seats are sorted by seat key and report only
+their pinned version and alphabetized top-level setting key names, omitting
+setting values so summaries stay concise without exposing verbose configuration
+payloads.
+
+| JSON section | Default | Shape and rules |
+| :--- | :--- | :--- |
+| Root object | `target` omitted when `--target` is not provided | Requires `version` (integer `1`), `sockets`, `packs`, `matrix`, and optional `target`; agrees with the published catalog schema and built-in validator |
+| Socket entry | `description` is `""` when the pack schema property has none | Object with non-empty string `id` and string `description` |
+| Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused | Object with `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local`, or `target-installed`), optional non-empty `summary`, `extends` list, and `contributions` |
+| Pack contributions | Built-in sockets default to `[]`; custom socket keys omitted when empty | Object requiring `roles` (`id` and `label`), `checks` (`id` and `claim`), `guides`, `launchers`, `policies`, `templates`, and `workflows`, plus optional string arrays for custom pack-schema sockets |
+| Matrix row | Every socket maps to `false` without a contribution | Object with `id`, `version`, `location`, and `sockets` mapping each catalog socket identifier to a boolean |
+| Target view | `seats` is `[]` when the target declares no seats | Object with `id`, `file`, `pack`, `layers` (each with `id`, `version`, `location`, and `person` boolean), and `seats` (each with `key`, `version`, and sorted `settings` key list) |
+
+Manifest description fields, catalog viewers outside standard output, and pack
+libraries are not built yet.

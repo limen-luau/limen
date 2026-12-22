@@ -56,6 +56,8 @@ lune run jig commits check <range> --target jig
                                       # each commit in the range against the target's commit policy
 lune run jig init ../project          # draft .jig/jig.json and a local pack inside a git repository
 lune run jig install ../project       # fetch sourced external packs into .jig/packs/ and write .jig/jig.lock
+lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
+                                      # read-only overview of pack sockets, packs, matrix, and optional target view
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
@@ -88,9 +90,9 @@ lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
 
 The CLI is invoked as `lune run jig`. Top-level CLI commands accept only six
 single-value named options (`--checkout`, `--files`, `--id`, `--notes`,
-`--pack`, and `--target`). Switch flags without values and repeated option keys
-are handled only inside `run`, `work`, and `queue`. Unknown commands and
-options exit with usage guidance.
+`--pack`, and `--target`). Switch flags without values, additional command
+options, and repeated option keys are handled inside `run`, `work`, `queue`,
+and `catalog`. Unknown commands and options exit with usage guidance.
 
 `scripts/check-imports` and `scripts/check-neutrality` are thin wrappers over
 the reusable `layers` and `neutrality` guardrail plugs using jig's settings
@@ -129,8 +131,10 @@ fixtures and does not inspect sibling project checkouts (see
 [tests.md](tests.md)). `jig brief check`, `jig commits check`, `jig checks`,
 `jig notes`, and `jig queue run` likewise accept a target id, a standalone
 target file, or a project directory containing `.jig/jig.json`, while
+`jig catalog --target` accepts a target directory or target id and
 `jig install <target dir>` requires a target directory (see
-[targets.md#project-local-targets](targets.md#project-local-targets)).
+[targets.md#project-local-targets](targets.md#project-local-targets) and
+[packs.md#pack-catalog](packs.md#pack-catalog)).
 `jig runs`, `jig runs prune`, and `jig runs open` accept an optional
 `--target <id or directory>` (used by `jig runs open` only when resolving an
 orphan `jig/` branch) and infer the target from a seated `.jig/jig.json`
@@ -158,7 +162,7 @@ inferred or multiple central targets exist without `--target` (see
 | `src/gates/` | The built-in gate library (`commands`, `ownership`, and `paths`), together with their built-in gate claims table (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
 | `src/imports/` | Analysis of what a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts are verified to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, driving one brief's work from its worktree to its record. |
-| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), live run progress schemas (`run-event` and `active-runs`), and handoff schemas under `handoffs/`, such as `change-facts`. |
+| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, complete and partial roles, client launchers, policies, and standalone or override workflows), the catalog schema, live run progress schemas (`run-event` and `active-runs`), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher, optional stream reader, pack-owned tests, and recorded stream fixtures; seatable check packs such as `versions` and `pins`; and `jig`, this repository's own pack holding the roles that own files in `jig`, its sprint workflow override, and its guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository: `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |

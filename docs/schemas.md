@@ -125,15 +125,18 @@ authoring and configuration format schemas covering targets (version `0.6.0`),
 pack manifests (version `0.2.0`), roles (complete charters and partial layer
 overlays), client launchers, policies, and workflows (standalone graphs and
 override documents, version `0.2.0`), the gate snapshot schema (version
-`0.2.0`), and two live run progress schemas covering per-run event logs
+`0.2.0`), two live run progress schemas covering per-run event logs
 (`run-event`, version `0.5.0`) and the runs-level active index
-(`active-runs`), with the remaining schemas at version `0.1.0`. Packaging
-layers for plugs, seats, and packs, along with other run-side formats (briefs, plans, and run records), are
-not built yet. Runtime execution relies exclusively on the hand-written Luau
-validators in `src/schema/`; the published schemas are not read at runtime, and
-an agreement test suite wired into `tests/run` (and invocable alone as
-`agreement`) verifies parity between the published format schemas and their
-Luau validators.
+(`active-runs`), and the catalog schema describing version-1 `jig catalog`
+JSON output. Among the authoring, handoff, and live run schemas without an
+explicit version above, each is at version `0.1.0`. Packaging layers for
+plugs, seats, and packs, along with other run-side formats (briefs, plans,
+and run records), are not built yet. Runtime validation relies on the
+hand-written Luau validators in `src/schema/`, while `jig catalog` reads the
+published pack schema on demand to derive fillable pack sockets dynamically.
+An agreement test suite wired into `tests/run` (and invocable alone as
+`agreement`) verifies parity between the published schemas (including the
+catalog schema) and their Luau validators.
 
 ## Authoring and configuration format schemas
 
@@ -282,6 +285,24 @@ carries an optional `pins` mapping from non-empty string keys to `PinValue`
 that is absent on every other event kind. Keeping `run.pinned` optional in any
 log preserves compatibility across runs that emit no qualifying scalar pins.
 
+## Catalog schema
+
+A published JSON Schema Draft 2020-12 catalog schema paired with a matching
+built-in validator and agreement test coverage specifies the machine-readable
+document written by `jig catalog --format json` (see
+[packs.md#pack-catalog](packs.md#pack-catalog)). Publishing a versioned
+contract lets downstream tools parse catalog output reliably while keeping
+schema validation consistent across checkers.
+
+| Shape | Required fields | Optional fields and rules |
+| :--- | :--- | :--- |
+| Catalog root | `version` (integer `1`), `sockets`, `packs`, `matrix` | `target` (omitted when `--target` is not supplied) |
+| Socket entry | `id` (non-empty string), `description` (string) | `description` is an empty string when the pack schema property lacks one; entries are sorted alphabetically by `id` |
+| Pack entry | `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local`, or `target-installed`), `extends` (array, empty when unused), `contributions` | `summary` (non-empty string, omitted when no readme paragraph exists); entries are sorted by `id`, then `version`, then `location` |
+| Pack contributions | `roles` (array of `{ id, label }`), `checks` (array of `{ id, claim }`), `guides`, `launchers`, `policies`, `templates`, `workflows` | Optional string arrays for custom pack-schema sockets (omitted when empty); built-in sockets default to empty arrays |
+| Matrix row | `id`, `version`, `location`, `sockets` (map from each catalog socket identifier to a boolean) | Each socket maps to `false` unless that pack copy contributes at least one item to it; rows match the pack sort order |
+| Target view | `id`, `file`, `pack`, `layers` (array of `{ id, version, location, person }` in validation order), `seats` (array of `{ key, version, settings }`, empty when no seats are declared) | `person` is a boolean marking any active person layer; `seats` are sorted by `key`, and `settings` holds sorted top-level setting key names only |
+
 ## Interfaces
 
 | Interface | Role |
@@ -293,6 +314,6 @@ log preserves compatibility across runs that emit no qualifying scalar pins.
 | `schema.regex.compile(pattern)` / `test(pattern, text)` | Compiles an ECMA-262 subset pattern to `(matcher?, err?)`, or compiles and tests `text`, returning `(nil, err)` when refused |
 | `schema.load.glossary(dir)` / `schemas(dir)` | Loads and audits the glossary in a schemas directory, or loads the glossary and all JSON schemas under `dir` in two passes (loading every file before validating each against the full collection), returning `(schemas?, issues)` |
 | Pack loader | Composes a pack with its layer chain and optional person layer (`nil` when absent), returning the pack definition, layer chain, optional person layer, composed roles, policies, templates, workflow overrides, and launchers |
-| Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, `snapshot`, `runEvent`, and `activeRuns`; authoritative at execution time while published JSON Schemas are checked by tests |
+| Runtime schema validators | Native hand-written validators exposing `role`, `rolePart`, `policy`, `pack`, `target`, `launcher`, `snapshot`, `runEvent`, and `activeRuns`, alongside the built-in catalog validator; authoritative at execution time while published JSON Schemas are checked by tests |
 | `schema.validate.snapshot(value, root?)` | Runtime validator mirroring gate snapshot schema `0.2.0`, accepting an unknown value and optional root label (default `"snapshot"`), returning a validated version-1 gate snapshot object or `nil` together with any validation issues; accepts only payload version `1`, allows optional boolean `allowNoChange` (omitted unless the target agent step enables it), forbids unknown properties, and rejects empty strings for `plan`, `flags` entries, or `seen` input directory as well as invalid `receiver` node identifiers |
 | `handoff.check(schema, value, glossary?)` | Checks a handoff payload through the shared schema validator with value root `"handoff"`, returning schema errors or value issues |
