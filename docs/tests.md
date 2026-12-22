@@ -1,8 +1,13 @@
 # Test suite
 
-`lune run tests/run` runs the full suite, including automatically discovered
-tests from installed client packs. `lune run tests/only <name>` runs one core
-test suite or one installed pack's test suite (with no default target).
+`lune run tests/run [--jobs <n>]` runs the full suite from a single shared
+registry covering all core modules (including pack-and-target validation) and
+automatically discovered tests from installed client packs. Passing `--jobs <n>`
+(or `--jobs=<n>`) shards modules across up to `<n>` isolated child processes.
+`lune run tests/only <name>` runs one core test module or one installed pack's
+test suite (`<pack-id>` or `pack:<name>`, with no default target). Keeping one
+shared registry guarantees that serial runs, sharded runs, and single-module
+runs cover the exact same set of test modules.
 
 ## Output, timing report, and failure summary
 
@@ -62,6 +67,40 @@ inspect captured output without spawning external processes.
 | `runner.leakedWorktrees` | `(homeDir: string) -> list of strings`; inspects the `.jig/worktrees` location under `homeDir` (treating a regular file there as a leak and checking up to one nested directory level beneath it) and returns every leaked entry | Returns an empty list when the worktrees location under `homeDir` is absent or contains no entries |
 | `runner.checkHomeWorktrees` | `(suite: Runner, homeDir: string) -> boolean`; checks `homeDir` with `runner.leakedWorktrees`, records a `home-worktrees-guard` result on `suite` (reporting any leaked entries on failure), and returns whether the guard passed | Records a passing `home-worktrees-guard` check and returns `true` when no leaked entries exist |
 
+## Sharded execution and timing cache
+
+Both `tests/run` and the Lune-hosted Lute suite wrapper accept `--jobs <n>` or
+`--jobs=<n>` (defaulting to `1`) to shard test modules across isolated
+single-module child processes. Invalid values for `--jobs`, including zero,
+negative numbers, decimals, non-numeric strings, or a missing value, exit
+immediately with status `2`.
+
+Each sharded worker runs one module in its own child process with a unique
+temporary home directory and scratch identifier, eliminating cross-module
+filesystem collisions. Workers buffer all output until each child exits so
+lines never interleave across concurrent processes. Passing `--jobs` greater
+than `1` directly to `tests/run` under Lute is unsupported and exits with
+status `2` because Lute lacks child process spawning; sharded Lute runs go
+through the Lune-hosted Lute suite wrapper, which always captures child output
+through pipes rather than redirecting to files because Lute hangs when printing
+directly to a file. Jig's own target configuration runs both test suite checks
+concurrently with four workers apiece.
+
+To minimize worker tail latency, sharded runs schedule modules slowest-first
+using a per-runtime timing cache updated atomically after every full run.
+Missing, empty, or malformed timing caches never abort a run and fall back
+cleanly to registration order. Setting `JIG_TEST_MODULES` to a comma-separated
+list of module names restricts which registered modules the test runners
+execute; partial runs filtered by `JIG_TEST_MODULES` do not overwrite saved
+timings.
+
+Sharded workers enforce a 240-second timeout by default, terminating stalled
+children and failing the run while naming the affected module. Strict
+completion accounting records spawn errors, worker exceptions, timeouts,
+missing terminal status lines, inconsistent exit codes, and any listed module
+that failed to run as explicit named failures so crashed, hung, or dropped
+workers cannot silently bypass test coverage.
+
 ## Self-contained fixtures and runtime efficiency
 
 The suite runs entirely on neutral fixtures so it passes in any isolated clone
@@ -83,10 +122,18 @@ client's stream shape until live interrupted streams are captured.
 
 Before executing suites, `tests/run` creates an isolated temporary directory
 and assigns it to `HOME` and `USERPROFILE` through `Runtime.setEnv`, leaving
-all other environment variables shared with the host. Redirecting those two
-home variables keeps external runs writing worktrees in your real user home
-from interfering with the suite while catching any test that leaks a worktree
-into the default home location. Test fixtures configure explicit
+all other environment variables shared with the host. Serial, single-module
+(`tests/only`), and sharded invocations all assert before loading or running
+any test module that both home environment variables and the resolved worktree
+root fall inside the allocated temporary home folder, refusing to execute any
+module if that preflight check fails. Verifying home isolation upfront ensures
+an accidental removal of the home redirect cannot let suites pass while
+mutating the user's real home directory. Setting
+`JIG_TEST_SKIP_HOME_REDIRECT=1` suppresses temporary home redirection
+specifically when testing enforcement of that preflight guard. Redirecting
+those two home variables keeps external runs writing worktrees in your real
+user home from interfering with the suite while catching any test that leaks a
+worktree into the default home location. Test fixtures configure explicit
 checkout-relative `worktrees` paths, tests that explicitly require a home
 directory receive it through injected environment lookup functions rather than
 relying solely on process globals, and sprint fixtures append any non-empty
@@ -158,15 +205,19 @@ model, or binary location.
 
 | Runner / Interface | Signature or flags | Default |
 | :--- | :--- | :--- |
-| `tests/only` | `only <name>` accepting a core test suite name or an installed pack identifier | None |
+| `--jobs` | `--jobs <n>` or `--jobs=<n>` on `tests/run` and the Lute suite wrapper accepting a positive integer worker limit; invalid values or `--jobs` greater than `1` directly under Lute exit with status `2`. Sharded workers time out after 240 seconds by default | `1` (serial in-process execution) |
+| `JIG_TEST_MODULES` | Environment variable holding a comma-separated list of test module names to restrict which modules the test runners execute; filtered partial runs do not overwrite saved timings | Unset (all registered core and pack test modules run) |
+| `JIG_TEST_SKIP_HOME_REDIRECT` | Environment variable set to `1` to suppress temporary home redirection when testing enforcement of the home isolation preflight check | Unset (temporary home redirection is active) |
+| `tests/only` | `only <name>` accepting a core test module name, an installed pack identifier, or explicit `pack:<name>` | None |
+| `pack:<name>` | Module selector argument accepted by `tests/only` alongside core module names to invoke a discovered pack's test suite explicitly | None |
 | `home-worktrees-guard` | Automated post-suite verification step in `tests/run` (via `runner.checkHomeWorktrees` and `runner.leakedWorktrees`) inspecting the `.jig/worktrees` location inside the suite's isolated temporary home directory, treating a regular file there as a leak and checking up to one nested directory level beneath it | Runs automatically on every full suite run, passing only when the worktrees location is absent or empty and failing with every leaked entry reported otherwise |
 | `analyze-warnings` | Registered test suite entry point invoking a reporter callback with assertion status, description, and diagnostic detail | None |
 | `tests/canary` (`confinement.run`) | `(report: Report, options?: { launcher?, model?, bare? }) -> number`; CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model (`model` omitted), and hardening enabled (`bare = false`) |
 | `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` | First installed client pack alphabetically and client default model (`options` omitted) |
 | `tests/pull-live` | CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model, and hardening enabled (pass `--bare` to disable hardening) |
 
-Per-module timeout limits (so modules that block indefinitely without raising
-an error are not interrupted), isolating test suite environment variables
-beyond `HOME` and `USERPROFILE`, running Lune and Lute test suites
-concurrently, and replacing the hand-written schema validation suites are not
+Per-module timeout limits during serial single-process runs, parallelizing test
+cases within a single test module, selective test execution based on changed
+files, isolating test suite environment variables beyond `HOME` and
+`USERPROFILE`, and replacing the hand-written schema validation suites are not
 built yet.

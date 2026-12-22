@@ -50,12 +50,12 @@ What `jig init` writes inside `<repository>/.jig/`:
 Jig's own repository is the only target hosted centrally, at `targets/jig.json`
 (pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside `packs/base/`,
 bundled client packs, and seatable packs such as `versions` and `pins`. External projects
-keep their target and pack inside their own `.jig/` folder. Jig's standing
-`checks` run its analyzer, import check, and tests; its pack overrides `sprint`
-to run the four guardrail plugs (`layers`, `neutrality`, `schema-conventions`,
-and `ownership-coverage`) on `implement` with failures routing to `review` (see
-[plugs.md](plugs.md)); its writer may not read source files; and its planning
-lives in its ignored `.artifacts/` directory.
+keep their target and pack inside their own `.jig/` folder. Jig's standing `checks` run its analyzer, import check, and tests (running both
+test suite checks concurrently with four workers apiece); its pack overrides
+`sprint` to run the four guardrail plugs (`layers`, `neutrality`,
+`schema-conventions`, and `ownership-coverage`) on `implement` with failures
+routing to `review` (see [plugs.md](plugs.md)); its writer may not read source
+files; and its planning lives in its ignored `.artifacts/` directory.
 
 ## Project-local targets
 
@@ -65,9 +65,9 @@ can be versioned as its own repository with `.jig/local/` as the sole
 disposable, rebuildable directory to git-ignore; authored configuration
 (`.jig/jig.json`), project packs (including `.jig/packs/`), and `.jig/jig.lock`
 stay outside `.jig/local/` so teams version them together. Target schema
-version `0.7.0` supports optional `path`, `./`-prefixed local pack paths,
-external pack `sources`, per-launcher `models`, bundled and sourced `seats`, and project tool
-directories in `bin`:
+version `0.8.0` supports optional `path`, `./`-prefixed local pack paths,
+external pack `sources`, per-launcher `models`, bundled and sourced `seats`,
+project tool directories in `bin`, and concurrent standing `checks`:
 
 - **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
   directory enclosing `.jig`, and resolved relative to that directory when
@@ -151,7 +151,7 @@ CLI commands run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (schema `0.7.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
+| `.jig/jig.json` | Project-local target JSON document (schema `0.8.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
 | `target.pack` | `id@version` pack reference (bundled or sourced via `target.sources`) or `./`-prefixed relative path under `.jig` outside `.jig/local/` | Required; no default. Relative `./` paths pointing inside `.jig/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
 | `target.sources` | Optional map from pack `id` to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (referenced packs resolve as bundled or local packs); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.jig` |
@@ -244,11 +244,14 @@ worktree.
 
 A target manifest's top-level `setup` (optional; omitted when no setup steps
 run) holds the steps a checkout needs before commands run, such as installing
-dependencies. Each setup step requires `cwd` and `run` with optional `paths`.
-A shared workspace helper in `src/workspace/` executes both setup and standing
-checks across sprint worktrees and manual `jig checks`, forwarding `env` (with
-`{worktree}` expanded to the worktree directory) and applying glob `paths`
-filtering.
+dependencies. Each setup step requires `cwd` and `run` with optional `paths`,
+and target validation rejects the `concurrent` property on setup entries
+because setup actions often modify shared workspace files or rely on earlier
+steps completing. Concurrent execution of target setup commands is not built
+yet. A shared workspace helper in `src/workspace/` executes both setup and
+standing checks across sprint worktrees and manual `jig checks`, forwarding
+`env` (with `{worktree}` expanded to the worktree directory) and applying glob
+`paths` filtering.
 
 Setup steps run in declared order and halt on the first non-zero exit,
 capturing at most the trailing 40 lines of combined stdout and stderr scanned
@@ -325,7 +328,18 @@ branches from the checkout's local `base`.
 Top-level `checks` declares a target's standing verification commands. Omitting
 `checks` runs none; declaring an empty array fails validation. Each check
 requires `id` (identifier), `cwd` (relative directory or `.`), and `run`
-(non-empty string array), plus optional `paths` (non-empty glob array).
+(non-empty string array), plus optional `paths` (non-empty glob array) and
+optional boolean `concurrent` (defaulting to `false`; non-boolean values fail
+validation).
+
+Non-concurrent standing checks finish first in declared order so fast static
+checks and order-sensitive checks complete predictably before heavy test suites
+contend for CPU. Eligible checks with `"concurrent": true` then launch together
+whenever at least two exist and the active runtime supports spawning child
+processes with cooperative scheduling; otherwise those checks run sequentially.
+Each check writes its own isolated command log, sibling concurrent checks run
+to completion even if one fails (while any failure fails the gate), and
+outcomes report by identifier in declared order.
 
 - **Automatic execution in sprints:** On every sprint, the `commands` gate
   first re-executes in the worktree every target `setup` step whose `paths`
@@ -339,10 +353,23 @@ requires `id` (identifier), `cwd` (relative directory or `.`), and `run`
   variables, followed by every check declared by seated packs in alphabetical
   seat-key order (see [packs.md#seated-packs](packs.md#seated-packs)).
   Unrestricted roles and roleless runs execute both stages directly in the
-  worktree. A target check with `paths` runs only when the attempt modified a
-  matching file; checks without `paths` always run. All applicable target
-  checks run to completion, pass strictly on exit `0` (baseline-relative modes
-  are unsupported), and capture at most the trailing 40 lines of combined
+  worktree. When a simple `Done when` command matches an applicable target
+  standing check identically in executable, arguments, and normalized working
+  directory (compared case-insensitively on Windows), the gate executes it once
+  and surfaces that single pass or failure under both through the standing
+  checks runner's `reused` map. Commands containing shell operators,
+  redirections, globs, variable or command expansions, comments, tilde
+  prefixes, or leading environment assignments are never deduplicated because
+  those constructs can change command semantics or side effects. Because a
+  restricted role executes `Done when` commands inside an isolated silo
+  directory rather than the worktree, the working folders differ from worktree
+  checks, so matching commands run independently. A target check with `paths`
+  runs only when the attempt modified a matching file; checks without `paths`
+  always run. All applicable target checks run to completion (non-concurrent
+  checks sequentially in declared order, then eligible concurrent checks
+  together when at least two exist and the runtime supports process spawning
+  with cooperative scheduling), pass strictly on exit `0` (baseline-relative
+  modes are unsupported), and capture at most the trailing 40 lines of combined
   stdout and stderr on failure (scanned backward from the end of each stream).
   When a run directory is configured, every executed standing check writes full
   verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run
@@ -376,7 +403,9 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 
 | Interface / Field | Default | Role |
 | :--- | :--- | :--- |
-| `setup[].paths` | Omitted | Optional glob list on a target setup step; omitted steps run only during initial setup and never re-execute at `commands`, while steps with `paths` match role-owned tracked files at initial setup and attempt-edited files at `commands` |
+| `setup[].paths` | Omitted | Optional glob list on a target setup step; omitted steps run only during initial setup and never re-execute at `commands`, while steps with `paths` match role-owned tracked files at initial setup and attempt-edited files at `commands`. Setup entries always run sequentially and reject `concurrent` |
+| `checks[].concurrent` | `false` | Optional boolean property on a target standing check entry under target schema `0.8.0` (non-boolean values fail validation). Sequential checks finish first in declared order, then eligible concurrent checks launch together when at least two exist and the runtime supports spawning with cooperative scheduling, keeping isolated logs and declared-order reporting |
+| Standing checks `reused` option | Omitted (all applicable checks execute) | Optional map from check identifier to a precomputed step outcome accepted by the standing checks runner so the `commands` gate reuses results from matching simple `Done when` commands |
 | `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }` (plus updated setup pins when a clean rerun creates new git-ignored paths), re-executing matching `paths`-filtered setup steps in the worktree before evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
 | `details.workspace` | `"worktree"` | Records where `Done when` commands ran (`"silo"` or `"worktree"`) |
 | `details.checksWorkspace` | `"worktree"` | Records where target standing checks and seated pack checks ran |

@@ -62,7 +62,11 @@ Windows, bare program names without a file extension search standard Windows
 executable extensions; on Unix, manual lookup checks whether a matching file or
 symbolic link exists without separately inspecting execute permission bits.
 Both runtimes also provide an incremental file append primitive used to stream
-event logs and live session transcripts line by line.
+event logs and live session transcripts line by line. On runtimes with separate
+standard error streaming, spawned child process handles expose an optional
+`readStderrLine` line reader so callers can drain standard error concurrently
+with standard output; it is `nil` on runtimes without separate standard error
+streaming.
 
 Assigning process environment variables goes through `Runtime.setEnv` so both
 runtimes share the same propagation semantics: subsequent in-process lookups
@@ -80,22 +84,27 @@ built yet.
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
 | `Runtime.setEnv` | `(name: string, value: string) -> ()` | Environment variables retain their inherited process values until explicitly assigned. Updates in-process lookups and propagates string overrides to subprocesses launched through `Runtime.run` and `Runtime.spawn` beneath per-call environment options, removing case-variant duplicate keys on Windows under Lune |
+| `readStderrLine` | Optional line reader on a spawned child process handle for draining standard error concurrently with standard output | `nil` on runtimes without separate standard error streaming |
 
 ## What the adapter does not hide yet
 
 - **Lute's stdout cannot be a file.** A Lute run whose output is redirected to
-  a file stops at its first write.
+  a file stops at its first write. Sharded Lute test runs therefore go through
+  the Lune-hosted Lute suite wrapper, which captures child output over pipes
+  rather than redirecting to files (see [tests.md](tests.md)).
 - **Lute has no stderr writer.** `eprint` writes to stdout on Lute, so
   capturing standard error on unexpected non-zero exits from external gate
   commands requires a runtime that supports writing to standard error.
 - **Lute cannot spawn streaming subprocesses.** External stream readers, live
-  process-spawning checks (including live streaming transcript verification), and
+  process-spawning checks (including live streaming transcript verification),
+  concurrent target standing checks, sharded test execution, and
   client pack tests that exercise reader processes or self-timing launchers
   require a runtime capable of spawning subprocesses, so Lute cannot launch
-  reader processes, cannot run clients through `--launcher`, and skips those
-  process-spawning test checks. Post-session report plugs likewise depend on
-  subprocess spawning, returning a report error without failing the session
-  when spawn capability is absent.
+  reader processes, cannot run clients through `--launcher`, executes standing
+  checks sequentially, exits with status `2` if `--jobs` greater than `1` is
+  passed directly to `tests/run`, and skips process-spawning test checks.
+  Post-session report plugs likewise depend on subprocess spawning, returning a
+  report error without failing the session when spawn capability is absent.
 - **Lute has no TOML decoder.** `runtime.tomlDecode` decodes TOML text into
   plain Luau tables on Lune (where `runtime.lacks.toml` is absent), whereas the
   `Capability` union includes `toml`, Lute records a diagnostic string in

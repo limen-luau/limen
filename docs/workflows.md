@@ -11,7 +11,7 @@ Every node declares one of four kinds.
 
 | Kind | What it is | What it is given |
 | :--- | :--- | :--- |
-| `deterministic` | Code. | The run's shared state, its inputs, an optional positive integer attempt counter (defaulting to `1`), and tools that refuse to start any program driven by a registered harness or a client pack launcher. |
+| `deterministic` | Code. | The run's shared state, its inputs, an optional positive integer attempt counter (defaulting to `1`), and tools that refuse to start any program driven by a registered harness or a client pack launcher. When the active runtime supports spawning child processes, workflow tools also expose optional cooperative scheduling helpers (`defer` to schedule callbacks and `sleep` to delay for a given number of seconds); both are `nil` when spawning is unavailable. |
 | `gate` | Code or an external command that passes or fails with findings and changes nothing. | Before any gate runs, a version-1 JSON gate snapshot is written outside the worktree. Built-in gates receive the same context as a deterministic node; command-list gates receive only their expanded command arguments (`{jig}`, `{snapshot}`) and the worktree environment, with no internal run state or engine tools. |
 | `agent` | Work by an agent: the run pauses at it for a client, just as it pauses at a `human` node for a person. | A workspace and a packet per attempt, its `budget`, and the feedback of whatever failed its last attempt. |
 | `human` | A question with named answers. | Nothing: the run waits for a person, or for its policy. |

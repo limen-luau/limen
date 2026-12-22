@@ -68,8 +68,10 @@ lune run jig notes for jig <path>     # the notes anchored to a file, each namin
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
                                       # doc comments, module documentation and implementation comments apart
-lune run tests/run                    # self-contained fixture suite and installed client pack tests with per-module timing report
-lune run tests/only <suite | pack>    # one core test suite or installed client pack's tests
+lune run tests/run [--jobs <n>]       # self-contained fixture suite and installed client pack tests,
+                                      # optionally sharded across <n> isolated child workers, with timing report
+lune run tests/only <suite | pack:<name> | pack>
+                                      # one registered core test module or installed client pack's tests
 lune run tests/run --live             # and the confinement canary, which starts a session
 lune run tests/canary [--launcher <id>] [--model <model>] [--bare]
                                       # a session through a launcher (first installed client pack alphabetically,
@@ -162,7 +164,7 @@ inferred or multiple central targets exist without `--target` (see
 | `src/markdown/` | A Markdown block parser used for brief processing; exports only `parse(source)`, returning the title, frontmatter map, ordered blocks with line numbers, and code fences with language tags (prose-stripping, tokenization, sentence-splitting, and prose-block helpers are not exported). |
 | `src/workflow/` | The workflow engine: a run declared as a graph of typed nodes, validated, driven from a checkpointed run directory, paused at questions for a person or at agent nodes for a client, and resumed; and overrides, which patch a workflow's nodes by id. It names no workflow and no client; `command.luau` is `jig run` and `jig work`, and `launch.luau` starts a client from a launcher. |
 | `src/harness/` | The event and session types every reader reports, the runners that start a client pack's stream reader (`openReader`) and post-session report plug (`runReport`) as isolated processes, and `programs`, which gathers client executables from every client pack launcher. |
-| `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, the live non-ignored worktree files it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file; plus the shared helper that runs ordered target setup steps and standing checks with environment forwarding, glob path filtering, and optional command log recording. |
+| `src/workspace/` | The directory a session works in: for a role that may not read every tracked file, the live non-ignored worktree files it may read copied into a repository of their own, refused if anything above it would reach the session; for writing, a git worktree of the target on a branch of its own, refused if it or anything above it holds an instruction file; plus the shared helper that runs ordered target setup steps and sequential or concurrent standing checks with environment forwarding, glob path filtering, optional reused outcomes, and command log recording. |
 | `src/work/` | The nodes of a sprint in a target: `worktree`, `setup`, `preflight`, `session`, `handoff`, `commit` (which commits from a client's plan and verifies branch commits and worktree cleanliness), and `integrate`; the packet a client reads; the workspace a role works in (`silo.luau`); and `register`, which adds every node a sprint uses. |
 | `src/notes/` | Notes explaining the reasons behind code, kept in the target's planning and anchored to a path, a glob, or a symbol; the comments of Rust and Luau files, read line by line; and shared comment-policy helpers used by pack validation, baseline tools, and comment checking. |
 | `src/brief/` | A brief representing one unit of work as a Markdown file, parsed and checked. |
