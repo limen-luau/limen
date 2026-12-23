@@ -53,9 +53,10 @@ local HANDOFF = `{OWN}/handoff.json`
 -- inherited and told, 4 adds prior commits on the branch, 5 adds the
 -- finishing note's forbidden class and the handoff's clearance word run, 6
 -- adds role pack guides, 7 adds provenance under sources, 8 adds from
--- and to on told, 9 adds the client refusal line on reopened packets, and
--- 10 prints brief commands verbatim with the exact-form instruction.
-nodes.PACKET = 10
+-- and to on told, 9 adds the client refusal line on reopened packets, 10
+-- prints brief commands verbatim with the exact-form instruction, and 11
+-- adds seated pack guides and their provenance size.
+nodes.PACKET = 11
 
 -- What a version 1 packet said about committing, kept so such a packet renders
 -- again byte for byte from its run directory.
@@ -252,6 +253,76 @@ local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role):
 		end
 	end
 	return guides, origins, nil
+end
+
+type SeatedGuidePacket = {
+	seat: string,
+	pack: string,
+	id: string,
+	path: string,
+	claim: string,
+	text: string,
+}
+
+type GuideOriginEntry = {
+	seat: string?,
+	id: string?,
+	pack: string,
+	version: string,
+	file: string,
+	sha256: string,
+	bytes: number?,
+	source: string?,
+	commit: string?,
+}
+
+-- Loads every seated pack of `target` without personal user layers.
+local function seatsOf(ctx: Ctx, target: schema.Target?, targetFile: string?): ({ schema.LoadedSeat }?, string?)
+	if not target or not target.seats or next(target.seats) == nil then
+		return {}, nil
+	end
+	local loadedSeats, seatIssues = schema.load.seats(target, {
+		root = ctx.run.root,
+		packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.jigPacks(),
+		targetFile = targetFile,
+	})
+	if not loadedSeats then
+		return nil, table.concat(seatIssues, "; ")
+	end
+	return loadedSeats, nil
+end
+
+-- Collects active guides from already-loaded seats in seat-key then manifest order.
+local function seatedGuidesOf(loadedSeats: { schema.LoadedSeat }): ({ SeatedGuidePacket }, { GuideOriginEntry }, number)
+	local guides: { SeatedGuidePacket } = {}
+	local origins: { GuideOriginEntry } = {}
+	local totalBytes = 0
+	for _, loadedSeat in loadedSeats do
+		for _, guide in loadedSeat.pack.guides do
+			local bytes = #guide.text
+			totalBytes += bytes
+			table.insert(guides, {
+				seat = loadedSeat.key,
+				pack = guide.pack,
+				id = guide.id,
+				path = guide.path,
+				claim = guide.claim,
+				text = guide.text,
+			})
+			table.insert(origins, {
+				seat = loadedSeat.key,
+				id = guide.id,
+				pack = guide.pack,
+				version = guide.version,
+				file = guide.file,
+				sha256 = guide.sha256,
+				bytes = bytes,
+				source = guide.source,
+				commit = guide.commit,
+			})
+		end
+	end
+	return guides, origins, totalBytes
 end
 
 -- The run's worktree: from the shared state, else from the run's saved state
@@ -528,7 +599,25 @@ local function launcherSource(ctx: Ctx, loaded: schema.LoadedPack?): { [string]:
 	return { id = harness.id }
 end
 
-local function checksSource(ctx: Ctx, target: schema.Target?, targetFile: string?): ({ any }, { any }?)
+local function seatSummaries(tools: workflow.Tools, loadedSeats: { schema.LoadedSeat }): { any }?
+	local list = {}
+	for _, loadedSeat in loadedSeats do
+		local topLayer = loadedSeat.pack.layers[#loadedSeat.pack.layers]
+		table.insert(list, {
+			seat = loadedSeat.key,
+			pack = loadedSeat.pack.pack.id,
+			version = loadedSeat.pack.pack.version,
+			folder = schema.locate.absolute(loadedSeat.dir),
+			off = if loadedSeat.seat.off then tools.jsonArray(loadedSeat.seat.off) else nil,
+			source = if topLayer then topLayer.source else nil,
+			commit = if topLayer then topLayer.commit else nil,
+			layers = layersSource(tools, loadedSeat.pack),
+		})
+	end
+	return if #list > 0 then tools.jsonArray(list) else nil
+end
+
+local function checksSource(ctx: Ctx, target: schema.Target?, loadedSeats: { schema.LoadedSeat }?): ({ any }, { any }?)
 	local tools = ctx.tools
 	local jigDir = jigRootFor(ctx)
 	local out = {}
@@ -567,43 +656,34 @@ local function checksSource(ctx: Ctx, target: schema.Target?, targetFile: string
 		for _, item in target.checks or {} do
 			table.insert(out, { id = item.id, kind = "target" })
 		end
-		if target.seats and next(target.seats) ~= nil then
-			local loadedSeats = schema.load.seats(target, {
-				root = ctx.run.root,
-				packs = schema.locate.jigPacks(),
-				targetFile = targetFile,
-			})
-			if loadedSeats then
-				local list = {}
-				for _, loadedSeat in loadedSeats do
-					local topLayer = loadedSeat.pack.layers[#loadedSeat.pack.layers]
-					table.insert(list, {
+		if loadedSeats and #loadedSeats > 0 then
+			seatsOut = seatSummaries(tools, loadedSeats)
+			for _, loadedSeat in loadedSeats do
+				for _, check in loadedSeat.pack.checks do
+					table.insert(out, {
+						id = check.id,
+						kind = "seated",
 						seat = loadedSeat.key,
-						pack = loadedSeat.pack.pack.id,
-						version = loadedSeat.pack.pack.version,
-						folder = schema.locate.absolute(loadedSeat.dir),
-						source = if topLayer then topLayer.source else nil,
-						commit = if topLayer then topLayer.commit else nil,
-						layers = layersSource(tools, loadedSeat.pack),
+						pack = check.pack,
+						version = check.version,
+						file = check.file,
+						sha256 = check.sha256,
+						source = check.source,
+						commit = check.commit,
 					})
-					for _, check in loadedSeat.pack.checks do
-						table.insert(out, {
-							id = check.id,
-							kind = "seated",
-							seat = loadedSeat.key,
-							pack = check.pack,
-							version = check.version,
-							file = check.file,
-							sha256 = check.sha256,
-							source = check.source,
-							commit = check.commit,
-						})
-					end
-				end
-				if #list > 0 then
-					seatsOut = tools.jsonArray(list)
 				end
 			end
+		end
+	elseif loadedSeats and #loadedSeats > 0 then
+		local hasGuides = false
+		for _, loadedSeat in loadedSeats do
+			if #loadedSeat.pack.guides > 0 then
+				hasGuides = true
+				break
+			end
+		end
+		if hasGuides then
+			seatsOut = seatSummaries(tools, loadedSeats)
 		end
 	end
 	return tools.jsonArray(out), seatsOut
@@ -614,15 +694,17 @@ type SourcesInput = {
 	targetFile: string?,
 	targetSha: string?,
 	loaded: schema.LoadedPack?,
+	loadedSeats: { schema.LoadedSeat }?,
 	roleId: string?,
 	policyKinds: { string }?,
-	guides: { schema.FileOrigin }?,
+	guides: { GuideOriginEntry }?,
+	seatedGuidesBytes: number?,
 	handoffSchema: { file: string, sha256: string }?,
 }
 
 local function sourcesOf(ctx: Ctx, input: SourcesInput): { [string]: any }
 	local tools = ctx.tools
-	local checksList, seatsList = checksSource(ctx, input.target, input.targetFile)
+	local checksList, seatsList = checksSource(ctx, input.target, input.loadedSeats)
 	local out: { [string]: any } = {
 		workflow = {
 			id = ctx.run.workflow.id,
@@ -650,15 +732,21 @@ local function sourcesOf(ctx: Ctx, input: SourcesInput): { [string]: any }
 		local guideList = {}
 		for _, entry in input.guides do
 			table.insert(guideList, {
+				seat = entry.seat,
+				id = entry.id,
 				pack = entry.pack,
 				version = entry.version,
 				file = entry.file,
 				sha256 = entry.sha256,
+				bytes = entry.bytes,
 				source = entry.source,
 				commit = entry.commit,
 			})
 		end
 		out.guides = tools.jsonArray(guideList)
+	end
+	if input.seatedGuidesBytes ~= nil then
+		out.seatedGuidesBytes = input.seatedGuidesBytes
 	end
 	if input.handoffSchema then
 		out.schema = input.handoffSchema
@@ -932,6 +1020,25 @@ function session.open(ctx: Ctx): Opened
 	if not guides then
 		return { ok = false, summary = guidesProblem :: string }
 	end
+	local loadedSeats, seatsProblem = seatsOf(ctx, target, targetFile)
+	if not loadedSeats then
+		return { ok = false, summary = seatsProblem :: string }
+	end
+	local seatedGuides, seatedGuideOrigins, seatedGuidesBytes = seatedGuidesOf(loadedSeats)
+	local allGuideOrigins: { GuideOriginEntry } = {}
+	for _, origin in guideOrigins :: { schema.FileOrigin } do
+		table.insert(allGuideOrigins, {
+			pack = origin.pack,
+			version = origin.version,
+			file = origin.file,
+			sha256 = origin.sha256,
+			source = origin.source,
+			commit = origin.commit,
+		})
+	end
+	for _, origin in seatedGuideOrigins do
+		table.insert(allGuideOrigins, origin)
+	end
 	local base, baseProblem = silo.plan(tools :: any, target, role, loaded.roles, worktree.dir)
 	if not base then
 		return { ok = false, summary = baseProblem :: string }
@@ -1018,6 +1125,7 @@ function session.open(ctx: Ctx): Opened
 	packet.sections = tools.jsonArray(sections)
 	packet.task = if received then nodes.RECEIVED else nil
 	packet.guides = if #guides > 0 then tools.jsonArray(guides) else nil
+	packet.seatedGuides = if #seatedGuides > 0 then tools.jsonArray(seatedGuides) else nil
 	packet.handoffs = tools.jsonArray(handoffs)
 	packet.commands = tools.jsonArray(commands)
 	packet.notes = tools.jsonArray(notesOn(ctx, target, worktree.checkout, readable, worktree.dir))
@@ -1065,9 +1173,11 @@ function session.open(ctx: Ctx): Opened
 		targetFile = targetFile,
 		targetSha = targetSha,
 		loaded = loaded,
+		loadedSeats = loadedSeats,
 		roleId = role.id,
 		policyKinds = policyKinds,
-		guides = guideOrigins,
+		guides = allGuideOrigins,
+		seatedGuidesBytes = if #seatedGuides > 0 then seatedGuidesBytes else nil,
 	})
 	return { ok = true, packet = packet, workspace = at }
 end
@@ -1556,9 +1666,15 @@ function handoff.open(ctx: Ctx): Opened
 	if target and targetFile and not targetProblem then
 		loaded = packOf(ctx, target, targetFile)
 	end
+	local loadedSeats, seatsProblem = seatsOf(ctx, target, targetFile)
+	if not loadedSeats then
+		return { ok = false, summary = seatsProblem :: string }
+	end
+	local seatedGuides, seatedGuideOrigins, seatedGuidesBytes = seatedGuidesOf(loadedSeats)
 	local packet = common(ctx, folder)
 	packet.profile = "read"
 	packet.inputs = tools.jsonArray(given)
+	packet.seatedGuides = if #seatedGuides > 0 then tools.jsonArray(seatedGuides) else nil
 	packet.handoff = {
 		file = `{folder}/{HANDOFF}`,
 		schema = node.handoff.schema,
@@ -1573,7 +1689,10 @@ function handoff.open(ctx: Ctx): Opened
 		targetFile = targetFile,
 		targetSha = targetSha,
 		loaded = loaded,
+		loadedSeats = loadedSeats,
 		roleId = node.role,
+		guides = if #seatedGuideOrigins > 0 then seatedGuideOrigins else nil,
+		seatedGuidesBytes = if #seatedGuides > 0 then seatedGuidesBytes else nil,
 		handoffSchema = { file = schemaRel, sha256 = schemaSha },
 	})
 	return { ok = true, packet = packet, workspace = folder }
@@ -1668,11 +1787,17 @@ function nodes.render(packet: Packet): string
 			add("", `### {section.heading}`, "", section.text)
 		end
 	end
-	if packet.guides and #packet.guides > 0 then
+	local hasRoleGuides = packet.guides ~= nil and #packet.guides > 0
+	local hasSeatedGuides = packet.seatedGuides ~= nil and #packet.seatedGuides > 0
+	if hasRoleGuides or hasSeatedGuides then
 		add("", "## Guides")
-		for _, guide in packet.guides do
+		for _, guide in packet.guides or {} do
 			local normalized = (string.gsub(guide.text, "\r\n", "\n"))
 			add("", `### {guide.path}`, "", (string.gsub(normalized, "\n+$", "")))
+		end
+		for _, guide in packet.seatedGuides or {} do
+			local normalized = (string.gsub(guide.text, "\r\n", "\n"))
+			add("", `### {guide.pack}/{guide.id}`, "", (string.gsub(normalized, "\n+$", "")))
 		end
 	end
 	if packet.handoffs and #packet.handoffs > 0 then

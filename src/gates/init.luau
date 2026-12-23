@@ -736,11 +736,21 @@ function gates.commands(ctx: Ctx): Result
 	local seatedFeedback: { string } = {}
 	local seatedFailedNames: { string } = {}
 	local seatedFailed = 0
+	local seatedOffTotal = 0
+	local seatedOffBySeat: { string } = {}
+	local seatedOffDetails: { { seat: string, ids: { string } } } = {}
 	local hasSeatedChecks = false
 	for _, loadedSeat in loadedSeats do
 		if #loadedSeat.pack.checks > 0 then
 			hasSeatedChecks = true
-			break
+		end
+		if #loadedSeat.off.checks > 0 then
+			seatedOffTotal += #loadedSeat.off.checks
+			table.insert(seatedOffBySeat, `{loadedSeat.key}: {#loadedSeat.off.checks}`)
+			table.insert(seatedOffDetails, {
+				seat = loadedSeat.key,
+				ids = ctx.tools.jsonArray(loadedSeat.off.checks),
+			})
 		end
 	end
 	if hasSeatedChecks then
@@ -931,6 +941,9 @@ function gates.commands(ctx: Ctx): Result
 		checks = ctx.tools.jsonArray(checkResults),
 		seated = ctx.tools.jsonArray(seatedResults),
 	}
+	if #seatedOffDetails > 0 then
+		details.seatedOff = ctx.tools.jsonArray(seatedOffDetails)
+	end
 	if #addedOutputs > 0 then
 		details.setupOutputs = addedOutputs
 	end
@@ -954,14 +967,19 @@ function gates.commands(ctx: Ctx): Result
 		return `{#checkResults} target check(s) passed{checkWhere}`
 	end
 	local function seatedSummary(): string
+		local offPart = if seatedOffTotal > 0 then `, {seatedOffTotal} left off ({table.concat(seatedOffBySeat, ", ")})` else ""
 		if seatedFailed > 0 then
-			return `{seatedFailed} of {#seatedResults} seated check(s) failed ({table.concat(seatedFailedNames, ", ")}){checkWhere}`
+			return `{seatedFailed} of {#seatedResults} seated check(s) failed ({table.concat(seatedFailedNames, ", ")}){offPart}{checkWhere}`
 		end
-		return `{#seatedResults} seated check(s) passed{checkWhere}`
+		if #seatedResults == 0 then
+			return `0 seated check(s) ran{offPart}{checkWhere}`
+		end
+		return `{#seatedResults} seated check(s) passed{offPart}{checkWhere}`
 	end
+	local hasSeatedSummary = #seatedResults > 0 or seatedOffTotal > 0
 	if #feedback > 0 then
 		local first = string.match(feedback[1], "^[^\n]*") :: string
-		if #checkResults == 0 and #seatedResults == 0 then
+		if #checkResults == 0 and not hasSeatedSummary then
 			local rerunPart = if #rerunResults > 0 then `; {setupSummary()}` else ""
 			return fail(`{#doneFeedback} of {#commands} Done when command(s) failed{said}{rerunPart}: {first}`, details, feedback, updatedPins)
 		end
@@ -975,7 +993,7 @@ function gates.commands(ctx: Ctx): Result
 		if #checkResults > 0 then
 			table.insert(parts, checksSummary())
 		end
-		if #seatedResults > 0 then
+		if hasSeatedSummary then
 			table.insert(parts, seatedSummary())
 		end
 		local sep = if siloed then "; " else ", "
@@ -988,7 +1006,7 @@ function gates.commands(ctx: Ctx): Result
 	if #checkResults > 0 then
 		table.insert(extraParts, checksSummary())
 	end
-	if #seatedResults > 0 then
+	if hasSeatedSummary then
 		table.insert(extraParts, seatedSummary())
 	end
 	local extraSuffix = if #extraParts > 0 then `; {table.concat(extraParts, "; ")}` else ""
