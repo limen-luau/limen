@@ -992,18 +992,43 @@ parsed `Message`, returning an empty array when the log contains no entries.
 
 ## The comment policy
 
-A pack's `policies.comments` controls what the `comments` gate checks on
-implementation comments added during a run, layered rule by rule in the same
-way as the commit policy. Its check is `implementation-lines`: an
-implementation comment block may run to at most `max` consecutive lines.
+A pack's `policies.comments` caps comment block lengths across implementation
+comments, opening module headers, and doc comments in Rust and Luau files,
+layered rule by rule in the same way as the commit policy. Setting separate
+caps per category keeps long rationale inside anchored notes rather than source
+comments while letting packs tune module headers and doc comments independently
+(see [notes.md#comments-and-comment-baselines](notes.md#comments-and-comment-baselines)).
+
+| Check | Default | Fields and rules |
+| :--- | :--- | :--- |
+| `implementation-lines` | Unconfigured (no cap unless set by a pack) | Caps implementation comment blocks. Requires `max` (a whole number of at least `1`), allows optional boolean `off`, and rejects `public` |
+| `module-lines` | Unconfigured (no cap unless set by a pack) | Caps opening module comment headers before any code. Requires `max` (a whole number of at least `1`), allows optional boolean `off`, and rejects `public` |
+| `doc-lines` | Unconfigured (no cap unless set by a pack); `public` defaults to `false` when omitted | Caps doc comment blocks. Requires `max` (a whole number of at least `1`), allows optional boolean `public` and optional boolean `off`. By default (`public` omitted or `false`), checks only non-public declarations so public API documentation stays uncapped; setting `"public": true` caps public declarations as well |
 
 ```json
-{ "id": "comments", "version": "0.1.0", "rules": [{ "id": "implementation-lines", "check": "implementation-lines", "max": 6 }] }
+{
+  "id": "comments",
+  "version": "0.1.0",
+  "rules": [
+    { "id": "implementation-lines", "check": "implementation-lines", "max": 6 },
+    { "id": "module-lines", "check": "module-lines", "max": 20 },
+    { "id": "doc-lines", "check": "doc-lines", "max": 12 }
+  ]
+}
 ```
 
-`base` sets no line limit so comment length stays a personal or project choice;
-`examples/person/` sets `max` to `6`. Without a layer setting a limit, the
-`comments` gate enforces only its planning-reference check.
+Exempting public doc comments by default keeps internal rationale from
+migrating into private doc comments without truncating public API reference
+material. Policy validation accepts only these three check names and rejects
+unknown checks, non-integer or below-one `max` thresholds, non-boolean `public`
+values, and `public` set on `implementation-lines` or `module-lines`. Rules
+marked `"off": true` are skipped when resolving active caps.
+
+`base` sets no line limits so comment length stays a personal or project
+choice; `examples/person/` sets `implementation-lines` `max` to `6`. Without a
+layer activating any of the three length rules, the `comments` gate enforces
+only its planning-reference check and passes with a summary noting that no
+comment block cap is configured.
 
 ## Document kinds
 
