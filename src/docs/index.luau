@@ -12,10 +12,17 @@ local workflow = require("@workflow")
 local workspace = require("@workspace")
 
 export type Document = {
-	-- Path relative to the target's document root, `/`-separated.
+	-- Logical path (`/`-separated): relative to its root folder, prefixed by
+	-- the seat key for documents discovered inside a seat folder.
 	path: string,
 	-- Full path on disk.
 	file: string,
+	-- Seat key when discovered inside a seat folder, nil otherwise.
+	seat: string?,
+	-- Root folder the document was discovered under, for relative body links.
+	root: string?,
+	-- Path relative to `root`, `/`-separated (without any seat key prefix).
+	relPath: string?,
 	kind: string?,
 	version: string?,
 	title: string?,
@@ -406,26 +413,29 @@ function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string
 		end
 	end
 
-	-- Verify relative Markdown body links pointing under `docRoot`.
-	local normRoot = normalizePath(docRoot)
+	-- Verify relative Markdown body links within each document's own root.
+	local defaultRoot = normalizePath(docRoot)
 	for _, doc in allDocs do
+		local baseRoot = if doc.root then normalizePath(doc.root) else defaultRoot
+		local baseRel = doc.relPath or doc.path
 		for _, link in doc.links do
-			local resolvedRel = resolveBodyLink(doc.path, link.target)
+			local resolvedRel = resolveBodyLink(baseRel, link.target)
 			if resolvedRel then
-				local full = `{normRoot}/{resolvedRel}`
+				local full = `{baseRoot}/{resolvedRel}`
 				local exists = runtime.isFile(full) or runtime.isDir(full)
 				if not exists then
 					local decodedRel = decodePercent(resolvedRel)
 					if decodedRel ~= resolvedRel then
-						local decodedFull = `{normRoot}/{decodedRel}`
+						local decodedFull = `{baseRoot}/{decodedRel}`
 						exists = runtime.isFile(decodedFull) or runtime.isDir(decodedFull)
 					end
 				end
 				if not exists then
+					local displayTarget = if doc.seat then `{doc.seat}/{resolvedRel}` else resolvedRel
 					addProblem(
 						problemsByDoc,
 						doc.path,
-						`{doc.path}: broken link "{link.target}" (line {link.line}): {resolvedRel} does not exist`
+						`{doc.path}: broken link "{link.target}" (line {link.line}): {displayTarget} does not exist`
 					)
 				end
 			end

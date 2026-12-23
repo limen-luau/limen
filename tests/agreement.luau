@@ -348,6 +348,7 @@ local EVERY_DOCUMENTS: schema.DocumentsOutput = {
 		},
 	},
 	problems = { "reports/r1.md: example problem" },
+	notices = { 'seat "example" declares kinds but has no seat folder (.jig/seats/example)' },
 }
 
 local EVERY_ROLE: schema.Role = {

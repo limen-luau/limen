@@ -646,6 +646,7 @@ export type DocumentsOutput = {
 	target: string,
 	documents: { DocumentRecord },
 	problems: { string }?,
+	notices: { string }?,
 }
 
 return nil

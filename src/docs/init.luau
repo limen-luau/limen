@@ -36,6 +36,7 @@ export type CommandOptions = {
 	cliRoot: string?,
 	person: (string | false)?,
 	runs: string?,
+	write: ((line: string) -> ())?,
 }
 
 local function sortedKeys(map: { [string]: any }): { string }
@@ -53,11 +54,20 @@ local function normalizePath(path: string): string
 	return out
 end
 
--- Where a target's planning documents live inside its checkout.
+-- Where a target's documents live inside its checkout by default.
 function docs.planningRoot(checkout: string, target: schema.Target): string
 	local planning: schema.Planning = target.planning or {}
 	local root = planning.root or ".artifacts"
 	return `{normalizePath(checkout)}/{root}`
+end
+
+-- Where a target's seat folders live: `<dir-of-jig.json>/seats` for a project
+-- target, or `<checkout>/.jig/seats` for a target file elsewhere.
+function docs.seatsRoot(checkout: string, targetFile: string): string
+	if schema.locate.isSeat(targetFile) then
+		return `{normalizePath(schema.locate.parentDir(schema.locate.absolute(targetFile)))}/seats`
+	end
+	return `{normalizePath(schema.locate.absolute(checkout))}/.jig/seats`
 end
 
 -- Builds a kind registry across one or more loaded packs (for example a
@@ -163,16 +173,27 @@ function docs.isKind(reg: KindRegistry, docKind: string?, targetKind: schema.Loa
 end
 
 -- Parses one Markdown text as a document. Files without a `kind` front matter
--- key are not documents and return nil so existing planning files stay untouched.
-function docs.parse(source: string, relPath: string, fullPath: string?): Document?
+-- key are not documents and return nil so untyped files stay untouched.
+function docs.parse(
+	source: string,
+	relPath: string,
+	fullPath: string?,
+	seatKey: string?,
+	rootDir: string?
+): Document?
 	local parsed = frontmatter.parseDocument(source)
 	if not parsed.hasFrontmatter or not parsed.hasKindKey then
 		return nil
 	end
 	local fm = parsed.frontmatter or {}
+	local normRel = normalizePath(relPath)
+	local displayPath = if seatKey and seatKey ~= "" then `{seatKey}/{normRel}` else normRel
 	return {
-		path = normalizePath(relPath),
-		file = fullPath or relPath,
+		path = displayPath,
+		file = fullPath or normRel,
+		seat = if seatKey and seatKey ~= "" then seatKey else nil,
+		root = if rootDir then normalizePath(rootDir) else nil,
+		relPath = normRel,
 		kind = if typeof(fm.kind) == "string" then fm.kind :: string else nil,
 		version = if typeof(fm.version) == "string" then fm.version :: string else nil,
 		title = parsed.title,
@@ -185,10 +206,11 @@ function docs.parse(source: string, relPath: string, fullPath: string?): Documen
 end
 
 -- Recursively discovers every document (`.md` file with a `kind` front matter
--- field) under `planningDir`, sorted by relative path.
-function docs.discover(planningDir: string): { Document }
+-- field) under `rootDir`, sorted by relative path. When `seatKey` is supplied,
+-- each document's path is prefixed with `<seatKey>/`.
+function docs.discover(rootDir: string, seatKey: string?): { Document }
 	local out: { Document } = {}
-	if not runtime.isDir(planningDir) then
+	if not runtime.isDir(rootDir) then
 		return out
 	end
 	local relPaths: { string } = {}
@@ -208,11 +230,11 @@ function docs.discover(planningDir: string): { Document }
 			end
 		end
 	end
-	walk(planningDir, "")
+	walk(rootDir, "")
 	table.sort(relPaths)
 	for _, rel in relPaths do
-		local full = `{planningDir}/{rel}`
-		local doc = docs.parse(runtime.readFile(full), rel, full)
+		local full = `{rootDir}/{rel}`
+		local doc = docs.parse(runtime.readFile(full), rel, full, seatKey, rootDir)
 		if doc then
 			table.insert(out, doc)
 		end
@@ -220,9 +242,124 @@ function docs.discover(planningDir: string): { Document }
 	return out
 end
 
--- Validates one document's front matter and ordered sections against its kind.
--- Every returned line starts with the document's relative path.
-function docs.checkDocument(doc: Document, reg: KindRegistry): { string }
+-- Discovers documents beneath `rootDir` and beneath each active seat folder
+-- under `seatsDir`, sorted by logical path.
+function docs.discoverAll(
+	rootDir: string,
+	seatsDir: string?,
+	seats: { schema.LoadedSeat }?
+): { Document }
+	local out: { Document } = docs.discover(rootDir)
+	if seatsDir and seats then
+		for _, seat in seats do
+			local seatFolder = `{seatsDir}/{seat.key}`
+			for _, doc in docs.discover(seatFolder, seat.key) do
+				table.insert(out, doc)
+			end
+		end
+	end
+	table.sort(out, function(a: Document, b: Document): boolean
+		if a.path ~= b.path then
+			return a.path < b.path
+		end
+		return a.file < b.file
+	end)
+	return out
+end
+
+-- Audits `seatsDir` against active seats: folders matching no seat key are
+-- returned as problems; seated packs declaring kinds with no folder are
+-- returned as notices.
+function docs.auditSeats(seatsDir: string, seats: { schema.LoadedSeat }): ({ string }, { string })
+	local problems: { string } = {}
+	local notices: { string } = {}
+
+	local seatByKey: { [string]: schema.LoadedSeat } = {}
+	local scopePrefixes: { [string]: boolean } = { jig = true }
+	for _, seat in seats do
+		seatByKey[seat.key] = seat
+		local prefix = string.match(seat.key, "^([^/]+)/")
+		if prefix then
+			scopePrefixes[prefix] = true
+		end
+	end
+
+	if runtime.isDir(seatsDir) then
+		local entries = runtime.listDir(seatsDir)
+		table.sort(entries)
+		for _, name in entries do
+			if name == ".git" then
+				continue
+			end
+			local full = `{seatsDir}/{name}`
+			if not runtime.isDir(full) then
+				continue
+			end
+			if seatByKey[name] then
+				continue
+			elseif scopePrefixes[name] then
+				local subEntries = runtime.listDir(full)
+				table.sort(subEntries)
+				local subDirs: { string } = {}
+				for _, sub in subEntries do
+					if sub ~= ".git" and runtime.isDir(`{full}/{sub}`) then
+						table.insert(subDirs, sub)
+					end
+				end
+				if #subDirs == 0 then
+					table.insert(problems, `seat folder ".jig/seats/{name}" matches no seat key`)
+				else
+					for _, sub in subDirs do
+						local candidate = `{name}/{sub}`
+						if not seatByKey[candidate] then
+							table.insert(problems, `seat folder ".jig/seats/{candidate}" matches no seat key`)
+						end
+					end
+				end
+			else
+				table.insert(problems, `seat folder ".jig/seats/{name}" matches no seat key`)
+			end
+		end
+	end
+
+	for _, seat in seats do
+		if next(seat.pack.kinds) ~= nil then
+			local seatFolder = `{seatsDir}/{seat.key}`
+			if not runtime.isDir(seatFolder) then
+				table.insert(
+					notices,
+					`seat "{seat.key}" declares kinds but has no seat folder (.jig/seats/{seat.key})`
+				)
+			end
+		end
+	end
+
+	return problems, notices
+end
+
+local function seatAllowsKind(seat: schema.LoadedSeat, loaded: schema.LoadedKind): boolean
+	local declared: { [string]: boolean } = {}
+	for _, entry in seat.pack.kinds do
+		declared[entry.qualified] = true
+	end
+	if declared[loaded.qualified] then
+		return true
+	end
+	for _, ancestor in loaded.ancestors do
+		if declared[ancestor] then
+			return true
+		end
+	end
+	return false
+end
+
+-- Validates one document's front matter, seat kind ownership, and ordered
+-- sections against its kind. Every returned line starts with the document path.
+function docs.checkDocument(
+	doc: Document,
+	reg: KindRegistry,
+	seatsByKey: { [string]: schema.LoadedSeat }?
+): { string }
 	local problems: { string } = {}
 	if doc.frontmatterError then
 		table.insert(problems, `{doc.path}: {doc.frontmatterError}`)
@@ -244,6 +381,23 @@ function docs.checkDocument(doc: Document, reg: KindRegistry): { string }
 	if not loaded then
 		table.insert(problems, `{doc.path}: unknown kind "{rawKind}"`)
 		return problems
+	end
+
+	if doc.seat and seatsByKey then
+		local seat = seatsByKey[doc.seat]
+		if seat and not seatAllowsKind(seat, loaded) then
+			if next(seat.pack.kinds) == nil then
+				table.insert(
+					problems,
+					`{doc.path}: kind "{loaded.qualified}" does not belong to seat "{doc.seat}" (pack {seat.pack.pack.id} declares no kinds)`
+				)
+			else
+				table.insert(
+					problems,
+					`{doc.path}: kind "{loaded.qualified}" does not belong to seat "{doc.seat}" (must be a kind declared by pack {seat.pack.pack.id} or a specialization of one)`
+				)
+			end
+		end
 	end
 
 	local rawVersion = doc.frontmatter.version
@@ -441,7 +595,8 @@ function docs.buildJson(
 	analysis: Analysis,
 	statuses: { [string]: schema.DocumentStatus },
 	problems: { all: { string }, byDoc: { [string]: { string } } }?,
-	reg: KindRegistry?
+	reg: KindRegistry?,
+	notices: { string }?
 ): schema.DocumentsOutput
 	local records: { schema.DocumentRecord } = {}
 	for _, doc in items do
@@ -470,6 +625,7 @@ function docs.buildJson(
 		target = targetId,
 		documents = runtime.jsonArray(records),
 		problems = if problems then runtime.jsonArray(problems.all) else nil,
+		notices = if notices and #notices > 0 then runtime.jsonArray(notices) else nil,
 	}
 end
 
@@ -477,6 +633,17 @@ end
 function docs.renderJson(payload: schema.DocumentsOutput): string
 	return runtime.jsonEncode(payload)
 end
+
+type TargetContext = {
+	target: schema.Target,
+	targetFile: string,
+	checkout: string,
+	planningDir: string,
+	seatsDir: string,
+	seats: { schema.LoadedSeat },
+	seatsByKey: { [string]: schema.LoadedSeat },
+	registry: KindRegistry,
+}
 
 local function packOptionsFor(targetFile: string, root: string, cliRoot: string, person: (string | false)?): schema.PackForOptions
 	if schema.locate.isSeat(targetFile) then
@@ -492,49 +659,116 @@ local function loadTargetContext(
 	root: string,
 	cliRoot: string,
 	person: (string | false)?
-): (schema.Target?, string?, string?, string?, KindRegistry?, { string })
+): (TargetContext?, { string })
 	local targetFile = schema.locate.target(cliRoot, subject)
 	local target, targetIssues = schema.load.target(targetFile)
 	if not target then
-		return nil, nil, nil, nil, nil, targetIssues
+		return nil, targetIssues
 	end
 	local opts = packOptionsFor(targetFile, root, cliRoot, person)
 	local active, activeIssues = schema.load.activePacks(target, opts)
 	if not active then
-		return nil, nil, nil, nil, nil, activeIssues
+		return nil, activeIssues
 	end
 	local reg, regIssues = docs.registry(active.packs)
 	if not reg then
-		return nil, nil, nil, nil, nil, regIssues
+		return nil, regIssues
 	end
 	local checkout = schema.locate.checkout(target, targetFile, cliRoot)
 	local planningDir = docs.planningRoot(checkout, target)
-	return target, targetFile, checkout, planningDir, reg, {}
+	local seatsDir = docs.seatsRoot(checkout, targetFile)
+	local seatsByKey: { [string]: schema.LoadedSeat } = {}
+	for _, seat in active.seats do
+		seatsByKey[seat.key] = seat
+	end
+	return {
+		target = target,
+		targetFile = targetFile,
+		checkout = checkout,
+		planningDir = planningDir,
+		seatsDir = seatsDir,
+		seats = active.seats,
+		seatsByKey = seatsByKey,
+		registry = reg,
+	},
+		{}
 end
 
-local function resolveDocumentFile(planningDir: string, checkout: string, argPath: string): (string?, string?)
+local function relativeUnder(fullPath: string, baseDir: string): string?
+	local absFull = normalizePath(schema.locate.absolute(fullPath))
+	local absBase = normalizePath(schema.locate.absolute(baseDir))
+	local prefix = string.lower(absBase) .. "/"
+	if string.sub(string.lower(absFull), 1, #prefix) == prefix then
+		return string.sub(absFull, #absBase + 2)
+	end
+	return nil
+end
+
+local function classifyFile(
+	ctx: TargetContext,
+	orderedSeats: { schema.LoadedSeat },
+	fullPath: string,
+	fallbackRel: string
+): (string, string, string?, string?)
+	for _, seat in orderedSeats do
+		local seatDir = `{ctx.seatsDir}/{seat.key}`
+		local underSeat = relativeUnder(fullPath, seatDir)
+		if underSeat then
+			return underSeat, fullPath, seat.key, seatDir
+		end
+	end
+	local underPlan = relativeUnder(fullPath, ctx.planningDir)
+	if underPlan then
+		return underPlan, fullPath, nil, ctx.planningDir
+	end
+	return fallbackRel, fullPath, nil, nil
+end
+
+local function resolveDocumentFile(
+	ctx: TargetContext,
+	argPath: string
+): (string?, string?, string?, string?)
 	local normArg = normalizePath(argPath)
-	local underPlanning = `{planningDir}/{normArg}`
+	local orderedSeats = table.clone(ctx.seats)
+	table.sort(orderedSeats, function(a: schema.LoadedSeat, b: schema.LoadedSeat): boolean
+		if #a.key ~= #b.key then
+			return #a.key > #b.key
+		end
+		return a.key < b.key
+	end)
+
+	for _, seat in orderedSeats do
+		local seatPrefix = seat.key .. "/"
+		if string.sub(normArg, 1, #seatPrefix) == seatPrefix then
+			local rel = string.sub(normArg, #seatPrefix + 1)
+			local seatDir = `{ctx.seatsDir}/{seat.key}`
+			local candidate = `{seatDir}/{rel}`
+			if runtime.isFile(candidate) then
+				return rel, candidate, seat.key, seatDir
+			end
+		end
+	end
+
+	local underPlanning = `{ctx.planningDir}/{normArg}`
 	if runtime.isFile(underPlanning) then
-		return normArg, underPlanning
+		return normArg, underPlanning, nil, ctx.planningDir
 	end
-	local underCheckout = `{normalizePath(checkout)}/{normArg}`
+
+	local underCheckout = `{normalizePath(ctx.checkout)}/{normArg}`
 	if runtime.isFile(underCheckout) then
-		local planPrefix = `{normalizePath(planningDir)}/`
-		local rel = if string.sub(string.lower(underCheckout), 1, #planPrefix) == string.lower(planPrefix)
-			then string.sub(underCheckout, #planPrefix + 1)
-			else normArg
-		return rel, underCheckout
+		return classifyFile(ctx, orderedSeats, underCheckout, normArg)
 	end
+
+	local jigDir = normalizePath(schema.locate.parentDir(ctx.seatsDir))
+	local underJig = `{jigDir}/{normArg}`
+	if runtime.isFile(underJig) then
+		return classifyFile(ctx, orderedSeats, underJig, normArg)
+	end
+
 	if runtime.isFile(normArg) then
-		local absArg = normalizePath(schema.locate.absolute(normArg))
-		local absPlan = `{normalizePath(schema.locate.absolute(planningDir))}/`
-		local rel = if string.sub(string.lower(absArg), 1, #absPlan) == string.lower(absPlan)
-			then string.sub(absArg, #absPlan + 1)
-			else normArg
-		return rel, normArg
+		return classifyFile(ctx, orderedSeats, normArg, normArg)
 	end
-	return nil, nil
+	return nil, nil, nil, nil
 end
 
 local function printUsage(): number
@@ -549,6 +783,7 @@ end
 function docs.command(args: { string }, root: string, options: CommandOptions?): number
 	local opts = options or ({} :: CommandOptions)
 	local cliRoot = opts.cliRoot or root
+	local writeLine = opts.write or runtime.print
 	local verb = args[1]
 	if verb ~= "list" and verb ~= "show" and verb ~= "check" then
 		return printUsage()
@@ -588,20 +823,21 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		return printUsage()
 	end
 
-	local target, targetFile, checkout, planningDir, reg, loadIssues =
-		loadTargetContext(positional[1], root, cliRoot, opts.person)
-	if not target or not targetFile or not checkout or not planningDir or not reg then
+	local ctx, loadIssues = loadTargetContext(positional[1], root, cliRoot, opts.person)
+	if not ctx then
 		for _, issue in loadIssues do
-			runtime.print(issue)
+			writeLine(issue)
 		end
 		return 1
 	end
+	local target = ctx.target
+	local reg = ctx.registry
 
 	local filterEntry: schema.LoadedKind? = nil
 	if kindFilter then
 		local resolved, err = docs.resolveKind(reg, kindFilter)
 		if not resolved then
-			runtime.print(err or `unknown kind "{kindFilter}"`)
+			writeLine(err or `unknown kind "{kindFilter}"`)
 			return 1
 		end
 		filterEntry = resolved
@@ -616,10 +852,10 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		local statuses: { [string]: schema.DocumentStatus } = {}
 		local runner = plug.new({
 			target = target,
-			targetFile = targetFile,
-			checkout = checkout,
+			targetFile = ctx.targetFile,
+			checkout = ctx.checkout,
 			buildIndex = function(): Index
-				return docsIndex.build(target, targetFile, checkout, planningDir, allDocs, analysis, runDirs)
+				return docsIndex.build(target, ctx.targetFile, ctx.checkout, ctx.planningDir, allDocs, analysis, runDirs)
 			end,
 		})
 		local ok, err = pcall(function()
@@ -640,8 +876,8 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 	end
 
 	if verb == "list" then
-		local allDocs = docs.discover(planningDir)
-		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
+		local allDocs = docs.discoverAll(ctx.planningDir, ctx.seatsDir, ctx.seats)
+		local analysis = docsIndex.analyze(allDocs, reg, ctx.planningDir)
 		local matching: { Document } = {}
 		for _, doc in allDocs do
 			if not filterEntry or docs.isKind(reg, doc.kind, filterEntry) then
@@ -650,25 +886,26 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		end
 		local statuses = deriveStatuses(matching, allDocs, analysis)
 		if format == "json" then
-			runtime.print(docs.renderJson(docs.buildJson(target.id, matching, analysis, statuses, nil, reg)))
+			writeLine(docs.renderJson(docs.buildJson(target.id, matching, analysis, statuses, nil, reg)))
 		else
 			for _, line in docs.renderList(matching, statuses, reg) do
-				runtime.print(line)
+				writeLine(line)
 			end
 		end
 		return 0
 	elseif verb == "show" then
-		local rel, full = resolveDocumentFile(planningDir, checkout, positional[2])
+		local rel, full, seatKey, rootDir = resolveDocumentFile(ctx, positional[2])
 		if not rel or not full then
-			runtime.print(`document does not exist: {positional[2]}`)
+			writeLine(`document does not exist: {positional[2]}`)
 			return 1
 		end
-		local doc = docs.parse(runtime.readFile(full), rel, full)
+		local doc = docs.parse(runtime.readFile(full), rel, full, seatKey, rootDir)
 		if not doc then
-			runtime.print(`{rel}: not a document (front matter names no kind)`)
+			local display = if seatKey then `{seatKey}/{rel}` else rel
+			writeLine(`{display}: not a document (front matter names no kind)`)
 			return 1
 		end
-		local allDocs = docs.discover(planningDir)
+		local allDocs = docs.discoverAll(ctx.planningDir, ctx.seatsDir, ctx.seats)
 		local seenDoc = false
 		for _, existing in allDocs do
 			if existing.path == doc.path then
@@ -679,30 +916,33 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		if not seenDoc then
 			table.insert(allDocs, doc)
 			table.sort(allDocs, function(a: Document, b: Document): boolean
-				return a.path < b.path
+				if a.path ~= b.path then
+					return a.path < b.path
+				end
+				return a.file < b.file
 			end)
 		end
-		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
+		local analysis = docsIndex.analyze(allDocs, reg, ctx.planningDir)
 		local statuses = deriveStatuses({ doc }, allDocs, analysis)
 		if format == "json" then
-			runtime.print(docs.renderJson(docs.buildJson(target.id, { doc }, analysis, statuses, nil, reg)))
+			writeLine(docs.renderJson(docs.buildJson(target.id, { doc }, analysis, statuses, nil, reg)))
 		else
 			local loadedKind = if doc.kind then reg.byQualified[doc.kind] else nil
 			for _, line in docs.renderShow(doc, statuses[doc.path], analysis.keysByDoc[doc.path], analysis.referencesByDoc[doc.path], loadedKind) do
-				runtime.print(line)
+				writeLine(line)
 			end
 		end
 		return 0
 	else
-		local allDocs = docs.discover(planningDir)
-		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
+		local allDocs = docs.discoverAll(ctx.planningDir, ctx.seatsDir, ctx.seats)
+		local analysis = docsIndex.analyze(allDocs, reg, ctx.planningDir)
 		local matching: { Document } = {}
 		local allProblems: { string } = {}
 		local problemsByDoc: { [string]: { string } } = {}
 		for _, doc in allDocs do
 			if not filterEntry or docs.isKind(reg, doc.kind, filterEntry) then
 				table.insert(matching, doc)
-				local docProblems = docs.checkDocument(doc, reg)
+				local docProblems = docs.checkDocument(doc, reg, ctx.seatsByKey)
 				for _, extra in analysis.problemsByDoc[doc.path] or {} do
 					table.insert(docProblems, extra)
 				end
@@ -712,22 +952,40 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 				end
 			end
 		end
+		local seatProblems, seatNotices = docs.auditSeats(ctx.seatsDir, ctx.seats)
+		for _, problem in seatProblems do
+			table.insert(allProblems, problem)
+		end
 		if format == "json" then
 			local statuses = deriveStatuses(matching, allDocs, analysis)
-			runtime.print(
+			writeLine(
 				docs.renderJson(
-					docs.buildJson(target.id, matching, analysis, statuses, { all = allProblems, byDoc = problemsByDoc }, reg)
+					docs.buildJson(
+						target.id,
+						matching,
+						analysis,
+						statuses,
+						{ all = allProblems, byDoc = problemsByDoc },
+						reg,
+						seatNotices
+					)
 				)
 			)
 			return if #allProblems > 0 then 1 else 0
 		end
 		if #allProblems > 0 then
 			for _, problem in allProblems do
-				runtime.print(problem)
+				writeLine(problem)
+			end
+			for _, notice in seatNotices do
+				writeLine(`notice: {notice}`)
 			end
 			return 1
 		end
-		runtime.print(`{#matching} document(s) checked for {target.id}, 0 problem(s)`)
+		for _, notice in seatNotices do
+			writeLine(`notice: {notice}`)
+		end
+		writeLine(`{#matching} document(s) checked for {target.id}, 0 problem(s)`)
 		return 0
 	end
 end

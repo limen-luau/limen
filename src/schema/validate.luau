@@ -1045,6 +1045,7 @@ local DocumentsOutput = check.record({
 	target = { check = Id },
 	documents = { check = check.array(DocumentRecord) },
 	problems = { check = check.array(Text), optional = true },
+	notices = { check = check.array(Text), optional = true },
 })
 
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)

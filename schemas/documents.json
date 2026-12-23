@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/documents.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Typed documents",
 	"description": "JSON output of document inspection and validation commands: the format version, target identifier, ordered list of typed documents with keys, front matter fields, resolved reference paths, headings, and derived status, plus optional validation problems.",
@@ -25,6 +25,11 @@
 		},
 		"problems": {
 			"description": "Validation problems reported by check, omitted for list and show.",
+			"type": "array",
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+		},
+		"notices": {
+			"description": "Non-failing notices reported by check, omitted when none apply or for list and show.",
 			"type": "array",
 			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		}
@@ -90,7 +95,7 @@
 			"properties": {
 				"path": {
 					"$ref": "schema:/common.json#/$defs/nonEmptyString",
-					"description": "Document path relative to the target's document root, /-separated."
+					"description": "Document path relative to its root folder, prefixed by the seat key for seat folder documents, /-separated."
 				},
 				"kind": {
 					"$ref": "schema:/common.json#/$defs/nonEmptyString",
