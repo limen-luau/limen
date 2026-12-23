@@ -187,7 +187,7 @@ return function(report: Report)
 	workspace.makeDirs(runtime :: any, emptyRuns)
 
 	local okRun, errRun = pcall(function()
-		-- 1. Kind schema publishes `import` at 0.3.0 and agrees with its validator.
+		-- 1. Kind schema publishes `import` at 0.4.0 and agrees with its validator.
 		local glossary = schema.load.glossary(`{ROOT}/schemas`) :: { [string]: any }
 		local schemasLoaded = schema.load.schemas(`{ROOT}/schemas`) :: { [string]: { [string]: any } }
 		local kindSchema = schemasLoaded["kind.json"]
@@ -229,7 +229,7 @@ return function(report: Report)
 		local badArgVal = schema.validate.kind(sampleEmptyArg)
 		report(
 			kindSchema ~= nil
-				and kindSchema.version == "0.3.0"
+				and kindSchema.version == "0.4.0"
 				and #okSchemaErrs == 0
 				and okSchemaIssues ~= nil
 				and #okSchemaIssues == 0
@@ -241,7 +241,7 @@ return function(report: Report)
 				and badArgSchema ~= nil
 				and #badArgSchema > 0
 				and badArgVal == nil,
-			"schemas/kind.json publishes import (v0.3.0) and agrees with schema.validate.kind",
+			"schemas/kind.json publishes import (v0.4.0) and agrees with schema.validate.kind",
 			`version={if kindSchema then tostring(kindSchema.version) else "nil"}; ok={joined(okSchemaIssues)}`
 		)
 

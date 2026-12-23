@@ -242,7 +242,7 @@ return function(report: Report)
 			report(
 				glossary ~= nil
 					and findingSchema ~= nil
-					and findingSchema.version == "0.1.0"
+					and findingSchema.version == "0.2.0"
 					and findingSchema.layer == "socket"
 					and contains(emptyEncoded, '"findings":[]')
 					and #emptySchemaErrs == 0
@@ -260,7 +260,7 @@ return function(report: Report)
 					and #badSchemaIssues > 0
 					and badLuau == nil
 					and #badLuauIssues > 0,
-				"schemas/finding.json (v0.1.0) validates against glossary, agrees with schema.validate.finding, and @jig/findings writes valid JSON",
+				"schemas/finding.json (v0.2.0) validates against glossary, agrees with schema.validate.finding, and @jig/findings writes valid JSON",
 				`glossary={#glossaryIssues}; load={#loadIssues}; emptyLuau={#emptyLuauIssues}; fullLuau={#fullLuauIssues}; badLuau={#badLuauIssues}`
 			)
 		end

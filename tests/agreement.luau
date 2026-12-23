@@ -1100,6 +1100,18 @@ local function findingEdgeCases(): { Case }
 			value = { version = 2, check = "pack-a/check-a", findings = {} },
 		},
 		{
+			label = "edge:library-check-id-allowed",
+			value = { version = 1, check = "@lib/pack-a/check-a", findings = {} },
+		},
+		{
+			label = "edge:library-jig-check-id-refused",
+			value = { version = 1, check = "@jig/pack-a/check-a", findings = {} },
+		},
+		{
+			label = "edge:library-check-id-missing-check-refused",
+			value = { version = 1, check = "@lib/pack-a", findings = {} },
+		},
+		{
 			label = "edge:unqualified-check-id-refused",
 			value = { version = 1, check = "check-only", findings = {} },
 		},
@@ -1658,6 +1670,72 @@ local function catalogEdgeCases(): { Case }
 			},
 		},
 		{
+			label = "edge:library-pack-and-kind-allowed",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {
+					{
+						id = "@lib/a",
+						version = "1.0.0",
+						location = ".jig/local/packs/@lib/a",
+						origin = "target-installed",
+						extends = { "@lib/base@1.0.0" },
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							kinds = { "note" },
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+						},
+						kindBases = { note = "@other/base/note" },
+					},
+				},
+				kinds = {
+					{
+						id = "@lib/a/note",
+						version = "1.0.0",
+						extends = "@other/base/note@1.0.0",
+						plugs = {},
+					},
+				},
+				matrix = {
+					{ id = "@lib/a", version = "1.0.0", location = ".jig/local/packs/@lib/a", sockets = {} },
+				},
+			},
+		},
+		{
+			label = "edge:library-jig-pack-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {
+					{
+						id = "@jig/a",
+						version = "1.0.0",
+						location = ".jig/local/packs/@jig/a",
+						origin = "target-installed",
+						extends = {},
+						contributions = {
+							roles = {},
+							checks = {},
+							guides = {},
+							kinds = {},
+							launchers = {},
+							policies = {},
+							templates = {},
+							workflows = {},
+						},
+					},
+				},
+				kinds = {},
+				matrix = {},
+			},
+		},
+		{
 			label = "edge:empty-kind-description-refused",
 			value = {
 				version = 1,
@@ -2009,6 +2087,35 @@ local function targetEdgeCases(): { Case }
 			value = { id = "bad", pack = "base@0.1.0", checks = { { id = "tests", cwd = ".", run = { "echo" }, concurrent = "yes" } } },
 		},
 		{
+			label = "edge:sources-library-key-allowed",
+			value = {
+				id = "ok",
+				pack = "@lib/a@1.0.0",
+				sources = { ["@lib"] = "../lib-repo" },
+				seats = { ["@lib/a"] = { version = "1.0.0", settings = {} } },
+			},
+		},
+		{
+			label = "edge:sources-reserved-jig-library-refused",
+			value = { id = "bad", pack = "base@0.1.0", sources = { ["@jig"] = "../lib-repo" } },
+		},
+		{
+			label = "edge:sources-library-with-slash-refused",
+			value = { id = "bad", pack = "base@0.1.0", sources = { ["@lib/a"] = "../lib-repo" } },
+		},
+		{
+			label = "edge:pack-reserved-jig-library-refused",
+			value = { id = "bad", pack = "@jig/a@1.0.0" },
+		},
+		{
+			label = "edge:seat-reserved-jig-library-refused",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["@jig/a"] = { version = "1.0.0", settings = {} } } },
+		},
+		{
+			label = "edge:seat-library-missing-pack-refused",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["@lib"] = { version = "1.0.0", settings = {} } } },
+		},
+		{
 			label = "edge:setup-concurrent-refused",
 			value = { id = "bad", pack = "base@0.1.0", setup = { { cwd = ".", run = { "echo" }, concurrent = true } } },
 		},
@@ -2147,6 +2254,22 @@ local function packEdgeCases(): { Case }
 			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, kinds = { Bad_Kind = "kinds/report.json" } },
 		},
 		{
+			label = "edge:library-pack-id-and-extends-allowed",
+			value = { id = "@lib/a", version = "1.0.0", extends = { "@lib/base@1.0.0" }, roles = {} },
+		},
+		{
+			label = "edge:library-jig-pack-id-refused",
+			value = { id = "@jig/a", version = "1.0.0", extends = {}, roles = {} },
+		},
+		{
+			label = "edge:library-jig-pack-extends-refused",
+			value = { id = "ok", version = "1.0.0", extends = { "@jig/a@1.0.0" }, roles = {} },
+		},
+		{
+			label = "edge:library-pack-id-missing-pack-refused",
+			value = { id = "@lib", version = "1.0.0", extends = {}, roles = {} },
+		},
+		{
 			label = "edge:kind-not-json",
 			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, kinds = { report = "kinds/report.md" } },
 		},
@@ -2222,6 +2345,28 @@ local function kindEdgeCases(): { Case }
 		{
 			label = "edge:import-empty-command-refused",
 			value = { version = "0.1.0", import = {}, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:library-kind-extends-and-ref-allowed",
+			value = {
+				version = "0.1.0",
+				extends = "@lib/a/note@1.0.0",
+				references = { parent = { kind = "@lib/a/note" } },
+				schema = {},
+				sections = {},
+			},
+		},
+		{
+			label = "edge:library-jig-kind-extends-refused",
+			value = { version = "0.1.0", extends = "@jig/a/note@1.0.0", schema = {}, sections = {} },
+		},
+		{
+			label = "edge:library-jig-kind-ref-refused",
+			value = { version = "0.1.0", references = { parent = { kind = "@jig/a/note" } }, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:library-kind-ref-missing-kind-refused",
+			value = { version = "0.1.0", references = { parent = { kind = "@lib/a" } }, schema = {}, sections = {} },
 		},
 		{
 			label = "edge:import-empty-arg-refused",

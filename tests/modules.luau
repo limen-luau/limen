@@ -87,6 +87,7 @@ local CORE: { string } = {
 	"init-seat",
 	"pack-install",
 	"install-extends",
+	"libraries",
 	"places",
 	"seats",
 	"seated-guides",
