@@ -289,8 +289,9 @@ path-boundary checks, creating or reading `.jig/local/run/packet.md` keeps the
 working tree clean and never registers as work output.
 
 The packet is plain Markdown containing the role, workspace, brief sections,
-notes anchored to readable files, embedded Markdown guides from `reads.pack`
-and seated packs, any incoming handoff, any active reviewer send-back, retry,
+notes anchored to readable files, embedded Markdown guides from `reads.pack`,
+the target's composed pack layers, and seated packs, any incoming handoff, any
+active reviewer send-back, retry,
 or client resume note, allowed commands, checks with their claims (using a gate
 node's declared `claim`, built-in claims for built-in gates, or a generic
 exit-zero fallback for script gates without `claim`), output file locations for
@@ -333,8 +334,9 @@ forward a note also resolve and attach the operator's sender identity.
 ### Embedded guides
 
 Because agents work inside isolated workspaces where external pack folders may
-be inaccessible, packets embed both role Markdown guides listed in a role's
-`reads.pack` and active Markdown guides declared in `guides` by packs seated
+be inaccessible, packets embed role Markdown guides listed in a role's
+`reads.pack`, pack guides declared in `guides` across the target's composed
+pack layers, and active Markdown guides declared in `guides` by packs seated
 for the target directly into context:
 
 - **Role guides (`reads.pack`):** Before opening a packet or session, each
@@ -349,6 +351,18 @@ for the target directly into context:
   and unresolved entry. Only files ending in `.md` or `.markdown`
   (case-insensitive) are embedded; non-Markdown entries are checked for
   existence and excluded from rendering.
+- **Target pack guides (`guides`):** Every agent step (coding sessions, siloed
+  writing, and handoffs) receives all guides declared in `guides` across the
+  target's composed pack layers, including any active personal layer on the
+  target. Target pack guide collection is generic across all pack layers with
+  no pack-specific rules: higher layers override lower ones by guide
+  identifier, and a project that replaces a lower layer's role still inherits
+  lower-layer guides. Because `base` declares a `reuse` guide (advising authors
+  to use existing helpers first, wait for a third similar case before
+  abstracting, and explain deliberate duplication in handoffs), every session
+  and handoff packet for a target extending `base` contains a `Guides` section
+  and at least one entry in `sources.guides` even when the role lists no
+  Markdown files and no extra packs are seated.
 - **Seated pack guides:** Every agent step (coding sessions, siloed writing,
   and handoffs) receives all active guides from each pack seated for that
   target, loaded without personal user layers so individual overrides cannot
@@ -362,25 +376,36 @@ for the target directly into context:
   or unknown `off` exclusions abort before the agent session begins; version
   drift occurring after packet creation is still rejected during post-work
   command checks.
-- **Rendering and normalization:** Both role guides and seated guides are
-  embedded verbatim with no truncation, converting CRLF line endings to LF and
-  stripping trailing newlines. Embedded guides appear under a level-2 `Guides`
-  heading between the task section and the handed-over section. Role guides
-  render first, each under a level-3 heading naming its pack-relative path;
-  seated guides follow, sorted by seat key and composed order, each under a
-  level-3 heading combining the owning layer pack identifier, a slash, and the
-  guide identifier (`<pack>/<id>`). Combined seated guide byte size appears
-  only in structured packet provenance (`sources.seatedGuidesBytes`) and never
-  inside rendered Markdown. When zero role guides and zero active seated guides
-  exist, the `Guides` section is omitted.
+- **Ordering, deduplication, and normalization:** Role guides, target pack
+  guides, and seated guides are embedded verbatim with no truncation,
+  converting CRLF line endings to LF and stripping trailing newlines. Embedded
+  guides appear under a level-2 `Guides` heading between the task section and
+  the handed-over section in fixed order: role guides first, each under a
+  level-3 heading naming its pack-relative path; composed target pack guides
+  next, in bottom-to-top layer order, each under a level-3 heading combining
+  the owning layer pack identifier, a slash, and the guide identifier
+  (`<pack>/<id>`); and seated guides last, in seat-key and manifest order, each
+  under a level-3 `<pack>/<id>` heading. Deduplication omits any duplicate
+  guide matching a role guide by pack and file, matching another target pack or
+  seated guide by pack and guide identifier or file, or coming from a seated
+  pack that is already one of the target's composed pack layers when that guide
+  identifier is already present. An unrelated seated pack outside the target's
+  pack layers may declare the same guide identifier as a target pack layer
+  without suppression, and both guides appear under their respective
+  `<pack>/<id>` headings. Combined seated guide byte size
+  (`sources.seatedGuidesBytes`) totals seated pack guides alone (excluding
+  target pack guides) and appears only in structured packet provenance, never
+  inside rendered Markdown. When zero role guides, zero target pack guides, and
+  zero active seated guides exist, the `Guides` section is omitted.
 - **Clearance interaction:** Embedding a guide in a receiver role's packet does
   not cause `clearance` to reject a handoff that avoids repeating restricted
   terms from that guide.
 
 On-demand guide loading, enforcing a byte or token budget on embedded guides,
 scoping seated guides to specific agent roles, parameterizing seated guide text
-from seat settings, and printing combined seated guide byte totals inline in
-rendered Markdown are not built yet.
+from seat settings, a provenance byte-count summary for target pack guides
+parallel to `sources.seatedGuidesBytes`, and printing combined guide byte
+totals inline in rendered Markdown are not built yet.
 
 ### Packet rules and versioning
 
@@ -431,12 +456,14 @@ The packet format version (`nodes.PACKET`) is `11`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
 absent), optional `guides` when role Markdown guides resolve, optional
+`packGuides` when composed target pack layers declare guides, optional
 `seatedGuides` when active seated guides apply, optional `told` when
 an active send-back, retry, or client resume note applies (carrying sender
 identity `by`, message text `note`, optional target node id `to`, and optional
 originating review id `from`), and a top-level `sources` object holding provenance for
 every assembled part (see [Packet provenance](#packet-provenance)). Stored
-version `10` packets render identically without seated guides. When `told`
+version `10` packets render identically without target pack guides or seated
+guides. When `told`
 is absent, `nodes.render` omits the reviewer-note section. When `told` is
 present, `nodes.render` formats the reviewer-note line with both target node
 and originating review when both `to` and `from` are set, with target node
@@ -461,12 +488,13 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 | `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
-| `nodes.PACKET` | `number` | Integer packet format version (`11`), supporting embedded seated guides while keeping stored version `10` rendering unchanged |
-| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources` (including `seatedGuidesBytes`). Renders role guides from `guides` first under level-3 path headings and seated guides from `seatedGuides` after them under level-3 `<pack>/<id>` headings. At version `10` or later, or when the packet version is omitted, prints each brief-permitted command verbatim on its own indented line without bullets or backticks and emits the client-neutral exact-form invocation notice (even when only built-in workflow commands are present); packets pinned to version `9` or earlier keep bulleted command formatting and omit the exact-form notice. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or later or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
+| `nodes.PACKET` | `number` | Integer packet format version (`11`), supporting embedded target pack guides and seated guides while keeping stored version `10` rendering unchanged |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources` (including `seatedGuidesBytes`). Renders role guides from `guides` first under level-3 path headings, composed target pack guides from `packGuides` next under level-3 `<pack>/<id>` headings, and seated guides from `seatedGuides` last under level-3 `<pack>/<id>` headings. At version `10` or later, or when the packet version is omitted, prints each brief-permitted command verbatim on its own indented line without bullets or backticks and emits the client-neutral exact-form invocation notice (even when only built-in workflow commands are present); packets pinned to version `9` or earlier keep bulleted command formatting and omit the exact-form notice. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or later or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
 | `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero role Markdown guides resolve |
-| `Packet.seatedGuides` | optional array of seated guide records | Present when active seated guides apply to the target, ordered by seat key and composed order; each entry holds seat key, owning layer pack identifier, guide identifier, pack-relative path, claim, and full guide text; omitted when no active seated guides exist |
+| `Packet.packGuides` | optional array of target pack guide records | Present when composed target pack layers declare guides, ordered bottom-to-top by layer; each entry holds `pack`, `id`, `path`, `claim`, and `text`; omitted from packet JSON when target pack layers declare no guides |
+| `Packet.seatedGuides` | optional array of seated guide records | Present when active seated guides apply to the target, ordered by seat key and manifest order; each entry holds seat key, owning layer pack identifier, guide identifier, pack-relative path, claim, and full guide text; omitted when no active seated guides exist |
 | `Packet.told` | optional reviewer-note record | Absent when no active send-back, retry, or client resume message applies; holds sender identity (`by`), message text (`note`), optional target node id (`to`, set to the agent node identifier for client resume notes), and optional originating review id (`from`) |
 | `Packet.sources` | provenance object | Always present on version 7 and later packets; holds provenance for workflow, target, layers, role, policies, guides, seated guide byte total, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
 
@@ -494,11 +522,11 @@ cross-machine viewers need local path mapping when re-hashing files outside a
 pack layer.
 
 Session packets record the workflow, target, composed pack layers, active role,
-applied policies, embedded Markdown guides (both role and seated), node checks,
-seated packs, and client launcher. Handoff packets include the same shared
-provenance plus the handoff output schema under `sources.schema`, omitting
-unused `policies` (and omitting `guides` and `seatedGuidesBytes` when no active
-seated guides apply). Whenever a layer, role, role layer, policy, guide,
+applied policies, embedded Markdown guides (role, target pack, and seated),
+node checks, seated packs, and client launcher. Handoff packets include the
+same shared provenance plus the handoff output schema under `sources.schema`,
+omitting unused `policies`, omitting `guides` when no guides are embedded, and
+omitting `seatedGuidesBytes` when no active seated guides apply. Whenever a layer, role, role layer, policy, guide,
 launcher, seated pack, or seated check comes from an installed external pack
 declared in `target.sources`, its provenance entry also records the normalized
 `source` string and full git `commit` SHA from `.jig/jig.lock`; entries from
@@ -514,17 +542,19 @@ cataloged under `sources`.
   carried by the node appear in `sources.policies`: commit rules (`commits`)
   appear on write-profile session nodes, and comment rules (`comments`) appear
   when the node carries the `comments` check.
-- **Guides:** `sources.guides` lists embedded Markdown guides in resolution
-  order, covering both role guides (with each guide's winning layer) and seated
-  guides (each recording seat key, guide identifier, owning layer pack
-  identifier, version, layer-relative file, SHA-256 digest, byte length, and
-  optional `source` and `commit` when drawn from an installed pack).
-  Non-Markdown files listed in `reads.pack` are verified for existence without
-  being embedded, so their origins and hashes do not appear in
-  `sources.guides`. When seated guides are embedded,
-  `sources.seatedGuidesBytes` sums the byte lengths of all embedded seated
-  guide texts in structured provenance metadata alone, keeping rendered
-  Markdown untouched.
+- **Guides:** `sources.guides` lists embedded Markdown guides in packet order:
+  role guides first (with each guide's winning layer), then composed target
+  pack guides (each recording `id`, `pack`, `version`, layer-relative `file`,
+  `sha256`, `bytes`, optional `source` and `commit` when drawn from an
+  installed pack, and no `seat` field), then seated guides (adding `seat`).
+  Targets extending `base` carry at least one entry in `sources.guides` from
+  `base`'s `reuse` guide even when the role lists no Markdown files and no
+  extra packs are seated. Non-Markdown files listed in `reads.pack` are
+  verified for existence without being embedded, so their origins and hashes do
+  not appear in `sources.guides`. When seated guides are embedded,
+  `sources.seatedGuidesBytes` sums the byte lengths of embedded seated pack
+  guide texts alone (excluding target pack guides) in structured provenance
+  metadata, keeping rendered Markdown untouched.
 - **Checks and seated packs:** Because different checks resolve against
   different roots, `sources.checks` classifies every node check as `builtin`,
   `workflow`, `target`, or `seated`. Built-in checks and target-declared
@@ -559,8 +589,8 @@ cataloged under `sources`.
 | `sources.layers` | Omitted when no pack composition is loaded | Array of composed layer objects ordered lowest to highest, each with `id` (string), `version` (string), absolute directory `folder` (string), optional `person` (`true` for the personal layer), and optional `source` (normalized string) and `commit` (full git SHA) when drawn from an installed external pack |
 | `sources.role` | Omitted when no role is resolved from the loaded pack | Object with `id` (string), winning layer `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), optional `source` and `commit` when the winning layer is an installed pack, and `layers` (array of contributing layer origin objects in composition order, each with optional `source` and `commit` for installed packs) |
 | `sources.policies` | Omitted when the packet carries no policies, including handoff packets | Map from policy kind string (such as `commits` or `comments`) to an array of contributing layer entries ordered lowest to highest, each with `pack`, `version`, layer-relative `file`, `sha256`, and optional `source` and `commit` when drawn from an installed pack |
-| `sources.guides` | Omitted when no guides are embedded | Array of embedded Markdown guide origins covering both role and seated guides; role entries hold `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), and optional `source` and `commit`, while seated entries include seat key, guide identifier, owning pack identifier, `version`, layer-relative `file`, `sha256`, byte length, and optional `source` and `commit` when drawn from an installed pack |
-| `sources.seatedGuidesBytes` | Omitted when no seated guides are embedded | Integer summing the byte lengths of all embedded seated guide texts; recorded only in structured provenance and never inside rendered Markdown |
+| `sources.guides` | Omitted when no guides are embedded | Ordered array of embedded Markdown guide origins: role guides (`pack`, `version`, layer-relative `file`, `sha256`, and optional `source` and `commit`), then composed target pack guides (`id`, `pack`, `version`, layer-relative `file`, `sha256`, `bytes`, optional `source` and `commit`, and no `seat` field), then seated guides (adding `seat`) |
+| `sources.seatedGuidesBytes` | Omitted when no seated guides are embedded | Integer summing the byte lengths of embedded seated pack guide texts only (excluding target pack guides); recorded only in structured provenance and never inside rendered Markdown |
 | `sources.checks` | Always present (empty array when a node has no checks) | Array of check provenance objects, each with `id` (string) and `kind` (`builtin`, `workflow`, `target`, or `seated`); `workflow` entries add optional root-relative `file` and `sha256`, and `seated` entries add `seat`, `pack`, `version`, layer-relative `file`, `sha256`, and optional `source` and `commit` when drawn from an installed pack |
 | `sources.seats` | Omitted when no seated checks or seated guides apply | Array of loaded seat summary objects populated whenever seated checks or seated guides are present, each with `seat` (string), `pack` (string), `version` (string), absolute directory `folder` (string), optional configured `off` list, optional `source` and `commit` for installed packs, and `layers` (lowest-first layer array, with optional `source` and `commit` on installed layers) |
 | `sources.schema` | Present on handoff packets; omitted on session packets | Object with root-relative `file` (string) and hex digest `sha256` (string) for the handoff output schema |
@@ -1435,11 +1465,18 @@ lune run jig runs prune [--target <target>]
 lune run jig runs open <run-id> [--target <target>]
 ```
 
-`jig runs` prints a table sorted by run identifier showing `ID`, `BRIEF`,
-`OUTCOME`, `BRANCH`, commits `AHEAD`, `IN-BASE` status, and `WORKTREE` presence
-(with dashes for missing fields and `yes` or `no` for flags) for every run and
-orphan `jig/` branch belonging to the target, or a no-runs notice when none
-exist. It checks recorded run directories, active git worktrees, and
+`jig runs` prints a table sorted ascending by run identifier showing `ID`,
+`BRIEF`, `OUTCOME`, `BRANCH`, commits `AHEAD`, `IN-BASE` status, and `WORKTREE`
+presence (with dashes for missing fields and `yes` or `no` for flags) for every
+run and orphan `jig/` branch belonging to the target, or a no-runs notice when
+none exist. It shares run directory resolution and lightweight run loading with
+`jig coordinate` and status plug indexing: it scans an explicit runs directory
+when supplied, otherwise the `runs` folder under `JIG_HOME` when set, otherwise
+the user home jig `runs` directory combined with the workspace `runs` directory
+without duplicates, reading each run's manifest, checkpoint, and optional
+awaiting state without loading full node records and deduplicating by non-empty
+run identifier across directories. It checks recorded run directories, active
+git worktrees, and
 `~/.jig/worktrees/<target-id>/<run-id>` when a home directory is available
 (using `USERPROFILE` then `HOME`), tolerating unset or blank home environment
 variables without error so active and recorded runs stay inspectable in minimal

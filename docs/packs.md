@@ -9,8 +9,8 @@ target's `sources` map, composing recursively through direct and transitive
 `extends` chains. Every pack composes in this order:
 
 1. `base`, the starting point for every project: `engineer` and
-   `technical-writer` roles, the base commit policy, and the default record
-   template.
+   `technical-writer` roles, the base commit policy, the `reuse` guide, and
+   the default record template.
 2. The person's layer, when present: personal rules shared across every
    repository you work in.
 3. The product's pack, extending `base`.
@@ -41,7 +41,18 @@ Roles can list pack-relative file paths or wildcard patterns (`*`, `?`) in
 guides. Matching Markdown guides (`.md` or `.markdown`, case-insensitive)
 resolve across the active pack's layers, including project-local packs with
 higher layers overriding lower ones, and are embedded directly in the role's
-agent packets (see [sprint.md#embedded-guides](sprint.md#embedded-guides)).
+agent packets. A pack manifest can also declare pack-level Markdown guides in
+its `guides` array; every guide declared across a target's composed pack layers
+(including any active personal layer) is embedded generically in every session
+and handoff packet for that target in bottom-to-top layer order after role
+guides and before seated guides, with higher layers overriding lower ones by
+guide identifier. Because pack-level guides attach to the pack rather than to a
+single role definition, projects that replace a lower layer's role still
+inherit lower-layer guides. `base` declares a `reuse` guide through this
+mechanism so every target extending `base` advises authors to use existing
+helpers first, wait for a third similar case before abstracting, and explain
+deliberate duplication in handoffs (see
+[sprint.md#embedded-guides](sprint.md#embedded-guides)).
 
 If a layer cannot be found, validation reports an error naming both the missing
 layer and whatever depended on it, such as a role field or a patched policy
@@ -555,11 +566,12 @@ agent session begins; version drift occurring after packet creation is still
 rejected during post-work command checks.
 
 A pack manifest (schema `0.6.0`) can declare optional ordered `guides` and
-`checks` lists that take effect whenever a target seats that pack. When
-present, each list must be non-empty, forbid unrecognized keys on its entries,
-and contain unique identifiers within the manifest (repeating an identifier
-within the same manifest fails validation while citing the pack or seat and
-duplicated identifier).
+`checks` lists. Declared `guides` take effect both across a target's composed
+pack layers and whenever a target seats that pack, while `checks` run whenever
+a target seats that pack. When present, each list must be non-empty, forbid
+unrecognized keys on its entries, and contain unique identifiers within the
+manifest (repeating an identifier within the same manifest fails validation
+while citing the pack or seat and duplicated identifier).
 
 Guides and checks share one identifier namespace per pack, so a guide and a
 check with the same identifier form one pack part. A convention that instructs
@@ -581,17 +593,28 @@ identifiers.
 
 Every agent step (coding sessions, siloed writing, and handoffs) receives all
 active guides from each pack seated for that target, embedded verbatim without
-truncation in the packet's `Guides` section after any role guides (see
-[sprint.md#embedded-guides](sprint.md#embedded-guides)).
+truncation in the packet's `Guides` section after any role guides and composed
+target pack guides (see [sprint.md#embedded-guides](sprint.md#embedded-guides)).
+When a seated pack is also one of the target's composed pack layers and that
+guide identifier is already supplied by the target's composed guides, it
+appears once rather than duplicating; an unrelated seated pack may reuse the
+same guide identifier and both appear under their own headings.
 
 | `checks` field | Required | Rules |
 | :--- | :--- | :--- |
 | `id` | Yes | Lowercase hyphenated identifier, unique within one manifest |
 | `claim` | Yes | Non-empty string stating what passing guarantees |
-| `run` | Yes | Non-empty array of non-empty command argument strings |
+| `run` | Yes | Non-empty array of non-empty command argument strings whose curly-brace tokens are validated against `{pack}`, `{snapshot}`, `{settings}`, and `{findings}` at pack load time |
 
-Before launching a seated check, jig expands four placeholders anywhere inside
-each argument in `run`, leaving arguments without placeholders unchanged.
+Check, status, and import plugs share one placeholder registry, validator, and
+expander. Pack loading validates every curly-brace token inside `checks[].run`
+arguments against the four permitted check placeholders below, rejecting
+unrecognized or cross-socket placeholders immediately with an error naming the
+socket and its permitted placeholders. There is no escape syntax for literal
+curly-brace pairs inside plug command arguments. Before launching a seated
+check, jig expands recognized placeholders in a single pass per argument so
+substituted values containing curly-brace sequences are never re-expanded,
+leaving arguments without placeholders unchanged.
 
 | Placeholder | Expands to |
 | :--- | :--- |
@@ -610,9 +633,9 @@ no project seat configuration, jig writes each check's `settings` object to a
 dedicated JSON file beside the run snapshot outside the worktree, keeping the
 worktree clean and preventing scripts from reading untracked project folders.
 Scoping seated guides to specific agent roles, parameterizing seated guide text
-from seat settings, and disabling an individual extended-layer entry
-independently of the composed pack's winning identifier from a seat are not
-built yet.
+from seat settings, escaping literal curly-brace sequences in plug command
+arguments, and disabling an individual extended-layer entry independently of
+the composed pack's winning identifier from a seat are not built yet.
 
 Findings collection activates only when `{findings}` appears in a seated
 check's `run` arguments. Staging the file inside the run directory outside the
@@ -1113,8 +1136,9 @@ cross-document `references` (`kind` as `<pack>/<kind>` or
 rather than waiting for documents to be checked, rejecting malformed JSON,
 invalid front matter schemas (including keywords unsupported by the built-in
 checker, such as `format`), non-object root schemas, duplicate section
-headings, missing `template` or `guide` assets, cyclic inheritance, and invalid
-specializations.
+headings, missing `template` or `guide` assets, unrecognized or cross-socket
+curly-brace placeholders in `status` or `import` commands, cyclic inheritance,
+and invalid specializations.
 
 Across inherited layers of one pack, a higher layer may override an existing
 kind identifier only by specializing that exact lower-layer

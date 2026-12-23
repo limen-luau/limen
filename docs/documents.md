@@ -70,8 +70,8 @@ schema `0.4.0`:
 | `extends` | No | Pinned parent kind reference formatted as `<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` (forbidding `@jig`; omitted when the kind does not specialize another) |
 | `key` | No | Non-empty string naming the front matter field holding each document's scalar identity key (inherited from the parent kind when extending; omitted when the kind has no key) |
 | `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier (forbidding `@jig`) and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
-| `status` | No | Non-empty array of non-empty command strings defining a status plug with `{pack}`, `{document}`, and `{index}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted when no status plug applies) |
-| `import` | No | Non-empty array of non-empty command strings defining an import plug with `{pack}`, `{source}`, and `{output}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted to use built-in front matter envelope injection) |
+| `status` | No | Non-empty array of non-empty command strings defining a status plug whose curly-brace tokens are validated against `{pack}`, `{document}`, and `{index}` at pack load time (inherited from the parent kind preserving the declaring pack folder when extending; omitted when no status plug applies) |
+| `import` | No | Non-empty array of non-empty command strings defining an import plug whose curly-brace tokens are validated against `{pack}`, `{source}`, and `{output}` at pack load time (inherited from the parent kind preserving the declaring pack folder when extending; omitted to use built-in front matter envelope injection) |
 | `description` | No | Optional summary of the kind (omitted when absent) |
 | `template` | No | Optional pack-relative path to a template asset (omitted when absent; checked for existence at pack load time) |
 | `guide` | No | Optional pack-relative path to a guide asset (omitted when absent; checked for existence at pack load time) |
@@ -81,7 +81,8 @@ instead of waiting until documents are checked, surfacing broken or
 incompatible kinds before a target creates documents of those kinds. Loading
 fails immediately on malformed JSON, invalid front matter schemas, non-object
 root schemas, duplicate section headings, missing `template` or `guide` assets,
-cyclic inheritance, or invalid specializations. Front matter schemas must pass
+unrecognized or cross-socket curly-brace placeholders in `status` or `import`
+commands, cyclic inheritance, or invalid specializations. Front matter schemas must pass
 jig's Draft 2020-12 checker (see [schemas.md](schemas.md)); keywords that
 checker does not support, such as `format`, are refused at pack load time, and
 a fuller validator supporting those keywords is not built yet.
@@ -234,7 +235,13 @@ validation with an error naming the plug. Jig strips that forbidden `status`
 field before running front matter schema validation so the kind's schema does
 not emit redundant rejection messages.
 
-A status plug is a command array whose entries may contain three placeholders:
+A status plug is a command array whose entries may contain three placeholders.
+Every curly-brace token inside `status` arguments is validated at pack load
+time against this socket's permitted set, rejecting unrecognized or
+cross-socket placeholders with an error naming the socket and its permitted
+placeholders, with no escape syntax for literal brace pairs. Placeholder
+expansion runs in a single pass per argument so substituted values containing
+curly-brace sequences are never re-expanded.
 
 | Placeholder | Expands to |
 | :--- | :--- |
@@ -289,17 +296,20 @@ output with `--kind`.
 | `documents` | All discovered typed documents across the default root and active seat folders, each carrying `path` (its logical identifier, prefixed with `<seat-key>/` for seat documents), `file`, `kind`, `version`, `title`, `key`, `fields` (with empty front matter arrays serialized as JSON arrays `[]`), and cross-root resolved `references` |
 | `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, flattened brief front matter (core fields alongside top-level `Brief.extra` entries, with the `extra` container key omitted and core fields taking precedence on collisions), `started`, `outcome`, `integration`, and `closed` |
 
-Target runs included in `runs` are filtered to the current target by checkout
-path, target configuration location, or target identifier and root, excluding
-unrelated targets. Each run's brief front matter flattens custom fields from
-`Brief.extra` to the top level alongside the core brief fields while omitting
-the internal `extra` container key, letting planning packs inspect and validate
-custom brief attributes directly at top level with core properties taking
-precedence over any identically named key in `extra`. Setting the optional
-`JIG_HOME` environment variable directs status-plug index run collection
-exclusively to its `runs` subdirectory; when `JIG_HOME` is unset, jig scans
-both the user profile configuration `runs` directory and the tool root `runs`
-directory.
+Target runs included in `runs` come from the shared target run query
+implementation: jig resolves an explicit runs directory if supplied, otherwise
+the `runs` subdirectory under `JIG_HOME` when set, otherwise the user home jig
+`runs` directory combined with the workspace `runs` directory without
+duplicates. It inspects lightweight run views (manifest, checkpoint, and
+optional awaiting state) without loading full node records, deduplicates runs
+by non-empty run identifier across resolved directories, filters runs to the
+current target by checkout path, target configuration location, or target
+identifier and root, and sorts ascending by run identifier. Each run's brief
+front matter flattens custom fields from `Brief.extra` to the top level
+alongside the core brief fields while omitting the internal `extra` container
+key, letting planning packs inspect and validate custom brief attributes
+directly at top level with core properties taking precedence over any
+identically named key in `extra`.
 
 A formally published JSON schema for the version-1 status plug index payload is
 not built yet. Because the index carries metadata and run summaries rather than
@@ -589,7 +599,12 @@ so base converters keep access to base pack assets.
 
 When a direct or inherited `import` plug is configured, jig runs it once per
 non-colliding source file, expanding three placeholders anywhere inside its
-command arguments:
+command arguments in a single pass per argument so substituted values
+containing curly-brace sequences are never re-expanded. Pack loading validates
+every curly-brace token inside `import` arguments against this socket's
+permitted placeholders, rejecting unrecognized or cross-socket placeholders
+with an error naming the socket and its permitted set, with no escape syntax
+for literal brace pairs:
 
 | Placeholder | Expands to |
 | :--- | :--- |

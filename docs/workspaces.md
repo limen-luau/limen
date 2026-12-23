@@ -97,11 +97,16 @@ For each loaded target, `jig coordinate` inspects run storage, git ancestry,
 queued briefs, and typed documents. Targets with no runs or queued briefs
 succeed with empty sections.
 
-- **Run discovery:** Jig reads run records from its configured runs home rather
-  than from the project directory, matching runs to each target by checkout or
-  manifest path and sorting runs ascending by identifier. To avoid unnecessary
-  disk reads across multiple targets, it reads only run manifests, checkpoints,
-  and optional awaiting records instead of loading full node histories.
+- **Run discovery:** Coordination uses the shared target run query
+  implementation: it scans an explicit runs directory if supplied, otherwise
+  the `runs` folder under `JIG_HOME` when set, otherwise the user home jig
+  `runs` directory combined with the workspace `runs` directory without
+  duplicates. To avoid unnecessary disk reads across multiple targets, it
+  inspects lightweight run views (manifest, checkpoint, and optional awaiting
+  state) without loading full node records, deduplicates runs by non-empty run
+  identifier across resolved directories, matches runs to each target by
+  checkout path, manifest location, or target identifier and root, and sorts
+  runs ascending by identifier.
 - **Active runs (`running`):** Lists runs whose standing is `unfinished` or
   `client` (waiting on an agent client), along with any active node, brief
   identifier, attempt number, and start time. Stopped, failed, or canceled runs
