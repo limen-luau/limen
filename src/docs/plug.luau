@@ -1,9 +1,9 @@
 --!strict
--- Status plug runner for typed documents: provisions the `@jig` helper API
--- (`.jig/local/api/` for installed packs, or an isolated staging folder beside
--- `api/` and `.luaurc` for local and bundled packs), writes `{index}` once per
--- command, expands `{pack}`, `{document}`, and `{index}`, and decodes one JSON
--- object `{ status, detail? }` with `unknown` fallback on any failure.
+-- Status and import plug runners for typed documents: provision the `@jig`
+-- helper API (`.jig/local/api/` for installed packs, or an isolated staging
+-- folder beside `api/` and `.luaurc` for local and bundled packs), expand
+-- command placeholders, execute plugs in the target checkout, and clean up
+-- temporary files when the command finishes.
 
 local docsIndex = require("./index")
 local runtime = require("@runtime")
@@ -22,19 +22,41 @@ export type Options = {
 	buildIndex: () -> docsIndex.Index,
 }
 
+export type ImportResult = {
+	ok: boolean,
+	content: string?,
+	reasons: { string },
+}
+
+export type ImportRunner = {
+	run: (sourceFile: string, relPath: string, importPlug: schema.LoadedImportPlug) -> ImportResult,
+	cleanup: () -> (),
+}
+
+export type ImportOptions = {
+	target: schema.Target,
+	targetFile: string,
+	checkout: string,
+}
+
 local plug = {}
 
 local nonce = 0
 
-local function firstNonEmptyLine(text: string): string
+local function nonEmptyLines(text: string): { string }
+	local out: { string } = {}
 	local normalized = string.gsub(text, "\r\n", "\n")
 	for line in string.gmatch(normalized .. "\n", "([^\n]*)\n") do
 		local trimmed = string.match(line, "^%s*(.-)%s*$") or ""
 		if trimmed ~= "" then
-			return trimmed
+			table.insert(out, trimmed)
 		end
 	end
-	return ""
+	return out
+end
+
+local function firstNonEmptyLine(text: string): string
+	return nonEmptyLines(text)[1] or ""
 end
 
 local function copyPackTree(from: string, to: string)
@@ -142,23 +164,31 @@ local function parseOutput(stdout: string): schema.DocumentStatus
 	}
 end
 
--- Creates a command-scoped status plug runner that builds and writes `{index}`
--- at most once, provisions or stages each pack at most once, and cleans up any
--- temporary files when `cleanup` is called.
-function plug.new(options: Options): Runner
+type PackSpec = {
+	dir: string,
+	pack: string,
+}
+
+type Provisioner = {
+	runOpts: runtime.SpawnOptions,
+	ensureTempDir: () -> string,
+	packDirFor: (spec: PackSpec) -> string,
+	cleanup: () -> (),
+}
+
+local function createProvisioner(target: schema.Target, targetFile: string, checkout: string): Provisioner
 	local tempDir: string? = nil
-	local indexPath: string? = nil
 	local stagedPacks: { [string]: string } = {}
 	local stageCount = 0
 
-	local env = workspace.envFor(options.target.env, options.checkout, {
-		bin = options.target.bin,
-		checkout = options.checkout,
+	local env = workspace.envFor(target.env, checkout, {
+		bin = target.bin,
+		checkout = checkout,
 		os = runtime.os,
 		env = runtime.env,
 	})
 	local runOpts: runtime.SpawnOptions = {
-		cwd = options.checkout,
+		cwd = checkout,
 		env = if next(env) ~= nil then env else nil,
 	}
 
@@ -174,21 +204,9 @@ function plug.new(options: Options): Runner
 		return dir
 	end
 
-	local function ensureIndex(): string
-		if indexPath then
-			return indexPath
-		end
-		local dir = ensureTempDir()
-		local file = `{dir}/index.json`
-		local data = options.buildIndex()
-		runtime.writeFile(file, runtime.jsonEncode(data) .. "\n")
-		indexPath = file
-		return file
-	end
-
-	local function packDirFor(statusPlug: schema.LoadedStatusPlug): string
-		local absDir = schema.locate.absolute(statusPlug.dir)
-		local jigDir = schema.install.jigDirFor(options.targetFile)
+	local function packDirFor(spec: PackSpec): string
+		local absDir = schema.locate.absolute(spec.dir)
+		local jigDir = schema.install.jigDirFor(targetFile)
 		if schema.install.isInsideLocal(absDir, jigDir) then
 			local localDir = `{jigDir}/{schema.install.LOCAL}`
 			schema.locate.provisionApi(localDir)
@@ -200,14 +218,14 @@ function plug.new(options: Options): Runner
 				return absDir
 			end
 		end
-		local cacheKey = `{statusPlug.pack}|{string.lower(absDir)}`
+		local cacheKey = `{spec.pack}|{string.lower(absDir)}`
 		if stagedPacks[cacheKey] then
 			return stagedPacks[cacheKey]
 		end
 		local stageRoot = `{ensureTempDir()}/packs`
 		schema.locate.provisionApi(stageRoot)
 		stageCount += 1
-		local dest = `{stageRoot}/{statusPlug.pack}-{stageCount}`
+		local dest = `{stageRoot}/{spec.pack}-{stageCount}`
 		if runtime.isDir(dest) then
 			runtime.removeDir(dest)
 		end
@@ -216,9 +234,43 @@ function plug.new(options: Options): Runner
 		return dest
 	end
 
+	local function cleanup()
+		if tempDir and runtime.isDir(tempDir) then
+			pcall(workspace.remove, runtime, tempDir)
+		end
+		tempDir = nil
+	end
+
+	return {
+		runOpts = runOpts,
+		ensureTempDir = ensureTempDir,
+		packDirFor = packDirFor,
+		cleanup = cleanup,
+	}
+end
+
+-- Creates a command-scoped status plug runner that builds and writes `{index}`
+-- at most once, provisions or stages each pack at most once, and cleans up any
+-- temporary files when `cleanup` is called.
+function plug.new(options: Options): Runner
+	local prov = createProvisioner(options.target, options.targetFile, options.checkout)
+	local indexPath: string? = nil
+
+	local function ensureIndex(): string
+		if indexPath then
+			return indexPath
+		end
+		local dir = prov.ensureTempDir()
+		local file = `{dir}/index.json`
+		local data = options.buildIndex()
+		runtime.writeFile(file, runtime.jsonEncode(data) .. "\n")
+		indexPath = file
+		return file
+	end
+
 	local function derive(doc: docsIndex.Document, statusPlug: schema.LoadedStatusPlug): schema.DocumentStatus
 		local idxPath = ensureIndex()
-		local packDir = packDirFor(statusPlug)
+		local packDir = prov.packDirFor(statusPlug)
 		local argv: { string } = {}
 		for _, part in statusPlug.run do
 			local expanded = string.gsub(part, "{pack}", function()
@@ -235,7 +287,7 @@ function plug.new(options: Options): Runner
 		local program = argv[1]
 		local args: { string } = {}
 		table.move(argv, 2, #argv, 1, args)
-		local ok, ranOrErr = pcall(runtime.run, program, args, runOpts)
+		local ok, ranOrErr = pcall(runtime.run, program, args, prov.runOpts)
 		if not ok then
 			return unknown(`status plug could not run: {firstNonEmptyLine(tostring(ranOrErr))}`)
 		end
@@ -252,16 +304,90 @@ function plug.new(options: Options): Runner
 	end
 
 	local function cleanup()
-		if tempDir and runtime.isDir(tempDir) then
-			pcall(workspace.remove, runtime, tempDir)
-		end
-		tempDir = nil
+		prov.cleanup()
 		indexPath = nil
 	end
 
 	return {
 		derive = derive,
 		cleanup = cleanup,
+	}
+end
+
+-- Creates a command-scoped import plug runner sharing the status plug runtime
+-- rules: `@jig` provisioning or staging, target env and checkout cwd, `{pack}`,
+-- `{source}`, and temporary `{output}` expansion, and cleanup on completion.
+function plug.newImporter(options: ImportOptions): ImportRunner
+	local prov = createProvisioner(options.target, options.targetFile, options.checkout)
+	local outCount = 0
+
+	local function run(sourceFile: string, relPath: string, importPlug: schema.LoadedImportPlug): ImportResult
+		local packDir = prov.packDirFor(importPlug)
+		local absSource = workspace.normalize(schema.locate.absolute(sourceFile))
+		outCount += 1
+		local outPath = workspace.normalize(`{prov.ensureTempDir()}/out/{outCount}/{relPath}`)
+		local outParent = string.match(outPath, "^(.*)/[^/]+$")
+		if outParent then
+			workspace.makeDirs(runtime :: any, outParent)
+		end
+
+		local argv: { string } = {}
+		for _, part in importPlug.run do
+			local expanded = string.gsub(part, "{pack}", function()
+				return packDir
+			end)
+			expanded = string.gsub(expanded, "{source}", function()
+				return absSource
+			end)
+			expanded = string.gsub(expanded, "{output}", function()
+				return outPath
+			end)
+			table.insert(argv, expanded)
+		end
+		local program = argv[1]
+		local args: { string } = {}
+		table.move(argv, 2, #argv, 1, args)
+
+		local ok, ranOrErr = pcall(runtime.run, program, args, prov.runOpts)
+		if not ok then
+			return {
+				ok = false,
+				content = nil,
+				reasons = { `import plug could not run: {firstNonEmptyLine(tostring(ranOrErr))}` },
+			}
+		end
+		local res = ranOrErr :: runtime.RunResult
+		if not res.ok or res.code ~= 0 then
+			local reasons = nonEmptyLines(res.stderr)
+			if #reasons == 0 then
+				reasons = nonEmptyLines(res.stdout)
+			end
+			if #reasons == 0 then
+				reasons = { `import plug exited {res.code}` }
+			end
+			return {
+				ok = false,
+				content = nil,
+				reasons = reasons,
+			}
+		end
+		if not runtime.isFile(outPath) then
+			return {
+				ok = false,
+				content = nil,
+				reasons = { "import plug exited 0 without writing output" },
+			}
+		end
+		return {
+			ok = true,
+			content = runtime.readFile(outPath),
+			reasons = {},
+		}
+	end
+
+	return {
+		run = run,
+		cleanup = prov.cleanup,
 	}
 end
 

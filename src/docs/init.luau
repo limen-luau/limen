@@ -8,7 +8,9 @@
 --   lune run jig docs list <target> [--kind <id>] [--format text | json]
 --   lune run jig docs show <target> <path> [--format text | json]
 --   lune run jig docs check <target> [--kind <id>] [--format text | json]
+--   lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
 
+local docsImport = require("@self/import")
 local docsIndex = require("@self/index")
 local frontmatter = require("@self/frontmatter")
 local plug = require("@self/plug")
@@ -21,6 +23,7 @@ docs.USAGE = {
 	"lune run jig docs list <target> [--kind <id>] [--format text | json]",
 	"lune run jig docs show <target> <path> [--format text | json]",
 	"lune run jig docs check <target> [--kind <id>] [--format text | json]",
+	"lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]",
 }
 
 export type Section = frontmatter.Section
@@ -31,6 +34,7 @@ export type Analysis = docsIndex.Analysis
 export type Index = docsIndex.Index
 export type IndexDocument = docsIndex.IndexDocument
 export type IndexRun = docsIndex.IndexRun
+export type ImportReport = docsImport.Report
 
 export type CommandOptions = {
 	cliRoot: string?,
@@ -785,29 +789,50 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 	local cliRoot = opts.cliRoot or root
 	local writeLine = opts.write or runtime.print
 	local verb = args[1]
-	if verb ~= "list" and verb ~= "show" and verb ~= "check" then
+	if verb ~= "list" and verb ~= "show" and verb ~= "check" and verb ~= "import" then
 		return printUsage()
 	end
 
 	local positional: { string } = {}
 	local kindFilter: string? = nil
 	local formatArg: string? = nil
+	local asKind: string? = nil
+	local toSeat: string? = nil
+	local dryRun = false
 	local index = 2
 	while index <= #args do
 		local arg = args[index]
 		if arg == "--kind" then
-			if verb == "show" or kindFilter ~= nil or args[index + 1] == nil or args[index + 1] == "" then
+			if (verb ~= "list" and verb ~= "check") or kindFilter ~= nil or args[index + 1] == nil or args[index + 1] == "" then
 				return printUsage()
 			end
 			kindFilter = args[index + 1]
 			index += 2
 		elseif arg == "--format" then
 			local value = args[index + 1]
-			if formatArg ~= nil or (value ~= "text" and value ~= "json") then
+			if verb == "import" or formatArg ~= nil or (value ~= "text" and value ~= "json") then
 				return printUsage()
 			end
 			formatArg = value
 			index += 2
+		elseif arg == "--as" then
+			if verb ~= "import" or asKind ~= nil or args[index + 1] == nil or args[index + 1] == "" then
+				return printUsage()
+			end
+			asKind = args[index + 1]
+			index += 2
+		elseif arg == "--to" then
+			if verb ~= "import" or toSeat ~= nil or args[index + 1] == nil or args[index + 1] == "" then
+				return printUsage()
+			end
+			toSeat = args[index + 1]
+			index += 2
+		elseif arg == "--dry-run" then
+			if verb ~= "import" or dryRun then
+				return printUsage()
+			end
+			dryRun = true
+			index += 1
 		elseif string.sub(arg, 1, 2) == "--" then
 			return printUsage()
 		else
@@ -821,6 +846,8 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		return printUsage()
 	elseif verb == "show" and #positional ~= 2 then
 		return printUsage()
+	elseif verb == "import" and (#positional ~= 2 or asKind == nil) then
+		return printUsage()
 	end
 
 	local ctx, loadIssues = loadTargetContext(positional[1], root, cliRoot, opts.person)
@@ -832,6 +859,33 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 	end
 	local target = ctx.target
 	local reg = ctx.registry
+
+	if verb == "import" then
+		local resolvedKind, kindErr = docs.resolveKind(reg, asKind :: string)
+		if not resolvedKind then
+			writeLine(kindErr or `unknown kind "{asKind}"`)
+			return 1
+		end
+		local rep, importErr = docsImport.run(ctx, {
+			sourceDir = positional[2],
+			targetKind = resolvedKind,
+			toSeat = toSeat,
+			dryRun = dryRun,
+		}, {
+			parse = docs.parse,
+			checkDocument = docs.checkDocument,
+			isKind = docs.isKind,
+			discoverAll = docs.discoverAll,
+		})
+		if not rep then
+			writeLine(importErr or "import failed")
+			return 1
+		end
+		for _, line in docsImport.renderReport(rep) do
+			writeLine(line)
+		end
+		return if #rep.failed > 0 then 1 else 0
+	end
 
 	local filterEntry: schema.LoadedKind? = nil
 	if kindFilter then

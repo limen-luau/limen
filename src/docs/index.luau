@@ -43,6 +43,7 @@ export type Analysis = {
 	keysByDoc: { [string]: schema.DocumentKey },
 	referencesByDoc: { [string]: { [string]: schema.DocumentReferenceTarget } },
 	problemsByDoc: { [string]: { string } },
+	unresolvedRefsByDoc: { [string]: { string } },
 }
 
 export type RunIntegration = {
@@ -226,11 +227,19 @@ end
 
 -- Analyzes the full discovered document set for keys, duplicate keys,
 -- cross-document references (through specialization across all active packs),
--- and relative Markdown body links pointing under `docRoot`.
-function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string): Analysis
+-- and relative Markdown body links pointing under `docRoot`. Optional
+-- `virtualFiles` (keyed by lowercased normalized full path) lets callers
+-- validate pending documents not yet written to disk.
+function index.analyze(
+	allDocs: { Document },
+	reg: KindRegistry,
+	docRoot: string,
+	virtualFiles: { [string]: boolean }?
+): Analysis
 	local keysByDoc: { [string]: schema.DocumentKey } = {}
 	local referencesByDoc: { [string]: { [string]: schema.DocumentReferenceTarget } } = {}
 	local problemsByDoc: { [string]: { string } } = {}
+	local unresolvedRefsByDoc: { [string]: { string } } = {}
 
 	local keyspaces: { [string]: { [string]: { Document } } } = {}
 	local byKindKey: { [string]: { [string]: { Document } } } = {}
@@ -367,11 +376,9 @@ function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string
 					else
 						local matches = lookup[keyTag(item :: schema.DocumentKey)]
 						if not matches or #matches == 0 then
-							addProblem(
-								problemsByDoc,
-								doc.path,
-								`{doc.path}: frontmatter.{fieldName}[{idx}]: unresolved reference {formatKey(item)} (no {refSpec.kind} document has {targetKind.key} = {formatKey(item)})`
-							)
+							local msg = `{doc.path}: frontmatter.{fieldName}[{idx}]: unresolved reference {formatKey(item)} (no {refSpec.kind} document has {targetKind.key} = {formatKey(item)})`
+							addProblem(problemsByDoc, doc.path, msg)
+							addProblem(unresolvedRefsByDoc, doc.path, msg)
 						elseif #matches > 1 then
 							addProblem(
 								problemsByDoc,
@@ -394,11 +401,9 @@ function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string
 				else
 					local matches = lookup[keyTag(rawVal :: schema.DocumentKey)]
 					if not matches or #matches == 0 then
-						addProblem(
-							problemsByDoc,
-							doc.path,
-							`{doc.path}: frontmatter.{fieldName}: unresolved reference {formatKey(rawVal)} (no {refSpec.kind} document has {targetKind.key} = {formatKey(rawVal)})`
-						)
+						local msg = `{doc.path}: frontmatter.{fieldName}: unresolved reference {formatKey(rawVal)} (no {refSpec.kind} document has {targetKind.key} = {formatKey(rawVal)})`
+						addProblem(problemsByDoc, doc.path, msg)
+						addProblem(unresolvedRefsByDoc, doc.path, msg)
 					elseif #matches > 1 then
 						addProblem(
 							problemsByDoc,
@@ -415,6 +420,12 @@ function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string
 
 	-- Verify relative Markdown body links within each document's own root.
 	local defaultRoot = normalizePath(docRoot)
+	local function fileExists(full: string): boolean
+		if runtime.isFile(full) or runtime.isDir(full) then
+			return true
+		end
+		return virtualFiles ~= nil and virtualFiles[pathKey(full)] == true
+	end
 	for _, doc in allDocs do
 		local baseRoot = if doc.root then normalizePath(doc.root) else defaultRoot
 		local baseRel = doc.relPath or doc.path
@@ -422,12 +433,12 @@ function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string
 			local resolvedRel = resolveBodyLink(baseRel, link.target)
 			if resolvedRel then
 				local full = `{baseRoot}/{resolvedRel}`
-				local exists = runtime.isFile(full) or runtime.isDir(full)
+				local exists = fileExists(full)
 				if not exists then
 					local decodedRel = decodePercent(resolvedRel)
 					if decodedRel ~= resolvedRel then
 						local decodedFull = `{baseRoot}/{decodedRel}`
-						exists = runtime.isFile(decodedFull) or runtime.isDir(decodedFull)
+						exists = fileExists(decodedFull)
 					end
 				end
 				if not exists then
@@ -446,6 +457,7 @@ function index.analyze(allDocs: { Document }, reg: KindRegistry, docRoot: string
 		keysByDoc = keysByDoc,
 		referencesByDoc = referencesByDoc,
 		problemsByDoc = problemsByDoc,
+		unresolvedRefsByDoc = unresolvedRefsByDoc,
 	}
 end
 

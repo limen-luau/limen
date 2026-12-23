@@ -103,6 +103,7 @@ local CORE: { string } = {
 	"documents",
 	"cross-pack-kinds",
 	"seat-folders",
+	"docs-import",
 	"shards",
 }
 

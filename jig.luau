@@ -79,6 +79,8 @@
 --                                            print a document's kind, key, status, fields, references and sections
 --   lune run jig docs check <target> [--kind <id>] [--format text | json]
 --                                            validate documents against their kinds' schemas, sections, keys and links
+--   lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
+--                                            convert and validate existing Markdown files into a seat folder
 --
 -- Options, for running on fixtures instead of a real checkout:
 --   --files <list>   a file of paths, one per line, in place of `git ls-files`
