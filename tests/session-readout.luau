@@ -522,7 +522,7 @@ return function(report: Report)
 			local _, implPinned = findKind(logEvents, "run.pinned", function(e)
 				return e.node == "implement"
 			end)
-			local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/3_greetings/say-hello.md`
+			local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/say-hello.md`
 			local recordText = if runtime.isFile(recordFile) then runtime.readFile(recordFile) else ""
 			local wantModel = inputModel or (targetModels and targetModels.scripted)
 			local wantRecordCell = wantModel or "client default"

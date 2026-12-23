@@ -177,7 +177,7 @@ return function(report: Report)
 		`{trim(up.stdout .. up.stderr)}`
 	)
 	local answered, answeredErr = workflow.resume({ dir = dir, answer = "accept", implementations = impl })
-	local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/3_greetings/say-hello.md`
+	local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/say-hello.md`
 	local record = if runtime.isFile(recordFile) then runtime.readFile(recordFile) else ""
 	report(
 		answered ~= nil

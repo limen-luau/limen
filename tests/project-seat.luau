@@ -273,7 +273,7 @@ return function(report: Report)
 		--     to integrate & record, and via lookup.launcher with recorded pins).
 		local launcher, launcherErr = lookup.launcher(f.jigRoot, "scripted", atReview.run.inputs, atReview.run.pins)
 		local accepted = workflow.resume({ dir = created.dir, answer = "accept", implementations = impl }) :: workflow.View
-		local recordPath = `{f.repo}/.artifacts/records/3_greetings/say-hello.md`
+		local recordPath = `{f.repo}/.artifacts/records/say-hello.md`
 		report(
 			launcher ~= nil
 				and accepted.checkpoint.status == "finished"
@@ -339,7 +339,7 @@ return function(report: Report)
 		write(runJsonPath, runData)
 		local finished = workflow.resume({ dir = atReview.dir, answer = "accept", implementations = impl }) :: workflow.View
 		report(
-			finished.checkpoint.status == "finished" and runtime.isFile(`{old.repo}/.artifacts/records/3_greetings/say-hello.md`),
+			finished.checkpoint.status == "finished" and runtime.isFile(`{old.repo}/.artifacts/records/say-hello.md`),
 			"resuming an old run with no recorded targetFile still finds targets/<id>.json",
 			`status={finished.checkpoint.status}`
 		)

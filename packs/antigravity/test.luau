@@ -645,7 +645,7 @@ return function(report: Report)
 	)
 	local resumed = child({ "--resume", dir, "--launcher", "scripted" })
 	local after = workflow.read(dir)
-	local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/3_greetings/say-hello.md`
+	local recordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/say-hello.md`
 	local record = if runtime.isFile(recordFile) then runtime.readFile(recordFile) else ""
 	report(
 		resumed.ok

@@ -62,6 +62,7 @@ local CORE: { string } = {
 	"noworse",
 	"neutrality",
 	"neutral-everywhere",
+	"neutral-briefs",
 	"scratch",
 	"schemas",
 	"agreement",

@@ -170,7 +170,7 @@ return function(report: Report)
 	local good = runtime.readFile(`{FIXTURE}/brief.md`)
 	local parsed, issues = brief.parse(good)
 	report(
-		parsed ~= nil and #parsed.commands == 2 and parsed.milestone == "3_greetings" and parsed.title == "Say hello to the world" and parsed.budget.usd == 1,
+		parsed ~= nil and #parsed.commands == 2 and parsed.extra.milestone == "3_greetings" and parsed.title == "Say hello to the world" and parsed.budget.usd == 1,
 		"a brief parses: its fields, its title, its sections and its Done when commands",
 		if parsed then `{#parsed.commands} command(s); allow {table.concat(parsed.allow, ", ")}` else table.concat(issues, "; ")
 	)
@@ -181,7 +181,6 @@ return function(report: Report)
 		{ "a brief whose Done when runs nothing", string.gsub(good, "```sh", "```text"), "Done when" },
 		{ "a brief with no title", string.gsub(good, "# Say hello to the world\r?\n", "", 1), "brief.title" },
 		{ "a brief whose title comes after a section", string.gsub(good, "# Say hello to the world\r?\n", "## Read\n\n# Say hello to the world\n", 1), "brief.title" },
-		{ "a brief whose milestone is a path", string.gsub(good, "milestone: 3_greetings", "milestone: ../elsewhere", 1), "brief.milestone" },
 	}
 	for _, case in cases do
 		local _, found = brief.parse(case[2] :: string)
@@ -635,11 +634,11 @@ return function(report: Report)
 		`{sequence(view)}; {(visit(view, "integrate") or {} :: any).summary or "no integrate"}`
 	)
 	report(same, "its record renders again from record.json, and record.json builds again from the run directory, the same bytes", detail)
-	local recordPath = `{accepted.repo}/.artifacts/records/3_greetings/say-hello.md`
+	local recordPath = `{accepted.repo}/.artifacts/records/say-hello.md`
 	local briefs = planning.briefs(accepted.repo, accepted.layout)
 	report(
 		runtime.isFile(recordPath) and not runtime.isFile(`{briefs.queued}/say-hello.md`) and not runtime.isFile(`{briefs.active}/say-hello.md`),
-		"the record is in the target's records, under its milestone, and the brief has left queued/ and active/",
+		"the record is in the target's records, and the brief has left queued/ and active/",
 		recordPath
 	)
 	local text = if runtime.isFile(recordPath) then runtime.readFile(recordPath) else ""
@@ -771,7 +770,7 @@ return function(report: Report)
 	end
 	report(
 		customView.records[#customView.records].id == "record"
-			and table.concat(added, " ") == "plan/history/3_greetings/say-hello.md"
+			and table.concat(added, " ") == "plan/history/say-hello.md"
 			and table.concat(removed, " ") == "plan/work/briefs/queued/say-hello.md",
 		"a target with its own planning layout gets its brief moved and its record written where it declares, and nowhere else",
 		`added {table.concat(added, ", ")}; removed {table.concat(removed, ", ")}`

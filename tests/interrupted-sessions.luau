@@ -83,7 +83,7 @@ return function(report: Report)
 		local sessions = details.sessions or {}
 		local interruptions = details.interruptions or {}
 		local reportText = if runtime.isFile(`{started.dir}/report.md`) then runtime.readFile(`{started.dir}/report.md`) else ""
-		local sprintRecordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/3_greetings/say-hello.md`
+		local sprintRecordFile = `{f.repo}/{f.layout.root}/{f.layout.records}/say-hello.md`
 		local sprintRecord = if runtime.isFile(sprintRecordFile) then runtime.readFile(sprintRecordFile) else ""
 		report(
 			err == nil
