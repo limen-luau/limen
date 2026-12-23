@@ -273,19 +273,11 @@ function plug.new(options: Options): Runner
 	local function derive(doc: docsIndex.Document, statusPlug: schema.LoadedStatusPlug): schema.DocumentStatus
 		local idxPath = ensureIndex()
 		local packDir = prov.packDirFor(statusPlug)
-		local argv: { string } = {}
-		for _, part in statusPlug.run do
-			local expanded = string.gsub(part, "{pack}", function()
-				return packDir
-			end)
-			expanded = string.gsub(expanded, "{document}", function()
-				return doc.path
-			end)
-			expanded = string.gsub(expanded, "{index}", function()
-				return idxPath
-			end)
-			table.insert(argv, expanded)
-		end
+		local argv = schema.plugs.expand(statusPlug.run, {
+			pack = packDir,
+			document = doc.path,
+			index = idxPath,
+		}, "status")
 		local program = argv[1]
 		local args: { string } = {}
 		table.move(argv, 2, #argv, 1, args)
@@ -333,19 +325,11 @@ function plug.newImporter(options: ImportOptions): ImportRunner
 			workspace.makeDirs(runtime :: any, outParent)
 		end
 
-		local argv: { string } = {}
-		for _, part in importPlug.run do
-			local expanded = string.gsub(part, "{pack}", function()
-				return packDir
-			end)
-			expanded = string.gsub(expanded, "{source}", function()
-				return absSource
-			end)
-			expanded = string.gsub(expanded, "{output}", function()
-				return outPath
-			end)
-			table.insert(argv, expanded)
-		end
+		local argv = schema.plugs.expand(importPlug.run, {
+			pack = packDir,
+			source = absSource,
+			output = outPath,
+		}, "import")
 		local program = argv[1]
 		local args: { string } = {}
 		table.move(argv, 2, #argv, 1, args)

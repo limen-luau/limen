@@ -8,6 +8,7 @@ local kind = require("@self/kind")
 local load = require("@self/load")
 local locate = require("@self/locate")
 local packid = require("@self/packid")
+local plugs = require("@self/plugs")
 local regex = require("@self/regex")
 local types = require("@self/types")
 local validate = require("@self/validate")
@@ -15,6 +16,7 @@ local validate = require("@self/validate")
 export type Glob = types.Glob
 export type TargetGlobs = types.TargetGlobs
 export type PackRef = types.PackRef
+export type PlugSocket = plugs.Socket
 export type Role = types.Role
 export type Pack = types.Pack
 export type PackGuide = types.PackGuide
@@ -129,4 +131,5 @@ return table.freeze({
 	merge = merge,
 	packid = packid,
 	person = person,
+	plugs = plugs,
 })

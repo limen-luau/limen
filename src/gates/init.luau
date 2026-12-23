@@ -778,26 +778,13 @@ function gates.commands(ctx: Ctx): Result
 					pcall(ctx.tools.removeFile, findingsStagePath)
 				end
 				local packDir = packDirForCheck(ctx.tools, targetFile, seatSlug, check, stageRoot, stagedPacks)
-				local usesFindings = false
-				local argv: { string } = {}
-				for _, part in check.run do
-					if string.find(part, "{findings}", 1, true) ~= nil then
-						usesFindings = true
-					end
-					local expanded = string.gsub(part, "{pack}", function()
-						return packDir
-					end)
-					expanded = string.gsub(expanded, "{snapshot}", function()
-						return snapshotPath
-					end)
-					expanded = string.gsub(expanded, "{settings}", function()
-						return settingsPath
-					end)
-					expanded = string.gsub(expanded, "{findings}", function()
-						return findingsStagePath
-					end)
-					table.insert(argv, expanded)
-				end
+				local usesFindings = schema.plugs.uses(check.run, "findings")
+				local argv = schema.plugs.expand(check.run, {
+					pack = packDir,
+					snapshot = snapshotPath,
+					settings = settingsPath,
+					findings = findingsStagePath,
+				}, "check")
 				local program = argv[1]
 				local args: { string } = {}
 				table.move(argv, 2, #argv, 1, args)

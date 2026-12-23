@@ -39,6 +39,7 @@ local locate = require("./locate")
 local merge = require("./merge")
 local packid = require("./packid")
 local person = require("./person")
+local plugs = require("./plugs")
 local runtime = require("@runtime")
 local types = require("./types")
 local validate = require("./validate")
@@ -885,6 +886,16 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 					for _, problem in extraProblems do
 						table.insert(issues, `{label}: {problem}`)
 					end
+					if kindDef.status then
+						for _, problem in plugs.validate("status", kindDef.status, "kind.status") do
+							table.insert(issues, `{label}: {problem}`)
+						end
+					end
+					if kindDef.import then
+						for _, problem in plugs.validate("import", kindDef.import, "kind.import") do
+							table.insert(issues, `{label}: {problem}`)
+						end
+					end
 					if kindDef.template and not runtime.isFile(`{read.layer.dir}/{kindDef.template}`) then
 						table.insert(issues, `{label}: kind.template: {kindDef.template} does not exist`)
 					end
@@ -979,24 +990,30 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 			end
 		end
 		local seenChecks: { [string]: boolean } = {}
-		for _, item in pack.checks or {} do
+		for index, item in pack.checks or {} do
 			if seenChecks[item.id] then
 				table.insert(issues, `{read.prefix}pack.json: pack {read.layer.id}: two checks have the id {item.id}`)
 			else
 				seenChecks[item.id] = true
-				local checkFile, checkSha = checkOrigin(read.layer.dir, item.run, read.sha256)
-				put(checks, item.id, {
-					id = item.id,
-					claim = item.claim,
-					run = merge.copy(item.run),
-					dir = read.layer.dir,
-					pack = read.layer.id,
-					version = read.layer.version,
-					file = checkFile,
-					sha256 = checkSha,
-					source = read.layer.source,
-					commit = read.layer.commit,
-				})
+				local plugIssues = plugs.validate("check", item.run, `pack.checks[{index}].run`)
+				for _, problem in plugIssues do
+					table.insert(issues, `{read.prefix}pack.json: pack {read.layer.id}: check {item.id}: {problem}`)
+				end
+				if #plugIssues == 0 then
+					local checkFile, checkSha = checkOrigin(read.layer.dir, item.run, read.sha256)
+					put(checks, item.id, {
+						id = item.id,
+						claim = item.claim,
+						run = merge.copy(item.run),
+						dir = read.layer.dir,
+						pack = read.layer.id,
+						version = read.layer.version,
+						file = checkFile,
+						sha256 = checkSha,
+						source = read.layer.source,
+						commit = read.layer.commit,
+					})
+				end
 			end
 		end
 	end
