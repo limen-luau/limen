@@ -318,7 +318,8 @@ return function(report: Report)
 		workspace.remove(runtime, sf.base)
 	end
 
-	-- 4. Version mismatch refused on a sprint fixture, naming both versions.
+	-- 4. Version mismatch refused on a sprint fixture, naming both versions
+	--    (both at implement open and in the commands gate when pinned after open).
 	do
 		local sf = fixtures.new(nil)
 		installSeatPack(sf.root, "settings-gate", "0.1.0")
@@ -334,7 +335,40 @@ return function(report: Report)
 
 		local wfFile = commandsWorkflow(sf.base)
 		local started = shared.start(sf, "interactive", wfFile, impl)
-		local driven = shared.drive(started.dir, "good", impl)
+		local implRec = visit(started, "implement")
+		report(
+			started.checkpoint.status == "awaiting"
+				and started.awaiting ~= nil
+				and started.awaiting.node == "review"
+				and visit(started, "commit") == nil
+				and implRec ~= nil
+				and implRec.status == "failed"
+				and string.find(implRec.summary, "9.9.9", 1, true) ~= nil
+				and string.find(implRec.summary, "0.1.0", 1, true) ~= nil,
+			"a seat version mismatch fails implement before any session starts, naming both versions",
+			if implRec then implRec.summary else "missing implement record"
+		)
+		cleanupView(started)
+		workspace.remove(runtime, sf.base)
+
+		-- When the version pin drifts after implement opens, commands also refuses it.
+		local sf2 = fixtures.new(nil)
+		installSeatPack(sf2.root, "settings-gate", "0.1.0")
+		local targetPath2 = `{sf2.root}/targets/example.json`
+		local targetData2 = runtime.jsonDecode(runtime.readFile(targetPath2)) :: { [string]: any }
+		targetData2.seats = {
+			["jig/settings-gate"] = {
+				version = "0.1.0",
+				settings = { fail = false },
+			},
+		}
+		write(targetPath2, targetData2)
+
+		local wfFile2 = commandsWorkflow(sf2.base)
+		local started2 = shared.start(sf2, "interactive", wfFile2, impl)
+		targetData2.seats["jig/settings-gate"].version = "9.9.9"
+		write(targetPath2, targetData2)
+		local driven = shared.drive(started2.dir, "good", impl)
 		local cmdCheck = commandsCheckOf(driven)
 		report(
 			driven.checkpoint.status == "awaiting"
@@ -349,7 +383,7 @@ return function(report: Report)
 			if cmdCheck then cmdCheck.summary else "missing commands check"
 		)
 		cleanupView(driven)
-		workspace.remove(runtime, sf.base)
+		workspace.remove(runtime, sf2.base)
 	end
 
 	-- 5. A seat in a fixture project's `.jig/jig.json` (worktree holds no `.jig/jig.json`).

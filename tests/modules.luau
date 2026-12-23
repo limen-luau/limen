@@ -86,6 +86,7 @@ local CORE: { string } = {
 	"install-extends",
 	"places",
 	"seats",
+	"seated-guides",
 	"pack-api",
 	"findings",
 	"versions",

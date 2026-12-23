@@ -238,6 +238,7 @@ local EVERY_TARGET: schema.Target = {
 		["jig/example-pack"] = {
 			version = "0.1.0",
 			settings = { enabled = true },
+			off = { "example-check" },
 			notes = "Seat the example pack for agreement coverage.",
 		},
 	},
@@ -267,6 +268,9 @@ local EVERY_PACK: schema.Pack = {
 	workflows = { sprint = "workflows/sprint.json" },
 	launchers = { client = "launchers/client.json" },
 	kinds = { report = "kinds/report.json" },
+	guides = {
+		{ id = "example-guide", path = "guides/example.md", claim = "Follow the example conventions." },
+	},
 	checks = {
 		{ id = "example-check", claim = "Every example invariant holds", run = { "lune", "run", "{pack}/check.luau", "{snapshot}", "{settings}" } },
 	},
@@ -1678,6 +1682,22 @@ local function targetEdgeCases(): { Case }
 			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = {}, notes = "" } } },
 		},
 		{
+			label = "edge:seat-off-valid",
+			value = { id = "ok", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = { "tone", "clarity" } } } },
+		},
+		{
+			label = "edge:seat-off-empty",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = {} } } },
+		},
+		{
+			label = "edge:seat-off-not-array",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = "tone" } } },
+		},
+		{
+			label = "edge:seat-off-bad-id",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = { "Bad_Id" } } } },
+		},
+		{
 			label = "edge:bin-relative-and-absolute",
 			value = { id = "ok", pack = "base@0.1.0", bin = { "tools/bin", "../shared/bin", ".", "/opt/tools/bin", "C:/Tools/bin" } },
 		},
@@ -1784,6 +1804,52 @@ local function packEdgeCases(): { Case }
 		{
 			label = "edge:empty-checks",
 			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, checks = {} },
+		},
+		{
+			label = "edge:guides-valid-markdown-variants",
+			value = {
+				id = "ok",
+				version = "0.1.0",
+				extends = {},
+				roles = {},
+				guides = {
+					{ id = "tone", path = "guides/tone.md", claim = "Keep writing plain." },
+					{ id = "clarity", path = "guides/CLARITY.MD", claim = "State one point per sentence." },
+					{ id = "layout", path = "guides/layout.Markdown", claim = "Use short sections." },
+				},
+			},
+		},
+		{
+			label = "edge:empty-guides",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = {} },
+		},
+		{
+			label = "edge:guide-not-markdown",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "tone", path = "guides/tone.txt", claim = "Keep writing plain." } } },
+		},
+		{
+			label = "edge:guide-wildcard-path",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "tone", path = "guides/*.md", claim = "Keep writing plain." } } },
+		},
+		{
+			label = "edge:guide-escape-path",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "tone", path = "../tone.md", claim = "Keep writing plain." } } },
+		},
+		{
+			label = "edge:guide-multiline-claim",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "tone", path = "guides/tone.md", claim = "First line\nSecond line" } } },
+		},
+		{
+			label = "edge:guide-empty-claim",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "tone", path = "guides/tone.md", claim = "" } } },
+		},
+		{
+			label = "edge:guide-bad-id",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "Bad_Id", path = "guides/tone.md", claim = "Keep writing plain." } } },
+		},
+		{
+			label = "edge:guide-extra-field",
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, guides = { { id = "tone", path = "guides/tone.md", claim = "Keep writing plain.", extra = true } } },
 		},
 		{
 			label = "edge:check-empty-run",
