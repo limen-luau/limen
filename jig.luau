@@ -549,15 +549,25 @@ local function notesBaseline(subject: string)
 	local tops: { string } = {}
 	local files = 0
 	-- Per kind: lines holding a reference, references, blocks, and block sizes.
-	local kinds: { [string]: { lines: number, references: number, blocks: number, sizes: { [number]: number } } } = {
-		doc = { lines = 0, references = 0, blocks = 0, sizes = {} },
-		module = { lines = 0, references = 0, blocks = 0, sizes = {} },
-		implementation = { lines = 0, references = 0, blocks = 0, sizes = {} },
+	local kinds: {
+		[string]: {
+			lines: number,
+			references: number,
+			blocks: number,
+			sizes: { [number]: number },
+			privateSizes: { [number]: number },
+		},
+	} = {
+		doc = { lines = 0, references = 0, blocks = 0, sizes = {}, privateSizes = {} },
+		module = { lines = 0, references = 0, blocks = 0, sizes = {}, privateSizes = {} },
+		implementation = { lines = 0, references = 0, blocks = 0, sizes = {}, privateSizes = {} },
 	}
 	for _, path in tracked do
 		if sourceComments.language(path) then
 			files += 1
-			local found = sourceComments.lines(path, runtime.readFile(`{checkout}/{path}`))
+			local text = runtime.readFile(`{checkout}/{path}`)
+			local found = sourceComments.lines(path, text)
+			local publicDocs = sourceComments.publicDocBlocks(path, text, found)
 			local kindOf: { [number]: string } = {}
 			for _, entry in found do
 				kindOf[entry.block] = entry.kind
@@ -574,9 +584,13 @@ local function notesBaseline(subject: string)
 				end
 			end
 			for block, size in sourceComments.blocks(found) do
-				local tally = kinds[kindOf[block]]
+				local kind = kindOf[block]
+				local tally = kinds[kind]
 				tally.blocks += 1
 				tally.sizes[size] = (tally.sizes[size] or 0) + 1
+				if kind == "doc" and not publicDocs[block] then
+					tally.privateSizes[size] = (tally.privateSizes[size] or 0) + 1
+				end
 			end
 		end
 	end
@@ -589,7 +603,7 @@ local function notesBaseline(subject: string)
 		runtime.print(`  {top}/  {byTop[top]} line(s)`)
 	end
 	local loaded = scope.packFor(target, nil, packOptions(targetFile))
-	local limit: number? = if loaded then sourceComments.limit(loaded.policies.comments) else nil
+	local limits: sourceComments.Limits = if loaded then sourceComments.limits(loaded.policies.comments) else {}
 	local bands = { { 1, 1 }, { 2, 3 }, { 4, 6 }, { 7, 10 }, { 11, 20 }, { 21, math.huge } }
 	for _, kind in { "doc", "module", "implementation" } do
 		local tally = kinds[kind]
@@ -603,15 +617,23 @@ local function notesBaseline(subject: string)
 			end
 			table.insert(shown, `{band[1]}{if band[2] == math.huge then "+" elseif band[2] ~= band[1] then "-" .. band[2] else ""}: {count}`)
 		end
-		local over = 0
-		for size, n in tally.sizes do
-			if limit and size > limit then
-				over += n
+		local kindLimit: number? = if kind == "doc"
+			then limits.doc
+			elseif kind == "module" then limits.module
+			else limits.implementation
+		local limited: string
+		if kindLimit then
+			local countSizes = if kind == "doc" and not limits.docPublic then tally.privateSizes else tally.sizes
+			local over = 0
+			for size, n in countSizes do
+				if size > kindLimit then
+					over += n
+				end
 			end
+			limited = `longer than the limit of {kindLimit} line(s): {over}`
+		else
+			limited = "no limit"
 		end
-		local limited = if not limit then "no limit"
-			elseif kind == "implementation" then `longer than the limit of {limit} line(s): {over}`
-			else `no limit; longer than {limit} line(s): {over}`
 		local label = if kind == "module" then "module documentation" else `{kind} comments`
 		runtime.print(`{label}: {tally.blocks} block(s); {limited}; lines per block: {table.concat(shown, ", ")}`)
 	end

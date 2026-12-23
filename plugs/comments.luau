@@ -2,9 +2,9 @@
 -- The comments check plug: reads the gate snapshot named by its one argument
 -- and judges only comment lines added since the base commit. An added comment
 -- of any kind fails when it names a milestone, a sprint, a step, an ADR, or a
--- planning-references term from the composed commits policy. An added
--- implementation comment fails when its block runs longer than the
--- implementation-lines rule of the composed comments policy allows.
+-- planning-references term from the composed commits policy. Added comment
+-- blocks fail when they run longer than the implementation-lines,
+-- module-lines, or doc-lines rules of the composed comments policy allow.
 --
 --   lune run plugs/comments.luau <snapshot.json>
 --
@@ -59,7 +59,7 @@ end
 
 local policies: { [string]: any } = if typeof(snapshot.policies) == "table" then snapshot.policies :: any else {}
 local vocabulary = sourceComments.vocabulary(policies.commits)
-local maxLines = sourceComments.limit(policies.comments)
+local limits = sourceComments.limits(policies.comments)
 
 -- Every file changed since the base: tracked changes from `git diff -z` and
 -- untracked files from the snapshot's `changed` list (from `git status -z`).
@@ -112,7 +112,7 @@ for _, path in changed do
 			end
 			added = sourceComments.added("\n" .. (patch :: string))
 		end
-		for _, finding in sourceComments.findings(path, text, added, maxLines, vocabulary) do
+		for _, finding in sourceComments.findings(path, text, added, limits, vocabulary) do
 			table.insert(found, finding)
 		end
 	end
@@ -126,8 +126,17 @@ if #found > 0 then
 	runtime.exit(1)
 end
 
-local limit = if maxLines
-	then `no implementation comment block runs past {maxLines} line(s)`
-	else "the pack sets no limit on an implementation comment block"
+local active: { string } = {}
+if limits.implementation then
+	table.insert(active, `implementation comment blocks stay within {limits.implementation} line(s)`)
+end
+if limits.module then
+	table.insert(active, `module headers stay within {limits.module} line(s)`)
+end
+if limits.doc then
+	local docScope = if limits.docPublic then "doc" else "non-public doc"
+	table.insert(active, `{docScope} comment blocks stay within {limits.doc} line(s)`)
+end
+local limit = if #active == 0 then "the pack sets no limit on comment blocks" else table.concat(active, ", ")
 runtime.print(`the comments added in {judged} file(s) name no plan, and {limit}`)
 runtime.exit(0)

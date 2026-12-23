@@ -27,19 +27,62 @@ export type Line = {
 	block: number,
 }
 
+export type Limits = {
+	implementation: number?,
+	module: number?,
+	doc: number?,
+	docPublic: boolean?,
+}
+
+type Language = "rust" | "luau"
+
 local comments = {}
 
--- The comment policy rule that caps an implementation comment block.
+-- The comment policy rules that cap each kind of comment block.
 local IMPLEMENTATION_LINES = "implementation-lines"
+local MODULE_LINES = "module-lines"
+local DOC_LINES = "doc-lines"
 
 -- The commit policy rule whose patterns name a project's private planning.
 local PLANNING = "planning-references"
 
+local KNOWN_CHECKS: { [string]: boolean } = {
+	[IMPLEMENTATION_LINES] = true,
+	[MODULE_LINES] = true,
+	[DOC_LINES] = true,
+}
+
+local LUAU_KEYWORDS: { [string]: boolean } = {
+	["and"] = true,
+	["break"] = true,
+	["do"] = true,
+	["else"] = true,
+	["elseif"] = true,
+	["end"] = true,
+	["false"] = true,
+	["for"] = true,
+	["function"] = true,
+	["if"] = true,
+	["in"] = true,
+	["local"] = true,
+	["nil"] = true,
+	["not"] = true,
+	["or"] = true,
+	["repeat"] = true,
+	["return"] = true,
+	["then"] = true,
+	["true"] = true,
+	["until"] = true,
+	["while"] = true,
+}
+
 comments.IMPLEMENTATION_LINES = IMPLEMENTATION_LINES
+comments.MODULE_LINES = MODULE_LINES
+comments.DOC_LINES = DOC_LINES
 comments.PLANNING = PLANNING
 
 -- The language a path's extension names, or nil for one this does not read.
-function comments.language(path: string): ("rust" | "luau")?
+function comments.language(path: string): Language?
 	if string.match(path, "%.rs$") then
 		return "rust"
 	elseif string.match(path, "%.luau?$") then
@@ -70,11 +113,19 @@ local function lineComment(line: string, marker: string, quotes: string): number
 	return nil
 end
 
+-- Whether a comment starting with `///` or `/**` is an outer doc comment
+-- attached to the following item rather than an inner module header.
+local function isOuterDoc(comment: string): boolean
+	return string.match(comment, "^///[^/]") ~= nil
+		or comment == "///"
+		or string.match(comment, "^/%*%*[^%*/]") ~= nil
+		or comment == "/**"
+end
+
 -- The kind of the comment that starts `comment`, its marker first.
-function comments.kind(language: "rust" | "luau", comment: string): Kind
+function comments.kind(language: Language, comment: string): Kind
 	if language == "rust" then
-		local doc = string.match(comment, "^///[^/]") or comment == "///" or string.match(comment, "^//!")
-			or string.match(comment, "^/%*%*[^%*/]") or comment == "/**" or string.match(comment, "^/%*!")
+		local doc = isOuterDoc(comment) or string.match(comment, "^//!") ~= nil or string.match(comment, "^/%*!") ~= nil
 		return if doc then "doc" else "implementation"
 	end
 	local doc = string.match(comment, "^%-%-%-[^%-]") or comment == "---"
@@ -88,8 +139,9 @@ function comments.lines(path: string, text: string): { Line }
 	if not language then
 		return out
 	end
-	local marker = if language == "rust" then "//" else "--"
-	local quotes = if language == "rust" then '"' else "\"'`"
+	local isBraceLang = language == "rust"
+	local marker = if isBraceLang then "//" else "--"
+	local quotes = if isBraceLang then '"' else "\"'`"
 	local block, previous, previousKind = 0, -1, nil :: Kind?
 	-- What closes the block comment the reader is inside, if it is inside one,
 	-- and that comment's kind.
@@ -113,9 +165,12 @@ function comments.lines(path: string, text: string): { Line }
 		elseif number == 1 and string.sub(line, 1, 2) == "#!" then
 			-- A shebang line is neither code nor comment.
 			continue
+		elseif not isBraceLang and opening and previous < 0 and string.match(line, "^%s*%-%-!%a") then
+			-- A Luau file directive (such as --!strict) is not part of the module header.
+			continue
 		else
 			local open, close
-			if language == "rust" then
+			if isBraceLang then
 				local at = lineComment(line, "/*", quotes)
 				local lineAt = lineComment(line, marker, quotes)
 				if at and (not lineAt or at < lineAt) then
@@ -148,9 +203,13 @@ function comments.lines(path: string, text: string): { Line }
 		if code or (not comment and previous > 0) then
 			opening = false
 		elseif comment and opening then
-			kind = "module"
-			if closing then
-				closingKind = "module"
+			if isBraceLang and previous < 0 and isOuterDoc(comment) then
+				opening = false
+			else
+				kind = "module"
+				if closing then
+					closingKind = "module"
+				end
 			end
 		end
 		if comment then
@@ -171,6 +230,176 @@ function comments.blocks(lines: { Line }): { [number]: number }
 		sizes[entry.block] = (sizes[entry.block] or 0) + 1
 	end
 	return sizes
+end
+
+local function splitLines(text: string): { string }
+	local out: { string } = {}
+	for line in string.gmatch(string.gsub(text, "\r\n", "\n") .. "\n", "([^\n]*)\n") do
+		table.insert(out, line)
+	end
+	return out
+end
+
+-- Updates `[` / `]` nesting depth across one attribute line, ignoring strings
+-- and trailing line comments.
+local function updateBracketDepth(line: string, depth: number): number
+	local inString = false
+	local index = 1
+	while index <= #line do
+		local char = string.sub(line, index, index)
+		if inString then
+			if char == "\\" then
+				index += 1
+			elseif char == '"' then
+				inString = false
+			end
+		elseif char == '"' then
+			inString = true
+		elseif char == "/" and string.sub(line, index + 1, index + 1) == "/" then
+			break
+		elseif char == "[" then
+			depth += 1
+		elseif char == "]" then
+			depth = math.max(0, depth - 1)
+		end
+		index += 1
+	end
+	return depth
+end
+
+-- The first declaration line after `afterLine`, skipping blank lines and
+-- `#[...]` attributes (including multi-line ones).
+local function nextBraceDeclaration(sourceLines: { string }, afterLine: number): string?
+	local attrDepth = 0
+	for index = afterLine + 1, #sourceLines do
+		local line = sourceLines[index]
+		local trimmed = string.match(line, "^%s*(.-)%s*$") :: string
+		if attrDepth > 0 then
+			attrDepth = updateBracketDepth(line, attrDepth)
+		elseif trimmed == "" then
+			continue
+		elseif string.match(trimmed, "^#%s*%[") then
+			attrDepth = updateBracketDepth(line, 0)
+		else
+			return trimmed
+		end
+	end
+	return nil
+end
+
+-- The identifier of the table a Luau module returns at top level
+-- (`return M` or `return table.freeze(M)`), or nil.
+local function returnedTable(sourceLines: { string }): string?
+	local found: string? = nil
+	for _, line in sourceLines do
+		if string.sub(line, 1, 6) == "return" and string.match(line, "^return%s+") then
+			local frozen = string.match(line, "^return%s+table%.freeze%(%s*([%a_][%w_]*)%s*%)")
+			if frozen and not LUAU_KEYWORDS[frozen] then
+				found = frozen
+			else
+				local name = string.match(line, "^return%s+([%a_][%w_]*)%s*$")
+					or string.match(line, "^return%s+([%a_][%w_]*)%s*%-%-")
+					or string.match(line, "^return%s+([%a_][%w_]*)%s*::")
+					or string.match(line, "^return%s+([%a_][%w_]*)%s*;")
+				if name and not LUAU_KEYWORDS[name] then
+					found = name
+				else
+					found = nil
+				end
+			end
+		end
+	end
+	return found
+end
+
+-- Strips leading Luau function attributes (such as `@native`) from a line.
+local function stripLuauAttributes(line: string): string
+	local rest = line
+	while true do
+		local after = string.match(rest, "^@[%a_][%w_]*%s*(.*)$")
+		if not after then
+			break
+		end
+		rest = after
+	end
+	return rest
+end
+
+-- The first declaration line after `afterLine` in Luau, skipping blank lines
+-- and standalone `@attr` lines.
+local function nextLuauDeclaration(sourceLines: { string }, afterLine: number): string?
+	for index = afterLine + 1, #sourceLines do
+		local trimmed = string.match(sourceLines[index], "^%s*(.-)%s*$") :: string
+		if trimmed == "" then
+			continue
+		end
+		if string.match(trimmed, "^@[%a_]") then
+			local rest = stripLuauAttributes(trimmed)
+			if rest == "" or string.sub(rest, 1, 1) == "{" or string.sub(rest, 1, 1) == "(" then
+				continue
+			end
+			return rest
+		end
+		return trimmed
+	end
+	return nil
+end
+
+local function isPublicLuauDeclaration(decl: string, exportedTable: string?): boolean
+	if string.match(decl, "^export%s+type%s+[%a_][%w_]*") then
+		return true
+	end
+	if not exportedTable then
+		return false
+	end
+	if string.match(decl, `^function%s+{exportedTable}[%.:][%a_][%w_]*`) then
+		return true
+	end
+	if string.match(decl, `^{exportedTable}%.[%w_%.]*%s*=%s*function%f[^%w_]`) then
+		return true
+	end
+	return false
+end
+
+-- Which `doc` comment blocks in `lines` sit on a public declaration, keyed by
+-- block number. Public means an unrestricted `pub` item in brace syntax, or a
+-- function on the module's returned table (`function M.name`, `M.name = function`)
+-- or `export type` in Luau.
+function comments.publicDocBlocks(path: string, text: string, lines: { Line }): { [number]: boolean }
+	local language = comments.language(path)
+	local out: { [number]: boolean } = {}
+	if not language then
+		return out
+	end
+	local blockEnd: { [number]: number } = {}
+	local hasDoc = false
+	for _, entry in lines do
+		if entry.kind == "doc" then
+			hasDoc = true
+			blockEnd[entry.block] = entry.line
+		end
+	end
+	if not hasDoc then
+		return out
+	end
+	local sourceLines = splitLines(text)
+	if language == "rust" then
+		for block, endLine in blockEnd do
+			local decl = nextBraceDeclaration(sourceLines, endLine)
+			if decl and string.match(decl, "^pub%s") then
+				out[block] = true
+			end
+		end
+	else
+		local exportedTable = returnedTable(sourceLines)
+		for block, endLine in blockEnd do
+			local decl = nextLuauDeclaration(sourceLines, endLine)
+			if decl and isPublicLuauDeclaration(decl, exportedTable) then
+				out[block] = true
+			end
+		end
+	end
+	return out
 end
 
 -- The planning references in `text`: a milestone, sprint or step by its number
@@ -203,12 +432,30 @@ function comments.added(diff: string): { [number]: boolean }
 	return lines
 end
 
+local function normalizeLimits(value: (number | Limits)?): Limits
+	if typeof(value) == "number" then
+		return { implementation = value }
+	elseif typeof(value) == "table" then
+		return value
+	end
+	return {}
+end
+
 -- Every way the comments in `text` break the rules, judging only the lines
--- in `added`. `maxLines` caps implementation comment blocks alone.
-function comments.findings(path: string, text: string, added: { [number]: boolean }, maxLines: number?, vocabulary: { string }): { string }
+-- in `added`. `maxLinesOrLimits` accepts either a single implementation limit
+-- or a `Limits` table covering implementation, module and doc blocks.
+function comments.findings(
+	path: string,
+	text: string,
+	added: { [number]: boolean },
+	maxLinesOrLimits: (number | Limits)?,
+	vocabulary: { string }
+): { string }
+	local limits = normalizeLimits(maxLinesOrLimits)
 	local found: { string } = {}
 	local lines = comments.lines(path, text)
 	local sizes = comments.blocks(lines)
+	local publicDocs = if limits.doc and not limits.docPublic then comments.publicDocBlocks(path, text, lines) else {}
 	local reported: { [number]: boolean } = {}
 	for _, entry in lines do
 		if added[entry.line] then
@@ -222,9 +469,26 @@ function comments.findings(path: string, text: string, added: { [number]: boolea
 				end
 			end
 			local size = sizes[entry.block]
-			if entry.kind == "implementation" and maxLines and size > maxLines and not reported[entry.block] then
-				reported[entry.block] = true
-				table.insert(found, `{path}:{entry.line} is in a block of {size} implementation comment lines, more than {maxLines}; move the reasons to a note`)
+			if not reported[entry.block] then
+				if entry.kind == "implementation" and limits.implementation and size > limits.implementation then
+					reported[entry.block] = true
+					table.insert(
+						found,
+						`{path}:{entry.line} is in a block of {size} implementation comment lines, more than {limits.implementation}; move the reasons to a note`
+					)
+				elseif entry.kind == "module" and limits.module and size > limits.module then
+					reported[entry.block] = true
+					table.insert(
+						found,
+						`{path}:{entry.line} is in a module header of {size} lines, more than {limits.module}; move the reasons to a note`
+					)
+				elseif entry.kind == "doc" and limits.doc and size > limits.doc and (limits.docPublic or not publicDocs[entry.block]) then
+					reported[entry.block] = true
+					table.insert(
+						found,
+						`{path}:{entry.line} is in a block of {size} doc comment lines, more than {limits.doc}; move the reasons to a note`
+					)
+				end
 			end
 		end
 	end
@@ -233,26 +497,61 @@ end
 
 type PolicyLike = { rules: { { [string]: any } } }
 
+-- The block-length limits a composed comment policy sets, per kind.
+function comments.limits(policy: PolicyLike?): Limits
+	local out: Limits = {}
+	for _, rule in if policy then policy.rules else {} do
+		if rule.off then
+			continue
+		end
+		if rule.check == IMPLEMENTATION_LINES and typeof(rule.max) == "number" then
+			out.implementation = rule.max
+		elseif rule.check == MODULE_LINES and typeof(rule.max) == "number" then
+			out.module = rule.max
+		elseif rule.check == DOC_LINES and typeof(rule.max) == "number" then
+			out.doc = rule.max
+			out.docPublic = rule.public == true
+		end
+	end
+	return out
+end
+
 -- The most lines an implementation comment block may run to, from a composed
 -- comment policy, or nil when it sets no limit.
 function comments.limit(policy: PolicyLike?): number?
-	for _, rule in if policy then policy.rules else {} do
-		if rule.check == IMPLEMENTATION_LINES and typeof(rule.max) == "number" then
-			return rule.max
-		end
-	end
-	return nil
+	return comments.limits(policy).implementation
 end
 
 -- What is wrong with a composed comment policy: a check nothing evaluates,
--- or a limit that is not a whole number of lines.
+-- a limit that is not a whole number of lines, or an invalid `public` flag.
 function comments.validate(policy: PolicyLike): { string }
 	local problems = {}
 	for _, rule in policy.rules do
-		if rule.check ~= IMPLEMENTATION_LINES then
-			table.insert(problems, `policies.comments: rule {rule.id} checks {tostring(rule.check)}, and the only check is {IMPLEMENTATION_LINES}`)
-		elseif typeof(rule.max) ~= "number" or rule.max < 1 or rule.max % 1 ~= 0 then
-			table.insert(problems, `policies.comments: rule {rule.id}: max is the most lines an implementation comment block may run to, a whole number above zero`)
+		if not KNOWN_CHECKS[rule.check] then
+			table.insert(
+				problems,
+				`policies.comments: rule {rule.id} checks {tostring(rule.check)}, and the checks are {IMPLEMENTATION_LINES}, {MODULE_LINES} and {DOC_LINES}`
+			)
+		else
+			if typeof(rule.max) ~= "number" or rule.max < 1 or rule.max % 1 ~= 0 then
+				table.insert(
+					problems,
+					`policies.comments: rule {rule.id}: max must be a whole number above zero`
+				)
+			end
+			if rule.public ~= nil then
+				if rule.check ~= DOC_LINES then
+					table.insert(
+						problems,
+						`policies.comments: rule {rule.id}: public applies only to {DOC_LINES}`
+					)
+				elseif typeof(rule.public) ~= "boolean" then
+					table.insert(
+						problems,
+						`policies.comments: rule {rule.id}: public must be a boolean`
+					)
+				end
+			end
 		end
 	end
 	return problems
