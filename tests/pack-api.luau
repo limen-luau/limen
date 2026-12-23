@@ -138,7 +138,10 @@ end
 
 local CHECK_SCRIPT = table.concat({
 	"--!strict",
+	'local changes = require("@jig/changes")',
+	'local comments = require("@jig/comments")',
 	'local commits = require("@jig/commits")',
+	'local findings = require("@jig/findings")',
 	'local glob = require("@jig/glob")',
 	'local jig = require("@jig")',
 	'local runtime = require("@jig/runtime")',
@@ -160,7 +163,97 @@ local CHECK_SCRIPT = table.concat({
 	'local parsed = commits.parse("feat(api)!: expose helpers")',
 	'local logArgs = commits.logArgs("HEAD~1..HEAD")',
 	'local entries = commits.entries("01234567\\31fix: repair bug\\30")',
+	"local doc = findings.document(\"ext-api-pack/api-check\")",
+	"local encodedDoc = findings.encode(doc)",
+	'local rustText = "//! Module doc.\\n\\n/// Item doc.\\npub fn f() {}\\n// Impl note.\\n"',
+	'local luauText = "--!strict\\n-- Module doc.\\n\\n--- Item doc.\\nlocal function f() end\\n-- Impl note.\\n"',
+	'local rustLines = comments.lines("src/lib.rs", rustText)',
+	'local luauLines = comments.lines("src/lib.luau", luauText)',
+	'local txtLines = comments.lines("notes.txt", "-- not code\\n// not code\\n")',
+	"local commentsOk = rustLines ~= nil",
+	"\tand #rustLines == 3",
+	'\tand rustLines[1].kind == "module"',
+	'\tand rustLines[2].kind == "doc"',
+	'\tand rustLines[3].kind == "implementation"',
+	"\tand luauLines ~= nil",
+	"\tand #luauLines == 4",
+	'\tand luauLines[1].kind == "module"',
+	'\tand luauLines[2].kind == "module"',
+	'\tand luauLines[3].kind == "doc"',
+	'\tand luauLines[4].kind == "implementation"',
+	"\tand txtLines == nil",
+	'\tand comments.language("notes.txt") == nil',
+	"\tand (comments :: any).references == nil",
+	"\tand (comments :: any).findings == nil",
+	"local changesOk = true",
+	'if typeof(settings.changesRepo) == "string" and typeof(settings.changesBase) == "string" then',
+	"\tlocal cs, csErr = changes.read(settings.changesRepo, settings.changesBase)",
+	"\tif not cs then",
+	'\t\truntime.eprint("changes.read failed: " .. tostring(csErr))',
+	"\t\truntime.exit(1)",
+	"\tend",
+	"\tlocal byPath: { [string]: any } = {}",
+	"\tfor _, f in cs.files do",
+	"\t\tbyPath[f.path] = f",
+	"\tend",
+	'\tlocal addedFile = byPath["src/added.luau"]',
+	'\tlocal editedFile = byPath["src/edited.txt"]',
+	'\tlocal renamedFile = byPath["src/renamed.txt"]',
+	'\tlocal deletedFile = byPath["src/deleted.txt"]',
+	'\tlocal untrackedFile = byPath["src/untracked.txt"]',
+	'\tlocal binaryFile = byPath["src/blob.bin"]',
+	'\tlocal untrackedBin = byPath["src/untracked.bin"]',
+	'\tlocal filtered, filterErr = changes.files(settings.changesRepo, settings.changesBase, { "src/*.luau" })',
+	"\tlocal subjects: { string } = {}",
+	"\tfor _, c in cs.commits do",
+	"\t\ttable.insert(subjects, c.subject)",
+	"\tend",
+	"\tlocal sawAddCommit = false",
+	"\tlocal sawRenameCommit = false",
+	"\tfor _, c in cs.commits do",
+	'\t\tif c.subject == "feat: add sample luau module" and c.body == "Explain why the module was added." then',
+	"\t\t\tsawAddCommit = true",
+	'\t\telseif c.subject == "refactor: rename sample file" and c.body == "" then',
+	"\t\t\tsawRenameCommit = true",
+	"\t\tend",
+	"\tend",
+	"\tchangesOk = filterErr == nil",
+	"\t\tand filtered ~= nil",
+	"\t\tand #filtered == 1",
+	'\t\tand filtered[1].path == "src/added.luau"',
+	"\t\tand addedFile ~= nil",
+	'\t\tand addedFile.status == "added"',
+	"\t\tand #addedFile.added == 2",
+	'\t\tand addedFile.added[1].line == 1 and addedFile.added[1].text == "-- added header"',
+	'\t\tand addedFile.added[2].line == 2 and addedFile.added[2].text == "return 1"',
+	"\t\tand editedFile ~= nil",
+	'\t\tand editedFile.status == "modified"',
+	"\t\tand #editedFile.added == 2",
+	'\t\tand editedFile.added[1].line == 2 and editedFile.added[1].text == "inserted line"',
+	'\t\tand editedFile.added[2].line == 4 and editedFile.added[2].text == "appended line"',
+	"\t\tand renamedFile ~= nil",
+	'\t\tand renamedFile.status == "renamed"',
+	'\t\tand renamedFile.oldPath == "src/original.txt"',
+	"\t\tand #renamedFile.added == 1",
+	'\t\tand renamedFile.added[1].line == 5 and renamedFile.added[1].text == "added after rename"',
+	"\t\tand deletedFile ~= nil",
+	'\t\tand deletedFile.status == "deleted"',
+	"\t\tand #deletedFile.added == 0",
+	"\t\tand untrackedFile ~= nil",
+	'\t\tand untrackedFile.status == "untracked"',
+	"\t\tand #untrackedFile.added == 2",
+	'\t\tand untrackedFile.added[1].line == 1 and untrackedFile.added[1].text == "untracked one"',
+	'\t\tand untrackedFile.added[2].line == 2 and untrackedFile.added[2].text == "untracked two"',
+	"\t\tand binaryFile == nil",
+	"\t\tand untrackedBin == nil",
+	"\t\tand #cs.commits == 2",
+	"\t\tand sawAddCommit",
+	"\t\tand sawRenameCommit",
+	"end",
 	"local ok = matched",
+	"\tand commentsOk",
+	"\tand changesOk",
+	'\tand string.find(encodedDoc, \'"findings":[]\', 1, true) ~= nil',
 	'\tand parsed.kind == "feat"',
 	'\tand parsed.scope == "api"',
 	"\tand parsed.breaking == true",
@@ -174,7 +267,7 @@ local CHECK_SCRIPT = table.concat({
 	'\tand typeof(jig.version) == "string"',
 	'\tand jig.version ~= ""',
 	"if not ok then",
-	'\truntime.print("helper check failed")',
+	'\truntime.print(`helper check failed: matched={matched} comments={commentsOk} changes={changesOk}`)',
 	"\truntime.exit(1)",
 	"end",
 	'runtime.print(`helper check passed on {runtime.name} with api {jig.version}`)',
@@ -200,7 +293,10 @@ return function(report: Report)
 		do
 			local apiVer = jigApi.version
 			local okMatches = schema.compat.API_VERSION == apiVer
+				and apiVer == "0.2.0"
 				and schema.compat.parseVersion(apiVer) ~= nil
+				and schema.compat.satisfies("0.2.0", "^0.2.0")
+				and schema.compat.satisfies("0.2.0", "^0.1.0 || ^0.2.0")
 				and schema.compat.satisfies("0.1.0", "0.1.0")
 				and schema.compat.satisfies("0.1.0", "=0.1.0")
 				and schema.compat.satisfies("0.1.0", "^0.1.0")
@@ -220,8 +316,11 @@ return function(report: Report)
 				okMatches
 					and typeof(jigApi.runtime) == "table"
 					and typeof(jigApi.glob) == "table"
-					and typeof(jigApi.commits) == "table",
-				"published @jig API exposes version, runtime, glob, commits and SemVer range matching works",
+					and typeof(jigApi.commits) == "table"
+					and typeof(jigApi.changes) == "table"
+					and typeof(jigApi.comments) == "table"
+					and typeof(jigApi.findings) == "table",
+				"published @jig API (0.2.0) exposes version, runtime, glob, commits, changes, comments, findings and SemVer range matching works",
 				`version={apiVer}`
 			)
 		end
@@ -237,7 +336,7 @@ return function(report: Report)
 				version = "0.1.0",
 				extends = runtime.jsonArray({}),
 				requires = {
-					jig = `^{jigApi.version}`,
+					jig = "^0.2.0",
 				},
 				roles = runtime.jsonArray({}),
 				checks = {
@@ -256,6 +355,35 @@ return function(report: Report)
 			write(`{packRepo}/check.luau`, CHECK_SCRIPT)
 			commitAll(packRepo, "feat: release ext-api-pack 0.1.0")
 			git(packRepo, { "tag", "v0.1.0" })
+
+			-- Fixture repository exercising @jig/changes across committed and
+			-- uncommitted added, edited, renamed-and-edited, deleted, untracked,
+			-- and binary files, plus commits since base with subjects and bodies.
+			local changesRepo = `{base}/changes-fixture-repo`
+			initRepo(changesRepo)
+			write(`{changesRepo}/src/edited.txt`, "line one\nline two\n")
+			write(`{changesRepo}/src/original.txt`, "keep one\nkeep two\nkeep three\nkeep four\n")
+			write(`{changesRepo}/src/deleted.txt`, "to be deleted\n")
+			commitAll(changesRepo, "chore: base commit")
+			local changesBase = trim(git(changesRepo, { "rev-parse", "HEAD" }).stdout)
+
+			-- Committed added file + committed binary file, with subject and body.
+			write(`{changesRepo}/src/added.luau`, "-- added header\nreturn 1\n")
+			write(`{changesRepo}/src/blob.bin`, "\0\1\2\3binary\0payload")
+			git(changesRepo, { "add", "." })
+			git(changesRepo, { "commit", "-q", "-m", "feat: add sample luau module", "-m", "Explain why the module was added." })
+
+			-- Committed rename with edit, subject only.
+			git(changesRepo, { "mv", "src/original.txt", "src/renamed.txt" })
+			write(`{changesRepo}/src/renamed.txt`, "keep one\nkeep two\nkeep three\nkeep four\nadded after rename\n")
+			git(changesRepo, { "add", "." })
+			git(changesRepo, { "commit", "-q", "-m", "refactor: rename sample file" })
+
+			-- Uncommitted edit, uncommitted delete, untracked text, untracked binary.
+			write(`{changesRepo}/src/edited.txt`, "line one\ninserted line\nline two\nappended line\n")
+			runtime.removeFile(`{changesRepo}/src/deleted.txt`)
+			write(`{changesRepo}/src/untracked.txt`, "untracked one\nuntracked two\n")
+			write(`{changesRepo}/src/untracked.bin`, "\0\255untracked\0bin")
 
 			local jigRoot = `{base}/jig-root`
 			workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
@@ -301,7 +429,11 @@ return function(report: Report)
 				seats = {
 					["ext-api-pack"] = {
 						version = "0.1.0",
-						settings = { glob = "src/**/*.txt" },
+						settings = {
+							glob = "src/**/*.txt",
+							changesRepo = changesRepo,
+							changesBase = changesBase,
+						},
 					},
 				},
 			})
@@ -360,6 +492,9 @@ return function(report: Report)
 				and runtime.isFile(`{localApiDir}/runtime/init.luau`)
 				and runtime.isFile(`{localApiDir}/glob.luau`)
 				and runtime.isFile(`{localApiDir}/commits.luau`)
+				and runtime.isFile(`{localApiDir}/changes.luau`)
+				and runtime.isFile(`{localApiDir}/comments.luau`)
+				and runtime.isFile(`{localApiDir}/findings.luau`)
 				and not schema.locate.isInside(localApiDir, ROOT)
 			local noAuthoredRc = not runtime.isFile(`{project}/.luaurc`)
 				and not runtime.isFile(`{project}/.jig/.luaurc`)
@@ -717,21 +852,21 @@ return function(report: Report)
 				`seats={seatJoined}; validate={valOut}`
 			)
 
-			-- A compatible range loads cleanly.
+			-- A compatible range (^0.2.0) loads cleanly.
 			local compatDir = `{base}/compat-pack`
 			write(`{compatDir}/pack.json`, {
 				id = "compat-pack",
 				version = "0.1.0",
 				extends = runtime.jsonArray({}),
 				requires = {
-					jig = `^{jigApi.version}`,
+					jig = "^0.2.0",
 				},
 				roles = runtime.jsonArray({}),
 			})
 			local compatLoaded, compatIssues = schema.load.pack(compatDir, { person = false })
 			report(
 				compatLoaded ~= nil and #compatIssues == 0,
-				"a pack whose requires.jig includes the running API version loads cleanly",
+				"a pack whose requires.jig is ^0.2.0 loads cleanly",
 				table.concat(compatIssues, "; ")
 			)
 		end

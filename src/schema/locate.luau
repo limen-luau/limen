@@ -264,6 +264,8 @@ local API_SOURCES: { { dest: string, src: string } } = {
 	{ dest = "init.luau", src = "src/api/init.luau" },
 	{ dest = "version.luau", src = "src/api/version.luau" },
 	{ dest = "glob.luau", src = "src/scope/glob.luau" },
+	{ dest = "changes.luau", src = "src/api/changes.luau" },
+	{ dest = "findings.luau", src = "src/api/findings.luau" },
 	{ dest = "runtime/init.luau", src = "src/runtime/init.luau" },
 	{ dest = "runtime/lune.luau", src = "src/runtime/lune.luau" },
 	{ dest = "runtime/lute.luau", src = "src/runtime/lute.luau" },
@@ -271,6 +273,20 @@ local API_SOURCES: { { dest: string, src: string } } = {
 	{ dest = "runtime/json.luau", src = "src/runtime/json.luau" },
 	{ dest = "runtime/types.luau", src = "src/runtime/types.luau" },
 }
+
+local COMMENTS_EXPORT = table.concat({
+	"return table.freeze({",
+	"\tlanguage = comments.language,",
+	"\tkind = comments.kind,",
+	"\tlines = function(path: string, text: string): { Line }?",
+	"\t\tif not comments.language(path) then",
+	"\t\t\treturn nil",
+	"\t\tend",
+	"\t\treturn comments.lines(path, text)",
+	"\tend,",
+	"\tblocks = comments.blocks,",
+	"})",
+}, "\n") .. "\n"
 
 local COMMITS_EXPORT = table.concat({
 	"return table.freeze({",
@@ -319,6 +335,15 @@ local function apiFiles(io: ApiFs): ({ ApiFile }, string)
 	end
 	table.insert(files, { dest = "commits.luau", content = commitsContent })
 	table.insert(hashParts, `commits.luau\0{io.sha256(commitsContent)}\n`)
+	local rawComments = io.readFile(`{JIG_ROOT}/src/notes/comments.luau`)
+	local commentsContent, commentsReplaced = string.gsub(rawComments, "return table%.freeze%(comments%)%s*$", function()
+		return COMMENTS_EXPORT
+	end, 1)
+	if commentsReplaced ~= 1 then
+		error("src/notes/comments.luau did not end with return table.freeze(comments)", 0)
+	end
+	table.insert(files, { dest = "comments.luau", content = commentsContent })
+	table.insert(hashParts, `comments.luau\0{io.sha256(commentsContent)}\n`)
 	local stamp = `{apiVersion}\n{io.sha256(table.concat(hashParts))}\n`
 	return files, stamp
 end
