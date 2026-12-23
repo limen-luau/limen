@@ -1,0 +1,28 @@
+{
+	"behavior": "The example now greets the whole world instead of a single reader.",
+	"interfaces": [
+		{
+			"name": "greeting",
+			"signature": "greeting() -> string",
+			"default": "hello, world"
+		}
+	],
+	"constraints": [
+		"The greeting stays on a single line."
+	],
+	"decisions": [
+		{
+			"decision": "Keep the greeting in a plain text file",
+			"reason": "Callers read it directly without running a build step.",
+			"anchors": [
+				"src/hello.txt",
+				"src/lib.luau#greet"
+			]
+		},
+		{
+			"decision": "Leave the guide wording to the writer",
+			"reason": "The writer owns the documentation style."
+		}
+	],
+	"open": []
+}

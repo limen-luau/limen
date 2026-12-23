@@ -649,4 +649,25 @@ export type DocumentsOutput = {
 	notices: { string }?,
 }
 
+export type ChangeFactsInterface = {
+	name: string,
+	signature: string,
+	default: string?,
+}
+
+export type ChangeFactsDecision = {
+	decision: string,
+	reason: string,
+	anchors: { string }?,
+}
+
+-- Handoff carrying what a change does and why (`schemas/handoffs/change-facts.json`).
+export type ChangeFacts = {
+	behavior: string,
+	interfaces: { ChangeFactsInterface },
+	constraints: { string },
+	decisions: { ChangeFactsDecision },
+	open: { string },
+}
+
 return nil

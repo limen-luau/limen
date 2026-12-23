@@ -1048,6 +1048,83 @@ local DocumentsOutput = check.record({
 	notices = { check = check.array(Text), optional = true },
 })
 
+local function boundedString(minLen: number?, maxLen: number): check.Check
+	return function(value: unknown, path: string, issues: check.Issues)
+		if typeof(value) ~= "string" then
+			check.issue(issues, path, `expected a string, got {typeof(value)}`)
+			return
+		end
+		local length = utf8.len(value)
+		if length == nil then
+			check.issue(issues, path, "is not valid UTF-8")
+			return
+		end
+		if minLen and length < minLen then
+			check.issue(issues, path, `{length} characters, fewer than the {minLen} required`)
+		end
+		if length > maxLen then
+			check.issue(issues, path, `{length} characters, more than the {maxLen} allowed`)
+		end
+	end
+end
+
+local function boundedArray(item: check.Check, minItems: number?, maxItems: number): check.Check
+	local base = check.array(item, minItems ~= nil and minItems >= 1)
+	return function(value: unknown, path: string, issues: check.Issues)
+		local before = #issues
+		base(value, path, issues)
+		if typeof(value) == "table" and #issues == before then
+			local list = value :: { unknown }
+			if minItems and #list < minItems then
+				check.issue(issues, path, `{#list} item(s), fewer than {minItems}`)
+			end
+			if #list > maxItems then
+				check.issue(issues, path, `{#list} item(s), more than {maxItems}`)
+			end
+		end
+	end
+end
+
+local function anchor(value: string): string?
+	local length = utf8.len(value)
+	if length == nil then
+		return "is not valid UTF-8"
+	end
+	if length > 300 then
+		return `{length} characters, more than the 300 allowed`
+	end
+	if string.find(value, "#", 1, true) then
+		local pathPart, symbol = string.match(value, "^([^#]+)#([A-Za-z0-9_]+)$")
+		if not pathPart or not symbol then
+			return "is not an anchor: use a relative path or glob, optionally followed by #Symbol"
+		end
+		return glob(pathPart)
+	end
+	return glob(value)
+end
+
+local Anchor = check.stringWhere(anchor)
+
+local ChangeFactsInterface = check.record({
+	name = { check = boundedString(nil, 120) },
+	signature = { check = boundedString(nil, 300) },
+	default = { check = boundedString(nil, 200), optional = true },
+})
+
+local ChangeFactsDecision = check.record({
+	decision = { check = boundedString(nil, 300) },
+	reason = { check = boundedString(nil, 400) },
+	anchors = { check = boundedArray(Anchor, 1, 20), optional = true },
+})
+
+local ChangeFacts = check.record({
+	behavior = { check = boundedString(nil, 1200) },
+	interfaces = { check = boundedArray(ChangeFactsInterface, nil, 40) },
+	constraints = { check = boundedArray(boundedString(nil, 300), nil, 30) },
+	decisions = { check = boundedArray(ChangeFactsDecision, nil, 20) },
+	open = { check = boundedArray(boundedString(nil, 300), nil, 20) },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -1075,4 +1152,5 @@ return table.freeze({
 	catalog = run(Catalog, "catalog") :: (value: unknown, path: string?) -> (types.Catalog?, Issues),
 	finding = run(FindingsDocument, "finding") :: (value: unknown, path: string?) -> (types.FindingsDocument?, Issues),
 	documents = run(DocumentsOutput, "documents") :: (value: unknown, path: string?) -> (types.DocumentsOutput?, Issues),
+	changeFacts = run(ChangeFacts, "changeFacts") :: (value: unknown, path: string?) -> (types.ChangeFacts?, Issues),
 })

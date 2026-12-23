@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/handoffs/change-facts.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Change facts",
 	"description": "What a change does, for a receiver that cannot read it: what a user can now rely on, the interfaces it names, its limits, the decisions behind it, and what the sender could not settle.",
@@ -34,10 +34,29 @@
 				"additionalProperties": false,
 				"properties": {
 					"decision": { "type": "string", "maxLength": 300 },
-					"reason": { "type": "string", "maxLength": 400 }
+					"reason": { "type": "string", "maxLength": 400 },
+					"anchors": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 20,
+						"items": { "$ref": "#/$defs/anchor" }
+					}
 				}
 			}
 		},
 		"open": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } }
+	},
+	"$defs": {
+		"anchor": {
+			"description": "A note anchor: a relative /-separated path or glob, optionally followed by #Symbol.",
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 300,
+			"pattern": "^(?:[^./\\\\#][^/\\\\#]*|\\.[^./\\\\#][^/\\\\#]*|\\.\\.[^/\\\\#]+)(?:/(?:[^./\\\\#][^/\\\\#]*|\\.[^./\\\\#][^/\\\\#]*|\\.\\.[^/\\\\#]+))*(?:#[A-Za-z0-9_]+)?$",
+			"not": {
+				"type": "string",
+				"pattern": "^[A-Za-z]:|[\\[\\]{}]|[^/]\\*\\*|\\*\\*[^/#]"
+			}
+		}
 	}
 }

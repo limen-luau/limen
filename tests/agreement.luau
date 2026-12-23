@@ -205,6 +205,10 @@ local function documentsFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/documents")
 end
 
+local function changeFactsFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/handoffs")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -349,6 +353,26 @@ local EVERY_DOCUMENTS: schema.DocumentsOutput = {
 	},
 	problems = { "reports/r1.md: example problem" },
 	notices = { 'seat "example" declares kinds but has no seat folder (.jig/seats/example)' },
+}
+
+local EVERY_CHANGE_FACTS: schema.ChangeFacts = {
+	behavior = "Greets every reader with a single line.",
+	interfaces = {
+		{
+			name = "greet",
+			signature = "greet() -> string",
+			default = "hello, world",
+		},
+	},
+	constraints = { "Output stays on one line." },
+	decisions = {
+		{
+			decision = "Store the greeting in a plain file",
+			reason = "Callers read it directly.",
+			anchors = { "src/hello.txt", "src/lib.luau#greet", "docs/**/*.md" },
+		},
+	},
+	open = { "Whether to support alternate languages later." },
 }
 
 local EVERY_ROLE: schema.Role = {
@@ -2129,6 +2153,53 @@ local function documentsEdgeCases(): { Case }
 	}
 end
 
+local function changeFactsEdgeCases(): { Case }
+	local function base(decisions: { any }): { [string]: unknown }
+		return {
+			behavior = "Updates behavior.",
+			interfaces = {},
+			constraints = {},
+			decisions = decisions,
+			open = {},
+		}
+	end
+	local tooManyAnchors: { string } = {}
+	for i = 1, 21 do
+		table.insert(tooManyAnchors, `src/f{i}.luau`)
+	end
+	return {
+		{ label = "edge:minimal-empty-lists", value = base({}) },
+		{ label = "edge:decision-without-anchors", value = base({ { decision = "Keep it simple", reason = "Less code." } }) },
+		{
+			label = "edge:decision-with-path-glob-and-symbol-anchors",
+			value = base({
+				{
+					decision = "Anchor everywhere",
+					reason = "Covers files, globs, dotfiles, spaces, and symbols.",
+					anchors = { "src/lib.luau", "src/lib.luau#greet", "docs/**/*.md", ".luaurc", "src/with spaces.luau#Sym" },
+				},
+			}),
+		},
+		{ label = "edge:empty-anchors-refused", value = base({ { decision = "Empty", reason = "Bad.", anchors = {} } }) },
+		{ label = "edge:anchors-not-array-refused", value = base({ { decision = "String", reason = "Bad.", anchors = "src/a.luau" } }) },
+		{ label = "edge:anchor-empty-string-refused", value = base({ { decision = "Blank", reason = "Bad.", anchors = { "" } } }) },
+		{ label = "edge:anchor-absolute-refused", value = base({ { decision = "Abs", reason = "Bad.", anchors = { "/etc/hosts" } } }) },
+		{ label = "edge:anchor-drive-refused", value = base({ { decision = "Drive", reason = "Bad.", anchors = { "C:/src/a.luau" } } }) },
+		{ label = "edge:anchor-backslash-refused", value = base({ { decision = "Backslash", reason = "Bad.", anchors = { "src\\a.luau" } } }) },
+		{ label = "edge:anchor-dotdot-refused", value = base({ { decision = "Escape", reason = "Bad.", anchors = { "../a.luau" } } }) },
+		{ label = "edge:anchor-dot-segment-refused", value = base({ { decision = "Dot", reason = "Bad.", anchors = { "src/./a.luau" } } }) },
+		{ label = "edge:anchor-trailing-hash-refused", value = base({ { decision = "EmptySym", reason = "Bad.", anchors = { "src/a.luau#" } } }) },
+		{ label = "edge:anchor-leading-hash-refused", value = base({ { decision = "NoPath", reason = "Bad.", anchors = { "#Symbol" } } }) },
+		{ label = "edge:anchor-bad-symbol-refused", value = base({ { decision = "BadSym", reason = "Bad.", anchors = { "src/a.luau#bad-sym" } } }) },
+		{ label = "edge:anchor-double-hash-refused", value = base({ { decision = "DoubleHash", reason = "Bad.", anchors = { "src/a.luau#a#b" } } }) },
+		{ label = "edge:anchor-brackets-refused", value = base({ { decision = "Brackets", reason = "Bad.", anchors = { "src/[0-9].luau" } } }) },
+		{ label = "edge:anchor-starstar-in-segment-refused", value = base({ { decision = "BadGlob", reason = "Bad.", anchors = { "src/a**b.luau" } } }) },
+		{ label = "edge:anchor-too-long-refused", value = base({ { decision = "Long", reason = "Bad.", anchors = { string.rep("a", 301) } } }) },
+		{ label = "edge:anchors-too-many-refused", value = base({ { decision = "Many", reason = "Bad.", anchors = tooManyAnchors } }) },
+		{ label = "edge:decision-extra-field-refused", value = base({ { decision = "Extra", reason = "Bad.", extra = true } }) },
+	}
+end
+
 local function roleEdgeCases(): { Case }
 	local cases = composedRoleCases()
 	local extra: { Case } = {
@@ -3053,6 +3124,17 @@ local FORMATS: { Format } = {
 		cases = documentsEdgeCases,
 		everyFields = {
 			{ label = "documents", value = EVERY_DOCUMENTS },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "changeFacts",
+		schema = "handoffs/change-facts.json",
+		validate = schema.validate.changeFacts,
+		files = changeFactsFiles,
+		cases = changeFactsEdgeCases,
+		everyFields = {
+			{ label = "changeFacts", value = EVERY_CHANGE_FACTS },
 		},
 		luauOnly = {},
 	},

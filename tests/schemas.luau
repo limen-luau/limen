@@ -48,7 +48,7 @@ return function(report: Report)
 		changeFacts ~= nil
 			and changeFacts["$schema"] == checker.DRAFT
 			and changeFacts["$id"] == "schema:/handoffs/change-facts.json"
-			and changeFacts.version == "0.1.0"
+			and changeFacts.version == "0.2.0"
 			and changeFacts.layer == "socket",
 		"schemas/handoffs/change-facts.json declares 2020-12 $schema, $id, version, and layer",
 		if changeFacts then runtime.jsonEncode({ ["$id"] = changeFacts["$id"], version = changeFacts.version, layer = changeFacts.layer }) else "missing"
