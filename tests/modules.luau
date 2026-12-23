@@ -98,6 +98,7 @@ local CORE: { string } = {
 	"catalog",
 	"kinds",
 	"documents",
+	"cross-pack-kinds",
 	"shards",
 }
 
