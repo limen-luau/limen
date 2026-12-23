@@ -528,7 +528,6 @@ function record.build(view: View, self: string): { [string]: any }
 		brief = {
 			id = brief.id,
 			title = brief.title,
-			milestone = brief.milestone,
 			target = brief.target,
 			role = brief.role,
 			base = brief.base,

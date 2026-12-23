@@ -1,7 +1,7 @@
 {{! The default record: a run as its trace shows it, rendered from record.json. }}
 # {{title}}
 
-{{outcome.ended}}, closed {{run.closed}}. Run `{{run.id}}` of {{run.workflow}}, {{run.policy}}, for the brief `{{brief.id}}`{{#brief.milestone}} in {{brief.milestone}}{{/brief.milestone}}. {{integration.summary}} {{outcome.costText}}.
+{{outcome.ended}}, closed {{run.closed}}. Run `{{run.id}}` of {{run.workflow}}, {{run.policy}}, for the brief `{{brief.id}}`. {{integration.summary}} {{outcome.costText}}.
 
 ## Inputs
 

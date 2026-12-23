@@ -5,8 +5,8 @@
 --
 --   root      .artifacts
 --   briefs    briefs       holding queued/ and active/
---   records   records      `<milestone>/<id>.md`, or `<id>.md` for a brief
---                          with no milestone
+--   records   records      `<id>.md` (older records in subfolders stay where
+--                          they are and are still found)
 --
 -- A brief moves from queued/ to active/ when its run starts. A run that
 -- integrates its work consumes it: the record, written into records/, holds
@@ -18,6 +18,12 @@ local brief = require("@brief")
 local schema = require("@schema")
 
 export type Layout = { root: string, briefs: string, records: string }
+
+export type LookupTools = {
+	read isFile: (path: string) -> boolean,
+	read isDir: (path: string) -> boolean,
+	read listDir: (path: string) -> { string },
+}
 
 export type Tools = {
 	read isFile: (path: string) -> boolean,
@@ -50,13 +56,72 @@ function planning.briefs(checkout: string, layout: Layout): { queued: string, ac
 	return { queued = `{dir}/queued`, active = `{dir}/active` }
 end
 
--- Where a brief's record goes: grouped by its milestone when it has one.
-function planning.record(checkout: string, layout: Layout, b: brief.Brief): string
-	local dir = `{slashes(checkout)}/{layout.root}/{layout.records}`
-	if b.milestone then
-		dir ..= `/{b.milestone}`
+-- Where a target's completed records live, in a checkout.
+function planning.recordsDir(checkout: string, layout: Layout): string
+	return `{slashes(checkout)}/{layout.root}/{layout.records}`
+end
+
+-- Where a brief's record goes: flat under the target's records directory.
+function planning.record(checkout: string, layout: Layout, b: { read id: string }): string
+	return `{planning.recordsDir(checkout, layout)}/{b.id}.md`
+end
+
+-- Every completed record under the target's records directory, both flat and
+-- in older subfolders, sorted by path.
+function planning.records(tools: LookupTools, checkout: string, layout: Layout): { string }
+	local dir = planning.recordsDir(checkout, layout)
+	local out: { string } = {}
+	if not tools.isDir(dir) then
+		return out
 	end
-	return `{dir}/{b.id}.md`
+	local function walk(at: string)
+		local entries = tools.listDir(at)
+		table.sort(entries)
+		for _, name in entries do
+			local full = `{at}/{name}`
+			if tools.isDir(full) then
+				walk(full)
+			elseif tools.isFile(full) and string.match(string.lower(name), "%.md$") then
+				table.insert(out, full)
+			end
+		end
+	end
+	walk(dir)
+	table.sort(out)
+	return out
+end
+
+-- Finds an existing record for brief `id`, checking the flat path first and
+-- then any older subfolders under the target's records directory.
+function planning.findRecord(tools: LookupTools, checkout: string, layout: Layout, id: string): string?
+	local dir = planning.recordsDir(checkout, layout)
+	local flat = `{dir}/{id}.md`
+	if tools.isFile(flat) then
+		return flat
+	end
+	if not tools.isDir(dir) then
+		return nil
+	end
+	local want = `{id}.md`
+	local function search(at: string): string?
+		local entries = tools.listDir(at)
+		table.sort(entries)
+		for _, name in entries do
+			local full = `{at}/{name}`
+			if tools.isDir(full) then
+				local direct = `{full}/{want}`
+				if tools.isFile(direct) then
+					return direct
+				end
+				local nested = search(full)
+				if nested then
+					return nested
+				end
+			end
+		end
+		return nil
+	end
+	return search(dir)
 end
 
 local function makeDirs(tools: Tools, path: string)

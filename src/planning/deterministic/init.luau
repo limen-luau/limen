@@ -85,8 +85,8 @@ function nodes.brief(ctx: Ctx): Result
 	if here ~= lower(`{dirs.queued}/{parsed.id}.md`) and here ~= lower(`{dirs.active}/{parsed.id}.md`) then
 		return fail(`{path} is not {parsed.id}.md in {target.id}'s queued/ or active/ briefs, {dirs.queued}`)
 	end
-	local recorded = planning.record(checkout, layout, parsed)
-	if ctx.tools.isFile(recorded) then
+	local recorded = planning.findRecord(ctx.tools, checkout, layout, parsed.id)
+	if recorded then
 		return fail(`{parsed.id} has a record already, at {recorded}: a brief's id names one unit of work, so give this one its own`)
 	end
 	-- A run named for the queued brief claims it; one named for the active

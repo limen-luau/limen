@@ -281,8 +281,7 @@ export type Target = {
 }
 
 -- A target's planning layout. `briefs` holds `queued/` and `active/`; a
--- record goes in `records`, in a folder named for its brief's milestone when
--- the brief has one.
+-- record goes in `records` as `<id>.md`.
 export type Planning = {
 	-- ".artifacts" when absent.
 	root: string?,

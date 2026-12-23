@@ -1107,8 +1107,8 @@ local function briefCheck(file: string)
 	if at ~= string.lower(`{dirs.queued}/{b.id}.md`) and at ~= string.lower(`{dirs.active}/{b.id}.md`) then
 		table.insert(ahead, `a run takes a brief from {dirs.queued}/ or {dirs.active}/, so move it to {dirs.queued}/{b.id}.md first`)
 	end
-	local recorded = planning.record(checkout, layout, b)
-	if runtime.isFile(recorded) then
+	local recorded = planning.findRecord(runtime, checkout, layout, b.id)
+	if recorded then
 		table.insert(issues, `brief.id: {b.id} has a record already, at {recorded}; an id names one unit of work`)
 	end
 
