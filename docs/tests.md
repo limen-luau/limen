@@ -116,9 +116,14 @@ reader lifecycle, and withholding without hardcoding real client or project
 names. Client-specific tests (launcher, quoting, program-refusal, upward-file,
 and reader checks) and stream fixtures live inside their owning client
 packs and are discovered automatically by `tests/run` and `tests/only` whenever
-an installed pack follows the pack test convention. Interrupted and refusal
-stream fixtures in client packs are constructed synthetically to match each
-client's stream shape until live interrupted streams are captured.
+an installed pack follows the pack test convention. Interrupted and refusal stream fixtures in client packs
+are constructed synthetically to match each client's stream shape until live
+interrupted streams are captured. Automated ACP verification (covering
+handshake, live mid-turn persistence, chunk coalescing, permission decisions,
+timeouts, and slow startup) runs exclusively against a deterministic,
+file-synchronized local scripted JSON-RPC stdio agent and never invokes
+external agent clients, requires credentials or network access, or alters
+client configuration.
 
 Before executing suites, `tests/run` creates an isolated temporary directory
 and assigns it to `HOME` and `USERPROFILE` through `Runtime.setEnv`, leaving
@@ -172,13 +177,13 @@ techniques:
 ## Runtime coverage, pack tests, and live runners
 
 Flag-answering workflow tests execute in memory on both Lune and Lute instead
-of skipping when subprocess control is absent. Launcher, live streaming
-transcript, budget-ceiling, retry, and spawned-client timer-cleanup tests that
-require spawning and terminating external client processes skip on runtimes
-without subprocess termination support, such as Lute (printing a skip notice
-when spawning is unavailable). Client pack tests exercising reader
-processes or self-timing launchers likewise skip when the host runtime cannot
-spawn subprocesses.
+of skipping when subprocess control is absent. Launcher, live streaming transcript, ACP session execution, budget-ceiling,
+retry, and spawned-client timer-cleanup tests that require spawning and
+terminating external client processes skip on runtimes without bidirectional
+subprocess spawning and termination support, such as Lute (printing a skip
+notice when spawning is unavailable, while still running pure command-matcher
+checks). Client pack tests exercising reader processes or self-timing launchers
+likewise skip when the host runtime cannot spawn subprocesses.
 
 The `guards` suite runs automatically inside `tests/run` and standalone via
 `lune run tests/only guards`. It tests all four guardrail plugs on fixtures,

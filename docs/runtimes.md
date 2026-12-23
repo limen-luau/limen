@@ -95,16 +95,19 @@ built yet.
 - **Lute has no stderr writer.** `eprint` writes to stdout on Lute, so
   capturing standard error on unexpected non-zero exits from external gate
   commands requires a runtime that supports writing to standard error.
-- **Lute cannot spawn streaming subprocesses.** External stream readers, live
+- **Lute cannot spawn streaming subprocesses.** External stream readers, ACP
+  sessions (which require bidirectional subprocess spawning), live
   process-spawning checks (including live streaming transcript verification),
   concurrent target standing checks, sharded test execution, and
   client pack tests that exercise reader processes or self-timing launchers
   require a runtime capable of spawning subprocesses, so Lute cannot launch
-  reader processes, cannot run clients through `--launcher`, executes standing
-  checks sequentially, exits with status `2` if `--jobs` greater than `1` is
-  passed directly to `tests/run`, and skips process-spawning test checks.
-  Post-session report plugs likewise depend on subprocess spawning, returning a
-  report error without failing the session when spawn capability is absent.
+  reader processes, cannot run clients through `--launcher` (in either stream
+  or ACP mode), executes standing checks sequentially, exits with status `2` if
+  `--jobs` greater than `1` is passed directly to `tests/run`, and skips
+  process-spawning test checks (running only pure command-matcher checks for
+  ACP). Post-session report plugs likewise depend on subprocess spawning,
+  returning a report error without failing the session when spawn capability is
+  absent.
 - **Lute has no TOML decoder.** `runtime.tomlDecode` decodes TOML text into
   plain Luau tables on Lune (where `runtime.lacks.toml` is absent), whereas the
   `Capability` union includes `toml`, Lute records a diagnostic string in

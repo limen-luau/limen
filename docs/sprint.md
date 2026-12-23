@@ -771,25 +771,30 @@ occurs, so reviewers can see what stayed behind when diagnosing failed checks.
 ### Launchers
 
 A launcher starts one client in a node's workspace and is defined as data in a
-pack's `launchers` map. Supported agent clients ship as standalone client packs
-(`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring a
-launcher matching its pack identifier, while `base` declares no launchers.
+pack's `launchers` map (launcher schema `0.3.0`). Supported agent clients ship
+as standalone client packs (`antigravity`, `claude-code`, `codex`, and
+`gemini`), each declaring one or more launchers while `base` declares none.
 Keeping each client in its own pack decouples client CLI flag and output format
-updates from `base`.
+updates from `base`, and allowing multiple launchers inside one pack (such as
+`antigravity` declaring both its stream launcher `antigravity` and the opt-in
+ACP launcher `antigravity-acp`) lets a pack expose alternate protocols without
+duplicating pack directories.
 
 Client pack discovery scans the workspace `packs/` directory and jig's built-in
 `packs/` directory, recognizing a pack as a client pack when its manifest
-declares a launcher matching its directory name. Installing or loading client
-packs from arbitrary locations outside those two directories is not built yet.
+declares a launcher matching its directory name and discovering every launcher
+declared inside those client packs (`schema.load.clientLauncher` and
+`schema.load.clientLaunchers`). Installing or loading client packs from
+arbitrary locations outside those two directories is not built yet.
 
 When `--launcher <id>` resolves a launcher, jig checks the brief target's
 composed pack (including the personal layer) first, checks the personal layer
-directly when no brief exists, and falls back to the matching standalone client
-pack, preferring workspace packs over built-in packs. Project packs and
-personal layers can therefore override a client's flags or reader without
-editing bundled client packs, while bundled client packs stay available by
-default. Every visible client pack also feeds cross-client safety checks:
-deterministic nodes refuse executables from every client pack launcher
+directly when no brief exists, and falls back to the matching launcher across
+standalone client packs, preferring workspace packs over built-in packs.
+Project packs and personal layers can therefore override a client's flags or
+reader without editing bundled client packs, while bundled client packs stay
+available by default. Every visible client pack also feeds cross-client safety
+checks: deterministic nodes refuse executables from every client pack launcher
 (collected by `harness.programs`), and upward instruction checks aggregate
 instruction file lists across all client packs.
 
@@ -807,23 +812,24 @@ instruction file lists across all client packs.
 | Field | Holds |
 | :--- | :--- |
 | `command` | Executable and arguments. Expands `{prompt}` (the shared prompt built by `launch.prompt` to read `.jig/local/run/packet.md` with `jig work show` as fallback), `{workspace}`, `{run}`, `{model}`, `{usd}`, `{turns}`, and `{seconds}`. A standalone `{allow}` element expands to one argument per allowed command across every template in `allow`; `{allowJson}` inside an argument expands to the JSON array of allowed commands. A nested string list is omitted whole when any placeholder inside it has no value |
+| `protocol` | Optional protocol mode: `stream` (default, running the client with line-oriented stdout and an optional `reader`) or `acp` (Agent Client Protocol JSON-RPC 2.0 messaging over standard input and output) |
 | `hardening` | Additional arguments narrowing what the client can reach; `jig run --bare` omits them |
 | `unhardened` | Replacement arguments used when `--bare` omits `hardening`, for clients whose hardening flags also enable non-interactive execution |
 | `matches` | Command allow-list matching mode: `glob` (default, where `*` matches anything and each allowed command is provided as written, with path arguments in double quotes, and in single quotes) or `regex` (literal text, path words bare or single/double quoted, other double quotes optional, and `*` excluding command separators and substitutions such as `;`, `|`, `&`, and `$(`) |
 | `slashes` | `either` for clients that rewrite path separators, allowing `/` in allowed commands to match `\` as well |
 | `spend` | Boolean indicating whether the client reports monetary spend toward `limits.usd` |
-| `reader` | Optional non-empty array of non-empty strings naming the stream reader command; `{pack}` expands to the declaring pack directory, and a leading `lune` substitutes the active Lune executable under Lune. Omitting `reader` leaves output unparsed |
+| `reader` | Optional non-empty array of non-empty strings naming the stream reader command for `stream` launchers; `{pack}` expands to the declaring pack directory, and a leading `lune` substitutes the active Lune executable under Lune. Omitting `reader` on a stream launcher leaves output unparsed; `acp` launchers emit neutral session events directly without a reader |
 | `report` | Optional non-empty array of non-empty strings naming a post-session reporting command run once after a client session finishes; `{pack}` expands at load time to the declaring pack directory and `{home}` expands at runtime via the environment lookup (`USERPROFILE` before `HOME`). Omitting `report` runs no post-session reporting command |
 | `stdin` | Optional template string written to the client's standard input |
 | `upward`, `config` | Files and directories the client reads as instructions from its working directory and ancestors, plus its user configuration folder. Aggregated across all client packs via `workspace.upwardOf` so any worktree or workspace under any client's instruction file is refused (removing a newly created worktree when rejected). Tilde-prefixed `config` entries expand against both the active home and the Windows OS profile (`HOMEDRIVE` plus `HOMEPATH`) when available, deduplicated case-insensitively and preserved unexpanded when neither is set, so home-based worktrees and Windows temporary workspaces both allow declared client configuration directories while rejecting stray instruction files |
 
 `jig run --launcher <id>` starts a client for each agent node and waits for it.
 Before spawning the client, the launcher verifies that no file occupies the
-target raw transcript slot or, when the launcher configures a `reader`, the
-matching numbered session event log slot under `sessions/`, writes the JSON
-metadata header line, emits `session.started` with the relative transcript path
-and optional requested `model`, and appends each complete output line and
-neutral session event as it arrives for live inspection (see
+target raw transcript slot or, when the launcher configures a `reader` or uses
+ACP, the matching numbered session event log slot under `sessions/`, writes
+the JSON metadata header line, emits `session.started` with the relative
+transcript path and optional requested `model`, and writes output and neutral
+session events as updates arrive for live inspection (see
 [workflows.md#live-run-events](workflows.md#live-run-events)). On the opening
 launched agent session of a run, jig pins `launcher` and optional non-empty
 `model` once on `run.json` and emits `run.pinned`, omitting the `model` pin
@@ -875,6 +881,66 @@ record records both what each session requested (`Requested`, displaying
 On Lute, which lacks streaming subprocess spawning and child termination,
 `jig run --launcher` and external stream readers are refused; `jig work` runs
 on both runtimes.
+
+#### Agent Client Protocol (ACP)
+
+A launcher that sets `"protocol": "acp"` runs through `harness.runAcp`, speaking
+Agent Client Protocol JSON-RPC 2.0 over standard input and output instead of
+spawning a separate stream reader process. The runner starts the client,
+performs protocol initialization, opens a workspace session with an empty MCP
+server list and empty client capabilities, and sends the prompt. Any
+unsupported client-directed JSON-RPC request receives method-not-found error
+`-32601`. Because opening an ACP session on real clients can take roughly a
+minute, initialization and session creation run under an independent startup
+timeout (`harness.ACP_STARTUP_TIMEOUT`, `180` seconds by default and
+overridable through `launch.Options.acpStartupTimeout`) that does not consume
+the turn wall-time budget.
+
+Protocol updates translate directly into neutral session events conforming to
+`session-event` schema `0.3.0`. To let live viewers tail the event log mid-turn
+without seeing per-chunk fragmentation or partial writes, consecutive reply and
+reasoning chunks coalesce in place into single growing `text` or `thought`
+events and the event log flushes atomically through a temporary file and rename
+after every update. Plans emit status-tagged `plan` entries (defaulting omitted
+entry status to `pending`), tool updates emit `call` and `result` events, and
+usage updates emit `usage` events recording token counts and optional cost.
+Only USD-denominated cost updates contribute to reported session cost, and
+launchers declaring `"spend": false` (such as `antigravity-acp`) report zero
+spend as subscription-covered.
+
+Permission prompts from the client are answered directly and logged as
+`permission` events. Under hardening (`bare` false), jig applies default-deny
+confinement:
+
+- **Command execution prompts** are checked with `launch.commandMatcher`, the
+  same whole-command regular expression matcher used by stream launchers so
+  shell-chaining and path-separator rules stay consistent across both
+  protocols. Matching commands receive one-time approval only when the client
+  offers an `allow-once` option; chained commands, unmatched commands, and
+  prompts lacking an `allow-once` option (such as `allow-always` alone) are
+  denied so one approval cannot widen future permissions.
+- **Edit, delete, and move prompts** require at least one concrete path, and
+  every path referenced across tool locations and input fields is canonicalized
+  and verified to resolve inside the workspace before receiving one-time
+  approval. Tilde paths, parent-directory escapes, empty path lists, and other
+  tool kinds (including read and search prompts) are rejected.
+
+Without hardening (`--bare`), all permission prompts are approved.
+
+When a turn reaches its wall-time limit, jig sends a cancel notification and
+waits through a brief grace interval (`harness.ACP_CANCEL_GRACE`, `2` seconds
+by default and overridable through `launch.Options.acpCancelGrace`) before
+forcibly terminating the child process and reporting a timeout; normal exit
+allows `1` second after closing standard input. ACP execution requires
+bidirectional subprocess spawning on the host runtime and is unavailable on
+Lute. Forwarding run or node model selection over ACP, advertising client
+filesystem or terminal capabilities, recording extra protocol metadata or
+update types (initialization agent details, available models or modes, non-text
+content blocks, prompt-result token usage, or available-commands, mode-change,
+and user-message updates), aggregating rejected ACP permissions into `done`
+refusal lists, permitting read or search tool prompts under hardening, ACP
+launchers for other clients, and loading or resuming existing ACP sessions are
+not built yet.
 
 #### Interrupted sessions
 
@@ -953,6 +1019,11 @@ through `launch.Options.retryWaits`.
   returning an empty JSON object without accessing the filesystem. Missing
   conversation logs or sessions without an initialization event likewise return
   an empty JSON object with exit status `0` rather than failing.
+- **`antigravity-acp`:** Opt-in ACP launcher declared beside `antigravity` in
+  the `antigravity` pack (`protocol: "acp"`, command `agy acp`, `regex`
+  matching, `either` slash normalization, `spend: false`, and the pack's
+  post-session `report` plug). No target defaults to ACP, and `antigravity-acp`
+  defines no model flag so its sessions use the client's default model.
 
 ### Stream readers
 
@@ -961,30 +1032,31 @@ code in jig's core harness. Expanding `{pack}` lets packs bundle readers beside
 their launcher manifests, and substituting the active Lune binary for a leading
 `lune` under a Lune host keeps Luau readers portable across installations.
 
-For each session whose launcher declares `reader`, jig spawns one isolated
-long-lived reader subprocess running in lock-step over stdin and stdout,
-preserving stateful per-session tracking (such as Antigravity tool calls and
-Gemini turn counts) while isolating sessions. Each line of client stdout writes
-to the reader's stdin, and the reader replies with one stdout line containing a
-JSON array of normalized event objects (or `[]`). Closing the reader's stdin at
-session end signals clean shutdown.
+For each session whose `stream` launcher declares `reader`, jig spawns one
+isolated long-lived reader subprocess running in lock-step over stdin and
+stdout, preserving stateful per-session tracking (such as Antigravity tool
+calls and Gemini turn counts) while isolating sessions. Each line of client
+stdout writes to the reader's stdin, and the reader replies with one stdout
+line containing a JSON array of normalized event objects (or `[]`). Closing the
+reader's stdin at session end signals clean shutdown.
 
 As each transcript line is parsed, jig streams the reader's events
 incrementally into a dedicated neutral, newline-delimited JSON session event
 log beside the raw transcript under `sessions/` (conforming to `session-event`
-schema `0.2.0`). Each logged entry pairs one of the six reader event kinds
+schema `0.3.0`). Each logged entry pairs one of the six stream event kinds
 (`init`, `text`, `call`, `result`, `scratch`, `done`) with a UTC ISO 8601 `at`
 timestamp and a 1-based per-session `seq` counter, marking every list field as
-a JSON array so empty collections encode as `[]` rather than `{}`. Adjacent
-`text` fragments produced within a single transcript line merge into one logged
-entry on disk so heavily fragmented streams stay at or below the raw transcript
-line count, while cross-line `text` entries, all other event kinds, and the
-unmerged in-memory event list passed to internal workflow handling stay
-untouched. Launchers without a configured `reader` produce only a raw
-transcript and never create a session event log. Before launching, jig refuses
-to overwrite an existing numbered session event log slot, matching the raw
-transcript collision guard; on interruption, partial event logs stay intact and
-subsequent attempts write to the next numbered slot.
+a JSON array so empty collections encode as `[]` rather than `{}` (ACP sessions
+write all ten kinds of `session-event` schema `0.3.0` directly without a reader
+subprocess). Adjacent `text` fragments produced within a single transcript line
+merge into one logged entry on disk so heavily fragmented streams stay at or
+below the raw transcript line count, while cross-line `text` entries, all other
+event kinds, and the unmerged in-memory event list passed to internal workflow
+handling stay untouched. Stream launchers without a configured `reader` produce
+only a raw transcript and never create a session event log. Before launching,
+jig refuses to overwrite an existing numbered session event log slot, matching
+the raw transcript collision guard; on interruption, partial event logs stay
+intact and subsequent attempts write to the next numbered slot.
 
 Both per-line replies and shutdown after stdin closes enforce a timeout
 defaulting to 10 seconds before forced termination. Start failures, early
@@ -1071,8 +1143,9 @@ allowed entry; refused commands prefixed with a directory change or chained
 shell statements do not match an allowed line and are reported as absent from
 the allowed list. Extending permission-refusal extraction to client readers
 outside `antigravity` or to tool categories beyond unsandboxed command
-execution and file-read denials, suggesting exact equivalents for refused
-commands prefixed with a directory change or chained shell statements, and
+execution and file-read denials, aggregating rejected ACP permission prompts
+into `done` refusal lists, suggesting exact equivalents for refused commands
+prefixed with a directory change or chained shell statements, and
 automatically rewriting and executing rejected commands on an agent's behalf
 are not built yet.
 
@@ -1082,7 +1155,7 @@ Clients can silently substitute or fall back to another model mid-conversation,
 and some client streams omit answering model identity altogether. Rather than
 hardcoding client storage directories or log parsers in core code, a launcher
 can declare an optional `report` command (`Launcher.report`, launcher schema
-`0.2.0`) that executes once after each client session completes. Core harness,
+`0.3.0`) that executes once after each client session completes. Core harness,
 schema, planning, and workflow layers stay client-neutral and never name any
 client or client storage location; home-relative conversation log lookup lives
 solely inside client packs.
@@ -1094,9 +1167,9 @@ runtime environment access). Home resolution checks `USERPROFILE` before
 `HOME`, converts backslashes into forward slashes, and strips trailing slashes;
 if `{home}` is required when neither variable is defined, reporting records an
 error rather than guessing a directory. Jig writes the session's normalized
-stream events to the report process's standard input as newline-delimited JSON
-(sending empty standard input when a launcher configures `report` without a
-`reader`) and parses one JSON object from standard output carrying an optional
+events to the report process's standard input as newline-delimited JSON
+(sending empty standard input when a stream launcher configures `report`
+without a `reader`) and parses one JSON object from standard output carrying an optional
 `models` list of distinct non-empty answering model names ordered by first
 appearance. Keeping an ordered list rather than a single value exposes both
 the original and any fallback models invoked during one conversation. Duplicate
@@ -1131,15 +1204,22 @@ stream closure, are not built yet.
 
 | Interface | Signature / Contract | Default and behavior |
 | :--- | :--- | :--- |
-| `launcher.reader` | Optional array of one or more non-empty strings specifying the reader command | Omitted by default (client output stays unparsed); `{pack}` expands to declaring pack directory; leading `lune` substitutes active Lune binary under Lune |
-| `launcher.report` | Optional array of one or more non-empty strings specifying the post-session report command (launcher schema `0.2.0`) | Omitted by default (no post-session reporting command runs); expands `{pack}` at load time and `{home}` at runtime via `USERPROFILE` before `HOME`; works with or without `launcher.reader` (receiving empty stdin when `reader` is omitted) |
+| `Launcher.protocol` | Optional string enum (`stream` or `acp`) under launcher schema `0.3.0` | Defaults to `stream`; `acp` runs Agent Client Protocol JSON-RPC 2.0 messaging over standard input and output |
+| `launcher.reader` | Optional array of one or more non-empty strings specifying the reader command for `stream` launchers | Omitted by default (stream client output stays unparsed); `{pack}` expands to declaring pack directory; leading `lune` substitutes active Lune binary under Lune |
+| `launcher.report` | Optional array of one or more non-empty strings specifying the post-session report command (launcher schema `0.3.0`) | Omitted by default (no post-session reporting command runs); expands `{pack}` at load time and `{home}` at runtime via `USERPROFILE` before `HOME`; works with or without `launcher.reader` (receiving empty stdin when a stream launcher omits `reader`) |
 | Post-session report plug CLI | Reads newline-delimited JSON stream event objects on stdin and writes one JSON object on stdout with an optional `models` array of distinct non-empty strings | Outputs `{}` with exit status `0` when models are undetermined or logs are absent; exits `2` on bad arguments or invalid input |
-| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) each declaring a launcher matching its pack id | Discovered from workspace `packs/` and built-in `packs/`; `antigravity`, `claude-code`, and `gemini` include stream readers with interruption classification, `antigravity` also ships a post-session `report` plug, and `codex` leaves output unparsed |
-| `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching client pack (workspace before built-in) |
+| Client packs | Standalone packs (`antigravity`, `claude-code`, `codex`, `gemini`) declaring one or more launchers each | Discovered from workspace `packs/` and built-in `packs/`, scanning all client packs for every declared launcher id; `antigravity` declares both `antigravity` (stream) and opt-in `antigravity-acp` (ACP), `antigravity`, `claude-code`, and `gemini` include stream readers with interruption classification, `antigravity` also ships a post-session `report` plug, and `codex` leaves output unparsed |
+| `antigravity-acp` launcher | Client launcher in the `antigravity` pack with `protocol: "acp"`, command `agy acp`, `regex` matching, `either` slash normalization, `spend: false`, and post-session reporting | Opt-in only; not default for any target and defines no model flag |
+| `--launcher` | CLI option selecting a launcher identifier | No default; resolves from target composed pack and personal layer, then personal layer directly when no brief exists, then matching launcher across client packs (workspace before built-in) |
 | Reader subprocess protocol | Lock-step line exchange over stdin and stdout: one client stdout line in, one stdout line with a JSON array of events out; closing stdin ends reader | 10-second per-line response and shutdown timeout; errors abort session naming reader, record failure, and keep node open. Every client paired with a reader must emit a `done` event upon normal completion |
-| Session event log | Neutral newline-delimited JSON log beside the raw transcript under `sessions/` conforming to `session-event` schema `0.2.0` (`at`, 1-based `seq`, `kind`, kind-specific payload) | Not created when a launcher defines no `reader`. Streamed incrementally per parsed transcript line, merging adjacent intra-line `text` events on disk only while keeping cross-line `text` and in-memory events unmerged, encoding empty list fields as JSON arrays, failing launch if the numbered slot already exists, and preserving partial logs across interruptions |
+| Session event log | Neutral newline-delimited JSON log beside the raw transcript under `sessions/` conforming to `session-event` schema `0.3.0` (`at`, 1-based `seq`, `kind`, kind-specific payload) across ten event kinds (`init`, `text`, `call`, `result`, `scratch`, `done`, `thought`, `plan`, `usage`, `permission`) | Not created when a `stream` launcher defines no `reader`; always written for reader-backed stream launchers and ACP launchers. Stream sessions merge adjacent intra-line `text` events on disk only while keeping cross-line `text` and in-memory events unmerged; ACP sessions coalesce consecutive `text` or `thought` chunks in place and flush atomically after every update. Encodes empty list fields as JSON arrays, fails launch if the numbered slot already exists, and preserves partial logs across interruptions |
 | `Init.model` | Optional non-empty string field on the reader `Init` payload representing the model reported by the client stream | `nil` and omitted when the client stream omits or leaves the model empty; pack readers never fabricate an unknown model |
-| `Init.session` | Optional non-empty string field on the reader `Init` payload carrying the client conversation or session identifier (`session-event` schema `0.2.0`) | `nil` and omitted when the client stream provides no session identifier |
+| `Init.session` | Optional non-empty string field on the reader `Init` payload carrying the client conversation or session identifier (`session-event` schema `0.3.0`) | `nil` and omitted when the client stream provides no session identifier |
+| `SessionEvent (thought)` | Object with `at`, `seq`, `kind` (`thought`), and `text` (string) | Emitted when ACP reasoning chunks arrive; consecutive chunks coalesce in place |
+| `SessionEvent (plan)` | Object with `at`, `seq`, `kind` (`plan`), and `entries` (array of `{ content: string, status: non-empty string, priority?: non-empty string }`) | Entry `status` defaults to `pending` when omitted by the client |
+| `SessionEvent (usage)` | Object with `at`, `seq`, `kind` (`usage`), non-negative integer `used` and `size`, and optional `cost` (`{ amount: non-negative number, currency: non-empty string }`) | `cost` omitted when absent; only USD-denominated cost updates contribute to reported session cost, and launchers with `spend: false` report zero spend |
+| `SessionEvent (permission)` | Object with `at`, `seq`, `kind` (`permission`), `paths` (string array), `decision` (`allow` or `reject`), and optional `id`, `tool`, `toolKind`, `command`, `optionId`, `reason` | Rejects under hardening unless matched by `launch.commandMatcher` with `allow-once` or canonicalized workspace-scoped edit, delete, or move paths; approves all prompts when hardening is disabled |
+| `launch.commandMatcher` | `(allow: string[], either?: boolean) -> ((command: string) -> boolean)` shared whole-command regex matcher used by stream and ACP launchers | `either` defaults to `false`; setting `true` matches `/` and `\` interchangeably |
 | `launch.model` | `(run, launcher, override?, target?) -> (string?, string)` resolving the session model and human-readable reason across resume override, matching starting-launcher run input, `target.models[launcher]`, or none | Returns `nil` when no resume override, matching run input, or target fallback exists |
 | `Event (done).interrupted` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a client reader classifies the result as interrupted |
 | `Event (done).refused` | Optional boolean field on the harness `done` event | Omitted (`nil`) unless a command or tool refusal occurred without timeout, interruption, exhaustion, or unstarted failure |
@@ -1160,8 +1240,12 @@ stream closure, are not built yet.
 | `launch.Outcome.interrupted` | Optional string identifying the node left open after all retries were interrupted | Omitted (`nil`) unless every retry on a node was interrupted |
 | `launch.Options.readerTimeout` | Optional positive number of seconds per reader response line | Defaults to 10 seconds |
 | `launch.Options.reportTimeout` | Optional positive number of seconds overriding the post-session report wait limit during workflow execution | Falls back to `10` seconds (`harness.REPORT_TIMEOUT`) |
+| `launch.Options.acpStartupTimeout`, `acpCancelGrace` | Optional numeric fields in seconds overriding the ACP handshake timeout and post-cancellation termination grace interval | Delegate to `harness.ACP_STARTUP_TIMEOUT` (`180` seconds) and `harness.ACP_CANCEL_GRACE` (`2` seconds) |
 | `launch.Options.env` | Optional lookup function taking an environment variable name and returning a string or `nil`, used when expanding `{home}` | Falls back to runtime environment lookup |
 | `harness.openReader` | Starts a stream reader subprocess from command array and optional settings (`name`, `timeout`, `cwd`, `env`), returning `{ read, close }` or an error reason | `timeout` defaults to 10 seconds (`harness.READER_TIMEOUT`); `name` defaults to joined command |
+| `harness.runAcp` | `(options: AcpOptions) -> AcpResult` driving one ACP session over stdin/stdout (`program`, `args`, `workspace`, `prompt`, `transcriptPath`, `eventsPath`, `limit`, plus optional `env`, `timestamp`, `startupTimeout`, `cancelGrace`, `bare`, `matchCommand`) | `startupTimeout` defaults to `180` seconds, `cancelGrace` to `2` seconds, normal exit grace to `1` second, `bare` to `false`, and `timestamp` to UTC clock |
+| `harness.ACP_STARTUP_TIMEOUT` | Numeric constant in seconds for ACP initialization and session creation | `180` |
+| `harness.ACP_CANCEL_GRACE` | Numeric constant in seconds waited after sending a turn cancel notice before terminating the child process | `2` |
 | `harness.runReport` | Runs a post-session reporting command given an argument list, a list of normalized stream events, and optional settings (`name`, `timeout`, `cwd`, `env`, `processEnv`), returning a `Reported` object or an error message string | `timeout` defaults to `harness.REPORT_TIMEOUT` (`10` seconds); `env` defaults to runtime environment access |
 | `harness.REPORT_TIMEOUT` | Numeric constant giving the standard wait limit in seconds before terminating an unresponsive post-session reporting process | `10` |
 | `harness.programs` | Returns lowercased executable basenames (without Windows suffix) gathered from every client pack launcher, optionally for a custom packs directory | Uses built-in `packs/` directory and caches the resulting set |

@@ -274,7 +274,7 @@ worktree.
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). Restricted write nodes also store an optional alphabetically sorted `ignored` list of relative path strings inside their details object whenever newly created files matching the worktree's git ignore rules were skipped during copy-back (omitted when none matched), including alongside refused entries when another failure occurs. |
 | `handoffs/<node>.json` | Each value a node handed on. |
 | `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `11` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
-| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed launchers, jig also streams a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.2.0`; launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
+| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed stream launchers and ACP launchers, jig also writes a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.3.0`; stream launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
 | `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Validated structured findings reports written by seated pack checks via `{findings}` are also stored in `logs/` beside the check log and referenced by `findingsFile` on the seated check result. Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
@@ -360,14 +360,14 @@ not built yet.
 
 Every workflow run streams live progress through standalone JSON files:
 `runs/<id>/events.jsonl` for per-run history, `runs/active.json` for a live
-index of unfinished runs, and, for reader-backed client sessions, a neutral
-newline-delimited JSON session event log beside each raw transcript under
-`sessions/`. Keeping these files self-contained and backed by published JSON
-schemas lets external viewers in any language discover active runs from one
-file, validate records independently, and follow live run and agent activity
-across clients in one shared shape without importing engine modules or parsing
-internal checkpoints. No viewer application, terminal display, or server for
-reading run or session event logs is built yet.
+index of unfinished runs, and, for reader-backed stream sessions and ACP
+sessions, a neutral newline-delimited JSON session event log beside each raw
+transcript under `sessions/`. Keeping these files self-contained and backed by
+published JSON schemas lets external viewers in any language discover active
+runs from one file, validate records independently, and follow live run and
+agent activity across clients in one shared shape without importing engine
+modules or parsing internal checkpoints. No viewer application, terminal
+display, or server for reading run or session event logs is built yet.
 
 `events.jsonl` is created when a run starts and is strictly append-only. Each
 line holds one complete JSON object, and earlier lines are never rewritten.
@@ -387,10 +387,11 @@ end markers appear in `events.jsonl` so the run log stays compact and fast to
 scan, while raw client output and neutral session events stream incrementally
 under `sessions/`. Before launching a client, the runner verifies that no file
 already occupies the target raw transcript slot or, when the launcher defines a
-reader, the matching numbered session event log slot (aborting before writing
-metadata or logging `session.started` if either slot is occupied), writes the
-JSON metadata header line, and emits `session.started` carrying the
-transcript's relative path under the run directory and any requested `model`.
+reader or uses ACP, the matching numbered session event log slot (aborting
+before writing metadata or logging `session.started` if either slot is
+occupied), writes the JSON metadata header line, and emits `session.started`
+carrying the transcript's relative path under the run directory and any
+requested `model`.
 Because every complete newline-terminated output line is appended immediately
 as it arrives, viewers can open the transcript named by `session.started` right
 away and follow long-running attempts live, while a transcript cut off
@@ -398,26 +399,29 @@ mid-session still holds a valid header and complete lines. When a client exits
 without printing any output lines, jig appends one trailing newline so the file
 ends with a double newline after the header.
 
-Whenever a launcher configures a stream `reader`, jig writes a dedicated
-neutral newline-delimited JSON session event log beside the raw transcript
-incrementally as each transcript line is parsed rather than post-processing
-after session completion. Streaming entries line by line lets observers follow
-live activity across clients in one shared shape and preserves earlier events
-if a session is interrupted abruptly; resumed or retried attempts claim the
-next numbered log slot rather than appending. Each line satisfies the
-`session-event` schema (`0.2.0`), pairing one of six reader event kinds
-(`init`, `text`, `call`, `result`, `scratch`, `done`) with a UTC ISO 8601
-timestamp (`at`), a 1-based per-session sequence number (`seq`), and
+Whenever a stream launcher configures a `reader` or a launcher uses the `acp`
+protocol, jig writes a dedicated neutral newline-delimited JSON session event
+log beside the raw transcript as updates arrive rather than post-processing
+after session completion. Live updates let observers follow activity across
+clients in one shared shape and preserve earlier events if a session is
+interrupted abruptly; resumed or retried attempts claim the next numbered log
+slot rather than appending. Each line satisfies the `session-event` schema
+(`0.3.0`), pairing one of ten event kinds (`init`, `text`, `call`, `result`,
+`scratch`, `done`, `thought`, `plan`, `usage`, and `permission`) with a UTC
+ISO 8601 timestamp (`at`), a 1-based per-session sequence number (`seq`), and
 kind-specific payload fields with every serialized list field encoded as a JSON
-array rather than an empty object. To keep event log volume at or below the raw
-transcript line count on heavily fragmented streaming output, adjacent `text`
+array rather than an empty object. In stream sessions, adjacent `text`
 fragments produced within a single transcript line merge into one logged entry
-on disk, while cross-line `text` entries, all other event kinds, and the
-unmerged in-memory reader events used by internal workflow checks remain
-untouched. Launchers without a configured `reader` emit only the raw transcript
-and never create a session event log. Per-message cost and turn accounting
-inside session event logs and enforcing transcript size limits or rotation are
-not built yet.
+on disk to keep event log volume at or below the raw transcript line count,
+while cross-line `text` entries, all other event kinds, and the unmerged
+in-memory reader events used by internal workflow checks stay untouched. In ACP
+sessions, consecutive `text` or `thought` chunks coalesce in place into a
+single growing event entry and the log flushes atomically via temporary file
+and rename after every update so live viewers tailing the log mid-turn see
+growing messages without partial reads. Stream launchers without a configured
+`reader` emit only the raw transcript and never create a session event log.
+Per-message turn accounting inside stream session event logs and enforcing
+transcript size limits or rotation are not built yet.
 
 ### Event kinds
 
@@ -524,12 +528,12 @@ omitted. If appending a non-terminal event fails, jig skips the matching
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
 `0.7.0`), `active.json` (`active-runs`, version `0.1.0`), and per-session
-neutral event logs (`session-event`, version `0.2.0`) live in the `socket`
+neutral event logs (`session-event`, version `0.3.0`) live in the `socket`
 layer (see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-schemas)).
 
 ### Active launch state and crash recovery
 
-Because session transcripts and reader-backed session event logs are created on
+Because session transcripts and session event logs are created on
 disk before a client launches, clearing a launch marker after an abrupt runner
 crash would cause the next session to collide with leftover log files. Jig
 records active launcher state in the checkpoint so resuming a run
