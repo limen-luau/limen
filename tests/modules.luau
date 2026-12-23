@@ -41,6 +41,7 @@ local CORE: { string } = {
 	"ceiling",
 	"lookup",
 	"attempts",
+	"acp",
 	"clients",
 	"quoting",
 	"files",
