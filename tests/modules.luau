@@ -97,6 +97,7 @@ local CORE: { string } = {
 	"module-throws",
 	"catalog",
 	"kinds",
+	"documents",
 	"shards",
 }
 

@@ -201,6 +201,10 @@ local function findingFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/findings")
 end
 
+local function documentsFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/documents")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -287,12 +291,21 @@ local EVERY_KIND: schema.Kind = {
 	version = "1.0.0",
 	extends = "example/base-report@1.0.0",
 	description = "Example document kind holding every declared field.",
+	key = "number",
+	references = {
+		parent = { kind = "example/base-report", many = false },
+		related = { kind = "example/base-report", many = true },
+	},
+	status = { "lune", "run", "{pack}/status.luau", "{document}", "{index}" },
 	schema = {
 		type = "object",
-		required = { "title" },
+		required = { "title", "number" },
 		additionalProperties = false,
 		properties = {
 			title = { type = "string", minLength = 1 },
+			number = { type = "integer", minimum = 1 },
+			parent = { type = "integer", minimum = 1 },
+			related = { type = "array", items = { type = "integer", minimum = 1 } },
 		},
 	},
 	sections = {
@@ -301,6 +314,39 @@ local EVERY_KIND: schema.Kind = {
 	},
 	template = "templates/report.md",
 	guide = "guides/report.md",
+}
+
+local EVERY_DOCUMENTS: schema.DocumentsOutput = {
+	version = 1,
+	target = "example-target",
+	documents = {
+		{
+			path = "reports/r1.md",
+			kind = "example/report",
+			version = "1.0.0",
+			title = "Report One",
+			key = 1,
+			fields = {
+				kind = "example/report",
+				version = "1.0.0",
+				number = 1,
+				title = "Report One",
+			},
+			references = {
+				parent = "reports/r0.md",
+				related = { "reports/r2.md" },
+			},
+			sections = {
+				{ heading = "Summary", line = 8 },
+			},
+			status = {
+				status = "passing",
+				detail = "derived from latest run",
+			},
+			problems = { "reports/r1.md: example problem" },
+		},
+	},
+	problems = { "reports/r1.md: example problem" },
 }
 
 local EVERY_ROLE: schema.Role = {
@@ -1936,6 +1982,145 @@ local function kindEdgeCases(): { Case }
 			label = "edge:guide-escapes-root",
 			value = { version = "0.1.0", schema = {}, sections = {}, guide = "../outside.md" },
 		},
+		{
+			label = "edge:empty-key-refused",
+			value = { version = "0.1.0", key = "", schema = {}, sections = {} },
+		},
+		{
+			label = "edge:empty-references-allowed",
+			value = { version = "0.1.0", references = {}, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:reference-unqualified-kind-refused",
+			value = { version = "0.1.0", references = { report = { kind = "report" } }, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:reference-non-boolean-many-refused",
+			value = { version = "0.1.0", references = { report = { kind = "example/report", many = "yes" } }, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:reference-default-many-allowed",
+			value = { version = "0.1.0", references = { report = { kind = "example/report" } }, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:status-empty-command-refused",
+			value = { version = "0.1.0", status = {}, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:status-empty-arg-refused",
+			value = { version = "0.1.0", status = { "lune", "" }, schema = {}, sections = {} },
+		},
+	}
+end
+
+local function documentsEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:empty-documents-allowed",
+			value = { version = 1, target = "sample", documents = {} },
+		},
+		{
+			label = "edge:version-2-refused",
+			value = { version = 2, target = "sample", documents = {} },
+		},
+		{
+			label = "edge:bad-target-id-refused",
+			value = { version = 1, target = "Bad_Target", documents = {} },
+		},
+		{
+			label = "edge:minimal-document-allowed",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", fields = {}, references = {}, sections = {} },
+				},
+			},
+		},
+		{
+			label = "edge:string-key-allowed",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", key = "doc-1", fields = {}, references = {}, sections = {} },
+				},
+			},
+		},
+		{
+			label = "edge:empty-string-key-refused",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", key = "", fields = {}, references = {}, sections = {} },
+				},
+			},
+		},
+		{
+			label = "edge:boolean-key-refused",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", key = true, fields = {}, references = {}, sections = {} },
+				},
+			},
+		},
+		{
+			label = "edge:empty-reference-list-allowed",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", fields = {}, references = { related = {} }, sections = {} },
+				},
+			},
+		},
+		{
+			label = "edge:reference-object-refused",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", fields = {}, references = { related = { path = "b.md" } }, sections = {} },
+				},
+			},
+		},
+		{
+			label = "edge:status-whitespace-refused",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", fields = {}, references = {}, sections = {}, status = { status = "not ready" } },
+				},
+			},
+		},
+		{
+			label = "edge:status-empty-detail-refused",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", fields = {}, references = {}, sections = {}, status = { status = "unknown", detail = "" } },
+				},
+			},
+		},
+		{
+			label = "edge:section-line-zero-refused",
+			value = {
+				version = 1,
+				target = "sample",
+				documents = {
+					{ path = "a.md", fields = {}, references = {}, sections = { { heading = "Summary", line = 0 } } },
+				},
+			},
+		},
+		{
+			label = "edge:empty-problems-allowed",
+			value = { version = 1, target = "sample", documents = {}, problems = {} },
+		},
 	}
 end
 
@@ -2852,6 +3037,17 @@ local FORMATS: { Format } = {
 		cases = findingEdgeCases,
 		everyFields = {
 			{ label = "finding", value = EVERY_FINDING },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "documents",
+		schema = "documents.json",
+		validate = schema.validate.documents,
+		files = documentsFiles,
+		cases = documentsEdgeCases,
+		everyFields = {
+			{ label = "documents", value = EVERY_DOCUMENTS },
 		},
 		luauOnly = {},
 	},

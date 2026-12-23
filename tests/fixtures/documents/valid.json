@@ -1,0 +1,48 @@
+{
+	"version": 1,
+	"target": "sample-project",
+	"documents": [
+		{
+			"path": "reports/r1.md",
+			"kind": "fixture/report",
+			"version": "1.0.0",
+			"title": "First Report",
+			"key": 1,
+			"fields": {
+				"kind": "fixture/report",
+				"version": "1.0.0",
+				"number": 1,
+				"title": "First Report"
+			},
+			"references": {},
+			"sections": [
+				{ "heading": "Summary", "line": 8 }
+			],
+			"status": {
+				"status": "passing",
+				"detail": "accepted in run 20261223T000000Z-abc123"
+			}
+		},
+		{
+			"path": "incidents/i1.md",
+			"kind": "fixture/incident",
+			"version": "1.0.0",
+			"title": "First Incident",
+			"key": "inc-1",
+			"fields": {
+				"kind": "fixture/incident",
+				"version": "1.0.0",
+				"code": "inc-1",
+				"report": 1,
+				"related": [1]
+			},
+			"references": {
+				"report": "reports/r1.md",
+				"related": ["reports/r1.md"]
+			},
+			"sections": [
+				{ "heading": "Summary", "line": 10 }
+			]
+		}
+	]
+}
