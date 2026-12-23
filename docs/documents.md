@@ -87,34 +87,40 @@ a fuller validator supporting those keywords is not built yet.
 ## Specialization, layering, and seated packs
 
 A kind can specialize a parent kind by setting `extends` to a pinned
-`<pack>/<kind>@<version>` reference. Specialization establishes a true subtype
+`<pack>/<kind>@<version>` reference. Specialization resolves across any pack
+participating in a target, spanning the primary pack's layer stack and all
+seated packs together with their layers. Cross-pack specialization works both
+from a target's primary or local pack into a seated pack and between separate
+seated packs regardless of seat key order. Specialization links use plain pack
+identifiers paired with kind names and exact versions, and the target must
+activate the referenced pack at that matching kind version; library-prefixed
+pack identifiers are not built yet. Specialization establishes a true subtype
 relationship so every document satisfying the child kind also satisfies its
 parent, CLI filters targeting the parent kind automatically include documents
-of any descendant kind, and cross-document references targeting the parent kind
-accept documents of any specialized descendant kind. A kind's `extends`
-reference resolves within the pack's own inheritance chain; extending a kind
-declared exclusively in a separate seated pack is not built yet.
+of any descendant kind (including cross-pack descendants), and cross-document
+references targeting the parent kind accept documents of any specialized
+descendant kind.
 
 | Aspect | Specialization narrowing rule |
 | :--- | :--- |
 | Front matter properties | Must keep every base property and every base `required` key |
-| Value constraints | Cannot widen `type`, `enum`, `const`, string length bounds, numeric bounds, array rules, object bounds, or logical combinators |
+| Value constraints | Cannot widen `type`, `enum`, `const`, string length bounds, numeric bounds, array rules, object bounds, or logical combinators; string length, array size, and object property count checks apply identically across pack boundaries and name both the child kind and the base reference on failure |
 | Structural predicates | Verifies finite `const` and `enum` values against the base schema and requires exact equality for base regex `pattern`, `oneOf`, `not`, and `if` predicates rather than attempting semantic equivalence proofs |
 | Sections | Must preserve every base section heading in the same relative order and cannot make a required base section optional |
 | Identity key | Inherited from the parent kind when omitted; cannot change an inherited `key` field name |
 | References | Merges with inherited parent references; may add new reference fields or narrow an inherited reference target kind to a subtype of the base target, and cannot flip `many` between single and list cardinality |
-| Status plug | Inherited from the parent kind when omitted, keeping `{pack}` bound to the pack layer that originally declared the plug, or replaced by the child kind's own `status` command |
+| Status plug | Inherited from the parent kind when omitted, keeping `{pack}` bound to the originating pack layer that declared the plug even across pack boundaries, or replaced by the child kind's own `status` command |
 
 Allowing a specialized child kind to narrow an inherited reference's target
 kind to a subtype while forbidding key field changes and cardinality flips
 preserves Liskov substitutability so every specialized document stays valid
-wherever a base kind is accepted. Binding `{pack}` to the pack layer that
-originally declared an inherited status plug keeps script arguments relative to
-the declaring pack working after specialization. Requiring exact equality on
-base `pattern`, `oneOf`, `not`, and `if` clauses guarantees subtype safety
-without a general schema subsumption solver, though altered predicates are
-rejected even when a human could verify the specialized rule is strictly
-tighter.
+wherever a base kind is accepted. Binding `{pack}` to the originating pack
+layer that declared an inherited status plug keeps script arguments relative to
+the declaring pack working even when a child kind specializes it from another
+pack. Requiring exact equality on base `pattern`, `oneOf`, `not`, and `if`
+clauses guarantees subtype safety without a general schema subsumption solver,
+though altered predicates are rejected even when a human could verify the
+specialized rule is strictly tighter.
 
 Across inherited layers of one pack, a higher layer may override an existing
 kind identifier only by extending that exact lower-layer
@@ -125,11 +131,28 @@ backwards-compatible specialization and deliberate version updates. Overriding
 via a version bump skips specialization narrowing checks regardless of whether
 the bump is major, minor, or patch.
 
-When a target loads, kinds from its primary pack and all seated packs merge
-into one registry. Identical kind definitions deduplicate by version and
-content hash so shared pack dependencies work cleanly across seats, whereas
-conflicting definitions for the same qualified `<pack>/<kind>` fail target
-loading rather than creating silent ambiguity.
+When a target loads (during `jig validate`, `jig docs`, `jig catalog --target`,
+the `commands` gate, and agent session or handoff opening), jig gathers the
+primary pack and all seated packs together before resolving kinds. Single-pack
+loading without seats cannot satisfy references to external seated packs unless
+kind resolution is deferred until all participating packs are loaded (see
+[schemas.md#interfaces](schemas.md#interfaces)). Disabling guides or checks
+through a seat's `off` exclusions leaves that seat's document kinds active and
+available for specialization and validation.
+
+Qualified kind names must stay consistent across every active pack and layer.
+Identical duplicates coming from shared base layers deduplicate and harmonize
+by version and content digest, synchronizing resolved ancestors, keys,
+references, and status plugs across every pack view, whereas differing versions
+or digests for the same qualified `<pack>/<kind>` fail validation. Validation
+also rejects inactive base packs, version mismatches, missing base kinds,
+multi-pack inheritance cycles, and widened schema constraints, reporting both
+participating kinds or packs (and full cycle chains) in each diagnostic. When a
+specialization chain crosses multiple packs, jig identifies the nearest
+ancestor declared outside the child kind's own pack as its foreign base in
+document listings, document details, catalog summaries, and JSON outputs,
+omitting base annotations and fields for root kinds and same-pack
+specializations.
 
 ## Identity keys, references, and body links
 
@@ -147,11 +170,11 @@ number. Numeric keys and string keys occupy separate namespaces and never
 collide or match across types, so `1` and `"1"` are distinct values.
 
 Key uniqueness spans the highest ancestor kind declaring a key together with
-all descendants specializing it, rather than isolating each specialized kind.
-Because references targeting a base kind match documents of specialized
-descendant kinds, sharing one keyspace across an inheritance family guarantees
-unambiguous target resolution and ensures base and specialized documents cannot
-reuse the same key.
+all descendants specializing it across active packs, rather than isolating each
+specialized kind. Because references targeting a base kind match documents of
+specialized descendant kinds, sharing one keyspace across an inheritance family
+guarantees unambiguous target resolution and ensures base and specialized
+documents cannot reuse the same key.
 
 ### Cross-document references
 
@@ -159,7 +182,7 @@ Setting `references` on a kind maps front matter field names to target kinds
 with single (`many: false`, the default) or list (`many: true`) cardinality.
 References resolve across the target's primary pack and every active seated
 pack, and a reference targeting a base kind accepts documents of any
-specialized descendant kind.
+specialized descendant kind, including cross-pack descendants.
 
 Validation verifies that every referenced target kind exists in the active
 registry and declares a `key`. Unknown target kinds, keyless target kinds,
@@ -201,7 +224,7 @@ A status plug is a command array whose entries may contain three placeholders:
 
 | Placeholder | Expands to |
 | :--- | :--- |
-| `{pack}` | Directory of the pack layer that originally declared the status plug, even when inherited by a specialized kind |
+| `{pack}` | Directory of the originating pack layer that declared the status plug, even when inherited across packs by a specialized kind |
 | `{document}` | Path to the matched document being evaluated |
 | `{index}` | Path to the temporary per-command JSON index file |
 
@@ -334,28 +357,40 @@ lune run jig docs check <target> [--kind <id>] [--format text | json]
 
 | Command | Arguments | Default and behavior |
 | :--- | :--- | :--- |
-| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Text mode lists matched typed documents beneath the target planning directory as tab-separated relative location, kind, version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema with `problems` omitted |
-| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document location resolved relative to the planning root, checkout root, or as a full location. Text mode displays path, kind, version, optional title, optional key, optional derived status with parenthesized detail, fields, optional resolved references, and sections (omitting key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema with `problems` omitted |
-| `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, references, relative body links, and forbidden written `status` fields; exits `0` when clean or `1` when problems exist. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema with top-level and per-document `problems` arrays |
+| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Text mode lists matched typed documents beneath the target planning directory as tab-separated relative location, kind (annotated inline with its nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.2.0`) with `problems` omitted |
+| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document location resolved relative to the planning root, checkout root, or as a full location. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.2.0`) with `problems` omitted |
+| `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, references, relative body links, and forbidden written `status` fields; exits `0` when clean or `1` when problems exist. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema (version `0.2.0`) with top-level and per-document `problems` arrays |
 
 Because default text-mode `jig docs check` skips status plugs, broken status
 plugs surface through `jig docs list`, `jig docs show`, or
 `jig docs check --format json`.
 
 Kind filtering via `--kind <id>` is polymorphic: listing or checking a base
-kind automatically includes documents of any descendant kind specializing it,
-while discovery still indexes the full corpus so cross-kind references resolve.
-CLI filters accept either a qualified `<pack>/<kind>` name or a bare `<kind>`
-identifier. A bare name succeeds only when it is unique across all packs active
-on the target; when multiple active packs define the same bare name, the
-command exits with status `1` and prints every matching qualified candidate.
+kind automatically includes documents of any descendant kind specializing it
+(including cross-pack descendants), while discovery still indexes the full
+corpus so cross-kind references resolve. CLI filters accept either a qualified
+`<pack>/<kind>` name or a bare `<kind>` identifier. A bare name succeeds only
+when it is unique across all packs active on the target; when multiple active
+packs define the same bare name, the command exits with status `1` and prints
+every matching qualified candidate.
 
 Passing `--format json` to `list`, `show`, or `check` emits a version-1 JSON
 document conforming to the published socket-layer documents output schema
-(version `0.1.0`; see
+(version `0.2.0`; see
 [schemas.md#documents-output-schema](schemas.md#documents-output-schema)).
-Top-level and per-document `problems` arrays appear only for `check` and are
-omitted for `list` and `show`.
+Each document entry carries an optional `baseKind` string formatted as
+`<pack>/<kind>` naming the nearest ancestor declared outside the kind's own
+pack, omitted for root kinds and same-pack specializations. Top-level and
+per-document `problems` arrays appear only for `check` and are omitted for
+`list` and `show`.
+
+### Rendering and JSON interfaces
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `docs.renderList` | `(items, statuses?, registry?) -> list of display lines` | `registry` defaults to `nil` (no base annotations rendered). Appends an inline base annotation when a kind inherits from an external pack |
+| `docs.renderShow` | `(document, status?, key?, references?, loadedKind?) -> list of display lines` | `loadedKind` defaults to `nil` (base row omitted). Emits a `base` metadata row when `loadedKind` inherits from an external pack |
+| `docs.buildJson` | `(targetId, items, analysis, statuses, problems?, registry?) -> DocumentsOutput` | `registry` defaults to `nil` (`baseKind` omitted from emitted records). Builds the version-1 `DocumentsOutput` payload (schema version `0.2.0`), setting optional `baseKind` to `<pack>/<kind>` for the nearest foreign ancestor when a kind inherits from another pack |
 
 Concrete planning kinds, kind schema version conversions, per-seat planning
 directories, and importing existing planning document sets are not built yet.

@@ -476,16 +476,20 @@ Omitting `seats` or supplying an empty object seats no packs. Exact version
 pinning keeps upgrades explicit and prevents silent drift. Seated packs always
 load without personal user layers so checks behave consistently across machines
 and individual user guides never leak into or override project-seated guidance.
-`jig validate`, agent packet creation, and the `commands` gate resolve every
-declared seat and any transitive sourced or bundled layers it extends strictly
+`jig validate`, `jig docs`, `jig catalog --target`, agent packet creation, and
+the `commands` gate gather the target's primary pack together with every
+declared seat and any transitive sourced or bundled layers they extend strictly
 offline from jig's bundled `packs/` catalog or from `.jig/local/packs/<id>/`
 via `.jig/jig.lock`, rejecting missing packs, unsupported namespaces,
 undeclared bare seat keys, lockfile mismatches, tampered nested packs, manifest
 identifier mismatches, missing guides, unknown `off` exclusions, and version
-mismatches while naming both expected and actual versions. Because opening an
-agent packet loads seated packs immediately, seat errors abort before the agent
-session begins; version drift occurring after packet creation is still rejected
-during post-work command checks.
+mismatches while naming both expected and actual versions. Gathering primary
+and seated packs together lets document kinds specialize across the primary
+pack and any seated packs regardless of seat key order, and excluding guides or
+checks through `off` leaves that seat's document kinds active. Because opening
+an agent packet loads seated packs immediately, seat errors abort before the
+agent session begins; version drift occurring after packet creation is still
+rejected during post-work command checks.
 
 A pack manifest (schema `0.5.0`) can declare optional ordered `guides` and
 `checks` lists that take effect whenever a target seats that pack. When
@@ -1028,11 +1032,20 @@ kind identifier only by specializing that exact lower-layer
 preserving its inherited key field name, reference cardinalities, headings, and
 order, and retargeting inherited references only to subtypes of the base
 target) or by raising its semantic version, which skips specialization checks.
-When a target loads, kinds from its primary pack and all seated packs merge
-into one registry, deduplicating identical definitions by version and content
-hash while failing target loading on conflicting definitions for the same
-qualified `<pack>/<kind>`, and allowing cross-document references to resolve
-across every active pack. See [documents.md](documents.md) for the kind
+When a target loads, jig gathers its primary pack and all seated packs together
+before resolving kinds into one registry. A kind can specialize any base kind
+declared in the primary pack's layer stack or in any seated pack and its layers
+irrespective of seat key order, and disabling guides or checks through a seat's
+`off` exclusions leaves that seat's kinds available. All single-pack semantics
+carry over across pack boundaries: schema narrowing checks, inherited keys and
+references, `{pack}` directory binding on inherited status plugs to the
+originating base pack, shared key uniqueness across an inheritance hierarchy,
+polymorphic base-kind filtering, and references accepting cross-pack
+descendants. Identical duplicates from shared base layers harmonize by version
+and content digest across every pack view, whereas inactive base packs, version
+mismatches, missing base kinds, conflicting duplicate definitions, multi-pack
+cycles, and widened schema constraints fail validation while naming both
+participating kinds or packs. See [documents.md](documents.md) for the kind
 definition format, specialization rules, identity keys, references, relative
 link checks, status plugs, typed Markdown document authoring, and `jig docs`
 commands.
@@ -1054,7 +1067,7 @@ read-only: it creates, modifies, or deletes nothing in the workspace, pack
 repositories, or target directories. By default it prints Markdown covering
 bundled packs with no target section; passing `--format json` prints a
 version-1 JSON document conforming strictly to the published catalog schema
-(version `0.2.0`; see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
+(version `0.3.0`; see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
 
 | Option | Default | Rules |
 | :--- | :--- | :--- |
@@ -1113,7 +1126,17 @@ summary.
 Contributions list role entries (`id` and `label`), check entries (`id` and
 `claim`), guides, document kinds (`kinds`), and launcher, policy, template, and
 workflow names. In Markdown output, each pack with declared kinds prints a
-`Kinds` bullet and omits that line when the pack declares none. Because
+`Kinds` bullet and omits that line when the pack declares none. Whenever a
+declared kind inherits from an external pack, Markdown output annotates that
+kind inline with its nearest foreign ancestor (`<pack>/<kind>`), and JSON
+output records that mapping in the pack entry's optional `kindBases` object;
+root kinds and same-pack specializations display no base annotation and are
+omitted from `kindBases` (with empty maps omitted). When `--target` is passed,
+`jig catalog` loads the target's primary pack and seated packs together to
+resolve foreign bases across the active pack graph; when run without
+`--target`, it infers cross-pack bases by traversing local manifests along
+same-pack links only, without validating whether referenced external packs are
+active or following transitive links across multiple external packs. Because
 partial role overlays often customize ownership or reading rules without
 repeating a human-readable label, `jig catalog` reads each role definition and
 walks extended lower layers to inherit omitted role labels, falling back to the
@@ -1143,7 +1166,7 @@ payloads.
 | :--- | :--- | :--- |
 | Root object | `target` omitted when `--target` is not provided | Requires `version` (integer `1`), `sockets`, `packs`, `matrix`, and optional `target`; agrees with the published catalog schema and built-in validator |
 | Socket entry | `description` is `""` when the pack schema property has none | Object with non-empty string `id` and string `description` |
-| Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused | Object with `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local` for authored packs including `.jig/packs/`, or `target-installed` for lock-verified entries inside `.jig/local/packs/<id>/`), optional non-empty `summary`, `extends` list, and `contributions` |
+| Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused; `kindBases` omitted when none of the pack's kinds inherit from an external pack | Object with `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local` for authored packs including `.jig/packs/`, or `target-installed` for lock-verified entries inside `.jig/local/packs/<id>/`), optional non-empty `summary`, `extends` list, `contributions`, and optional `kindBases` map from declared kind identifier to `<pack>/<kind>` string identifying the nearest foreign ancestor kind (empty maps omitted) |
 | Pack contributions | Built-in sockets default to `[]`; custom socket keys omitted when empty | Object requiring `roles` (`id` and `label`), `checks` (`id` and `claim`), `guides`, `kinds` (empty array for packs declaring no kinds), `launchers`, `policies`, `templates`, and `workflows`, plus optional string arrays for custom pack-schema sockets |
 | Matrix row | Every socket maps to `false` without a contribution | Object with `id`, `version`, `location`, and `sockets` mapping each catalog socket identifier to a boolean |
 | Target view | `seats` is `[]` when the target declares no seats | Object with `id`, `file`, `pack`, `layers` (each with `id`, `version`, `location`, and `person` boolean), and `seats` (each with `key`, `version`, and sorted `settings` key list) |
