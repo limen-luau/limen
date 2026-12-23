@@ -127,6 +127,31 @@ return function(report: Report)
 	local renamed = notes.forFile(all, "src/lib.rs", (string.gsub(RUST, "HostState", "AppState")))
 	report(#renamed == 2, "a note anchored to a symbol the file no longer declares does not arrive", `{#renamed} note(s)`)
 
+	-- Resolving anchors partitions resolving anchors from dropped ones with reasons.
+	local resolved = notes.resolveAnchors(
+		{ "src/lib.rs", "src/**/*.luau", "src/lib.rs#HostState", "docs import", "src/*.rs#HostState", "src/lib.rs#Missing" },
+		{ "src/lib.rs", "src/lib.luau" },
+		function(path: string): string
+			return if path == "src/lib.rs" then RUST else LUAU
+		end
+	)
+	local dropText = {}
+	for _, item in resolved.dropped do
+		table.insert(dropText, `{item.anchor}:{item.reason}`)
+	end
+	report(
+		table.concat(resolved.kept, ",") == "src/lib.rs,src/**/*.luau,src/lib.rs#HostState"
+			and #resolved.dropped == 3
+			and resolved.dropped[1].anchor == "docs import"
+			and resolved.dropped[1].reason == "names no file"
+			and resolved.dropped[2].anchor == "src/*.rs#HostState"
+			and resolved.dropped[2].reason == "names a symbol in a glob; name one file"
+			and resolved.dropped[3].anchor == "src/lib.rs#Missing"
+			and resolved.dropped[3].reason == "src/lib.rs declares no Missing",
+		"notes.resolveAnchors keeps resolving anchors and lists dropped anchors with reasons",
+		`kept={table.concat(resolved.kept, ",")}; dropped={table.concat(dropText, "; ")}`
+	)
+
 	-- Comments: lines, blocks and references, outside strings.
 	local rust = comments.lines("src/lib.rs", RUST)
 	local rustLines = {}

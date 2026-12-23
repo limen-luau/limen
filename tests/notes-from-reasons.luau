@@ -134,6 +134,26 @@ local function sprintWithAnchors(f: fixtures.Fixture): string
 	return file
 end
 
+-- Fast sprint override without the anchors gate, matching a run started before
+-- the anchors gate existed.
+local function sprintWithoutAnchors(f: fixtures.Fixture): string
+	local file = `{f.base}/sprint-no-anchors.json`
+	runtime.writeFile(
+		file,
+		runtime.jsonEncode({
+			extends = fixtures.SPRINT,
+			remove = { "setup", "preflight", "commands", "comments", "anchors" },
+			patch = {
+				worktree = { next = "implement" },
+				implement = { retries = 0, checks = { "ownership", "paths", "plan" } },
+				condense = { retries = 0, checks = { "clearance" } },
+				document = { retries = 0 },
+			},
+		})
+	)
+	return file
+end
+
 local function checkRecordOf(view: workflow.View, nodeId: string, checkId: string): workflow.CheckRecord?
 	for _, entry in view.records do
 		if entry.id == nodeId and not entry.asCheck then
@@ -589,5 +609,172 @@ return function(report: Report)
 			"schemas/handoffs/change-facts.json, workflow/handoff.check, and schema.validate.changeFacts agree on every anchor case",
 			if #mismatches == 0 then `{#cases} case(s) agreed` else table.concat(mismatches, " | ")
 		)
+	end
+
+	-- 7. A scripted handoff that reaches record without the anchors gate writes
+	--    only resolving anchors, lists dropped anchors under the note with
+	--    reasons, skips a decision with no resolving anchor, and passes
+	--    `jig notes check` on every note written.
+	do
+		local f = fixtures.new(nil, { integrate = "fast-forward" })
+		local wf = sprintWithoutAnchors(f)
+		local facts = {
+			behavior = "The example greets the whole world and exposes a greeting helper.",
+			interfaces = { { name = "greet.say", signature = "() -> string" } },
+			constraints = { "The greeting stays on one line." },
+			decisions = {
+				{
+					decision = "Keep the greeting in a plain text file",
+					reason = "Callers read the greeting directly without running a build step.",
+					anchors = { "src/hello.txt", "docs import", "src/greet.luau#missing" },
+				},
+				{
+					decision = "Skip dry-run prose",
+					reason = "Flags without matching files never become notes.",
+					anchors = { "--dry-run", "src/*.luau#say" },
+				},
+			},
+			open = runtime.jsonArray({}),
+		}
+
+		local view = driveWithFacts(f, facts, "chained", wf)
+		local notesDir = `{f.repo}/.artifacts/notes`
+		local loadedNotes, parseIssues = notes.load(runtime, notesDir)
+		local keptNote = if #loadedNotes == 1 then loadedNotes[1] else nil
+		local recordPath = (view.run.pins :: any).record :: string
+		local recordMd = runtime.readFile(recordPath)
+		local recordJsonText = runtime.readFile(`{view.dir}/record.json`)
+		local recordData = runtime.jsonDecode(recordJsonText) :: any
+		local source = runtime.readFile(`{f.root}/packs/base/templates/record.md`)
+		local rebuilt = runtime.jsonEncode(record.build(workflow.read(view.dir), "record")) .. "\n"
+		local rerendered = record.render(recordData, source)
+
+		report(
+			view.checkpoint.status == "finished"
+				and #parseIssues == 0
+				and #loadedNotes == 1
+				and keptNote ~= nil
+				and keptNote.id == "keep-the-greeting-in-a-plain-text-file"
+				and table.concat(keptNote.anchors, ",") == "src/hello.txt"
+				and not runtime.isFile(`{notesDir}/skip-dry-run-prose.md`),
+			"without the anchors gate, record keeps only resolving anchors on written notes and writes no note for a decision with no resolving anchor",
+			`count={#loadedNotes}; anchors={if keptNote then table.concat(keptNote.anchors, ",") else "none"}`
+		)
+
+		report(
+			typeof(recordData.notes) == "table"
+				and #recordData.notes == 1
+				and typeof(recordData.notes[1].dropped) == "table"
+				and #recordData.notes[1].dropped == 2
+				and contains(recordMd, "  - Dropped anchor `docs import`: names no file")
+				and contains(recordMd, "  - Dropped anchor `src/greet.luau#missing`: src/greet.luau declares no missing")
+				and typeof(recordData.skippedNotes) == "table"
+				and #recordData.skippedNotes == 1
+				and contains(recordMd, "- Skipped: Skip dry-run prose (`--dry-run, src/*.luau#say`)")
+				and contains(recordMd, "  - Dropped anchor `--dry-run`: names no file")
+				and contains(recordMd, "  - Dropped anchor `src/*.luau#say`: names a symbol in a glob; name one file")
+				and rebuilt == recordJsonText
+				and rerendered == recordMd,
+			"the record lists dropped anchors with reasons under the note, lists skipped decisions with their anchors, and rebuilds identically",
+			`dropped={if recordData.notes[1] and recordData.notes[1].dropped then #recordData.notes[1].dropped else 0}; skipped={if recordData.skippedNotes then #recordData.skippedNotes else 0}`
+		)
+
+		local checked = runtime.run(
+			runtime.executable,
+			{ "run", `{ROOT}/jig.luau`, "notes", "check", `{f.root}/targets/example.json` },
+			{ env = { JIG_PERSON = "" } }
+		)
+		report(
+			checked.ok and contains(checked.stdout, "1 note(s) for example, 1 anchor(s), each naming something"),
+			"jig notes check passes on every note written after record drops unresolvable anchors",
+			(string.gsub(checked.stdout .. checked.stderr, "%s+$", ""))
+		)
+
+		cleanupView(f, view)
+	end
+
+	-- 8. When no anchored decision has any resolving anchor, record writes no
+	--    notes directory and still renders one Notes section listing skipped
+	--    decisions.
+	do
+		local f = fixtures.new(nil, { integrate = "fast-forward" })
+		local wf = sprintWithoutAnchors(f)
+		local facts = {
+			behavior = "The example greets the whole world.",
+			interfaces = runtime.jsonArray({}),
+			constraints = runtime.jsonArray({}),
+			decisions = {
+				{
+					decision = "Explain missing flag",
+					reason = "No file matches this anchor.",
+					anchors = { "--dry-run" },
+				},
+			},
+			open = runtime.jsonArray({}),
+		}
+
+		local view = driveWithFacts(f, facts, "chained", wf)
+		local notesDirExists = runtime.isDir(`{f.repo}/.artifacts/notes`)
+		local recordPath = (view.run.pins :: any).record :: string
+		local recordMd = runtime.readFile(recordPath)
+		local _, notesHeadingCount = string.gsub(recordMd, "\n## Notes\n", "")
+
+		report(
+			view.checkpoint.status == "finished"
+				and not notesDirExists
+				and notesHeadingCount == 1
+				and contains(recordMd, "- Skipped: Explain missing flag (`--dry-run`)")
+				and contains(recordMd, "  - Dropped anchor `--dry-run`: names no file"),
+			"when every anchored decision is skipped, record creates no notes folder and renders one Notes section",
+			`notesDir={tostring(notesDirExists)}; headings={notesHeadingCount}`
+		)
+
+		cleanupView(f, view)
+	end
+
+	-- 9. Anchor resolution inspects the integrated head commit, not the
+	--    checkout's current working tree (which may hold other work or sit on
+	--    the unmerged base branch).
+	do
+		local f = fixtures.new(nil, { integrate = "branch" })
+		local wf = sprintWithoutAnchors(f)
+		-- Place an unrelated file in the checkout's working tree that is not
+		-- part of the run's branch; under `integrate = "branch"`, `main` also
+		-- lacks `src/greet.luau` while the integrated head commit has it.
+		runtime.writeFile(`{f.repo}/src/other-work.luau`, "return 1\n")
+
+		local facts = {
+			behavior = "The example greets the whole world and exposes a greeting helper.",
+			interfaces = { { name = "greet.say", signature = "() -> string" } },
+			constraints = runtime.jsonArray({}),
+			decisions = {
+				{
+					decision = "Expose say as a module function",
+					reason = "Callers import one function instead of duplicating the greeting literal.",
+					anchors = { "src/greet.luau#say", "src/other-work.luau" },
+				},
+			},
+			open = runtime.jsonArray({}),
+		}
+
+		local view = driveWithFacts(f, facts, "chained", wf)
+		local notesDir = `{f.repo}/.artifacts/notes`
+		local loadedNotes, parseIssues = notes.load(runtime, notesDir)
+		local written = if #loadedNotes == 1 then loadedNotes[1] else nil
+		local recordPath = (view.run.pins :: any).record :: string
+		local recordMd = runtime.readFile(recordPath)
+
+		report(
+			view.checkpoint.status == "finished"
+				and #parseIssues == 0
+				and written ~= nil
+				and table.concat(written.anchors, ",") == "src/greet.luau#say"
+				and not runtime.isFile(`{f.repo}/src/greet.luau`)
+				and contains(recordMd, "  - Dropped anchor `src/other-work.luau`: names no file"),
+			"record resolves anchors against the integrated head rather than the checkout's current working tree",
+			`anchors={if written then table.concat(written.anchors, ",") else "none"}`
+		)
+
+		cleanupView(f, view)
 	end
 end
