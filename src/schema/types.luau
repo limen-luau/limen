@@ -554,6 +554,7 @@ export type CatalogPack = {
 	summary: string?,
 	extends: { PackRef },
 	contributions: CatalogContributions,
+	kindBases: { [string]: string }?,
 }
 
 export type CatalogMatrixRow = {
@@ -629,6 +630,7 @@ export type DocumentReferenceTarget = string | { string }
 export type DocumentRecord = {
 	path: string,
 	kind: string?,
+	baseKind: string?,
 	version: string?,
 	title: string?,
 	key: DocumentKey?,

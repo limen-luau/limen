@@ -450,6 +450,42 @@ local function mapIds(raw: unknown): { string }
 	return runtime.jsonArray(sortedKeys(raw :: { [string]: any }))
 end
 
+-- Resolves the base kind `<pack>/<kind>` from another pack for `kindId` declared
+-- in `packDir` by reading its kind manifest and following same-pack extends.
+local function localCrossPackBase(
+	packDir: string,
+	packId: string,
+	manifestKinds: { [string]: unknown },
+	kindId: string
+): string?
+	local visited: { [string]: boolean } = {}
+	local currentId: string? = kindId
+	while currentId ~= nil and not visited[currentId] do
+		visited[currentId] = true
+		local rel = manifestKinds[currentId]
+		if typeof(rel) ~= "string" then
+			return nil
+		end
+		local ok, decoded = readJsonFile(`{packDir}/{rel}`)
+		if not ok or typeof(decoded) ~= "table" then
+			return nil
+		end
+		local ext = (decoded :: { [string]: unknown }).extends
+		if typeof(ext) ~= "string" then
+			return nil
+		end
+		local basePack, baseId = schema.kind.parseRef(ext)
+		if not basePack or not baseId then
+			return nil
+		end
+		if basePack ~= packId then
+			return `{basePack}/{baseId}`
+		end
+		currentId = baseId
+	end
+	return nil
+end
+
 -- Builds the full catalog structure in memory without writing any files.
 function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	local opts = options or ({} :: BuildOptions)
@@ -498,6 +534,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 
 	local targetView: schema.CatalogTarget? = nil
 	local targetJigDir: string? = nil
+	local resolvedKindBasesByDir: { [string]: { [string]: string } } = {}
 	if opts.target then
 		local targetFile = schema.locate.target(cliRoot, opts.target)
 		local target, targetIssues = schema.load.target(targetFile)
@@ -513,9 +550,27 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			packs = bundledDir,
 			person = opts.person,
 		}
-		local loaded, packIssues = schema.load.packFor(target, packOpts)
-		if not loaded then
-			return nil, packIssues
+		local active, activeIssues = schema.load.activePacks(target, packOpts)
+		if not active then
+			return nil, activeIssues
+		end
+		local loaded = active.pack
+		for _, activePack in active.packs do
+			for _, rec in activePack.declaredKinds do
+				for _, anc in rec.entry.ancestors do
+					local ancPack = schema.kind.parseQualified(anc)
+					if ancPack and ancPack ~= rec.entry.pack then
+						local dirKey = pathKey(rec.entry.dir)
+						local bucket = resolvedKindBasesByDir[dirKey]
+						if not bucket then
+							bucket = {}
+							resolvedKindBasesByDir[dirKey] = bucket
+						end
+						bucket[rec.entry.id] = anc
+						break
+					end
+				end
+			end
 		end
 
 		local jigDir = schema.locate.parentDir(schema.locate.absolute(targetFile))
@@ -688,11 +743,25 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			end
 		end
 
+		local kindIds = mapIds(manifest.kinds)
+		local kindBases: { [string]: string } = {}
+		local resolvedForDir = resolvedKindBasesByDir[pathKey(item.dir)]
+		if typeof(manifest.kinds) == "table" then
+			local manifestKinds = manifest.kinds :: { [string]: unknown }
+			for _, kindId in kindIds do
+				local baseKind = (if resolvedForDir then resolvedForDir[kindId] else nil)
+					or localCrossPackBase(item.dir, manifest.id, manifestKinds, kindId)
+				if baseKind then
+					kindBases[kindId] = baseKind
+				end
+			end
+		end
+
 		local contributions: schema.CatalogContributions = {
 			roles = runtime.jsonArray(roles),
 			checks = runtime.jsonArray(checks),
 			guides = guides,
-			kinds = mapIds(manifest.kinds),
+			kinds = kindIds,
 			launchers = mapIds(manifest.launchers),
 			policies = mapIds(manifest.policies),
 			templates = mapIds(manifest.templates),
@@ -715,6 +784,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			summary = catalog.summary(item.dir),
 			extends = runtime.jsonArray(extends),
 			contributions = contributions,
+			kindBases = if next(kindBases) ~= nil then kindBases else nil,
 		})
 	end
 
@@ -815,7 +885,17 @@ function catalog.renderMarkdown(doc: schema.Catalog): string
 				table.insert(lines, `- Guides: {codeList(c.guides)}`)
 			end
 			if #c.kinds > 0 then
-				table.insert(lines, `- Kinds: {codeList(c.kinds)}`)
+				local kindItems: { string } = {}
+				local bases = entry.kindBases
+				for _, kindId in c.kinds do
+					local baseKind = if bases then bases[kindId] else nil
+					if baseKind then
+						table.insert(kindItems, `\`{kindId}\` (extends \`{baseKind}\`)`)
+					else
+						table.insert(kindItems, `\`{kindId}\``)
+					end
+				end
+				table.insert(lines, `- Kinds: {table.concat(kindItems, ", ")}`)
 			end
 			if #c.launchers > 0 then
 				table.insert(lines, `- Launchers: {codeList(c.launchers)}`)

@@ -915,6 +915,7 @@ local CatalogPack = check.record({
 	summary = { check = Text, optional = true },
 	extends = { check = check.array(PackRef) },
 	contributions = { check = CatalogContributions },
+	kindBases = { check = check.map(Id, check.stringWhere(qualifiedKind)), optional = true },
 })
 
 local CatalogMatrixRow = check.record({
@@ -1028,6 +1029,7 @@ end
 local DocumentRecord = check.record({
 	path = { check = Text },
 	kind = { check = Text, optional = true },
+	baseKind = { check = check.stringWhere(qualifiedKind), optional = true },
 	version = { check = Text, optional = true },
 	title = { check = Text, optional = true },
 	key = { check = DocumentKey, optional = true },

@@ -323,6 +323,7 @@ local EVERY_DOCUMENTS: schema.DocumentsOutput = {
 		{
 			path = "reports/r1.md",
 			kind = "example/report",
+			baseKind = "shared/report",
 			version = "1.0.0",
 			title = "Report One",
 			key = 1,
@@ -895,6 +896,9 @@ local EVERY_CATALOG: schema.Catalog = {
 				templates = { "record" },
 				workflows = { "sprint" },
 				hooks = { "pre-run" },
+			},
+			kindBases = {
+				report = "shared/report",
 			},
 		},
 	},

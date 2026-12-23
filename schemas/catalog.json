@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/catalog.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Pack catalog",
 	"description": "Generated catalog of pack sockets, discovered packs and their socket contributions, a pack-by-socket matrix, and optional target composition layers and seats.",
@@ -175,6 +175,12 @@
 				"contributions": {
 					"$ref": "#/$defs/packContributions",
 					"description": "Entries this pack puts in each socket."
+				},
+				"kindBases": {
+					"description": "Base kinds in <pack>/<kind> form for declared kinds whose base pack differs from this pack, keyed by kind identifier and omitted when none differ.",
+					"type": "object",
+					"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
+					"additionalProperties": { "$ref": "schema:/kind.json#/$defs/qualifiedKind" }
 				}
 			}
 		},

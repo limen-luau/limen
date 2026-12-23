@@ -331,15 +331,39 @@ local function formatScalar(value: unknown): string
 	return tostring(value)
 end
 
+-- Returns the first ancestor kind declared by a pack other than `loaded.pack`,
+-- or nil when `loaded` does not specialize a kind from another pack.
+local function baseKindFromOtherPack(loaded: schema.LoadedKind?): string?
+	if not loaded then
+		return nil
+	end
+	for _, ancestor in loaded.ancestors do
+		local ancPack = schema.kind.parseQualified(ancestor)
+		if ancPack and ancPack ~= loaded.pack then
+			return ancestor
+		end
+	end
+	return nil
+end
+
 -- Analyzes keys, cross-document references, and body links across all documents.
 docs.analyze = docsIndex.analyze
 docs.buildIndex = docsIndex.build
 
 -- Formats documents for `jig docs list`.
-function docs.renderList(items: { Document }, statuses: { [string]: schema.DocumentStatus }?): { string }
+function docs.renderList(
+	items: { Document },
+	statuses: { [string]: schema.DocumentStatus }?,
+	reg: KindRegistry?
+): { string }
 	local lines: { string } = {}
 	for _, doc in items do
 		local kindText = doc.kind or formatScalar(doc.frontmatter.kind)
+		local loaded = if reg and doc.kind then reg.byQualified[doc.kind] else nil
+		local baseKind = baseKindFromOtherPack(loaded)
+		if baseKind then
+			kindText = `{kindText} (extends {baseKind})`
+		end
 		local verText = doc.version or (if doc.frontmatter.version ~= nil then formatScalar(doc.frontmatter.version) else "-")
 		local titleText = doc.title or ""
 		local st = if statuses then statuses[doc.path] else nil
@@ -360,11 +384,16 @@ function docs.renderShow(
 	doc: Document,
 	status: schema.DocumentStatus?,
 	key: schema.DocumentKey?,
-	references: { [string]: schema.DocumentReferenceTarget }?
+	references: { [string]: schema.DocumentReferenceTarget }?,
+	loaded: schema.LoadedKind?
 ): { string }
 	local lines: { string } = {}
 	table.insert(lines, `path: {doc.path}`)
 	table.insert(lines, `kind: {doc.kind or formatScalar(doc.frontmatter.kind)}`)
+	local baseKind = baseKindFromOtherPack(loaded)
+	if baseKind then
+		table.insert(lines, `base: {baseKind}`)
+	end
 	table.insert(lines, `version: {doc.version or (if doc.frontmatter.version ~= nil then formatScalar(doc.frontmatter.version) else "-")}`)
 	if doc.title then
 		table.insert(lines, `title: {doc.title}`)
@@ -411,7 +440,8 @@ function docs.buildJson(
 	items: { Document },
 	analysis: Analysis,
 	statuses: { [string]: schema.DocumentStatus },
-	problems: { all: { string }, byDoc: { [string]: { string } } }?
+	problems: { all: { string }, byDoc: { [string]: { string } } }?,
+	reg: KindRegistry?
 ): schema.DocumentsOutput
 	local records: { schema.DocumentRecord } = {}
 	for _, doc in items do
@@ -419,9 +449,11 @@ function docs.buildJson(
 		for _, sec in doc.sections do
 			table.insert(secEntries, { heading = sec.heading, line = sec.line })
 		end
+		local loaded = if reg and doc.kind then reg.byQualified[doc.kind] else nil
 		local record: schema.DocumentRecord = {
 			path = doc.path,
 			kind = if doc.kind and doc.kind ~= "" then doc.kind else nil,
+			baseKind = baseKindFromOtherPack(loaded),
 			version = if doc.version and doc.version ~= "" then doc.version else nil,
 			title = if doc.title and doc.title ~= "" then doc.title else nil,
 			key = analysis.keysByDoc[doc.path],
@@ -467,23 +499,11 @@ local function loadTargetContext(
 		return nil, nil, nil, nil, nil, targetIssues
 	end
 	local opts = packOptionsFor(targetFile, root, cliRoot, person)
-	local loadedPack, packIssues = schema.load.packFor(target, opts)
-	if not loadedPack then
-		return nil, nil, nil, nil, nil, packIssues
+	local active, activeIssues = schema.load.activePacks(target, opts)
+	if not active then
+		return nil, nil, nil, nil, nil, activeIssues
 	end
-	local seats, seatIssues = schema.load.seats(target, {
-		root = opts.root,
-		packs = opts.packs,
-		targetFile = targetFile,
-	})
-	if not seats then
-		return nil, nil, nil, nil, nil, seatIssues
-	end
-	local allPacks: { schema.LoadedPack } = { loadedPack }
-	for _, seat in seats do
-		table.insert(allPacks, seat.pack)
-	end
-	local reg, regIssues = docs.registry(allPacks)
+	local reg, regIssues = docs.registry(active.packs)
 	if not reg then
 		return nil, nil, nil, nil, nil, regIssues
 	end
@@ -630,9 +650,9 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		end
 		local statuses = deriveStatuses(matching, allDocs, analysis)
 		if format == "json" then
-			runtime.print(docs.renderJson(docs.buildJson(target.id, matching, analysis, statuses, nil)))
+			runtime.print(docs.renderJson(docs.buildJson(target.id, matching, analysis, statuses, nil, reg)))
 		else
-			for _, line in docs.renderList(matching, statuses) do
+			for _, line in docs.renderList(matching, statuses, reg) do
 				runtime.print(line)
 			end
 		end
@@ -665,9 +685,10 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
 		local statuses = deriveStatuses({ doc }, allDocs, analysis)
 		if format == "json" then
-			runtime.print(docs.renderJson(docs.buildJson(target.id, { doc }, analysis, statuses, nil)))
+			runtime.print(docs.renderJson(docs.buildJson(target.id, { doc }, analysis, statuses, nil, reg)))
 		else
-			for _, line in docs.renderShow(doc, statuses[doc.path], analysis.keysByDoc[doc.path], analysis.referencesByDoc[doc.path]) do
+			local loadedKind = if doc.kind then reg.byQualified[doc.kind] else nil
+			for _, line in docs.renderShow(doc, statuses[doc.path], analysis.keysByDoc[doc.path], analysis.referencesByDoc[doc.path], loadedKind) do
 				runtime.print(line)
 			end
 		end
@@ -695,7 +716,7 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 			local statuses = deriveStatuses(matching, allDocs, analysis)
 			runtime.print(
 				docs.renderJson(
-					docs.buildJson(target.id, matching, analysis, statuses, { all = allProblems, byDoc = problemsByDoc })
+					docs.buildJson(target.id, matching, analysis, statuses, { all = allProblems, byDoc = problemsByDoc }, reg)
 				)
 			)
 			return if #allProblems > 0 then 1 else 0
