@@ -300,26 +300,81 @@ and run exchange artifacts) inside `.jig/local/` are not built yet.
 Pack checks can use a narrow, versioned host helper API through the `@jig`
 Luau alias on both Lune and Lute without bundling a copy of jig or reaching
 internal framework modules. The published helper API carries its own semantic
-version (`0.1.0`) independent of jig's version, so jig can evolve internal
+version (`0.2.0`) independent of jig's version, so jig can evolve internal
 commands and orchestration without invalidating compatible external packs.
 
-The `@jig` alias resolves strictly to the five published modules (`@jig`,
-`@jig/version`, `@jig/runtime`, `@jig/glob`, and `@jig/commits`). Private host
-aliases, internal jig modules, and upward traversal from `@jig` fail on both
-Lune and Lute for installed and bundled packs alike, and repository
-import-layer rules keep the published helper API isolated from jig's
-orchestration engine, gate runner, workspace tooling, harness adapters, and
-schema loading internals. `@jig/commits` works strictly over plain policy
-tables and intentionally omits loaded-pack policy lookup and internal check
-tables so pack scripts stay decoupled from jig's pack loader.
+The `@jig` alias resolves strictly to the eight published modules (`@jig`,
+`@jig/version`, `@jig/runtime`, `@jig/glob`, `@jig/commits`, `@jig/changes`,
+`@jig/comments`, and `@jig/findings`). Private host aliases, internal jig
+modules, and upward traversal from `@jig` fail on both Lune and Lute for
+installed and bundled packs alike, and repository import-layer rules keep the
+published helper API isolated from jig's orchestration engine, gate runner,
+workspace tooling, harness adapters, and schema loading internals.
+`@jig/commits` works strictly over plain policy tables and intentionally omits
+loaded-pack policy lookup and internal check tables so pack scripts stay
+decoupled from jig's pack loader, and `@jig/comments` is provisioned as a
+standalone copy exposing only its public frozen export table while omitting
+private internal helpers.
 
 | Module | Default | Exports and types |
 | :--- | :--- | :--- |
-| `@jig` | `version` is `0.1.0` | Frozen module table exposing `version` (string), `runtime`, `glob`, and `commits`, plus exported types `Runtime`, `Glob`, `CommitMessage`, `CommitEntry`, and `CommitPolicy` |
-| `@jig/version` | `0.1.0` | Returns the semantic version string of the published pack helper API |
+| `@jig` | `version` is `0.2.0` | Frozen module table exposing `version` (string), `runtime`, `glob`, `commits`, `changes`, `comments`, and `findings`, plus exported types `Runtime`, `Glob`, `CommitMessage`, `CommitEntry`, `CommitPolicy`, `AddedLine`, `FileStatus`, `ChangedFile`, `ChangeCommit`, `ChangeSet`, `CommentKind`, `CommentLine`, `FindingSeverity`, `Finding`, and `FindingsDocument` |
+| `@jig/version` | `0.2.0` | Returns the semantic version string of the published pack helper API |
 | `@jig/runtime` | Provisioned automatically to pack checks on both Lune and Lute | Cross-runtime adapter for Lune and Lute offering filesystem, subprocess, HTTP, JSON, hashing, argument, and input-output operations, plus exported types `ExitStatus`, `RunResult`, `Child`, `SpawnOptions`, `Request`, `Response`, `Server`, `RequestOptions`, `Capability`, and `Runtime` |
 | `@jig/glob` | Provisioned automatically to pack checks on both Lune and Lute | Path-glob matcher for forward-slash relative paths supporting single-segment `*`, single-character `?`, and whole-segment `**` wildcards, plus exported type `Glob` |
 | `@jig/commits` | Provisioned automatically to pack checks on both Lune and Lute | Frozen Conventional Commits module offering `parse`, `logArgs`, `entries`, `validate`, `findings`, `check`, `log`, `describe`, and `example` on plain policy tables, plus exported types `Policy`, `Rule`, `Finding`, `Message`, `Entry`, and `Broken` |
+| `@jig/changes` | Provisioned automatically to pack checks on both Lune and Lute | Inspects non-binary changed files (with 1-based added lines across committed, staged, unstaged, and untracked edits) and non-merge commits since a base revision, offering `files`, `commits`, and `read` |
+| `@jig/comments` | Provisioned automatically to pack checks on both Lune and Lute | Standalone Rust and Luau comment reader offering `language`, `lines`, `kind`, and `blocks`, returning `nil` from `language` and `lines` for unsupported file types |
+| `@jig/findings` | Provisioned automatically to pack checks on both Lune and Lute | Structured findings document builder and writer offering `VERSION`, `document`, `add`, `encode`, and `write` |
+
+### Changes, comments, and findings helpers
+
+Pack checks that inspect edits, source comments, or structured findings use
+`@jig/changes`, `@jig/comments`, and `@jig/findings` instead of invoking git
+directly or hand-formatting JSON reports.
+
+`@jig/changes` diffs the base revision directly against the working tree and
+merges untracked non-ignored files so checks inspect the exact same committed,
+staged, unstaged, and untracked edits that the `commands` gate judges. It
+requires the `git` executable and a valid base revision, skips tracked binaries
+(via `numstat` or binary patch markers) and untracked files containing a null
+byte within their leading 8000 bytes, and excludes the worktree's internal
+`.jig/` metadata directory. File results sort lexicographically by path, report
+1-based line numbers in the current working-tree file with CRLF normalized to
+LF, populate `oldPath` solely for renames (treating copies as `added`), and
+supply an empty `added` array for deleted files and empty untracked files.
+Commit inspection skips merge commits, covers only committed history between
+`base` and `head` without including uncommitted edits, normalizes CRLF to LF,
+and strips trailing whitespace from commit bodies.
+
+`@jig/comments` extracts comment lines from Rust and Luau files with `doc`,
+`module`, or `implementation` kinds and block grouping. Unsupported file types
+return `nil` from `language` and `lines` rather than throwing an error so
+multi-language checks can skip unrecognized files cleanly.
+
+`@jig/findings` builds, appends to, encodes, and writes version-1 findings
+documents without performing schema validation itself; validation runs when the
+seated check gate collects `{findings}` output or when a document is validated
+explicitly against the published findings schema (see
+[schemas.md#findings-schema](schemas.md#findings-schema)).
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `@jig/changes.files` | `(worktree: string, base: string, globs?: string[]) -> (ChangedFile[]?, string?)` | Omitting `globs` or passing an empty list includes every non-binary changed file outside `.jig/`. Each `ChangedFile` holds `path`, optional `oldPath` (renames only), `status` (`"added"`, `"modified"`, `"renamed"`, `"deleted"`, or `"untracked"`), and `added` list of `{ line, text }` entries |
+| `@jig/changes.commits` | `(worktree: string, base: string, head?: string) -> (ChangeCommit[]?, string?)` | `head` defaults to `HEAD` when omitted or empty. Returns non-merge commits between `base` and `head`, each holding `sha`, `subject`, trimmed `body`, and combined `message` |
+| `@jig/changes.read` | `(worktree: string, base: string, globs?: string[], head?: string) -> (ChangeSet?, string?)` | `globs` defaults to all non-binary changed files; `head` defaults to `HEAD`. Returns a `ChangeSet` holding `files` and `commits` |
+| `@jig/comments.language` | `(path: string) -> string?` | No default (`path` required). Returns the recognized language identifier for Rust or Luau paths, or `nil` for unsupported paths |
+| `@jig/comments.lines` | `(path: string, text: string) -> CommentLine[]?` | No default (`path` and `text` required). Returns `CommentLine` entries with `kind` (`"doc"`, `"module"`, or `"implementation"`) and block numbers, or `nil` for unsupported languages |
+| `@jig/comments.kind` | Re-exported comment-kind classifier | Classifies comment lines as `"doc"`, `"module"`, or `"implementation"` |
+| `@jig/comments.blocks` | Re-exported comment block grouper | Groups comment lines into consecutive blocks |
+| `@jig/findings.VERSION` | Integer constant | `1`, identifying the findings document format version |
+| `@jig/findings.document` | `(checkId: string, items?: Finding[]) -> FindingsDocument` | `items` defaults to an empty JSON array; returns a `FindingsDocument` with `version` `1`, `check` set to `checkId`, and a shallow-cloned `findings` list |
+| `@jig/findings.add` | `(doc: FindingsDocument, item: Finding) -> Finding` | Appends a shallow copy of `item` (requiring `path`, `rule`, `message`, `severity`, `added`, and optional `line`) to `doc.findings` and returns the appended `Finding` |
+| `@jig/findings.encode` | `(doc: FindingsDocument) -> string` | Returns canonical single-line JSON with empty `findings` encoded as an empty JSON array (`[]`) |
+| `@jig/findings.write` | `(path: string, doc: FindingsDocument) -> ()` | Creates missing parent folders and writes the encoded JSON followed by a newline |
+
+Comment extraction for languages beyond Rust and Luau and reporting metrics or
+measurements for tracking budgets and trends are not built yet.
 
 ### Provisioning `@jig` across pack locations
 
@@ -366,7 +421,9 @@ ranges in pure Luau during every pack load path catches incompatibilities early
 with actionable diagnostics before any check script runs. Compatibility is
 enforced on direct pack loads, inherited layers via `extends`, personal layers,
 seated packs, and `jig validate`; every rejection reports the pack identifier
-and version, the declared range, and the active helper API version.
+and version, the declared range, and the active helper API version. Packs
+depending on `@jig/changes`, `@jig/comments`, or `@jig/findings` must declare
+compatibility with API version `0.2.0` (such as `^0.2.0`).
 
 | Field | Default | Rules |
 | :--- | :--- | :--- |
@@ -430,7 +487,7 @@ non-empty and contain unique check identifiers within the manifest.
 
 When a seated pack extends lower pack layers, a higher layer declaring the same
 check `id` replaces the lower entry in place. Before launching a check, jig
-expands three placeholders anywhere inside each argument in `run`, leaving
+expands four placeholders anywhere inside each argument in `run`, leaving
 arguments without placeholders unchanged.
 
 | Placeholder | Expands to |
@@ -438,6 +495,7 @@ arguments without placeholders unchanged.
 | `{pack}` | Execution directory of the pack layer that declared the check: the installed directory for local installed packs, the original directory for exempt non-`@jig` external packs, or an isolated staged copy outside jig's tree beside a self-contained `@jig` helper copy and generated alias configuration for bundled and other external packs |
 | `{snapshot}` | Absolute path to the version-1 run snapshot JSON file |
 | `{settings}` | Absolute path to the per-check JSON settings file written beside the run snapshot outside the worktree |
+| `{findings}` | Optional. Absolute staging path inside the run directory outside the worktree where the check may write a structured JSON findings report |
 
 In a sprint's `commands` gate, seated checks run after brief `Done when`
 commands and applicable target standing `checks`, ordered alphabetically by
@@ -449,6 +507,25 @@ read-restricted role silo. Because worktrees hold no project seat
 configuration, jig writes each check's `settings` object to a dedicated JSON
 file beside the run snapshot outside the worktree, keeping the worktree clean
 and preventing scripts from reading untracked project folders.
+
+Findings collection activates only when `{findings}` appears in a seated
+check's `run` arguments. Staging the file inside the run directory outside the
+worktree prevents checks from accidentally committing findings output, and
+treating an absent file as a normal no-op leaves silent checks unaffected with
+no findings file saved. When a check writes a file to `{findings}`, the runner
+validates it against the published findings schema (version `0.1.0`; see
+[schemas.md#findings-schema](schemas.md#findings-schema)) after the check
+exits. Valid reports are preserved in the run `logs/` folder beside the check
+log regardless of whether the check exited `0` or non-zero, because failing
+checks are the primary source of structured findings. Saved reports are named
+using the node id, attempt number, and check id, adding the seat slug when a
+filename collision occurs so multiple seats sharing a check id never overwrite
+each other. Downstream consumers should locate saved reports through the seated
+check result's `findingsFile` field rather than hardcoding the log filename
+pattern. If the staged file holds malformed JSON or violates the findings
+schema, the runner discards the staged file, omits `findingsFile`, emits a
+one-line diagnostic in `findings` and feedback, and fails the check even when
+its exit status was `0`.
 
 | Exit status | Outcome | Summary and findings |
 | :--- | :--- | :--- |
@@ -469,13 +546,16 @@ seated checks separately from brief commands and target standing checks
 identifiers on failure). Gate details record every result in a `seated` array
 (empty when none run) carrying `seat`, `id`, `claim`, `ok`, `status`, optional
 `code`, `summary`, `findings`, the executed command text, the settings file
-path, and the optional relative log location.
+path, the optional relative log location, and optional `findingsFile` (giving
+the run-relative path in the run `logs/` directory where a validated findings
+report was kept, omitted when `{findings}` is unused, no file is written, or
+validation fails).
 
 ### The versions pack
 
 The bundled `versions` pack (`0.1.0`) is a standalone seatable pack with no
 inherited packs, no roles, and no embedded project names. Its manifest declares
-`requires.jig` (`^0.1.0`), and its scripts depend strictly on `@jig` alongside
+`requires.jig` (`^0.1.0 || ^0.2.0`), and its scripts depend strictly on `@jig` alongside
 their own local modules, with no imports from private host aliases. It validates declared
 manifest versions across TOML and JSON documents under either `semver` or the
 four-part dotted `cargo-build` scheme through two checks, `versions-agree` and
@@ -661,7 +741,7 @@ release-note authoring, and an automated release workflow are not built yet.
 
 The bundled `pins` pack (`0.1.0`) is a standalone seatable check pack with no
 parent extensions, no roles, and no project-specific identifiers. Its manifest
-declares `requires.jig` (`^0.1.0`), and its scripts depend strictly on `@jig`
+declares `requires.jig` (`^0.1.0 || ^0.2.0`), and its scripts depend strictly on `@jig`
 alongside their own local modules, with no imports from private host aliases. It runs one
 check, `pins-agree`, to verify local commit-pin consistency across pesde TOML
 manifests, their adjacent lockfiles, and locally installed peers inside a

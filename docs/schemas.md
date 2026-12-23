@@ -126,11 +126,13 @@ authoring and configuration format schemas covering targets (version `0.8.0`),
 pack manifests (version `0.4.0`), document kinds, roles (complete charters and
 partial layer overlays), client launchers (version `0.2.0`), policies, and
 workflows (standalone graphs and override documents, version `0.2.0`), the gate
-snapshot schema (version `0.2.0`), three live run and session observability
+snapshot schema (version `0.2.0`), the findings document schema for seated pack
+checks, three live run and session observability
 schemas covering per-run event logs (`run-event`, version `0.7.0`), the
 runs-level active index (`active-runs`), and per-session neutral event logs
 (`session-event`, version `0.2.0`), and the catalog schema (version `0.2.0`)
-describing version-1 `jig catalog` JSON output. Among the authoring, handoff, and observability
+describing version-1 `jig catalog` JSON output. Among the authoring, handoff,
+findings, and observability
 schemas without an explicit version above, each is at version `0.1.0`. Packaging layers for
 plugs, seats, and packs, along with other run-side formats (briefs, plans,
 and run records), are not built yet. Runtime validation relies on the
@@ -313,6 +315,23 @@ schema validation consistent across checkers.
 | Pack contributions | `roles` (array of `{ id, label }`), `checks` (array of `{ id, claim }`), `guides`, `kinds`, `launchers`, `policies`, `templates`, `workflows` | Optional string arrays for custom pack-schema sockets (omitted when empty); built-in sockets default to empty arrays (`kinds` is empty for packs declaring no kinds) |
 | Matrix row | `id`, `version`, `location`, `sockets` (map from each catalog socket identifier to a boolean) | Each socket maps to `false` unless that pack copy contributes at least one item to it; rows match the pack sort order |
 | Target view | `id`, `file`, `pack`, `layers` (array of `{ id, version, location, person }` in validation order), `seats` (array of `{ key, version, settings }`, empty when no seats are declared) | `person` is a boolean marking any active person layer; `seats` are sorted by `key`, and `settings` holds sorted top-level setting key names only |
+
+## Findings schema
+
+A published JSON Schema Draft 2020-12 findings document schema (version
+`0.1.0`, `socket` layer) specifies the structured JSON reports that seated pack
+checks write to `{findings}` (see [packs.md#seated-packs](packs.md#seated-packs)
+and `@jig/findings` in
+[packs.md#pack-helper-api-and-compatibility](packs.md#pack-helper-api-and-compatibility)).
+Both the root object and every finding entry forbid undeclared properties so
+downstream tools can rely on one strict report shape. The seated check runner
+validates every written findings file against this schema after the check exits,
+failing the check if the file contains malformed JSON or schema violations.
+
+| Shape | Required fields | Optional fields and rules |
+| :--- | :--- | :--- |
+| Findings root | `version` (integer `1`), `check` (qualified check id of at least two lowercase hyphenated segments joined by slashes), `findings` (array of finding items, may be empty) | No additional properties allowed; locked to format version `1` |
+| Finding item | `path` (non-empty string), `rule` (lowercase hyphenated rule id), `message` (non-empty string), `severity` (`error`, `warning`, or `info`), `added` (boolean marking whether the finding falls on an added line) | Optional `line` (positive integer `>= 1`, omitted when a finding applies to an entire target rather than a single line); no additional properties allowed |
 
 ## Interfaces
 

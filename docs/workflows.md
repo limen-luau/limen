@@ -189,9 +189,10 @@ when no bundled external check script reads them.
 
 ### Exit status and output protocol
 
-External gate commands communicate strictly through exit codes and plain
+Command-list gate nodes communicate strictly through exit codes and plain
 non-blank lines on standard output or standard error; structured JSON findings
-output is not supported.
+reports are supported for seated pack checks via `{findings}` rather than
+workflow gate nodes (see [packs.md#seated-packs](packs.md#seated-packs)).
 
 | Exit code | Outcome | Summary and feedback |
 | :--- | :--- | :--- |
@@ -270,7 +271,7 @@ worktree.
 | `handoffs/<node>.json` | Each value a node handed on. |
 | `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `10` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
 | `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed launchers, jig also streams a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.2.0`; launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
-| `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Agent session transcripts stay separate under `sessions/`. |
+| `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Validated structured findings reports written by seated pack checks via `{findings}` are also stored in `logs/` beside the check log and referenced by `findingsFile` on the seated check result. Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
 | `uncommitted/` | Backup of uncommitted work saved before retiring a dirty worktree: `tracked.patch` holds tracked diffs against `HEAD` (including binaries), and `untracked/` mirrors non-ignored untracked files while excluding `.jig` metadata and git-ignored files. Omitted when the worktree is clean at retirement (see [sprint.md#worktree-retirement-and-managing-runs](sprint.md#worktree-retirement-and-managing-runs)). |
@@ -294,7 +295,12 @@ sequence index with hyphens and a `.log` extension
 advances past any existing file for the same node and attempt so retries,
 rechecks, and repeated commands within an attempt never overwrite earlier
 evidence. Skipped setup steps and skipped standing checks produce no log files,
-and logging is skipped cleanly whenever no run directory is configured.
+and logging is skipped cleanly whenever no run directory is configured. When a
+seated pack check declares `{findings}` and writes a valid findings document,
+jig also saves that validated JSON report in `logs/` beside the check log using
+the node id, attempt number, and check id (adding the seat slug on filename
+collision) and records its run-relative path in `findingsFile` on the seated
+check result (see [packs.md#seated-packs](packs.md#seated-packs)).
 
 A command log opens with a command header line and an exit code header line (or
 an error marker when invocation failed), followed by a blank line and the raw
