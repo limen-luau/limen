@@ -106,6 +106,37 @@ return function(report: Report)
 		return
 	end
 
+	-- Second launcher: antigravity-acp over ACP.
+	do
+		local agyAcp = agyPack and agyPack.launchers["antigravity-acp"]
+		local lookedUp, lookupIssues = schema.load.clientLauncher(`{ROOT}/packs`, "antigravity-acp")
+		local allClient = schema.load.clientLaunchers(`{ROOT}/packs`)
+		local acpReportExpanded = agyAcp ~= nil
+			and agyAcp.report ~= nil
+			and agyAcp.report[1] == "lune"
+			and agyAcp.report[2] == "run"
+			and string.find(agyAcp.report[3] or "", "/packs/antigravity/report.luau", 1, true) ~= nil
+			and agyAcp.report[4] == "{home}"
+		report(
+			agyAcp ~= nil
+				and agyAcp.protocol == "acp"
+				and #agyAcp.command == 2
+				and agyAcp.command[1] == "agy"
+				and agyAcp.command[2] == "acp"
+				and agyAcp.spend == false
+				and agyAcp.slashes == "either"
+				and agyAcp.reader == nil
+				and acpReportExpanded
+				and agyAcp.config == "~/.gemini"
+				and lookedUp ~= nil
+				and #lookupIssues == 0
+				and lookedUp.id == "antigravity-acp"
+				and allClient["antigravity-acp"] ~= nil,
+			"the antigravity client pack also declares antigravity-acp running agy acp over ACP, discoverable as a client launcher",
+			if agyAcp then `{agyAcp.id}: protocol={tostring(agyAcp.protocol)}, cmd={table.concat(agyAcp.command :: any, " ")}` else "missing"
+		)
+	end
+
 	-- Forbidden program: deterministic tools refuse agy.
 	do
 		local programs = harness.programs()

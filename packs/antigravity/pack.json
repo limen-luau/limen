@@ -3,5 +3,8 @@
 	"version": "0.1.0",
 	"extends": [],
 	"roles": [],
-	"launchers": { "antigravity": "launchers/antigravity.json" }
+	"launchers": {
+		"antigravity": "launchers/antigravity.json",
+		"antigravity-acp": "launchers/antigravity-acp.json"
+	}
 }

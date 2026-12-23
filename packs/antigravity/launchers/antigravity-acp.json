@@ -1,0 +1,17 @@
+{
+	"id": "antigravity-acp",
+	"description": "Antigravity CLI over the Agent Client Protocol (agy acp): JSON-RPC 2.0 on stdio, streaming assistant messages, thoughts, tool calls, plans, and usage live while jig answers permission requests from the node's allowed commands and workspace boundary; it reports no spend, as a subscription pays for it. With hardening on, jig allows once any command matching wholly as a regular expression whose wildcards cannot chain or substitute another command, allows edits inside the workspace only, and rejects everything else; without hardening, jig allows every request, which is how it works unattended, not what confines it. The gates are the boundary.",
+	"protocol": "acp",
+	"command": ["agy", "acp"],
+	"matches": "regex",
+	"slashes": "either",
+	"spend": false,
+	"report": ["lune", "run", "{pack}/report.luau", "{home}"],
+	"upward": [
+		{ "name": "AGENTS.md", "what": "an instruction file Antigravity CLI reads from every parent up to the repository's root" },
+		{ "name": "GEMINI.md", "what": "an instruction file Antigravity CLI reads from every parent up to the repository's root" },
+		{ "name": ".agents", "what": "an Antigravity folder of instructions and rules, read from every parent up to the repository's root" },
+		{ "name": ".agent", "what": "an older Antigravity folder of rules, read from every parent up to the repository's root" }
+	],
+	"config": "~/.gemini"
+}
