@@ -65,10 +65,11 @@ lune run jig scope check ../recipe-box
 When you are ready to customize, edit `.jig/recipe-box/` to refine role
 boundaries, add commit or comment policies, or seat bundled check packs like
 `jig/versions` or `jig/pins` in `.jig/jig.json`. To pull in external packs from
-standalone git repositories, declare them in `sources` in `.jig/jig.json` and
-install them with `lune run jig install ../recipe-box`. Inspect available pack
-sockets, discovered packs, document kinds, and your target's composed layers
-and seats at any time with `lune run jig catalog --target ../recipe-box`.
+single-pack git repositories or multi-pack library repositories (`@<library>`),
+declare them in `sources` in `.jig/jig.json` and install them with
+`lune run jig install ../recipe-box`. Inspect available pack sockets,
+discovered packs, document kinds, and your target's composed layers and seats
+at any time with `lune run jig catalog --target ../recipe-box`.
 
 ## Write your first brief
 
@@ -233,7 +234,7 @@ accepted unlanded branches, queued briefs, and typed document totals with
 | [docs/commands.md](docs/commands.md) | Complete CLI reference, option rules, and repository layout |
 | [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, command logs, live run and session events, and queues |
 | [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas (including document kinds, documents output, catalog, findings, workspace, coordinate, and session-event schemas), and agreement tests |
-| [docs/packs.md](docs/packs.md) | Pack layering, document kinds, the read-only pack catalog (`jig catalog`), external pack sources and `jig install`, the `@jig` pack helper API and `requires.jig`, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
+| [docs/packs.md](docs/packs.md) | Pack layering, document kinds, the read-only pack catalog (`jig catalog`), external single-pack and library sources and `jig install`, the `@jig` pack helper API and `requires.jig`, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, post-session reporting, commit plans, gates, records, and worktree retirement |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, sprint-generated rationale notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |

@@ -59,7 +59,7 @@ lune run jig install ../project       # fetch sourced external packs into .jig/l
 lune run jig workspace check [<path>] # read-only validation of jig-workspace.json and every listed target
 lune run jig coordinate [--format text | json] [--workspace <path>]
                                       # read-only report of runs, waiting reviews, unlanded branches, queued briefs, and documents
-lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
+lune run jig catalog [--packs <dir>]... [--target <target>] [--pack <pack>] [--format markdown | json]
                                       # read-only overview of pack sockets, packs, kinds, matrix, and optional target view
 lune run jig docs list <target> [--kind <id>] [--format text | json]
                                       # typed Markdown documents and derived statuses across the default root and active seat folders; see documents.md
@@ -67,7 +67,7 @@ lune run jig docs show <target> <document> [--format text | json]
                                       # fields, key, derived status, cross-root resolved references, and level-2 headings of one typed document
 lune run jig docs check <target> [--kind <id>] [--format text | json]
                                       # validate typed documents, keys, references, relative links, status rules, seat ownership, and seat folders
-lune run jig docs import <target> <folder> --as <pack>/<kind> [--to <seat>] [--dry-run]
+lune run jig docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]
                                       # convert and validate legacy Markdown files into a target seat folder; see documents.md
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
 lune run jig notes check jig          # every note's anchors name something

@@ -116,7 +116,7 @@ any other intermediate node kind. A no-change commit step verifies that the run
 branch holds at least one prior commit ahead of base and that no uncommitted
 edits remain outside `.jig/`. Gate scripts run isolated from internal workflow
 definitions, so jig forwards `allowNoChange` into the gate snapshot (snapshot
-schema `0.2.0`) whenever the target agent step enables it. Propagating
+schema `0.3.0`) whenever the target agent step enables it. Propagating
 `allowNoChange` across non-gate intermediate nodes or waiving required brief
 flags on zero-edit runs is not built yet.
 
@@ -124,7 +124,7 @@ flags on zero-edit runs is not built yet.
 | :--- | :--- | :--- | :--- |
 | `allowNoChange` (node) | `agent` nodes in standalone workflows (schema `0.2.0`) | `false` (omitted) | Optional boolean; rejected on `deterministic`, `gate`, and `human` nodes and for non-boolean values |
 | `allowNoChange` (override) | Patched `agent` nodes in workflow overrides (schema `0.2.0`) | Inherited from base workflow | Optional boolean; rejected on non-agent nodes and for non-boolean values |
-| `allowNoChange` (snapshot) | Gate snapshot exposed to gate scripts (schema `0.2.0`) | Omitted unless the target agent step enables it | Optional boolean forwarding the target agent node's zero-edit setting to isolated plan checks |
+| `allowNoChange` (snapshot) | Gate snapshot exposed to gate scripts (schema `0.3.0`) | Omitted unless the target agent step enables it | Optional boolean forwarding the target agent node's zero-edit setting to isolated plan checks |
 
 ## External gate commands
 
@@ -163,8 +163,7 @@ variables applied (or in the run directory when no worktree exists).
 ### Gate snapshot format
 
 The version-1 snapshot is a closed, schema-verified JSON object governed by
-gate snapshot schema `0.2.0` (consumers parsing workflow definitions or gate
-snapshots must accept schema version `0.2.0`). Only payload version `1` is
+gate snapshot schema `0.3.0`. Only payload version `1` is
 accepted, unknown properties are forbidden, non-boolean `allowNoChange` values
 are rejected, and empty strings for `plan`, `flags` entries, or `seen`'s input
 directory, as well as invalid receiving node identifiers in `receiver`, are

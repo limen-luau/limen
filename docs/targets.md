@@ -65,46 +65,60 @@ can be versioned as its own repository with `.jig/local/` as the sole
 disposable, rebuildable directory to git-ignore; authored configuration
 (`.jig/jig.json`), project packs (including `.jig/packs/`), seat document
 folders (`.jig/seats/`), and `.jig/jig.lock`
-stay outside `.jig/local/` so teams version them together. Target schema
-version `0.9.0` supports optional `path`, `./`-prefixed local pack paths,
-external pack `sources`, per-launcher `models`, bundled and sourced `seats`
-(with per-seat `off` exclusions), project tool directories in `bin`, and
-concurrent standing `checks`:
+stay outside `.jig/local/` so teams version them together. Target schema version `0.10.0` supports optional `path`, `./`-prefixed local
+pack paths, single-pack and multi-pack library `sources`, per-launcher
+`models`, bundled and sourced `seats` (with per-seat `off` exclusions), project
+tool directories in `bin`, and concurrent standing `checks`:
 
 - **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
   directory enclosing `.jig`, and resolved relative to that directory when
   set). Standalone target files stored elsewhere require an explicit `path`.
-- **`target.pack`:** Required with no default. Accepts either an `id@version`
-  reference (resolved offline from `.jig/local/packs/<id>/` via
-  `.jig/jig.lock` when that pack id is declared in `target.sources`, or from
-  jig's bundled `packs/` folder otherwise) or a `./`-prefixed relative path
-  under `.jig`. A local pack path must start with `./`, use forward slashes
-  only, contain non-empty segments with no `.`, `..`, backslash, trailing
-  slash, or Windows drive-letter prefix, and stay outside `.jig/local/`
-  (enforced case-insensitively on normalized paths during both installation and
-  pack loading, even when no external `sources` are declared) so authored packs
-  are never lost when `.jig/local/` is wiped. Local `./` packs do not pin a
-  version on the target manifest, though their `extends` entries resolve and
+- **`target.pack`:** Required with no default. Accepts a flat `<id>@<version>`
+  reference, a library-qualified `@<library>/<pack>@<version>` reference
+  (splitting on the final `@` and forbidding `@jig`), or a `./`-prefixed
+  relative path under `.jig`. Flat references resolve offline from
+  `.jig/local/packs/<id>/` via `.jig/jig.lock` when that pack id is declared in
+  `target.sources`, or from jig's bundled `packs/` folder otherwise; library
+  references resolve offline from `.jig/local/packs/@<library>/<pack>/` via
+  `.jig/jig.lock`, require a matching `@<library>` entry in `target.sources`
+  even when `target.sources` is otherwise absent, and never resolve as bundled
+  packs. A local pack path must start with `./`, use forward slashes only,
+  contain non-empty segments with no `.`, `..`, backslash, trailing slash, or
+  Windows drive-letter prefix, and stay outside `.jig/local/` (enforced
+  case-insensitively on normalized paths during both installation and pack
+  loading, even when no external `sources` are declared) so authored packs are
+  never lost when `.jig/local/` is wiped. Local `./` packs do not pin a version
+  on the target manifest, though their `extends` entries resolve and
   version-check recursively against installed packs declared in
   `target.sources` and jig's bundled `packs/` folder, while also allowing
-  direct extensions to resolve an unlocked sibling pack directory. Direct
-  sourced `id@version` target packs likewise resolve transitive sourced and
-  bundled extensions during `jig install` and offline loading.
-- **`target.sources`:** Optional map (empty when omitted) linking external pack
-  identifiers to git URLs or repository paths (absolute or relative to `.jig`).
-  Every unbundled pack reached directly or transitively from `pack`, local pack
-  `extends`, or `seats` must appear here; individual packs cannot declare
-  sources for their dependencies. Running `jig install <target dir>`
-  recursively fetches, verifies, and unpacks all direct and transitive sourced
-  packs from their pinned `v<version>` tags into `.jig/local/packs/<id>/`,
-  writes an isolated copy of the published `@jig` helper modules beside a
-  host-managed Luau alias configuration inside `.jig/local/`, writes
-  `.jig/jig.lock` directly inside `.jig/` for strictly offline
-  resolution, and prunes any matching folder in `.jig/packs/<id>/` whose
-  `pack.json` declares a locked identifier and does not overlap the target's
-  own pack (see [packs.md#external-pack-sources](packs.md#external-pack-sources)).
-  Wiping `.jig/local/` breaks offline resolution until `jig install` runs
-  again, and offline resolution never falls back to `.jig/packs/<id>/`.
+  direct extensions to resolve an unlocked sibling pack directory (and probing
+  a sibling folder matching the bare pack name with matching `@<library>/<pack>`
+  id and version inside local library checkouts). Direct sourced target packs
+  likewise resolve transitive sourced and bundled extensions during
+  `jig install` and offline loading.
+- **`target.sources`:** Optional map (empty when omitted) linking flat pack
+  `<id>` keys (single-pack repositories) or `@<library>` keys (multi-pack
+  library repositories, without a pack segment and forbidding `@jig`) to git
+  URLs or repository paths (absolute or relative to `.jig`). Every unbundled
+  flat pack and every library pack reached directly or transitively from
+  `pack`, local pack `extends`, or `seats` must have a matching `<id>` or
+  `@<library>` entry here (even when `target.sources` is otherwise absent for a
+  library pack); individual packs cannot declare sources for their
+  dependencies. Running `jig install <target dir>` resolves exact `v<version>`
+  tags (for flat sources) or `<pack>/v<version>` tags (for library packs)
+  remotely before shallow cloning once per repository and resolved commit,
+  verifies manifest ids (requiring `@<library>/<pack>` for library packs) and
+  versions, unpacks packs into `.jig/local/packs/<id>/` or nested
+  `.jig/local/packs/@<library>/<pack>/`, writes an isolated copy of the
+  published `@jig` helper modules beside a host-managed Luau alias
+  configuration inside `.jig/local/`, writes `.jig/jig.lock` directly inside
+  `.jig/` (including the optional `tag` field on library pack entries) for
+  strictly offline resolution, and prunes any matching folder in `.jig/packs/`
+  whose `pack.json` declares a locked identifier and does not overlap the
+  target's own pack (see
+  [packs.md#external-pack-sources](packs.md#external-pack-sources)). Wiping
+  `.jig/local/` breaks offline resolution until `jig install` runs again, and
+  offline resolution never falls back to `.jig/packs/`.
 - **`target.models`:** Optional map (absent by default) associating valid
   launcher identifiers with non-empty model name strings. Because model
   identifiers are client-specific and cannot be inferred across clients, this
@@ -113,8 +127,10 @@ concurrent standing `checks`:
   unlisted launchers on the client's own default (see
   [sprint.md#launchers](sprint.md#launchers)). Empty string values are
   rejected, while an empty `models` map is permitted.
-- **`target.seats`:** Optional map seating bundled packs (`jig/<pack-id>`) or
-  externally sourced packs (bare `<pack-id>` declared in `target.sources`)
+- **`target.seats`:** Optional map seating bundled packs (`jig/<pack-id>`),
+  externally sourced flat packs (bare `<pack-id>` declared in
+  `target.sources`), or externally sourced library packs (`@<library>/<pack>`
+  whose `@<library>` is declared in `target.sources`, forbidding `@jig/<pack>`)
   without copying pack files into tracked repository directories; each seat may
   include an optional `off` list naming guides, checks, or paired
   guide-and-check parts to exclude after layer composition, and sourced seat
@@ -128,7 +144,8 @@ concurrent standing `checks`:
   by version and content digest while failing target loading on conflicting
   versions or digests, inactive base packs, multi-pack cycles, or invalid
   cross-pack specializations. Each active seat can also store typed Markdown
-  documents in a matching subfolder under `.jig/seats/` (or
+  documents in a matching subfolder under `.jig/seats/` (including nested
+  `.jig/seats/@<library>/<pack>/` for seated library packs, or under
   `<checkout>/.jig/seats/` for standalone target files stored elsewhere) with
   no version segment, and seat `off` exclusions never suppress seat documents
   (see [documents.md](documents.md)).
@@ -162,24 +179,24 @@ CLI commands run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (schema `0.9.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
+| `.jig/jig.json` | Project-local target JSON document (schema `0.10.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
-| `target.pack` | `id@version` pack reference (bundled or sourced via `target.sources`) or `./`-prefixed relative path under `.jig` outside `.jig/local/` | Required; no default. Relative `./` paths pointing inside `.jig/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
-| `target.sources` | Optional map from pack `id` to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (referenced packs resolve as bundled or local packs); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.jig` |
+| `target.pack` | Pinned `<id>@<version>` or `@<library>/<pack>@<version>` reference (forbidding `@jig`) or `./`-prefixed relative path under `.jig` outside `.jig/local/` | Required; no default. Relative `./` paths pointing inside `.jig/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; library packs require a matching `@<library>` entry in `target.sources` and never resolve as bundled packs; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
+| `target.sources` | Optional map from flat pack `<id>` or library key `@<library>` (without a pack segment; `@jig` forbidden) to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (flat packs resolve as bundled or local packs; library packs always require an `@<library>` entry); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.jig` |
 | `target.models` | Optional map from valid launcher identifier keys to non-empty model name strings | Absent by default (falls back to client default unless overridden by a resume override or matching run `model` input); empty maps are permitted, while empty string values are rejected |
-| `target.seats` | Optional map keyed by `jig/<pack-id>` (bundled) or bare `<pack-id>` (declared in `target.sources`) to `{ version, settings, off?, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers, optional non-empty `off` lists exclude named guides, checks, or paired parts after composition without suppressing document kinds or seat documents, and each active seat can store typed Markdown documents under `.jig/seats/<seat-key>/` |
+| `target.seats` | Optional map keyed by `jig/<pack-id>` (bundled), bare `<pack-id>` (declared in `target.sources`), or `@<library>/<pack>` (`@<library>` declared in `target.sources`; `@jig/<pack>` forbidden) to `{ version, settings, off?, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers, optional non-empty `off` lists exclude named guides, checks, or paired parts after composition without suppressing document kinds or seat documents, and each active seat can store typed Markdown documents under `.jig/seats/<seat-key>/` (including nested `.jig/seats/@<library>/<pack>/`) |
 | `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.jig/jig.json` and a local pack extending `base` inside `.jig/`, appends `.jig/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
-| `jig install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from pinned `v<version>` tags using `target.sources` and jig's built-in bundled packs, rejects missing sources, version conflicts, relative `./` pack paths inside `.jig/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.jig/local/packs/<id>/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically in a staging folder, unpacks into `.jig/local/packs/<id>/` without git metadata, writes an isolated `@jig` helper API copy beside a host-managed Luau alias configuration inside `.jig/local/`, writes `.jig/jig.lock` directly inside `.jig/` sorted by pack id (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.jig/packs/<id>/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
-| `jig catalog` | `catalog [--packs <directory>]... [--target <directory-or-id>] [--format markdown \| json]` | Defaults to Markdown covering bundled packs and their document kinds with no target section; `--packs` is repeatable to scan extra directories, `--target` adds the target's authored local packs (including `.jig/packs/`, tagged `target-local`) and lock-verified installed packs inside `.jig/local/packs/<id>/` (tagged `target-installed`, omitting unlocked, partial, or tampered folders) plus its validation-order layers and seats, and `--format` selects `markdown` or `json` (see [packs.md#pack-catalog](packs.md#pack-catalog)) |
-| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation gathers the primary pack and all seated packs together before resolving document kinds (checking cross-pack specialization, multi-pack cycles, inactive base packs, version mismatches, and conflicting definitions), composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/<id>/` against `.jig/jig.lock` digests and recorded commits without falling back to `.jig/packs/<id>/`, refusing absent, wiped, partial, outdated, or altered direct or nested installs (including copies kept in `.jig/packs/<id>/`) with a single error prompting `jig install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.jig/local/`, unsupported namespaces, undeclared bare seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.jig` helper API ranges across direct, extended, personal, and seated packs |
+| `jig install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources` and jig's built-in bundled packs, resolves exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, rejects plain or sibling tags on library repos, missing sources, flat manifest ids in library directories, version conflicts, relative `./` pack paths inside `.jig/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.jig/local/packs/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically, unpacks into `.jig/local/packs/<id>/` or nested `.jig/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@jig` helper API copy beside a host-managed Luau alias configuration inside `.jig/local/`, writes `.jig/jig.lock` directly inside `.jig/` sorted by pack id with optional `tag` on library entries (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.jig/packs/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
+| `jig catalog` | `catalog [--packs <directory>]... [--target <directory-or-id>] [--pack <pack-or-qualified-id>] [--format markdown \| json]` | Defaults to Markdown covering bundled packs and their document kinds with no target section; `--packs` is repeatable to scan extra directories, `--target` adds the target's authored local packs (including `.jig/packs/`, tagged `target-local`) and lock-verified installed packs inside `.jig/local/packs/` (tagged `target-installed`, omitting unlocked, tag-mismatched, partial, or tampered folders) plus its validation-order layers and seats, `--pack` filters by exact `@<library>/<pack>` or bare `<pack>` (prioritizing active target packs when `--target` is passed and falling back to all discovered packs only when none match in the target, failing with sorted qualified candidates on collision), and `--format` selects `markdown` or `json` (see [packs.md#pack-catalog](packs.md#pack-catalog)) |
+| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation gathers the primary pack and all seated packs together before resolving document kinds (checking cross-pack specialization, multi-pack cycles, inactive base packs, version mismatches, and conflicting definitions), composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/` against `.jig/jig.lock` digests, recorded commits, and library `tag` entries without falling back to `.jig/packs/`, refusing absent, wiped, partial, outdated, tag-mismatched, or altered direct or nested installs (including copies kept in `.jig/packs/`) with a single error prompting `jig install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.jig/local/`, unsupported namespaces, `@jig` library references, undeclared bare or library seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.jig` helper API ranges across direct, extended, personal, and seated packs |
 | `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in jig's `targets/` folder (`targets/jig.json`) and skips external project checkouts |
 | `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `jig checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; refuses running directly inside the project's primary checkout |
-| `jig docs list` | `docs list <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Lists typed Markdown documents across the default document root and active seat folders under `.jig/seats/`, sorted lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents), as tab-separated identifier, kind (annotated inline with its nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack), version, optional derived status word (omitted for kinds without a status plug), and optional title, or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted). `--kind` filters polymorphically across descendant kinds (including cross-pack descendants) and accepts qualified `<pack>/<kind>` or unambiguous bare kind identifiers (see [documents.md](documents.md)) |
-| `jig docs show` | `docs show <target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference resolved against active seat key prefixes longest key first before checking default-root, checkout-relative, configuration-relative, and direct paths (untyped Markdown files lacking `kind` fail inspection). Displays path, kind, optional `base` row (naming the nearest foreign ancestor when inherited from an external pack), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and level-2 headings (omitting base, key, status, and references when absent), or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted) |
-| `jig docs check` | `docs check <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter, skipping status plugs during text-mode checks. Validates schemas, sections, key uniqueness, cross-root references, per-root relative Markdown body links, forbidden written `status` fields, seat kind ownership, and seat folder matching across the full document corpus with polymorphic `--kind` filtering; prints `notice: ...` lines for kind-bearing seats lacking a seat folder and exits `0` when no problems exist (even with notices) or `1` when any problem exists. Passing `--format json` runs status plugs and emits version-1 JSON (schema version `0.3.0`) including top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
-| `jig docs import` | `docs import <target> <folder> --as <pack>/<kind> [--to <seat>] [--dry-run]` | Required target, source folder (resolved directly or relative to the target checkout), and single `--as` kind; `--to` defaults to the sole active seat declaring that kind or a base kind it specializes, and `--dry-run` defaults to `false`. Converts legacy Markdown files through the kind's direct or inherited `import` plug (or built-in front matter envelope injection), validates candidates iteratively with full `docs check` rules against existing target documents and batch peers, preserves relative paths inside the seat folder without modifying sources or overwriting existing destinations, prints a sorted plain-text report (identical with `--dry-run`; rejects `--format` and `--kind`), and exits `0` when zero files fail or `1` on any failure (see [documents.md#importing-legacy-documents](documents.md#importing-legacy-documents)) |
+| `jig docs list` | `docs list <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Lists typed Markdown documents across the default document root and active seat folders under `.jig/seats/` (including nested `.jig/seats/@<library>/<pack>/`), sorted lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents), as tab-separated identifier, kind (annotated inline with its nearest foreign ancestor when inherited from an external pack), version, optional derived status word (omitted for kinds without a status plug), and optional title, or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted). `--kind` filters polymorphically across descendant kinds (including cross-pack descendants) and accepts `@<library>/<pack>/<kind>`, `<pack>/<kind>` (including bare pack shorthand when unambiguous among active packs, failing with sorted qualified candidates on collision even if only one colliding active pack defines that kind), or unambiguous bare `<kind>` (see [documents.md](documents.md)) |
+| `jig docs show` | `docs show <target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference resolved against exact active seat key prefixes longest key first (including `@<library>/<pack>/`) and unambiguous bare pack shorthand `<pack>/<doc>` (failing with sorted qualified candidates on collision) before checking default-root, checkout-relative, configuration-relative, and direct paths (untyped Markdown files lacking `kind` fail inspection). Displays path, kind, optional `base` row (naming the nearest foreign ancestor when inherited from an external pack), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and level-2 headings (omitting base, key, status, and references when absent), or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted) |
+| `jig docs check` | `docs check <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter, skipping status plugs during text-mode checks. Validates schemas, sections, key uniqueness, cross-root references, per-root relative Markdown body links, forbidden written `status` fields, seat kind ownership, and seat folder matching across the full document corpus with polymorphic `--kind` filtering (accepting full library-qualified ids, `<pack>/<kind>` shorthands, or unambiguous bare kinds); prints `notice: ...` lines for kind-bearing seats lacking a seat folder and exits `0` when no problems exist (even with notices) or `1` when any problem exists. Passing `--format json` runs status plugs and emits version-1 JSON (schema version `0.3.0`) including top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
+| `jig docs import` | `docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]` | Required target, source folder (resolved directly or relative to the target checkout), and single `--as` kind (accepting `@<library>/<pack>/<kind>`, `<pack>/<kind>` including bare pack shorthand, or unambiguous bare `<kind>`); `--to` defaults to the sole active seat declaring that kind or a base kind it specializes and accepts an exact seat key or an unambiguous bare pack name `<pack>` (failing with sorted qualified candidates on collision), and `--dry-run` defaults to `false`. Converts legacy Markdown files through the kind's direct or inherited `import` plug (or built-in front matter envelope injection), validates candidates iteratively with full `docs check` rules against existing target documents and batch peers, preserves relative paths inside the seat folder without modifying sources or overwriting existing destinations, prints a sorted plain-text report (identical with `--dry-run`; rejects `--format` and `--kind`), and exits `0` when zero files fail or `1` on any failure (see [documents.md#importing-legacy-documents](documents.md#importing-legacy-documents)) |
 | `jig notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
 | `jig queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
 | `jig runs` | `runs [--target <id or directory>]` | `--target` omitted by default; infers the target from a seated `.jig/jig.json` above the working directory, a matching central target checkout, or the sole central target, exiting with status `2` when missing or ambiguous. Checks recorded directories, active git worktrees, and `~/.jig/worktrees/<target-id>/<run-id>` when home is available, tolerating missing `USERPROFILE` and `HOME` without error |
@@ -422,7 +439,7 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | Interface / Field | Default | Role |
 | :--- | :--- | :--- |
 | `setup[].paths` | Omitted | Optional glob list on a target setup step; omitted steps run only during initial setup and never re-execute at `commands`, while steps with `paths` match role-owned tracked files at initial setup and attempt-edited files at `commands`. Setup entries always run sequentially and reject `concurrent` |
-| `checks[].concurrent` | `false` | Optional boolean property on a target standing check entry under target schema `0.9.0` (non-boolean values fail validation). Sequential checks finish first in declared order, then eligible concurrent checks launch together when at least two exist and the runtime supports spawning with cooperative scheduling, keeping isolated logs and declared-order reporting |
+| `checks[].concurrent` | `false` | Optional boolean property on a target standing check entry under target schema `0.10.0` (non-boolean values fail validation). Sequential checks finish first in declared order, then eligible concurrent checks launch together when at least two exist and the runtime supports spawning with cooperative scheduling, keeping isolated logs and declared-order reporting |
 | Standing checks `reused` option | Omitted (all applicable checks execute) | Optional map from check identifier to a precomputed step outcome accepted by the standing checks runner so the `commands` gate reuses results from matching simple `Done when` commands |
 | `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }` (plus updated setup pins when a clean rerun creates new git-ignored paths), re-executing matching `paths`-filtered setup steps in the worktree before evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
 | `details.workspace` | `"worktree"` | Records where `Done when` commands ran (`"silo"` or `"worktree"`) |

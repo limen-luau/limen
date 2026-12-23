@@ -10,7 +10,7 @@ comes exclusively from packs.
 ## Defining document kinds
 
 A pack declares document kinds through the optional `kinds` socket in
-`pack.json` (pack manifest schema `0.5.0`), mapping lowercase hyphenated kind
+`pack.json` (pack manifest schema `0.6.0`), mapping lowercase hyphenated kind
 identifiers to pack-relative JSON files:
 
 ```json
@@ -27,7 +27,7 @@ identifiers to pack-relative JSON files:
 ```
 
 Each referenced JSON file holds one document kind definition conforming to kind
-schema `0.3.0`:
+schema `0.4.0`:
 
 ```json
 {
@@ -67,9 +67,9 @@ schema `0.3.0`:
 | `version` | Yes | Three-part semantic version string (`major.minor.patch`) |
 | `schema` | Yes | JSON Schema Draft 2020-12 object whose root describes an object, validating kind-specific front matter fields |
 | `sections` | Yes | Ordered array of section objects, each requiring `heading` (level-2 heading text) and boolean `required` with optional `description`; duplicate headings are rejected |
-| `extends` | No | Pinned parent kind reference formatted as `<pack>/<kind>@<version>` (omitted when the kind does not specialize another) |
+| `extends` | No | Pinned parent kind reference formatted as `<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` (forbidding `@jig`; omitted when the kind does not specialize another) |
 | `key` | No | Non-empty string naming the front matter field holding each document's scalar identity key (inherited from the parent kind when extending; omitted when the kind has no key) |
-| `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified kind identifier and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
+| `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier (forbidding `@jig`) and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
 | `status` | No | Non-empty array of non-empty command strings defining a status plug with `{pack}`, `{document}`, and `{index}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted when no status plug applies) |
 | `import` | No | Non-empty array of non-empty command strings defining an import plug with `{pack}`, `{source}`, and `{output}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted to use built-in front matter envelope injection) |
 | `description` | No | Optional summary of the kind (omitted when absent) |
@@ -89,19 +89,18 @@ a fuller validator supporting those keywords is not built yet.
 ## Specialization, layering, and seated packs
 
 A kind can specialize a parent kind by setting `extends` to a pinned
-`<pack>/<kind>@<version>` reference. Specialization resolves across any pack
-participating in a target, spanning the primary pack's layer stack and all
-seated packs together with their layers. Cross-pack specialization works both
-from a target's primary or local pack into a seated pack and between separate
-seated packs regardless of seat key order. Specialization links use plain pack
-identifiers paired with kind names and exact versions, and the target must
-activate the referenced pack at that matching kind version; library-prefixed
-pack identifiers are not built yet. Specialization establishes a true subtype
-relationship so every document satisfying the child kind also satisfies its
-parent, CLI filters targeting the parent kind automatically include documents
-of any descendant kind (including cross-pack descendants), and cross-document
-references targeting the parent kind accept documents of any specialized
-descendant kind.
+`<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` reference
+(forbidding the reserved `jig` library name). Specialization resolves across
+any pack participating in a target, spanning the primary pack's layer stack and
+all seated packs together with their layers. Cross-pack specialization works
+both from a target's primary or local pack into a seated pack and between
+separate seated packs regardless of seat key order. The target must activate
+the referenced pack at that matching kind version. Specialization establishes a
+true subtype relationship so every document satisfying the child kind also
+satisfies its parent, CLI filters targeting the parent kind automatically
+include documents of any descendant kind (including cross-pack descendants),
+and cross-document references targeting the parent kind accept documents of any
+specialized descendant kind.
 
 | Aspect | Specialization narrowing rule |
 | :--- | :--- |
@@ -127,8 +126,8 @@ the specialized rule is strictly tighter.
 
 Across inherited layers of one pack, a higher layer may override an existing
 kind identifier only by extending that exact lower-layer
-`<pack>/<kind>@<version>` reference or by specifying a strictly higher semantic
-version. Requiring either explicit specialization or a version bump prevents
+`<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` reference or
+by specifying a strictly higher semantic version. Requiring either explicit specialization or a version bump prevents
 accidental silent replacement across layers while supporting both
 backwards-compatible specialization and deliberate version updates. Overriding
 via a version bump skips specialization narrowing checks regardless of whether
@@ -148,8 +147,7 @@ Qualified kind names must stay consistent across every active pack and layer.
 Identical duplicates coming from shared base layers deduplicate and harmonize
 by version and content digest, synchronizing resolved ancestors, keys,
 references, status plugs, and import plugs across every pack view, whereas
-differing versions or digests for the same qualified `<pack>/<kind>` fail
-validation. Validation
+differing versions or digests for the same qualified kind fail validation. Validation
 also rejects inactive base packs, version mismatches, missing base kinds,
 multi-pack inheritance cycles, and widened schema constraints, reporting both
 participating kinds or packs (and full cycle chains) in each diagnostic. When a
@@ -246,11 +244,12 @@ A status plug is a command array whose entries may contain three placeholders:
 
 Jig executes a status plug once per matched document per command in the target
 checkout with the target's environment variables, running synchronously without
-an execution timeout. Installed packs under `.jig/local/packs/` use `@jig`
-helper API files provisioned in place inside the target's `.jig/local/` area,
-while local or bundled packs requiring the `@jig` helper API are staged in a
-temporary directory removed after the command so local pack source trees stay
-untouched (see
+an execution timeout. Installed packs under `.jig/local/packs/` (both flat and nested
+`@<library>/<pack>`) use `@jig` helper API files provisioned in place inside
+the target's `.jig/local/` area, while local or bundled packs requiring the
+`@jig` helper API are staged in a temporary directory removed after the command
+(replacing slashes with hyphens in temporary staging directory names formed
+from pack identifiers) so local pack source trees stay untouched (see
 [packs.md#provisioning-jig-across-pack-locations](packs.md#provisioning-jig-across-pack-locations)).
 
 Strictly read-only commands such as `jig coordinate` run status plugs in
@@ -320,19 +319,21 @@ briefs, records, and notes live under the default document root.
 
 Each active seat stores its typed Markdown documents inside a subfolder of
 `.jig/seats/` matching its exact seat key with no version segment: one
-directory level for a bare sourced seat key, or a child folder beneath `jig/`
-for a bundled seat key. Prepending the seat key and a slash to every
-seat-folder document's logical identifier prevents collisions when multiple
-seats hold identically named relative files and keeps seat ownership explicit
-across listings, inspection, validation, cross-root references, status
-indexing, and JSON output. Default-root documents retain their slash-separated
-relative path without a prefix.
+directory level for a bare flat sourced seat key, a nested child folder beneath
+`@<library>/` for a library seat key, or a child folder beneath `jig/` for a
+bundled seat key. Prepending the seat key and a slash to every seat-folder
+document's logical identifier prevents collisions when multiple seats hold
+identically named relative files and keeps seat ownership explicit across
+listings, inspection, validation, cross-root references, status indexing, and
+JSON output. Default-root documents retain their slash-separated relative path
+without a prefix.
 
 | Location or rule | Layout and behavior |
 | :--- | :--- |
 | Default document root | `planning.root` in the target manifest (default `.artifacts` inside the checkout); documents keep their slash-separated path relative to this root |
 | Seat folders root | `seats/` directly beside `.jig/jig.json` for project targets, or `<checkout>/.jig/seats/` for standalone target files stored outside the checkout |
-| Sourced seat folder | `.jig/seats/<pack-id>/` matching the bare seat key verbatim with no version segment; document identifiers take the form `<pack-id>/<relative-path>` |
+| Flat sourced seat folder | `.jig/seats/<pack-id>/` matching the bare seat key verbatim with no version segment; document identifiers take the form `<pack-id>/<relative-path>` |
+| Library sourced seat folder | `.jig/seats/@<library>/<pack>/` matching the library seat key verbatim with no version segment; document identifiers take the form `@<library>/<pack>/<relative-path>` |
 | Bundled seat folder | `.jig/seats/jig/<pack-id>/` matching the bundled `jig/<pack-id>` seat key verbatim with no version segment; document identifiers take the form `jig/<pack-id>/<relative-path>` |
 | Discovery and git | Scans Markdown files recursively across the default root and active seat folders while skipping Git metadata. Filesystem traversal finds seat folders even when `.jig/` is excluded from git, and run worktrees created from git never receive copies of seat folders |
 | Ordering | Discovered documents across all roots sort lexicographically by logical identifier, breaking ties by full underlying location |
@@ -359,8 +360,8 @@ blocking teams that seat a pack before creating its documents:
 - **Unmatched seat folders fail validation.** Any directory inside `seats/`
   (ignoring Git metadata and regular files) that matches no active seat key
   fails `jig docs check`. The built-in `jig` scope folder and scope prefixes
-  present among active seats are checked one level deeper and fail if empty or
-  holding unknown subfolders; an abandoned custom scope folder with no active
+  present among active seats (such as `@<library>`) are checked one level
+  deeper and fail if empty or holding unknown subfolders; an abandoned custom scope folder with no active
   seats under that prefix is reported once at the scope directory level rather
   than per nested child folder.
 - **Missing seat folders emit non-failing notices.** An active seated pack
@@ -400,7 +401,7 @@ precision.
 
 | Front matter field | Required | Rules |
 | :--- | :--- | :--- |
-| `kind` | Yes | Qualified `<pack>/<kind>` identifier active on the target; stored documents require the qualified form to stay resilient to multi-pack collisions |
+| `kind` | Yes | Qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier active on the target (forbidding `@jig`); stored documents require the qualified form to stay resilient to multi-pack collisions |
 | `version` | Yes | Exact semantic version string matching the active kind's `version` |
 | `title` | No | Display title; when absent from front matter, the first level-1 Markdown heading supplies the display title if present |
 | `status` | Forbidden with status plug | Rejected (including `null`) whenever the kind directly or via inheritance declares a status plug; allowed as a regular field only on kinds without a status plug |
@@ -442,8 +443,8 @@ lune run jig docs check <target> [--kind <id>] [--format text | json]
 
 | Command | Arguments | Default and behavior |
 | :--- | :--- | :--- |
-| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Scans both the default document root and active seat folders, sorting results lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents). Text mode lists matched typed documents as tab-separated logical identifier, kind (annotated inline with its nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
-| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference. Matches explicit arguments against active seat key prefixes from longest to shortest before checking default-root, checkout-relative, configuration-relative, and direct paths, preventing shorter seat keys from shadowing longer or scoped keys while allowing inspection by either logical prefixed identifier or checkout-relative path. Untyped Markdown files lacking a `kind` front matter field fail inspection. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
+| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Scans both the default document root and active seat folders (including nested `.jig/seats/@<library>/<pack>/`), sorting results lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents). Text mode lists matched typed documents as tab-separated logical identifier, kind (annotated inline with its nearest foreign ancestor when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
+| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference. Matches explicit arguments against exact active seat key prefixes from longest to shortest (including `@<library>/<pack>/`) and accepts bare pack name shorthand `<pack>/<doc>` when unambiguous among active packs (failing with all sorted matching qualified candidates on collision) before checking default-root, checkout-relative, configuration-relative, and direct paths, preventing shorter seat keys from shadowing longer or scoped keys while allowing inspection by logical prefixed identifier, bare pack shorthand, or checkout-relative path. Untyped Markdown files lacking a `kind` front matter field fail inspection. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
 | `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, cross-root references, per-root relative body links, forbidden written `status` fields, seat kind ownership, and seat folder matching. Emits `notice: ...` lines for kind-bearing active seats lacking a seat folder; exits `0` when no problems exist (even with notices) or `1` when any problem exists. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema (version `0.3.0`) with top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
 
 Because default text-mode `jig docs check` skips status plugs, broken status
@@ -453,11 +454,14 @@ plugs surface through `jig docs list`, `jig docs show`, or
 Kind filtering via `--kind <id>` is polymorphic: listing or checking a base
 kind automatically includes documents of any descendant kind specializing it
 (including cross-pack descendants), while discovery still indexes the full
-corpus so cross-kind references resolve. CLI filters accept either a qualified
-`<pack>/<kind>` name or a bare `<kind>` identifier. A bare name succeeds only
-when it is unique across all packs active on the target; when multiple active
-packs define the same bare name, the command exits with status `1` and prints
-every matching qualified candidate.
+corpus so cross-kind references resolve. CLI filters accept a library-qualified
+`@<library>/<pack>/<kind>` identifier, a `<pack>/<kind>` identifier (which also
+serves as a bare pack name shorthand matching `@<library>/<pack>/<kind>` when
+only one active pack has bare name `<pack>`), or a bare `<kind>` identifier. A
+bare kind name succeeds only when it is unique across all packs active on the
+target, and a bare pack shorthand `<pack>/<kind>` fails listing all sorted
+matching qualified candidates whenever multiple active packs share that bare
+pack name, even if only one colliding active pack defines that kind.
 
 Passing `--format json` to `list`, `show`, or `check` emits a version-1 JSON
 document conforming to the published socket-layer documents output schema
@@ -465,9 +469,9 @@ document conforming to the published socket-layer documents output schema
 [schemas.md#documents-output-schema](schemas.md#documents-output-schema)).
 Each document entry carries a required `path` string holding its logical
 identifier (prepended with `<seat-key>/` for seat documents) and an optional
-`baseKind` string formatted as `<pack>/<kind>` naming the nearest ancestor
-declared outside the kind's own pack, omitted for root kinds and same-pack
-specializations. Top-level and per-document `problems` arrays appear only for
+`baseKind` string formatted as `<pack>/<kind>` or `@<library>/<pack>/<kind>`
+naming the nearest ancestor declared outside the kind's own pack, omitted for
+root kinds and same-pack specializations. Top-level and per-document `problems` arrays appear only for
 `check` and are omitted for `list` and `show`; the optional top-level `notices`
 array appears only for `check` when at least one notice applies, and is omitted
 when empty or outside validation.
@@ -536,7 +540,7 @@ mode) and still exits `0` when no problems exist.
 | :--- | :--- | :--- |
 | `docs.renderList` | `(items, statuses?, registry?) -> list of display lines` | `registry` defaults to `nil` (no base annotations rendered). Appends an inline base annotation when a kind inherits from an external pack |
 | `docs.renderShow` | `(document, status?, key?, references?, loadedKind?) -> list of display lines` | `loadedKind` defaults to `nil` (base row omitted). Emits a `base` metadata row when `loadedKind` inherits from an external pack |
-| `docs.buildJson` | `(targetId, items, analysis, statuses, problems?, registry?) -> DocumentsOutput` | `registry` defaults to `nil` (`baseKind` omitted from emitted records). Builds the version-1 `DocumentsOutput` payload (schema version `0.3.0`), setting optional `baseKind` to `<pack>/<kind>` for the nearest foreign ancestor when a kind inherits from another pack |
+| `docs.buildJson` | `(targetId, items, analysis, statuses, problems?, registry?) -> DocumentsOutput` | `registry` defaults to `nil` (`baseKind` omitted from emitted records). Builds the version-1 `DocumentsOutput` payload (schema version `0.3.0`), setting optional `baseKind` to `<pack>/<kind>` or `@<library>/<pack>/<kind>` for the nearest foreign ancestor when a kind inherits from another pack |
 
 ## Importing legacy documents
 
@@ -545,15 +549,15 @@ validated typed documents inside a target's seat folder while leaving every
 source file untouched:
 
 ```sh
-lune run jig docs import <target> <folder> --as <pack>/<kind> [--to <seat>] [--dry-run]
+lune run jig docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]
 ```
 
 | Argument or option | Default | Rules |
 | :--- | :--- | :--- |
 | `<target>` | Required | Target identifier, standalone target file, or project directory containing `.jig/jig.json` |
 | `<folder>` | Required | Existing source directory, resolved directly or relative to the target checkout; missing paths or regular files fail cleanly |
-| `--as <pack>/<kind>` | Required | Single kind identifier resolved through the target's active kind registry; omitting `--as` or passing it more than once prints command usage and exits `1` |
-| `--to <seat>` | Sole matching active seat | Optional active seat key overriding the destination seat folder; fails on unknown seat keys |
+| `--as <kind>` | Required | Single kind identifier resolved through the target's active kind registry, accepting `@<library>/<pack>/<kind>`, `<pack>/<kind>` (including bare pack shorthand when unambiguous among active packs, failing with sorted qualified candidates on collision even if only one colliding active pack defines that kind), or unambiguous bare `<kind>`; omitting `--as` or passing it more than once prints command usage and exits `1` |
+| `--to <seat>` | Sole matching active seat | Optional destination seat overriding the seat folder, accepting an exact active seat key (`@<library>/<pack>`, `jig/<pack>`, or `<pack>`) or an unambiguous bare pack name `<pack>` (failing with sorted qualified candidates on collision); fails on unknown seat keys |
 | `--dry-run` | `false` | Runs conversion and full validation without creating folders or writing files in the destination seat folder, emitting the identical report and exit status |
 
 One invocation imports a single kind via `--as`, so cross-kind imports are
@@ -577,7 +581,7 @@ it, making migrations safely retryable without clobbering manual edits.
 
 ### Import plugs and built-in injection
 
-A kind definition (kind schema `0.3.0`) may declare an optional `import`
+A kind definition (kind schema `0.4.0`) may declare an optional `import`
 property holding a non-empty array of non-empty command strings. Specialized
 kinds inherit their parent kind's `import` plug when they omit `import`, with
 `{pack}` remaining bound to the originating pack layer that declared the plug
@@ -597,8 +601,9 @@ Import plugs share the status plug runtime contract: each invocation runs in
 the target checkout directory with the target's configured environment
 variables, receives the provisioned `@jig` helper API in place inside
 `.jig/local/` for installed packs or in a temporary isolated staging directory
-for local and bundled packs, and cleans up all temporary staging and scratch
-directories when the command finishes. A plug succeeds by writing the converted
+(replacing slashes with hyphens in directory names formed from pack
+identifiers) for local and bundled packs, and cleans up all temporary staging
+and scratch directories when the command finishes. A plug succeeds by writing the converted
 Markdown document to `{output}` and exiting `0`; exiting `0` without creating
 `{output}`, failing to spawn, or exiting non-zero fails that file and records
 standard error lines as the failure reason (falling back to standard output
