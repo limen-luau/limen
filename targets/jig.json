@@ -3,7 +3,7 @@
 	"path": ".",
 	"pack": "jig@0.2.0",
 	"sources": { "planning": "../../jig-packs/planning/planning" },
-	"seats": { "planning": { "version": "0.3.0", "settings": {} } },
+	"seats": { "planning": { "version": "0.4.0", "settings": {} } },
 	"setup": [{ "cwd": ".", "run": ["rokit", "install"] }],
 	"checks": [
 		{ "id": "analyze", "cwd": ".", "run": ["lune", "run", "scripts/analyze"] },
