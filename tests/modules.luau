@@ -23,6 +23,7 @@ local CORE: { string } = {
 	"pull",
 	"layering",
 	"notes",
+	"comment-limits",
 	"work",
 	"worktrees-home",
 	"withhold",

@@ -139,7 +139,7 @@ return function(report: Report)
 	for _, entry in luau do
 		table.insert(luauLines, entry.line)
 	end
-	report(table.concat(luauLines, ",") == "1,2,15,16", "Luau comments are found: --, and --[[ ]] over lines; a -- in a string is not one", table.concat(luauLines, ","))
+	report(table.concat(luauLines, ",") == "2,15,16", "Luau comments are found: --, and --[[ ]] over lines; --!strict and a -- in a string are not comments", table.concat(luauLines, ","))
 	local sizes = comments.blocks(comments.lines("a.rs", "// one\n// two\n\n// three\nfn x() {}\n// four\n"))
 	report(sizes[1] == 2 and sizes[2] == 1 and sizes[3] == 1, "comment lines in a row are one block, and code or a blank line ends it", runtime.jsonEncode(sizes))
 	local kinds = {}
@@ -168,8 +168,8 @@ return function(report: Report)
 	end
 	report(
 		table.concat(opening, " ")
-			== "1:module:1 2:module:1 3:module:1 5:implementation:2 6:implementation:2 7:implementation:2 rust 2:module:1 rust 3:module:1 script 2:module",
-		"a file's opening comment lines, before any code and up to the first gap, are one block of module documentation; a shebang is skipped",
+			== "2:module:1 3:module:1 5:implementation:2 6:implementation:2 7:implementation:2 rust 2:module:1 rust 3:module:1 script 2:module",
+		"a file's opening comment lines, before any code and up to the first gap, are one block of module documentation; a shebang and --!strict are skipped",
 		table.concat(opening, " ")
 	)
 	local refs = comments.references("Done in milestone 6, sprint 2, step F and ADR-012; a milestone is not a number.")
