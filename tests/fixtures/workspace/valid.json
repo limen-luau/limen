@@ -1,0 +1,6 @@
+{
+	"targets": [
+		{ "path": "../example-alpha", "id": "example-alpha" },
+		{ "path": "targets/example-beta.json" }
+	]
+}

@@ -1126,6 +1126,100 @@ local ChangeFacts = check.record({
 	open = { check = boundedArray(boundedString(nil, 300), nil, 20) },
 })
 
+local WorkspaceTarget = check.record({
+	path = { check = Text },
+	id = { check = Id, optional = true },
+})
+
+local WorkspaceConfig = check.record({
+	targets = { check = check.array(WorkspaceTarget, true) },
+})
+
+local function boolConst(expected: boolean): check.Check
+	return function(value: unknown, path: string, issues: check.Issues)
+		if value ~= expected then
+			check.issue(issues, path, `expected {tostring(expected)}`)
+		end
+	end
+end
+
+local CoordinateRunningStanding = check.oneOf({ "unfinished", "client" })
+
+local CoordinateRunningRun = check.record({
+	id = { check = Text },
+	standing = { check = CoordinateRunningStanding },
+	node = { check = Text, optional = true },
+	brief = { check = Text, optional = true },
+	attempt = { check = integer(1), optional = true },
+	started = { check = Text, optional = true },
+})
+
+local CoordinateWaitingRun = check.record({
+	id = { check = Text },
+	node = { check = Text },
+	question = { check = Text },
+	resume = { check = Text },
+	options = { check = check.array(Text, true), optional = true },
+	brief = { check = Text, optional = true },
+	started = { check = Text, optional = true },
+})
+
+local CoordinateUnlandedRun = check.record({
+	id = { check = Text },
+	brief = { check = Text, optional = true },
+	branch = { check = Text, optional = true },
+	base = { check = Text, optional = true },
+	head = { check = Text, optional = true },
+	merge = { check = Text, optional = true },
+	note = { check = Text, optional = true },
+})
+
+local CoordinateDocumentKind = check.record({
+	kind = { check = Text },
+	total = { check = integer(1) },
+	byStatus = { check = check.map(StatusWord, integer(1), true), optional = true },
+})
+
+local CoordinateLoadedTarget = check.record({
+	ok = { check = boolConst(true) },
+	id = { check = Id },
+	path = { check = Text },
+	checkout = { check = Text },
+	running = { check = check.array(CoordinateRunningRun) },
+	waiting = { check = check.array(CoordinateWaitingRun) },
+	unlanded = { check = check.array(CoordinateUnlandedRun) },
+	queued = { check = check.array(Text) },
+	documents = { check = check.array(CoordinateDocumentKind), optional = true },
+})
+
+local CoordinateFailedTarget = check.record({
+	ok = { check = boolConst(false) },
+	id = { check = Id, optional = true },
+	path = { check = Text },
+	error = { check = Text },
+})
+
+local function CoordinateTarget(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) ~= "table" then
+		check.issue(issues, path, `expected a table, got {typeof(value)}`)
+		return
+	end
+	local tbl = value :: { [unknown]: unknown }
+	if tbl.ok == true then
+		CoordinateLoadedTarget(value, path, issues)
+	elseif tbl.ok == false then
+		CoordinateFailedTarget(value, path, issues)
+	else
+		check.issue(issues, `{path}.ok`, "expected true or false")
+	end
+end
+
+local CoordinateReport = check.record({
+	version = { check = versionOne },
+	workspace = { check = Text, optional = true },
+	targets = { check = check.array(CoordinateTarget) },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -1154,4 +1248,6 @@ return table.freeze({
 	finding = run(FindingsDocument, "finding") :: (value: unknown, path: string?) -> (types.FindingsDocument?, Issues),
 	documents = run(DocumentsOutput, "documents") :: (value: unknown, path: string?) -> (types.DocumentsOutput?, Issues),
 	changeFacts = run(ChangeFacts, "changeFacts") :: (value: unknown, path: string?) -> (types.ChangeFacts?, Issues),
+	workspace = run(WorkspaceConfig, "workspace") :: (value: unknown, path: string?) -> (types.WorkspaceConfig?, Issues),
+	coordinate = run(CoordinateReport, "coordinate") :: (value: unknown, path: string?) -> (types.CoordinateReport?, Issues),
 })

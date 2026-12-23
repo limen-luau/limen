@@ -209,6 +209,14 @@ local function changeFactsFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/handoffs")
 end
 
+local function workspaceFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/workspace")
+end
+
+local function coordinateFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/coordinate")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -374,6 +382,74 @@ local EVERY_CHANGE_FACTS: schema.ChangeFacts = {
 		},
 	},
 	open = { "Whether to support alternate languages later." },
+}
+
+local EVERY_WORKSPACE: schema.WorkspaceConfig = {
+	targets = {
+		{ path = "../example-alpha", id = "example-alpha" },
+	},
+}
+
+local EVERY_COORDINATE: schema.CoordinateReport = {
+	version = 1,
+	workspace = "/tmp/ws/jig-workspace.json",
+	targets = {
+		{
+			ok = true,
+			id = "example-alpha",
+			path = "../example-alpha",
+			checkout = "/tmp/example-alpha",
+			running = {
+				{
+					id = "20261222T100000Z-aaaa11",
+					standing = "client",
+					node = "implement",
+					brief = "add-feature",
+					attempt = 1,
+					started = "2026-12-22T10:00:00Z",
+				},
+			},
+			waiting = {
+				{
+					id = "20261222T110000Z-bbbb22",
+					node = "review",
+					question = "Accept the change and its docs?",
+					resume = "lune run jig run --resume 20261222T110000Z-bbbb22 --answer <answer>",
+					options = { "accept", "revise", "stop" },
+					brief = "fix-bug",
+					started = "2026-12-22T11:00:00Z",
+				},
+			},
+			unlanded = {
+				{
+					id = "20261222T090000Z-cccc33",
+					brief = "clean-up",
+					branch = "jig/20261222T090000Z-cccc33",
+					base = "main",
+					head = "0123456789abcdef0123456789abcdef01234567",
+					merge = "git -C /tmp/example-alpha merge --ff-only jig/20261222T090000Z-cccc33",
+					note = "Branch left for manual merge.",
+				},
+			},
+			queued = { "next-brief" },
+			documents = {
+				{
+					kind = "example/report",
+					total = 2,
+					byStatus = {
+						done = 1,
+						open = 1,
+					},
+				},
+			},
+		},
+		{
+			ok = false,
+			id = "example-missing",
+			path = "../example-missing",
+			error = "target path does not exist",
+		},
+	},
 }
 
 local EVERY_ROLE: schema.Role = {
@@ -2630,6 +2706,162 @@ local function sessionEventEdgeCases(): { Case }
 	}
 end
 
+local function workspaceEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:minimal-without-id",
+			value = { targets = { { path = "../proj" } } },
+		},
+		{
+			label = "edge:empty-targets-refused",
+			value = { targets = {} },
+		},
+		{
+			label = "edge:empty-path-refused",
+			value = { targets = { { path = "" } } },
+		},
+		{
+			label = "edge:bad-id-refused",
+			value = { targets = { { path = "../proj", id = "Bad_Id" } } },
+		},
+		{
+			label = "edge:extra-entry-field-refused",
+			value = { targets = { { path = "../proj", extra = true } } },
+		},
+	}
+end
+
+local function coordinateEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:single-target-minimal-empty-sections",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = true,
+						id = "example-beta",
+						path = "/tmp/beta/.jig/jig.json",
+						checkout = "/tmp/beta",
+						running = {},
+						waiting = {},
+						unlanded = {},
+						queued = {},
+					},
+				},
+			},
+		},
+		{
+			label = "edge:failed-target-without-id",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = false,
+						path = "../broken",
+						error = "missing target file",
+					},
+				},
+			},
+		},
+		{
+			label = "edge:wrong-version-refused",
+			value = {
+				version = 2,
+				targets = {},
+			},
+		},
+		{
+			label = "edge:bad-running-standing-refused",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = true,
+						id = "example",
+						path = "../example",
+						checkout = "/tmp/example",
+						running = { { id = "r1", standing = "waiting" } },
+						waiting = {},
+						unlanded = {},
+						queued = {},
+					},
+				},
+			},
+		},
+		{
+			label = "edge:zero-document-total-refused",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = true,
+						id = "example",
+						path = "../example",
+						checkout = "/tmp/example",
+						running = {},
+						waiting = {},
+						unlanded = {},
+						queued = {},
+						documents = { { kind = "example/report", total = 0 } },
+					},
+				},
+			},
+		},
+		{
+			label = "edge:empty-byStatus-refused",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = true,
+						id = "example",
+						path = "../example",
+						checkout = "/tmp/example",
+						running = {},
+						waiting = {},
+						unlanded = {},
+						queued = {},
+						documents = { { kind = "example/report", total = 1, byStatus = {} } },
+					},
+				},
+			},
+		},
+		{
+			label = "edge:mixed-ok-true-and-error-refused",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = true,
+						path = "../broken",
+						error = "wrong branch",
+					},
+				},
+			},
+		},
+		{
+			label = "edge:whitespace-status-key-refused",
+			value = {
+				version = 1,
+				targets = {
+					{
+						ok = true,
+						id = "example",
+						path = "../example",
+						checkout = "/tmp/example",
+						running = {},
+						waiting = {},
+						unlanded = {},
+						queued = {},
+						documents = { { kind = "example/report", total = 1, byStatus = { ["bad status"] = 1 } } },
+					},
+				},
+			},
+		},
+	}
+end
+
 -- Formats covered by the agreement suite. Append new formats here as schemas land.
 local FORMATS: { Format } = {
 	{
@@ -3144,6 +3376,28 @@ local FORMATS: { Format } = {
 		cases = changeFactsEdgeCases,
 		everyFields = {
 			{ label = "changeFacts", value = EVERY_CHANGE_FACTS },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "workspace",
+		schema = "workspace.json",
+		validate = schema.validate.workspace,
+		files = workspaceFiles,
+		cases = workspaceEdgeCases,
+		everyFields = {
+			{ label = "workspace", value = EVERY_WORKSPACE },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "coordinate",
+		schema = "coordinate.json",
+		validate = schema.validate.coordinate,
+		files = coordinateFiles,
+		cases = coordinateEdgeCases,
+		everyFields = {
+			{ label = "coordinate", value = EVERY_COORDINATE },
 		},
 		luauOnly = {},
 	},

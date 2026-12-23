@@ -671,4 +671,79 @@ export type ChangeFacts = {
 	open: { string },
 }
 
+export type WorkspaceTarget = {
+	path: string,
+	id: string?,
+}
+
+-- A workspace file listing targets (`schemas/workspace.json`).
+export type WorkspaceConfig = {
+	targets: { WorkspaceTarget },
+}
+
+export type CoordinateRunningStanding = "unfinished" | "client"
+
+export type CoordinateRunningRun = {
+	id: string,
+	standing: CoordinateRunningStanding,
+	node: string?,
+	brief: string?,
+	attempt: number?,
+	started: string?,
+}
+
+export type CoordinateWaitingRun = {
+	id: string,
+	node: string,
+	question: string,
+	resume: string,
+	options: { string }?,
+	brief: string?,
+	started: string?,
+}
+
+export type CoordinateUnlandedRun = {
+	id: string,
+	brief: string?,
+	branch: string?,
+	base: string?,
+	head: string?,
+	merge: string?,
+	note: string?,
+}
+
+export type CoordinateDocumentKind = {
+	kind: string,
+	total: number,
+	byStatus: { [string]: number }?,
+}
+
+export type CoordinateLoadedTarget = {
+	ok: true,
+	id: string,
+	path: string,
+	checkout: string,
+	running: { CoordinateRunningRun },
+	waiting: { CoordinateWaitingRun },
+	unlanded: { CoordinateUnlandedRun },
+	queued: { string },
+	documents: { CoordinateDocumentKind }?,
+}
+
+export type CoordinateFailedTarget = {
+	ok: false,
+	id: string?,
+	path: string,
+	error: string,
+}
+
+export type CoordinateTarget = CoordinateLoadedTarget | CoordinateFailedTarget
+
+-- JSON output of `jig coordinate --format json` (`schemas/coordinate.json`).
+export type CoordinateReport = {
+	version: number,
+	workspace: string?,
+	targets: { CoordinateTarget },
+}
+
 return nil
