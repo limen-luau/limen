@@ -106,6 +106,7 @@ local CORE: { string } = {
 	"seat-folders",
 	"docs-import",
 	"coordinate",
+	"consolidated",
 	"shards",
 }
 

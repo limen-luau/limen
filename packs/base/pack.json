@@ -4,5 +4,12 @@
 	"extends": [],
 	"roles": ["roles/engineer.json", "roles/technical-writer.json"],
 	"policies": { "commits": "policies/commits.json" },
-	"templates": { "record": "templates/record.md" }
+	"templates": { "record": "templates/record.md" },
+	"guides": [
+		{
+			"id": "reuse",
+			"path": "guides/reuse.md",
+			"claim": "Look for existing helpers before writing duplicates"
+		}
+	]
 }

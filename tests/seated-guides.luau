@@ -284,18 +284,21 @@ return function(report: Report)
 			local docMd = runtime.readFile(`{dir}/packets/document-1.md`)
 			local docData = runtime.jsonDecode(runtime.readFile(`{dir}/packets/document-1.json`)) :: any
 
-			-- Ordering in implement: role guide -> alpha/first -> alpha/second -> style/tone -> style-base/clarity.
+			-- Ordering in implement: role guide -> pack guides (base/reuse, personal/*) -> seated guides (alpha/first -> alpha/second -> style/tone -> style-base/clarity).
 			local pRole = string.find(implMd, "\n### guides/role-eng.md\n", 1, true)
+			local pReuse = string.find(implMd, "\n### base/reuse\n", 1, true)
 			local pFirst = string.find(implMd, "\n### alpha/first\n", 1, true)
 			local pSecond = string.find(implMd, "\n### alpha/second\n", 1, true)
 			local pTone = string.find(implMd, "\n### style/tone\n", 1, true)
 			local pClarity = string.find(implMd, "\n### style-base/clarity\n", 1, true)
 			local orderOk = pRole ~= nil
+				and pReuse ~= nil
 				and pFirst ~= nil
 				and pSecond ~= nil
 				and pTone ~= nil
 				and pClarity ~= nil
-				and pRole < pFirst
+				and pRole < pReuse
+				and pReuse < pFirst
 				and pFirst < pSecond
 				and pSecond < pTone
 				and pTone < pClarity
@@ -303,8 +306,19 @@ return function(report: Report)
 			local higherNotLower = contains(implMd, "HIGHER-LAYER-TONE-TEXT")
 				and not contains(implMd, "LOWER-LAYER-TONE-TEXT")
 				and contains(implMd, "INHERITED-CLARITY-TEXT")
-			local noPersonLeak = not contains(implMd, "PERSONAL-TONE-LEAK")
-				and not contains(implMd, "PERSONAL-ONLY-LEAK")
+			local noPersonLeak = typeof(implData.seatedGuides) == "table" and #implData.seatedGuides == 4
+			if noPersonLeak then
+				for _, entry in implData.seatedGuides do
+					if
+						entry.pack == "personal"
+						or contains(entry.text or "", "PERSONAL-TONE-LEAK")
+						or contains(entry.text or "", "PERSONAL-ONLY-LEAK")
+					then
+						noPersonLeak = false
+						break
+					end
+				end
+			end
 
 			report(
 				orderOk
@@ -313,38 +327,47 @@ return function(report: Report)
 					and implData.packet == agent.PACKET
 					and agent.PACKET == 11
 					and agent.render(implData) == implMd,
-				"seated guides appear in implement after role guides, headed by pack and id, in seat-key then manifest order, with higher-layer replacement and no personal layer",
+				"seated guides appear in implement after role and pack guides, headed by pack and id, in seat-key then manifest order, with higher-layer replacement and no personal layer in seated packs",
 				`orderOk={tostring(orderOk)}; packet={tostring(implData.packet)}; seatedGuidesBytes={tostring(implData.sources and implData.sources.seatedGuidesBytes)}`
 			)
 
-			-- Provenance on implement packet: role guide + 4 seated guides, exact hashes, and seatedGuidesBytes.
+			-- Provenance on implement packet: role guide + 3 pack guides (base/reuse, personal/tone, personal/personal-only) + 4 seated guides, exact hashes, and seatedGuidesBytes.
 			local src = implData.sources
 			local srcGuides = if src and typeof(src.guides) == "table" then src.guides else {}
 			local withoutSources = table.clone(implData)
 			withoutSources.sources = nil
 			local provOk = src ~= nil
 				and src.seatedGuidesBytes == expectedBytes
-				and #srcGuides == 5
+				and #srcGuides == 8
 				and srcGuides[1].pack == "example"
 				and srcGuides[1].file == "guides/role-eng.md"
 				and srcGuides[1].seat == nil
-				and srcGuides[2].seat == "jig/alpha"
-				and srcGuides[2].id == "first"
-				and srcGuides[2].pack == "alpha"
-				and srcGuides[2].file == "guides/first.md"
-				and srcGuides[2].sha256 == shaOf(`{sf.root}/packs/alpha/guides/first.md`)
-				and srcGuides[3].seat == "jig/alpha"
-				and srcGuides[3].id == "second"
-				and srcGuides[4].seat == "jig/style"
-				and srcGuides[4].id == "tone"
-				and srcGuides[4].pack == "style"
-				and srcGuides[4].file == "guides/tone.md"
-				and srcGuides[4].sha256 == shaOf(`{sf.root}/packs/style/guides/tone.md`)
-				and srcGuides[5].seat == "jig/style"
-				and srcGuides[5].id == "clarity"
-				and srcGuides[5].pack == "style-base"
-				and srcGuides[5].file == "guides/clarity.md"
-				and srcGuides[5].sha256 == shaOf(`{sf.root}/packs/style-base/guides/clarity.md`)
+				and srcGuides[2].pack == "base"
+				and srcGuides[2].id == "reuse"
+				and srcGuides[2].seat == nil
+				and srcGuides[3].pack == "personal"
+				and srcGuides[3].id == "tone"
+				and srcGuides[3].seat == nil
+				and srcGuides[4].pack == "personal"
+				and srcGuides[4].id == "personal-only"
+				and srcGuides[4].seat == nil
+				and srcGuides[5].seat == "jig/alpha"
+				and srcGuides[5].id == "first"
+				and srcGuides[5].pack == "alpha"
+				and srcGuides[5].file == "guides/first.md"
+				and srcGuides[5].sha256 == shaOf(`{sf.root}/packs/alpha/guides/first.md`)
+				and srcGuides[6].seat == "jig/alpha"
+				and srcGuides[6].id == "second"
+				and srcGuides[7].seat == "jig/style"
+				and srcGuides[7].id == "tone"
+				and srcGuides[7].pack == "style"
+				and srcGuides[7].file == "guides/tone.md"
+				and srcGuides[7].sha256 == shaOf(`{sf.root}/packs/style/guides/tone.md`)
+				and srcGuides[8].seat == "jig/style"
+				and srcGuides[8].id == "clarity"
+				and srcGuides[8].pack == "style-base"
+				and srcGuides[8].file == "guides/clarity.md"
+				and srcGuides[8].sha256 == shaOf(`{sf.root}/packs/style-base/guides/clarity.md`)
 				and agent.render(withoutSources) == implMd
 			report(
 				provOk,
@@ -361,7 +384,7 @@ return function(report: Report)
 				and contains(condenseMd, "HIGHER-LAYER-TONE-TEXT")
 				and condenseData.sources ~= nil
 				and condenseData.sources.seatedGuidesBytes == expectedBytes
-				and #condenseData.sources.guides == 4
+				and #condenseData.sources.guides == 7
 				and docRolePos ~= nil
 				and docFirstPos ~= nil
 				and docTonePos ~= nil
@@ -369,7 +392,7 @@ return function(report: Report)
 				and docFirstPos < docTonePos
 				and docData.sources ~= nil
 				and docData.sources.seatedGuidesBytes == expectedBytes
-				and #docData.sources.guides == 5
+				and #docData.sources.guides == 8
 			report(
 				allNodesOk,
 				"condense (handoff) and document (siloed session) packets also receive seated guides with provenance and total size",

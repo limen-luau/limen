@@ -267,6 +267,14 @@ local function guidesOf(ctx: Ctx, loaded: schema.LoadedPack, role: schema.Role):
 	return guides, origins, nil
 end
 
+type PackGuidePacket = {
+	pack: string,
+	id: string,
+	path: string,
+	claim: string,
+	text: string,
+}
+
 type SeatedGuidePacket = {
 	seat: string,
 	pack: string,
@@ -304,16 +312,74 @@ local function seatsOf(ctx: Ctx, target: schema.Target?, targetFile: string?): (
 	return loadedSeats, nil
 end
 
--- Collects active guides from already-loaded seats in seat-key then manifest order.
-local function seatedGuidesOf(loadedSeats: { schema.LoadedSeat }): ({ SeatedGuidePacket }, { GuideOriginEntry }, number)
-	local guides: { SeatedGuidePacket } = {}
-	local origins: { GuideOriginEntry } = {}
-	local totalBytes = 0
+-- Collects guides declared by the target's composed pack (in layer order) and
+-- then active guides from seated packs (in seat-key then manifest order),
+-- ensuring a guide already embedded appears only once.
+local function packAndSeatedGuidesOf(
+	loaded: schema.LoadedPack?,
+	loadedSeats: { schema.LoadedSeat },
+	roleOrigins: { schema.FileOrigin }?
+): ({ PackGuidePacket }, { GuideOriginEntry }, { SeatedGuidePacket }, { GuideOriginEntry }, number)
+	local packGuides: { PackGuidePacket } = {}
+	local packOrigins: { GuideOriginEntry } = {}
+	local seatedGuides: { SeatedGuidePacket } = {}
+	local seatedOrigins: { GuideOriginEntry } = {}
+	local seenPackId: { [string]: boolean } = {}
+	local seenPackFile: { [string]: boolean } = {}
+	local targetLayerIds: { [string]: boolean } = {}
+	local targetGuideIds: { [string]: boolean } = {}
+
+	for _, origin in roleOrigins or {} do
+		seenPackFile[`{origin.pack}:{origin.file}`] = true
+	end
+
+	if loaded then
+		for _, layer in loaded.layers do
+			targetLayerIds[layer.id] = true
+		end
+		for _, guide in loaded.guides do
+			local packIdKey = `{guide.pack}/{guide.id}`
+			local packFileKey = `{guide.pack}:{guide.file}`
+			targetGuideIds[guide.id] = true
+			if seenPackId[packIdKey] or seenPackFile[packFileKey] then
+				continue
+			end
+			seenPackId[packIdKey] = true
+			seenPackFile[packFileKey] = true
+			local bytes = #guide.text
+			table.insert(packGuides, {
+				pack = guide.pack,
+				id = guide.id,
+				path = guide.path,
+				claim = guide.claim,
+				text = guide.text,
+			})
+			table.insert(packOrigins, {
+				id = guide.id,
+				pack = guide.pack,
+				version = guide.version,
+				file = guide.file,
+				sha256 = guide.sha256,
+				bytes = bytes,
+				source = guide.source,
+				commit = guide.commit,
+			})
+		end
+	end
+
+	local totalSeatedBytes = 0
 	for _, loadedSeat in loadedSeats do
 		for _, guide in loadedSeat.pack.guides do
+			local packIdKey = `{guide.pack}/{guide.id}`
+			local packFileKey = `{guide.pack}:{guide.file}`
+			if seenPackId[packIdKey] or seenPackFile[packFileKey] or (targetLayerIds[guide.pack] and targetGuideIds[guide.id]) then
+				continue
+			end
+			seenPackId[packIdKey] = true
+			seenPackFile[packFileKey] = true
 			local bytes = #guide.text
-			totalBytes += bytes
-			table.insert(guides, {
+			totalSeatedBytes += bytes
+			table.insert(seatedGuides, {
 				seat = loadedSeat.key,
 				pack = guide.pack,
 				id = guide.id,
@@ -321,7 +387,7 @@ local function seatedGuidesOf(loadedSeats: { schema.LoadedSeat }): ({ SeatedGuid
 				claim = guide.claim,
 				text = guide.text,
 			})
-			table.insert(origins, {
+			table.insert(seatedOrigins, {
 				seat = loadedSeat.key,
 				id = guide.id,
 				pack = guide.pack,
@@ -334,7 +400,7 @@ local function seatedGuidesOf(loadedSeats: { schema.LoadedSeat }): ({ SeatedGuid
 			})
 		end
 	end
-	return guides, origins, totalBytes
+	return packGuides, packOrigins, seatedGuides, seatedOrigins, totalSeatedBytes
 end
 
 -- The run's worktree: from the shared state, else from the run's saved state
@@ -1033,7 +1099,8 @@ function session.open(ctx: Ctx): Opened
 	if not guides then
 		return { ok = false, summary = guidesProblem :: string }
 	end
-	local seatedGuides, seatedGuideOrigins, seatedGuidesBytes = seatedGuidesOf(loadedSeats)
+	local packGuides, packGuideOrigins, seatedGuides, seatedGuideOrigins, seatedGuidesBytes =
+		packAndSeatedGuidesOf(loaded, loadedSeats, guideOrigins)
 	local allGuideOrigins: { GuideOriginEntry } = {}
 	for _, origin in guideOrigins :: { schema.FileOrigin } do
 		table.insert(allGuideOrigins, {
@@ -1044,6 +1111,9 @@ function session.open(ctx: Ctx): Opened
 			source = origin.source,
 			commit = origin.commit,
 		})
+	end
+	for _, origin in packGuideOrigins do
+		table.insert(allGuideOrigins, origin)
 	end
 	for _, origin in seatedGuideOrigins do
 		table.insert(allGuideOrigins, origin)
@@ -1134,6 +1204,7 @@ function session.open(ctx: Ctx): Opened
 	packet.sections = tools.jsonArray(sections)
 	packet.task = if received then nodes.RECEIVED else nil
 	packet.guides = if #guides > 0 then tools.jsonArray(guides) else nil
+	packet.packGuides = if #packGuides > 0 then tools.jsonArray(packGuides) else nil
 	packet.seatedGuides = if #seatedGuides > 0 then tools.jsonArray(seatedGuides) else nil
 	packet.handoffs = tools.jsonArray(handoffs)
 	packet.commands = tools.jsonArray(commands)
@@ -1691,10 +1762,19 @@ function handoff.open(ctx: Ctx): Opened
 		end
 		loadedSeats = seats
 	end
-	local seatedGuides, seatedGuideOrigins, seatedGuidesBytes = seatedGuidesOf(loadedSeats)
+	local packGuides, packGuideOrigins, seatedGuides, seatedGuideOrigins, seatedGuidesBytes =
+		packAndSeatedGuidesOf(loaded, loadedSeats, nil)
+	local allGuideOrigins: { GuideOriginEntry } = {}
+	for _, origin in packGuideOrigins do
+		table.insert(allGuideOrigins, origin)
+	end
+	for _, origin in seatedGuideOrigins do
+		table.insert(allGuideOrigins, origin)
+	end
 	local packet = common(ctx, folder)
 	packet.profile = "read"
 	packet.inputs = tools.jsonArray(given)
+	packet.packGuides = if #packGuides > 0 then tools.jsonArray(packGuides) else nil
 	packet.seatedGuides = if #seatedGuides > 0 then tools.jsonArray(seatedGuides) else nil
 	local decisionsProp = shape.properties and shape.properties.decisions
 	local decisionProps = decisionsProp and decisionsProp.items and decisionsProp.items.properties
@@ -1716,7 +1796,7 @@ function handoff.open(ctx: Ctx): Opened
 		loaded = loaded,
 		loadedSeats = loadedSeats,
 		roleId = node.role,
-		guides = if #seatedGuideOrigins > 0 then seatedGuideOrigins else nil,
+		guides = if #allGuideOrigins > 0 then allGuideOrigins else nil,
 		seatedGuidesBytes = if #seatedGuides > 0 then seatedGuidesBytes else nil,
 		handoffSchema = { file = schemaRel, sha256 = schemaSha },
 	})
@@ -1813,12 +1893,17 @@ function nodes.render(packet: Packet): string
 		end
 	end
 	local hasRoleGuides = packet.guides ~= nil and #packet.guides > 0
+	local hasPackGuides = packet.packGuides ~= nil and #packet.packGuides > 0
 	local hasSeatedGuides = packet.seatedGuides ~= nil and #packet.seatedGuides > 0
-	if hasRoleGuides or hasSeatedGuides then
+	if hasRoleGuides or hasPackGuides or hasSeatedGuides then
 		add("", "## Guides")
 		for _, guide in packet.guides or {} do
 			local normalized = (string.gsub(guide.text, "\r\n", "\n"))
 			add("", `### {guide.path}`, "", (string.gsub(normalized, "\n+$", "")))
+		end
+		for _, guide in packet.packGuides or {} do
+			local normalized = (string.gsub(guide.text, "\r\n", "\n"))
+			add("", `### {guide.pack}/{guide.id}`, "", (string.gsub(normalized, "\n+$", "")))
 		end
 		for _, guide in packet.seatedGuides or {} do
 			local normalized = (string.gsub(guide.text, "\r\n", "\n"))

@@ -96,10 +96,15 @@ return function(report: Report)
 		local dir = started.dir
 		local implementPacket = runtime.readFile(`{dir}/packets/implement-1.md`)
 		local implementData = runtime.jsonDecode(runtime.readFile(`{dir}/packets/implement-1.json`)) :: any
+		local withoutPackGuides = table.clone(implementData)
+		withoutPackGuides.packGuides = nil
+		local renderedWithoutPackGuides = agent.render(withoutPackGuides)
 		report(
-			string.find(implementPacket, "## Guides", 1, true) == nil and implementData.guides == nil,
-			"an engineer packet with no Markdown in reads.pack has no Guides section",
-			`hasHeading={tostring(string.find(implementPacket, "## Guides", 1, true) ~= nil)}`
+			implementData.guides == nil
+				and string.find(renderedWithoutPackGuides, "## Guides", 1, true) == nil
+				and string.find(implementPacket, "### base/reuse", 1, true) ~= nil,
+			"an engineer packet with no Markdown in reads.pack has no role guides (and no Guides section without pack guides)",
+			`hasRoleGuides={tostring(implementData.guides ~= nil)}; hasHeadingWithoutPackGuides={tostring(string.find(renderedWithoutPackGuides, "## Guides", 1, true) ~= nil)}`
 		)
 
 		shared.driveNode(dir, "good", impl)

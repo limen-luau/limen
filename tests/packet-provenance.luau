@@ -467,7 +467,12 @@ return function(report: Report)
 				and condenseSources.role.file == "roles/engineer.json"
 				and condenseSources.role.sha256 == shaOf(`{f.root}/packs/child/roles/engineer.json`)
 				and condenseSources.policies == nil
-				and condenseSources.guides == nil
+				and typeof(condenseSources.guides) == "table"
+				and #condenseSources.guides == 1
+				and condenseSources.guides[1].pack == "base"
+				and condenseSources.guides[1].id == "reuse"
+				and condenseSources.guides[1].file == "guides/reuse.md"
+				and condenseSources.guides[1].sha256 == shaOf(`{f.root}/packs/base/guides/reuse.md`)
 				and condenseSources.schema ~= nil
 				and condenseSources.schema.file == "schemas/handoffs/change-facts.json"
 				and condenseSources.schema.sha256 == shaOf(`{f.root}/schemas/handoffs/change-facts.json`)
