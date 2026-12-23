@@ -133,7 +133,7 @@ return function(report: Report)
 		local wfFile = `{f.base}/sprint-5000.json`
 		write(wfFile, {
 			extends = fixtures.SPRINT,
-			remove = { "setup", "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
+			remove = { "setup", "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
 			patch = {
 				worktree = { next = "preflight" },
 				implement = { retries = 0, checks = { "commands", "ownership", "paths" } },
@@ -214,7 +214,7 @@ return function(report: Report)
 		local wfFile = `{f.base}/sprint-preflight.json`
 		write(wfFile, {
 			extends = fixtures.SPRINT,
-			remove = { "setup", "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
+			remove = { "setup", "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
 			patch = {
 				worktree = { next = "preflight" },
 				implement = { retries = 0, checks = { "commands", "ownership", "paths" } },
@@ -278,7 +278,7 @@ return function(report: Report)
 		local wfFile = `{f.base}/sprint-all-checks.json`
 		write(wfFile, {
 			extends = fixtures.SPRINT,
-			remove = { "setup", "preflight", "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
+			remove = { "setup", "preflight", "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
 			patch = {
 				worktree = { next = "implement" },
 				implement = { retries = 0, checks = { "commands", "ownership", "paths" } },

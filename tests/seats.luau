@@ -56,7 +56,7 @@ local function commandsWorkflow(base: string): string
 	local file = `{base}/sprint-seats.json`
 	write(file, {
 		extends = fixtures.SPRINT,
-		remove = { "setup", "preflight", "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
+		remove = { "setup", "preflight", "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
 		patch = {
 			worktree = { next = "implement" },
 			implement = { retries = 0, checks = { "commands", "ownership", "paths" } },

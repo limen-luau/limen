@@ -27,6 +27,7 @@ local WITHOUT = {
 	"plan",
 	"condense",
 	"clearance",
+	"anchors",
 	"document",
 	"document-paths",
 	"document-plan",

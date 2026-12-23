@@ -275,7 +275,7 @@ return function(report: Report)
 		sprintWf,
 		runtime.jsonEncode({
 			extends = fixtures.SPRINT,
-			remove = { "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
+			remove = { "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
 			patch = {
 				implement = { retries = 0, checks = { "commands", "ownership", "paths" } },
 				commit = { next = "review" },

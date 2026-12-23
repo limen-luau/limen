@@ -85,7 +85,7 @@ local function fixture(text: string): Fixture
 	return f
 end
 
-local WITHOUT = { "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" }
+local WITHOUT = { "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" }
 
 local function start(f: Fixture, implementations: workflow.Implementations): string
 	local wf = `{f.base}/noworse-sprint.json`

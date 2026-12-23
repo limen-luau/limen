@@ -234,7 +234,7 @@ return function(report: Report)
 		local wfFile = `{base}/seat-guides.json`
 		write(wfFile, {
 			extends = fixtures.SPRINT,
-			remove = { "setup", "preflight", "commands", "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
+			remove = { "setup", "preflight", "commands", "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" },
 			patch = {
 				worktree = { next = "implement" },
 				implement = { retries = 0, checks = { "ownership", "paths" } },

@@ -131,7 +131,7 @@ local function checkOf(entry: workflow.NodeRecord?, id: string): any
 	return nil
 end
 
-local WITHOUT = { "comments", "plan", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" }
+local WITHOUT = { "comments", "plan", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs", "commit-rules" }
 
 local function startSprint(f: Fixture, implementations: workflow.Implementations): string
 	local file = `{f.base}/bin-sprint.json`

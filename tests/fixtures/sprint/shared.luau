@@ -29,6 +29,7 @@ shared.IMPLEMENT_ONLY_REMOVE = table.freeze({
 	"comments",
 	"condense",
 	"clearance",
+	"anchors",
 	"document",
 	"document-paths",
 	"document-plan",

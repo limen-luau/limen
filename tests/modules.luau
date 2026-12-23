@@ -24,6 +24,7 @@ local CORE: { string } = {
 	"layering",
 	"notes",
 	"comment-limits",
+	"notes-from-reasons",
 	"work",
 	"worktrees-home",
 	"withhold",

@@ -112,7 +112,7 @@ return function(report: Report)
 	report(notes.symbol("src/lib.rs", "// HostState is mentioned here only\n", "HostState") == nil, "a comment that names a symbol does not declare it", "nil")
 
 	-- Which notes a file gets: by path, by glob, by symbol when the file declares it.
-	local all = {
+	local all: { notes.Note } = {
 		{ id = "by-path", anchors = { "src/lib.rs" }, body = "path" },
 		{ id = "by-glob", anchors = { "src/**/*.rs" }, body = "glob" },
 		{ id = "by-symbol", anchors = { "src/lib.rs#HostState" }, body = "symbol" },

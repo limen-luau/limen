@@ -178,7 +178,7 @@ local function sprintWorkflow(base: string): string
 	local file = `{base}/sprint-seat.json`
 	write(file, {
 		extends = fixtures.SPRINT,
-		remove = { "setup", "preflight", "comments", "condense", "clearance", "document", "document-paths", "document-plan", "commit-docs" },
+		remove = { "setup", "preflight", "comments", "condense", "clearance", "anchors", "document", "document-paths", "document-plan", "commit-docs" },
 		patch = {
 			worktree = { next = "implement" },
 			implement = { retries = 0, checks = { "commands", "ownership", "paths", "plan" } },
