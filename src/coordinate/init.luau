@@ -11,10 +11,10 @@ local docs = require("@docs")
 local docsIndex = require("@docs/index")
 local docsPlug = require("@docs/plug")
 local briefStore = require("@planning")
+local runs = require("@runs")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local summary = require("@queue/summary")
-local workflow = require("@workflow")
 local workspace = require("@workspace")
 local ws = require("@self/workspace")
 
@@ -67,135 +67,6 @@ local function git(checkout: string, args: { string }): runtime.RunResult
 	return runtime.run("git", full)
 end
 
--- Reads a run's manifest, checkpoint, and optional awaiting file without
--- loading full node records.
-local function readRunView(dir: string): workflow.View?
-	local okRun, runVal = pcall(function()
-		return runtime.jsonDecode(runtime.readFile(`{dir}/run.json`))
-	end)
-	local okState, stateVal = pcall(function()
-		return runtime.jsonDecode(runtime.readFile(`{dir}/state.json`))
-	end)
-	if not okRun or typeof(runVal) ~= "table" or not okState or typeof(stateVal) ~= "table" then
-		return nil
-	end
-	local run = runVal :: workflow.Run
-	run.pins = run.pins or {}
-	local cp = stateVal :: workflow.Checkpoint
-	if typeof(cp.state) ~= "table" then
-		cp.state = {}
-	end
-	local awaiting: workflow.Awaiting? = nil
-	if runtime.isFile(`{dir}/awaiting.json`) then
-		local okAwait, awaitVal = pcall(function()
-			return runtime.jsonDecode(runtime.readFile(`{dir}/awaiting.json`))
-		end)
-		if okAwait and typeof(awaitVal) == "table" then
-			awaiting = awaitVal :: workflow.Awaiting
-		end
-	end
-	return {
-		dir = dir,
-		run = run,
-		checkpoint = cp,
-		records = {},
-		awaiting = awaiting,
-	}
-end
-
--- Whether `view` belongs to `target` (matched by checkout path or target file).
-local function runBelongsToTarget(
-	view: workflow.View,
-	target: schema.Target,
-	targetFile: string,
-	checkout: string
-): boolean
-	local wantCheckout = pathKey(checkout)
-	local wantFile = pathKey(schema.locate.absolute(targetFile))
-	local wt = view.checkpoint.state.worktree
-	if typeof(wt) == "table" and typeof(wt.checkout) == "string" and wt.checkout ~= "" then
-		return pathKey(wt.checkout) == wantCheckout
-	end
-	local recordedFile = view.run.pins and view.run.pins.targetFile
-	if typeof(recordedFile) == "string" and recordedFile ~= "" then
-		if pathKey(schema.locate.absolute(recordedFile)) == wantFile then
-			return true
-		end
-		if runtime.isFile(recordedFile) then
-			local loaded = schema.load.target(recordedFile)
-			if loaded then
-				return pathKey(schema.locate.checkout(loaded, recordedFile, view.run.root)) == wantCheckout
-			end
-		end
-		return false
-	end
-	local foundFile, foundId = schema.locate.forRun(view.run, view.checkpoint.state, nil, view.run.inputs)
-	if foundFile then
-		if pathKey(schema.locate.absolute(foundFile)) == wantFile then
-			return true
-		end
-		if runtime.isFile(foundFile) then
-			local loaded = schema.load.target(foundFile)
-			if loaded then
-				return pathKey(schema.locate.checkout(loaded, foundFile, view.run.root)) == wantCheckout
-			end
-		end
-	end
-	return foundId == target.id
-		and pathKey(schema.locate.absolute(view.run.root))
-			== pathKey(schema.locate.parentDir(schema.locate.parentDir(wantFile)))
-end
-
-local function briefIdOf(view: workflow.View): string?
-	local pinned = view.run.pins and view.run.pins.brief
-	if typeof(pinned) == "string" and pinned ~= "" then
-		return pinned
-	end
-	local stateBrief = view.checkpoint.state.brief
-	if typeof(stateBrief) == "table" and typeof(stateBrief.id) == "string" and stateBrief.id ~= "" then
-		return stateBrief.id
-	end
-	local inputBrief = view.run.inputs and view.run.inputs.brief
-	if typeof(inputBrief) == "string" and inputBrief ~= "" then
-		local stem = string.match((string.gsub(inputBrief, "\\", "/")), "([^/]+)%.md$")
-		if stem then
-			return stem
-		end
-	end
-	return nil
-end
-
-local function collectRunViews(
-	target: schema.Target,
-	targetFile: string,
-	checkout: string,
-	runDirs: { string }
-): { workflow.View }
-	local views: { workflow.View } = {}
-	local seen: { [string]: boolean } = {}
-	for _, runsDir in runDirs do
-		if not runtime.isDir(runsDir) then
-			continue
-		end
-		for _, name in runtime.listDir(runsDir) do
-			local dir = `{runsDir}/{name}`
-			if runtime.isFile(`{dir}/run.json`) and runtime.isFile(`{dir}/state.json`) then
-				local view = readRunView(dir)
-				if view and typeof(view.run.id) == "string" and view.run.id ~= "" then
-					if not seen[view.run.id] and runBelongsToTarget(view, target, targetFile, checkout) then
-						seen[view.run.id] = true
-						table.insert(views, view)
-					end
-				end
-			end
-		end
-	end
-	table.sort(views, function(a: workflow.View, b: workflow.View): boolean
-		return a.run.id < b.run.id
-	end)
-	return views
-end
-
 -- Classifies a target's runs into running, waiting, and accepted-not-landed.
 local function inspectRuns(
 	target: schema.Target,
@@ -207,11 +78,11 @@ local function inspectRuns(
 	local waiting: { schema.CoordinateWaitingRun } = {}
 	local unlanded: { schema.CoordinateUnlandedRun } = {}
 
-	local views = collectRunViews(target, targetFile, checkout, runDirs)
+	local views = runs.views(target, targetFile, checkout, runDirs)
 	for _, view in views do
 		local kind = summary.standing(view)
 		local id = view.run.id
-		local briefId = briefIdOf(view)
+		local briefId = runs.briefIdOf(view)
 		local started = if typeof(view.run.started) == "string" and view.run.started ~= "" then view.run.started else nil
 
 		if kind == "unfinished" or kind == "client" then
@@ -541,7 +412,7 @@ function coordinate.build(
 	local opts = options or ({} :: CommandOptions)
 	local cliRoot = opts.cliRoot or root
 	local cwd = opts.cwd or runtime.cwd()
-	local runDirs = docsIndex.runsDirs(root, opts.runs)
+	local runDirs = runs.runsDirs(root, opts.runs)
 
 	local wsFile: string? = nil
 	local wsDir: string = schema.locate.absolute(cwd)

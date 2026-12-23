@@ -5,6 +5,7 @@
 -- JSON structure handed to status plugs.
 
 local frontmatter = require("./frontmatter")
+local runs = require("@runs")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local summary = require("@queue/summary")
@@ -462,68 +463,6 @@ function index.analyze(
 	}
 end
 
--- Whether `view` belongs to `target` (matched by checkout path or target file).
-local function runBelongsToTarget(
-	view: workflow.View,
-	target: schema.Target,
-	targetFile: string,
-	checkout: string
-): boolean
-	local wantCheckout = pathKey(checkout)
-	local wantFile = pathKey(schema.locate.absolute(targetFile))
-	local wt = view.checkpoint.state.worktree
-	if typeof(wt) == "table" and typeof(wt.checkout) == "string" and wt.checkout ~= "" then
-		return pathKey(wt.checkout) == wantCheckout
-	end
-	local recordedFile = view.run.pins and view.run.pins.targetFile
-	if typeof(recordedFile) == "string" and recordedFile ~= "" then
-		if pathKey(schema.locate.absolute(recordedFile)) == wantFile then
-			return true
-		end
-		if runtime.isFile(recordedFile) then
-			local loaded = schema.load.target(recordedFile)
-			if loaded then
-				return pathKey(schema.locate.checkout(loaded, recordedFile, view.run.root)) == wantCheckout
-			end
-		end
-		return false
-	end
-	local foundFile, foundId = schema.locate.forRun(view.run, view.checkpoint.state, nil, view.run.inputs)
-	if foundFile then
-		if pathKey(schema.locate.absolute(foundFile)) == wantFile then
-			return true
-		end
-		if runtime.isFile(foundFile) then
-			local loaded = schema.load.target(foundFile)
-			if loaded then
-				return pathKey(schema.locate.checkout(loaded, foundFile, view.run.root)) == wantCheckout
-			end
-		end
-	end
-	return foundId == target.id
-		and pathKey(schema.locate.absolute(view.run.root))
-			== pathKey(schema.locate.parentDir(schema.locate.parentDir(wantFile)))
-end
-
-local function briefIdOf(view: workflow.View): string?
-	local pinned = view.run.pins and view.run.pins.brief
-	if typeof(pinned) == "string" and pinned ~= "" then
-		return pinned
-	end
-	local stateBrief = view.checkpoint.state.brief
-	if typeof(stateBrief) == "table" and typeof(stateBrief.id) == "string" and stateBrief.id ~= "" then
-		return stateBrief.id
-	end
-	local inputBrief = view.run.inputs and view.run.inputs.brief
-	if typeof(inputBrief) == "string" and inputBrief ~= "" then
-		local stem = string.match((string.gsub(inputBrief, "\\", "/")), "([^/]+)%.md$")
-		if stem then
-			return stem
-		end
-	end
-	return nil
-end
-
 local function relativeTo(fullPath: string, baseDir: string): string?
 	local normFull = workspace.normalize(fullPath)
 	local normBase = string.gsub(workspace.normalize(baseDir), "/+$", "")
@@ -664,71 +603,7 @@ local function closedTimeOf(view: workflow.View): string?
 	return nil
 end
 
--- Resolves the runs directories to inspect for a target: explicit `runsDir`
--- when given, else `JIG_HOME/runs` when `JIG_HOME` is set, else `<root>/runs`
--- plus `<home>/.jig/runs` when `USERPROFILE` or `HOME` is set.
-function index.runsDirs(root: string, explicitRuns: string?): { string }
-	if explicitRuns and explicitRuns ~= "" then
-		return { workspace.normalize(explicitRuns) }
-	end
-	local jigHome = runtime.env("JIG_HOME")
-	if jigHome and jigHome ~= "" then
-		return { workspace.normalize(`{jigHome}/runs`) }
-	end
-	local dirs: { string } = {}
-	local seen: { [string]: boolean } = {}
-	local function add(dir: string)
-		local norm = workspace.normalize(dir)
-		local key = pathKey(norm)
-		if not seen[key] then
-			seen[key] = true
-			table.insert(dirs, norm)
-		end
-	end
-	local home = runtime.env("USERPROFILE")
-	if not home or home == "" then
-		home = runtime.env("HOME")
-	end
-	if home and home ~= "" then
-		add(`{home}/.jig/runs`)
-	end
-	add(`{root}/runs`)
-	return dirs
-end
-
-local function readRunView(dir: string): workflow.View?
-	local okRun, runVal = pcall(function()
-		return runtime.jsonDecode(runtime.readFile(`{dir}/run.json`))
-	end)
-	local okState, stateVal = pcall(function()
-		return runtime.jsonDecode(runtime.readFile(`{dir}/state.json`))
-	end)
-	if not okRun or typeof(runVal) ~= "table" or not okState or typeof(stateVal) ~= "table" then
-		return nil
-	end
-	local run = runVal :: workflow.Run
-	run.pins = run.pins or {}
-	local cp = stateVal :: workflow.Checkpoint
-	if typeof(cp.state) ~= "table" then
-		cp.state = {}
-	end
-	local awaiting: workflow.Awaiting? = nil
-	if runtime.isFile(`{dir}/awaiting.json`) then
-		local okAwait, awaitVal = pcall(function()
-			return runtime.jsonDecode(runtime.readFile(`{dir}/awaiting.json`))
-		end)
-		if okAwait and typeof(awaitVal) == "table" then
-			awaiting = awaitVal :: workflow.Awaiting
-		end
-	end
-	return {
-		dir = dir,
-		run = run,
-		checkpoint = cp,
-		records = {},
-		awaiting = awaiting,
-	}
-end
+index.runsDirs = runs.runsDirs
 
 -- Collects every run belonging to `target` from `runDirs`, sorted by run id.
 function index.collectRuns(
@@ -739,38 +614,20 @@ function index.collectRuns(
 	runDirs: { string }
 ): { IndexRun }
 	local out: { IndexRun } = {}
-	local seenIds: { [string]: boolean } = {}
-	for _, runsDir in runDirs do
-		if not runtime.isDir(runsDir) then
-			continue
-		end
-		for _, name in runtime.listDir(runsDir) do
-			local dir = `{runsDir}/{name}`
-			if runtime.isFile(`{dir}/run.json`) and runtime.isFile(`{dir}/state.json`) then
-				local view = readRunView(dir)
-				if view then
-					if not seenIds[view.run.id] and runBelongsToTarget(view, target, targetFile, checkout) then
-						seenIds[view.run.id] = true
-						local outcome = select(1, summary.standing(view))
-						local pins: { [string]: any } = view.run.pins or {}
-						table.insert(out, {
-							id = view.run.id,
-							briefId = briefIdOf(view),
-							briefPath = briefPathOf(view, docRoot, checkout),
-							brief = briefFrontmatterOf(view),
-							started = if typeof(view.run.started) == "string" and view.run.started ~= "" then view.run.started else nil,
-							outcome = outcome,
-							integration = integrationOf(pins),
-							closed = closedTimeOf(view),
-						})
-					end
-				end
-			end
-		end
+	for _, view in runs.views(target, targetFile, checkout, runDirs) do
+		local outcome = select(1, summary.standing(view))
+		local pins: { [string]: any } = view.run.pins or {}
+		table.insert(out, {
+			id = view.run.id,
+			briefId = runs.briefIdOf(view),
+			briefPath = briefPathOf(view, docRoot, checkout),
+			brief = briefFrontmatterOf(view),
+			started = if typeof(view.run.started) == "string" and view.run.started ~= "" then view.run.started else nil,
+			outcome = outcome,
+			integration = integrationOf(pins),
+			closed = closedTimeOf(view),
+		})
 	end
-	table.sort(out, function(a: IndexRun, b: IndexRun): boolean
-		return a.id < b.id
-	end)
 	return runtime.jsonArray(out)
 end
 

@@ -162,8 +162,76 @@ local function resolveTarget(
 	return nil, nil, nil, "no target found here; name one with --target <id | dir>"
 end
 
+-- Reads a run's manifest, checkpoint, and optional awaiting file without
+-- loading full node records.
+function runs.readRunView(dir: string): workflow.View?
+	local okRun, runVal = pcall(function()
+		return runtime.jsonDecode(runtime.readFile(`{dir}/run.json`))
+	end)
+	local okState, stateVal = pcall(function()
+		return runtime.jsonDecode(runtime.readFile(`{dir}/state.json`))
+	end)
+	if not okRun or typeof(runVal) ~= "table" or not okState or typeof(stateVal) ~= "table" then
+		return nil
+	end
+	local run = runVal :: workflow.Run
+	run.pins = run.pins or {}
+	local cp = stateVal :: workflow.Checkpoint
+	if typeof(cp.state) ~= "table" then
+		cp.state = {}
+	end
+	local awaiting: workflow.Awaiting? = nil
+	if runtime.isFile(`{dir}/awaiting.json`) then
+		local okAwait, awaitVal = pcall(function()
+			return runtime.jsonDecode(runtime.readFile(`{dir}/awaiting.json`))
+		end)
+		if okAwait and typeof(awaitVal) == "table" then
+			awaiting = awaitVal :: workflow.Awaiting
+		end
+	end
+	return {
+		dir = dir,
+		run = run,
+		checkpoint = cp,
+		records = {},
+		awaiting = awaiting,
+	}
+end
+
+-- Resolves the runs directories to inspect for a target: explicit `runsDir`
+-- when given, else `JIG_HOME/runs` when `JIG_HOME` is set, else `<home>/.jig/runs`
+-- (when `USERPROFILE` or `HOME` is set) plus `<root>/runs`.
+function runs.runsDirs(root: string, explicitRuns: string?): { string }
+	if explicitRuns and explicitRuns ~= "" then
+		return { workspace.normalize(explicitRuns) }
+	end
+	local jigHome = runtime.env("JIG_HOME")
+	if jigHome and jigHome ~= "" then
+		return { workspace.normalize(`{jigHome}/runs`) }
+	end
+	local dirs: { string } = {}
+	local seen: { [string]: boolean } = {}
+	local function add(dir: string)
+		local norm = workspace.normalize(dir)
+		local key = pathKey(norm)
+		if not seen[key] then
+			seen[key] = true
+			table.insert(dirs, norm)
+		end
+	end
+	local home = runtime.env("USERPROFILE")
+	if not home or home == "" then
+		home = runtime.env("HOME")
+	end
+	if home and home ~= "" then
+		add(`{home}/.jig/runs`)
+	end
+	add(`{root}/runs`)
+	return dirs
+end
+
 -- Whether `view` belongs to `target` (matched by checkout path or target file).
-local function runBelongsToTarget(
+function runs.runBelongsToTarget(
 	view: workflow.View,
 	target: schema.Target,
 	targetFile: string,
@@ -205,7 +273,7 @@ local function runBelongsToTarget(
 			== pathKey(schema.locate.parentDir(schema.locate.parentDir(wantFile)))
 end
 
-local function briefIdOf(view: workflow.View): string?
+function runs.briefIdOf(view: workflow.View): string?
 	local pinned = view.run.pins and view.run.pins.brief
 	if typeof(pinned) == "string" and pinned ~= "" then
 		return pinned
@@ -222,6 +290,39 @@ local function briefIdOf(view: workflow.View): string?
 		end
 	end
 	return nil
+end
+
+-- Walks `runDirs` and returns deduplicated lightweight views belonging to
+-- `target`, sorted by run id.
+function runs.views(
+	target: schema.Target,
+	targetFile: string,
+	checkout: string,
+	runDirs: { string }
+): { workflow.View }
+	local out: { workflow.View } = {}
+	local seen: { [string]: boolean } = {}
+	for _, runsDir in runDirs do
+		if not runtime.isDir(runsDir) then
+			continue
+		end
+		for _, name in runtime.listDir(runsDir) do
+			local dir = `{runsDir}/{name}`
+			if runtime.isFile(`{dir}/run.json`) and runtime.isFile(`{dir}/state.json`) then
+				local view = runs.readRunView(dir)
+				if view and typeof(view.run.id) == "string" and view.run.id ~= "" then
+					if not seen[view.run.id] and runs.runBelongsToTarget(view, target, targetFile, checkout) then
+						seen[view.run.id] = true
+						table.insert(out, view)
+					end
+				end
+			end
+		end
+	end
+	table.sort(out, function(a: workflow.View, b: workflow.View): boolean
+		return a.run.id < b.run.id
+	end)
+	return out
 end
 
 -- Lists every run in `runsDir` belonging to `target`, plus every orphan
@@ -243,55 +344,44 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 	local entries: { Entry } = {}
 	local seenBranches: { [string]: boolean } = {}
 
-	if runtime.isDir(runsDir) then
-		for _, name in runtime.listDir(runsDir) do
-			local dir = `{runsDir}/{name}`
-			if runtime.isFile(`{dir}/run.json`) and runtime.isFile(`{dir}/state.json`) then
-				local ok, viewOrErr = pcall(workflow.read, dir)
-				if ok then
-					local view = viewOrErr :: workflow.View
-					if runBelongsToTarget(view, target, targetFile, checkout) then
-						local id = view.run.id
-						local kind = summary.standing(view)
-						local wt = view.checkpoint.state.worktree
-						local branch = (view.run.pins and typeof(view.run.pins.branch) == "string" and view.run.pins.branch)
-							or (typeof(wt) == "table" and typeof(wt.branch) == "string" and wt.branch)
-							or `jig/{id}`
-						local branchExists = branchSet[branch] == true
-						seenBranches[branch] = true
-						local stateBrief = view.checkpoint.state.brief
-						local baseName: string? = (typeof(stateBrief) == "table" and typeof(stateBrief.base) == "string" and stateBrief.base)
-							or (typeof(view.run.inputs.base) == "string" and view.run.inputs.base)
-							or (typeof(wt) == "table" and typeof(wt.base) == "string" and wt.base)
-							or nil
-						local baseRef = workspace.baseRef(runtime :: any, checkout, baseName) or defaultBase
-						local ahead: number?, inBase: boolean? = nil, nil
-						if branchExists then
-							ahead, inBase = branchStats(checkout, branch, baseRef)
-						end
-						local usualDir: string? = if typeof(wt) == "table" and typeof(wt.dir) == "string" and wt.dir ~= ""
-							then workspace.normalize(wt.dir)
-							elseif worktreesRoot then `{worktreesRoot}/{id}`
-							else nil
-						local activeWt = wtByBranch[branch]
-						local wtExists = (activeWt ~= nil and runtime.isDir(activeWt)) or (usualDir ~= nil and runtime.isDir(usualDir))
-						table.insert(entries, {
-							id = id,
-							brief = briefIdOf(view),
-							outcome = kind :: Outcome,
-							branch = branch,
-							branchExists = branchExists,
-							base = baseRef,
-							ahead = ahead,
-							inBase = inBase,
-							worktree = wtExists,
-							worktreeDir = activeWt or usualDir,
-							runDir = dir,
-						})
-					end
-				end
-			end
+	for _, view in runs.views(target, targetFile, checkout, { runsDir }) do
+		local id = view.run.id
+		local kind = summary.standing(view)
+		local wt = view.checkpoint.state.worktree
+		local branch = (view.run.pins and typeof(view.run.pins.branch) == "string" and view.run.pins.branch)
+			or (typeof(wt) == "table" and typeof(wt.branch) == "string" and wt.branch)
+			or `jig/{id}`
+		local branchExists = branchSet[branch] == true
+		seenBranches[branch] = true
+		local stateBrief = view.checkpoint.state.brief
+		local baseName: string? = (typeof(stateBrief) == "table" and typeof(stateBrief.base) == "string" and stateBrief.base)
+			or (typeof(view.run.inputs.base) == "string" and view.run.inputs.base)
+			or (typeof(wt) == "table" and typeof(wt.base) == "string" and wt.base)
+			or nil
+		local baseRef = workspace.baseRef(runtime :: any, checkout, baseName) or defaultBase
+		local ahead: number?, inBase: boolean? = nil, nil
+		if branchExists then
+			ahead, inBase = branchStats(checkout, branch, baseRef)
 		end
+		local usualDir: string? = if typeof(wt) == "table" and typeof(wt.dir) == "string" and wt.dir ~= ""
+			then workspace.normalize(wt.dir)
+			elseif worktreesRoot then `{worktreesRoot}/{id}`
+			else nil
+		local activeWt = wtByBranch[branch]
+		local wtExists = (activeWt ~= nil and runtime.isDir(activeWt)) or (usualDir ~= nil and runtime.isDir(usualDir))
+		table.insert(entries, {
+			id = id,
+			brief = runs.briefIdOf(view),
+			outcome = kind :: Outcome,
+			branch = branch,
+			branchExists = branchExists,
+			base = baseRef,
+			ahead = ahead,
+			inBase = inBase,
+			worktree = wtExists,
+			worktreeDir = activeWt or usualDir,
+			runDir = view.dir,
+		})
 	end
 
 	for _, branch in branches do
