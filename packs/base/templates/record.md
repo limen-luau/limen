@@ -204,6 +204,22 @@ Each failed command's full output in the run folder.
 {{#handoffs}}
 - `{{from}}` handed `{{to}}` a `{{schema}}`.
 {{/handoffs}}
+{{#notes.1}}
+
+## Notes
+
+Each anchored decision written as a note in the target's notes folder.
+
+{{/notes.1}}
+{{#notes}}
+- `{{path}}`: {{decision}} (`{{anchorsText}}`)
+{{/notes}}
+{{#notesSkipped}}
+
+## Notes
+
+No notes were written: {{notesSkipped}}.
+{{/notesSkipped}}
 {{#warnings.1}}
 
 ## Warnings

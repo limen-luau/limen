@@ -517,6 +517,25 @@ function record.build(view: View, self: string): { [string]: any }
 			untracked = saved.untracked,
 		}
 	end
+	local writtenNotes = {}
+	local notesSkipped: string? = nil
+	if typeof(pins.notes) == "table" then
+		if typeof(pins.notes.written) == "table" then
+			for _, item in pins.notes.written do
+				local anchorsList = if typeof(item.anchors) == "table" then item.anchors else {}
+				table.insert(writtenNotes, {
+					id = item.id,
+					path = item.path,
+					decision = item.decision,
+					anchors = anchorsList,
+					anchorsText = table.concat(anchorsList, ", "),
+				})
+			end
+		end
+		if typeof(pins.notes.skipped) == "string" and pins.notes.skipped ~= "" then
+			notesSkipped = pins.notes.skipped
+		end
+	end
 	local worktree = state.worktree or {}
 	local text = string.gsub(string.gsub(brief.text or "", "\r\n", "\n"), "\n+$", "") :: string
 	local ended = if cp.stopped
@@ -564,6 +583,8 @@ function record.build(view: View, self: string): { [string]: any }
 		flags = flags,
 		claims = claims,
 		handoffs = handoffs,
+		notes = writtenNotes,
+		notesSkipped = notesSkipped,
 		answers = answers,
 		warnings = warnings,
 		found = found,

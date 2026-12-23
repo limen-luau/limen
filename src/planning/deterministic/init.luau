@@ -14,6 +14,7 @@
 --            returns the brief to queued/ unchanged
 
 local brief = require("@brief")
+local notes = require("@notes")
 local planning = require("@planning")
 local record = require("@planning/record")
 local schema = require("@schema")
@@ -126,6 +127,46 @@ local function templateOf(ctx: Ctx, target: schema.Target, targetFile: string): 
 	return ctx.tools.readFile(file), nil
 end
 
+-- Collects every anchored decision from the run's recorded handoffs, in sorted
+-- sender order. Decisions without anchors stay in the handoff only.
+local function anchoredDecisions(handoffs: { [string]: unknown }): { { decision: string, reason: string, anchors: { string } } }
+	local senders: { string } = {}
+	for sender in handoffs do
+		table.insert(senders, sender)
+	end
+	table.sort(senders)
+	local out: { { decision: string, reason: string, anchors: { string } } } = {}
+	for _, sender in senders do
+		local value = handoffs[sender]
+		if typeof(value) == "table" and typeof((value :: any).decisions) == "table" then
+			for _, item in (value :: any).decisions do
+				if
+					typeof(item) == "table"
+					and typeof(item.decision) == "string"
+					and typeof(item.reason) == "string"
+					and typeof(item.anchors) == "table"
+					and #item.anchors > 0
+				then
+					local anchors: { string } = {}
+					for _, anchor in item.anchors do
+						if typeof(anchor) == "string" and anchor ~= "" then
+							table.insert(anchors, anchor)
+						end
+					end
+					if #anchors > 0 then
+						table.insert(out, {
+							decision = item.decision,
+							reason = item.reason,
+							anchors = anchors,
+						})
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
 -- The run's record, from the run directory alone: record.json in the run
 -- directory, and the Markdown its template renders, where the target keeps
 -- records. The date is pinned before it is shown, so the record builds and
@@ -157,7 +198,7 @@ function nodes.record(ctx: Ctx): Result
 	if not source then
 		return fail(if said then `{problem}; {said}` else problem :: string)
 	end
-	local notes: { string } = {}
+	local notices: { string } = {}
 	local saved: workspace.SavedUncommitted? = nil
 	local worktree = ctx.state.worktree
 	if typeof(worktree) == "table" and typeof(worktree.dir) == "string" and typeof(worktree.branch) == "string" then
@@ -172,16 +213,55 @@ function nodes.record(ctx: Ctx): Result
 		})
 		if retireErr then
 			ctx.tools.log(retireErr)
-			table.insert(notes, `worktree kept: {retireErr}`)
+			table.insert(notices, `worktree kept: {retireErr}`)
 		elseif retired then
 			if retired.saved then
 				saved = retired.saved
 				pins.uncommitted = saved
-				table.insert(notes, `uncommitted changes saved in {ctx.run.dir}/{saved.dir}`)
+				table.insert(notices, `uncommitted changes saved in {ctx.run.dir}/{saved.dir}`)
 			end
 			if retired.warning then
 				ctx.tools.log(retired.warning)
-				table.insert(notes, retired.warning)
+				table.insert(notices, retired.warning)
+			end
+		end
+	end
+	local notesPin: { [string]: any }? = nil
+	if pins.integrated ~= nil then
+		local anchored = anchoredDecisions(current.checkpoint.handoffs)
+		if #anchored > 0 then
+			local planningRoot = `{workspace.normalize(checkout)}/{layout.root}`
+			local hasPlanning = target.planning ~= nil or ctx.tools.isDir(planningRoot)
+			if hasPlanning then
+				local notesDir = notes.dir(checkout, target)
+				local relDir = notes.relDir(target)
+				workspace.makeDirs(ctx.tools, notesDir)
+				local writtenNotes: { any } = {}
+				for _, entry in anchored do
+					local baseName = notes.slug(entry.decision, parsed.id)
+					local noteId, fullPath = notes.allocate(ctx.tools.isFile, notesDir, baseName)
+					local body = notes.format({
+						anchors = entry.anchors,
+						run = ctx.run.id,
+						brief = parsed.id,
+						decision = entry.decision,
+						reason = entry.reason,
+					})
+					ctx.tools.writeFile(fullPath, body)
+					table.insert(writtenNotes, {
+						id = noteId,
+						path = `{relDir}/{noteId}.md`,
+						decision = entry.decision,
+						anchors = ctx.tools.jsonArray(table.clone(entry.anchors)),
+					})
+				end
+				notesPin = { written = ctx.tools.jsonArray(writtenNotes) }
+				pins.notes = notesPin
+				table.insert(notices, `wrote {#writtenNotes} note(s)`)
+			else
+				notesPin = { skipped = "no planning folder configured" }
+				pins.notes = notesPin
+				table.insert(notices, "no notes written: no planning folder configured")
 			end
 		end
 	end
@@ -192,7 +272,7 @@ function nodes.record(ctx: Ctx): Result
 	if not ok then
 		return fail(`the record template is malformed: {text}{if said then "; " .. said else ""}`)
 	end
-	local extra = if #notes > 0 then "; " .. table.concat(notes, "; ") else ""
+	local extra = if #notices > 0 then "; " .. table.concat(notices, "; ") else ""
 	if said then
 		local written = `{ctx.run.dir}/record.md`
 		ctx.tools.writeFile(written, text)
@@ -206,6 +286,9 @@ function nodes.record(ctx: Ctx): Result
 	local outPins: { [string]: unknown } = { closed = pins.closed, record = written }
 	if saved then
 		outPins.uncommitted = saved
+	end
+	if notesPin then
+		outPins.notes = notesPin
 	end
 	return { ok = true, summary = `recorded in {written}{extra}`, pins = outPins }
 end
