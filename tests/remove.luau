@@ -1,5 +1,5 @@
 --!strict
--- `jig work remove`, the one way a client deletes: a writing node's packet
+-- `limen work remove`, the one way a client deletes: a writing node's packet
 -- offers it, and it deletes only inside the workspace of the attempt that is
 -- open, refusing a path that leaves it, an absolute one, git's own folder
 -- and a path to nothing.
@@ -18,7 +18,7 @@ local ROOT = fixtures.ROOT
 local function child(f: fixtures.Fixture, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work" }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = fixtures.SPRINT } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = fixtures.SPRINT } })
 end
 
 local function said(result: runtime.RunResult): string
@@ -55,11 +55,11 @@ return function(report: Report)
 	)
 	local git = child(f, { "remove", dir, ".git" })
 	report(not git.ok and string.find(said(git), "not yours", 1, true) ~= nil, "git's own folder is refused", said(git))
-	local own = child(f, { "remove", dir, ".jig" })
-	local ownRun = child(f, { "remove", dir, ".jig/local/run" })
+	local own = child(f, { "remove", dir, ".limen" })
+	local ownRun = child(f, { "remove", dir, ".limen/local/run" })
 	report(
 		not own.ok and string.find(said(own), "not yours", 1, true) ~= nil and not ownRun.ok and string.find(said(ownRun), "not yours", 1, true) ~= nil,
-		"jig's own folder is refused, whole or nested",
+		"limen's own folder is refused, whole or nested",
 		`{said(own)}; {said(ownRun)}`
 	)
 	local nothing = child(f, { "remove", dir, "no/such/file" })

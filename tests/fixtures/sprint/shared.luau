@@ -205,7 +205,7 @@ function shared.cleanup()
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		local temp = `{runtime.tempDir()}/jig/{acc.view.run.id}`
+		local temp = `{runtime.tempDir()}/limen/{acc.view.run.id}`
 		if runtime.isDir(temp) then
 			pcall(workspace.remove, runtime, temp)
 		end

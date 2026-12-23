@@ -17,7 +17,7 @@ optional settings JSON path:
 - **Snapshot input:** Must be a valid JSON object at version `1` carrying a
   non-empty worktree path.
 - **Settings resolution:** Relative settings paths resolve inside the inspected
-  repository or snapshot worktree and never fall back to jig's installation
+  repository or snapshot worktree and never fall back to limen's installation
   root. Absolute settings paths are accepted.
 - **No-settings behavior:** Invoking a plug without a settings file skips
   repository-specific checks, exits `0`, and states on line one that no
@@ -32,7 +32,7 @@ optional settings JSON path:
 
 | Plug | Settings and flags | Defaults and behavior |
 | :--- | :--- | :--- |
-| `layers` | Optional settings JSON with `skip` (directory names), `extensions` (file extensions), and `rules` (`files` globs, optional `exclude`, `forbidAliases`, `forbidReach`, `exceptReach`, `allowReach`, `id`, and `reason`) | Defaults to inspecting the current directory with zero rules and exiting `0` with a no-settings notice. In settings, `skip` defaults to Git metadata, `extensions` defaults to Luau and Lua, `rules` defaults to empty, and omitted rule `id` values receive a numbered fallback; an empty `rules` list also exits `0`. Inspects imports through the shared specifier parser rather than raw line matching, catching both bare aliases and subpaths while omitting source line numbers. Under jig's layering settings, `.jig` is skipped alongside version-control, scratch, and runs folders, standalone check packs (`versions` and `pins`) may not depend on private host aliases, and the published `@jig` helper API stays isolated from jig's orchestration engine, gate runner, workspace tooling, harness adapters, and manifest loading internals |
+| `layers` | Optional settings JSON with `skip` (directory names), `extensions` (file extensions), and `rules` (`files` globs, optional `exclude`, `forbidAliases`, `forbidReach`, `exceptReach`, `allowReach`, `id`, and `reason`) | Defaults to inspecting the current directory with zero rules and exiting `0` with a no-settings notice. In settings, `skip` defaults to Git metadata, `extensions` defaults to Luau and Lua, `rules` defaults to empty, and omitted rule `id` values receive a numbered fallback; an empty `rules` list also exits `0`. Inspects imports through the shared specifier parser rather than raw line matching, catching both bare aliases and subpaths while omitting source line numbers. Under limen's layering settings, `.limen` is skipped alongside version-control, scratch, and runs folders, standalone check packs (`versions` and `pins`) may not depend on private host aliases, and the published `@limen` helper API stays isolated from limen's orchestration engine, gate runner, workspace tooling, harness adapters, and manifest loading internals |
 | `neutrality` | Optional settings JSON with `groups` (or flat single-group `names`, `scope`, `exclude`, `allowed`, `allowedFor`), `strip` words, `commentPrefixes`, `exampleMarks`, fallback `against` ref, and `baseline` counts, plus optional `--against <ref>` Git-reference flag | Defaults to inspecting the current directory with empty rules and exiting `0` (empty lists and baseline, `--` comments, example phrases `e.g.`, `for example`, and `such as`, and no `against` ref). Scans tracked files, untracked non-ignored files, and snapshot-listed changes in Git repositories (or walks directories outside Git), skipping Git metadata, local runtime folders, and the active settings file when it lies inside the scanned root. Normalizes CRLF line endings before scanning, strips configured standalone self-names first, matches configured words as case-insensitive whole words bounded by alphanumeric and underscore characters, and ignores comment lines carrying configured example phrases unless disabled for a group. Baseline counts must be non-negative integers; violations occur when matches exceed the baseline, when stale baseline counts exceed actual matches, or when the baseline grows relative to the comparison Git ref. Resolves the comparison ref in order: CLI `--against`, snapshot base commit, then settings `against`. Baseline growth checking runs only for relative settings paths; absolute paths or missing reference baselines skip growth checks silently |
 | `schema-conventions` | Optional settings JSON with `dir` naming the published schema directory to validate against published schema conventions and its glossary | Defaults to inspecting the current directory with no schema directory (exiting `0` with a no-settings notice); omitting or emptying `dir` also skips checks. Treats a missing configured schema directory as a rule violation (exit `1`) rather than a configuration error (`2`) |
 | `ownership-coverage` | Optional settings JSON with `pack` (pack directory path) and optional `target` identifier | Defaults to inspecting the current directory with no pack configured (exiting `0` with a no-settings notice); omitting or emptying `pack` skips validation and exits `0`. Loads packs without personal layer composition, exits `1` if pack loading fails, and defaults `target` to the loaded pack identifier when omitted. Inspects git-tracked files and, given a version-1 snapshot with pending worktree changes, adds newly created untracked files and removes deleted files before verifying every file has exactly one owner |
@@ -62,7 +62,7 @@ directory name differs from the matched word. The scanner automatically
 excludes the active neutrality settings file whenever its resolved path sits
 inside the scanned repository root.
 
-Jig's own neutrality settings define three groups:
+Limen's own neutrality settings define three groups:
 
 - **`projects`:** Scans every file, documentation included, with `exampleMarks`
   set to an empty list so a project name cannot appear even in an example, and
@@ -100,19 +100,19 @@ Two wrapper scripts delegate to the `layers` and `neutrality` plugs:
 
 - **`scripts/check-imports`:** Accepts an optional repository directory
   (defaulting to the current working directory) and invokes `layers` with local
-  jig layer settings inside the inspected directory when present, falling back
+  limen layer settings inside the inspected directory when present, falling back
   to the framework installation's bundled settings.
 - **`scripts/check-neutrality`:** Accepts an optional repository directory
   (defaulting to the current working directory), optional `--against` Git ref
   (defaulting to `main`), and optional `--prune` flag (off by default),
-  preferring local jig neutrality settings when present and falling back to
+  preferring local limen neutrality settings when present and falling back to
   bundled settings. `--prune` rewrites the full neutrality settings JSON with
   deterministic formatting via `neutrality.encodeSettings` before invoking the
-  plug. Its helper loads names and scopes lazily from jig's neutrality
+  plug. Its helper loads names and scopes lazily from limen's neutrality
   settings, and its baseline decoder accepts either a full settings object or a
   bare count map with integer validation.
 
-The `jig` pack registers a sprint workflow override extending `sprint` that
+The `limen` pack registers a sprint workflow override extending `sprint` that
 appends `layers`, `neutrality`, `schema-conventions`, and `ownership-coverage`
 as gates on `implement` with explicit verification claims and `review` routing
 on failure. The base `sprint` workflow does not include these gates.
@@ -120,7 +120,7 @@ on failure. The base `sprint` workflow does not include these gates.
 ## Limitations and open boundaries
 
 - Packaging the four guardrail plugs into seatable packs is not built yet; they
-  are hosted directly in the framework and wired through `jig`'s sprint
+  are hosted directly in the framework and wired through `limen`'s sprint
   override.
 - Static type analysis (`scripts/analyze`) stays a target standing check rather
   than a reusable plug because repositories use different type checkers.
@@ -130,7 +130,7 @@ on failure. The base `sprint` workflow does not include these gates.
   absolute settings path is given.
 - Forbidden alias findings from `layers` omit source line numbers because
   checking uses the shared import specifier parser.
-- `README.md` and `docs/` stay excluded from jig's `clients` group because
+- `README.md` and `docs/` stay excluded from limen's `clients` group because
   bundled client pack names appear in documentation.
 - Extending toolchain neutrality enforcement beyond core framework, workflow,
   schema, base pack, and plug areas is not built yet.

@@ -3,7 +3,7 @@
 -- Keeps all pesde.toml/pesde.lock parsing and package-store lookup in one
 -- module so readers for other package managers can sit beside it.
 
-local runtime = require("@jig/runtime")
+local runtime = require("@limen/runtime")
 
 export type Pin = {
 	alias: string,

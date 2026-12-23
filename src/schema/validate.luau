@@ -185,7 +185,7 @@ local Pack = check.record({
 	requires = {
 		optional = true,
 		check = check.record({
-			jig = { check = check.stringWhere(compat.validateRange), optional = true },
+			limen = { check = check.stringWhere(compat.validateRange), optional = true },
 		}),
 	},
 	review ={ check = check.array(Text, true), optional = true },
@@ -271,13 +271,13 @@ local function targetPack(value: string): string?
 	if string.sub(value, 1, 2) == "./" then
 		local rest = string.sub(value, 3)
 		if rest == "" then
-			return "is empty after ./: name a pack directory inside .jig/"
+			return "is empty after ./: name a pack directory inside .limen/"
 		end
 		return relative(rest)
 	end
 	local reason = packRef(value)
 	if reason then
-		if string.match(value, "^@jig/") then
+		if string.match(value, "^@limen/") then
 			return reason
 		end
 		return "is not a pack reference or local path: use <id>@<version>, @<library>/<pack>@<version>, or a path starting ./"
@@ -313,8 +313,8 @@ local function jsonObject(value: unknown, path: string, issues: check.Issues)
 end
 
 local function kindRef(value: string): string?
-	if string.match(value, "^@jig/") then
-		return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+	if string.match(value, "^@limen/") then
+		return 'uses reserved library name "limen", which belongs to the @limen pack helper API'
 	end
 	local pack, name, at = kindMod.parseRef(value)
 	if not pack or not name or not at then
@@ -324,8 +324,8 @@ local function kindRef(value: string): string?
 end
 
 local function qualifiedKind(value: string): string?
-	if string.match(value, "^@jig/") then
-		return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+	if string.match(value, "^@limen/") then
+		return 'uses reserved library name "limen", which belongs to the @limen pack helper API'
 	end
 	local pack, name = kindMod.parseQualified(value)
 	if not pack or not name then
@@ -1025,7 +1025,7 @@ local function qualifiedCheckId(value: string): string?
 			return "is not a qualified check id: use <pack>/<check>, <namespace>/<pack>/<check>, or @<library>/<pack>/<check>"
 		end
 		if lib == packid.RESERVED_LIBRARY then
-			return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+			return 'uses reserved library name "limen", which belongs to the @limen pack helper API'
 		end
 		if id(lib) ~= nil then
 			return "is not a qualified check id: use <pack>/<check>, <namespace>/<pack>/<check>, or @<library>/<pack>/<check>"

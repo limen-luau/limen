@@ -315,7 +315,7 @@ function scope.listed(file: string): ({ string }?, string?)
 end
 
 -- The pack a target names: either `id@version` from `packs/<id>` (unless `dir`
--- or `options` names another), or a `./` path resolved from the `.jig/` folder.
+-- or `options` names another), or a `./` path resolved from the `.limen/` folder.
 function scope.packFor(target: Target, dir: string?, options: schema.PackForOptions?): (LoadedPack?, Issues)
 	local merged: schema.PackForOptions = if options then table.clone(options) else {}
 	if dir ~= nil then

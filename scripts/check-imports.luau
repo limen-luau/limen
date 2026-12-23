@@ -1,6 +1,6 @@
 --!strict
 -- Entry point for this repository's layering check: runs plugs/layers.luau
--- with packs/jig/settings/layers.json.
+-- with packs/limen/settings/layers.json.
 --
 --   lune run scripts/check-imports [root]
 --
@@ -8,7 +8,7 @@
 
 local runtime = require("@runtime")
 
-local SETTINGS_REL = "packs/jig/settings/layers.json"
+local SETTINGS_REL = "packs/limen/settings/layers.json"
 
 local function normalizePath(path: string): string
 	local out = string.gsub(path, "\\", "/")

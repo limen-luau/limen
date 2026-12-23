@@ -188,8 +188,8 @@ end
 local function briefCheck(f: Fixture): runtime.RunResult
 	return runtime.run(
 		runtime.executable,
-		{ "run", `{ROOT}/jig.luau`, "brief", "check", f.brief, "--target", `{f.root}/targets/example.json` },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{ROOT}/limen.luau`, "brief", "check", f.brief, "--target", `{f.root}/targets/example.json` },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 end
 
@@ -248,7 +248,7 @@ return function(report: Report)
 	local siloPreflight = visit(siloView, "preflight")
 	report(
 		siloPreflight ~= nil and siloPreflight.status == "passed" and (siloPreflight.details :: any).workspace == "silo"
-			and not runtime.isDir(`{runtime.tempDir()}/jig/{siloView.run.id}/preflight/preflight`),
+			and not runtime.isDir(`{runtime.tempDir()}/limen/{siloView.run.id}/preflight/preflight`),
 		"the preflight passes in a silo of what the engineer may read, holding the setup's output and the toolchain file, and the silo is removed after",
 		if siloPreflight then siloPreflight.summary else "no preflight"
 	)
@@ -274,7 +274,7 @@ return function(report: Report)
 		tostring(unsetRecord)
 	)
 	local recheck = briefCheck(unset)
-	report(recheck.ok, "jig brief check passes on the returned brief straight after", trim(recheck.stdout .. recheck.stderr))
+	report(recheck.ok, "limen brief check passes on the returned brief straight after", trim(recheck.stdout .. recheck.stderr))
 
 	-- The environment file, read only and never the role's context.
 	local bare = new({ setup = SETUP }, briefText("engineer", USUAL))
@@ -307,8 +307,8 @@ return function(report: Report)
 	)
 	runtime.writeFile(`{at}/toolchain.txt`, "2.0\n")
 	runtime.writeFile(`{at}/src/hello.txt`, "hello, world\n")
-	workspace.makeDirs(runtime :: any, `{at}/.jig/local/run`)
-	runtime.writeFile(`{at}/.jig/local/run/commits.json`, runtime.jsonEncode({ commits = { { message = "feat: say hello to the world", files = { "src/hello.txt" } } } }))
+	workspace.makeDirs(runtime :: any, `{at}/.limen/local/run`)
+	runtime.writeFile(`{at}/.limen/local/run/commits.json`, runtime.jsonEncode({ commits = { { message = "feat: say hello to the world", files = { "src/hello.txt" } } } }))
 	workflow.resume({ dir = noted, closing = { by = "client" }, implementations = implementations })
 	local after = workflow.read(noted)
 	local feedback = table.concat(((after.checkpoint.working or {}) :: any).feedback or {}, " ")
@@ -362,7 +362,7 @@ return function(report: Report)
 		`{if reviewing.awaiting then reviewing.awaiting.node else reviewing.checkpoint.status}; {answeredSaid}`
 	)
 	local answeredCheck = briefCheck(answered)
-	report(answeredCheck.ok, "jig brief check passes on it straight after", trim(answeredCheck.stdout .. answeredCheck.stderr))
+	report(answeredCheck.ok, "limen brief check passes on it straight after", trim(answeredCheck.stdout .. answeredCheck.stderr))
 
 	local failing = fixtures.new(nil)
 	table.insert(made, failing)
@@ -377,7 +377,7 @@ return function(report: Report)
 		`{failed.checkpoint.status}; {if gate then gate.summary else "no ownership gate"}; {failingSaid}`
 	)
 	local failingCheck = briefCheck(failing)
-	report(failingCheck.ok, "jig brief check passes on it straight after", trim(failingCheck.stdout .. failingCheck.stderr))
+	report(failingCheck.ok, "limen brief check passes on it straight after", trim(failingCheck.stdout .. failingCheck.stderr))
 
 	-- Reuse inTree (already waiting on implement after setup + preflight) to test stopping.
 	local _, refused = workflow.resume({ dir = treeDir, stop = true, answer = "stop", implementations = implementations })

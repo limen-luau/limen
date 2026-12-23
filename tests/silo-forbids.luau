@@ -6,7 +6,7 @@
 --     named files inside the folder), without creating empty folders for
 --     fully-forbidden subtrees;
 --   * single-file setup outputs matched by forbids are not copied;
---   * the files on disk in the silo agree with what `jig work files` lists.
+--   * the files on disk in the silo agree with what `limen work files` lists.
 --
 -- Run from tests/run or tests/only silo-forbids.
 
@@ -27,7 +27,7 @@ local ROOT = fixtures.ROOT
 local function child(f: Fixture, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work" }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function listed(result: runtime.RunResult): { string }
@@ -43,12 +43,12 @@ local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
--- Every file under `dir` relative to it, excluding `.git/` and `.jig/`, sorted.
+-- Every file under `dir` relative to it, excluding `.git/` and `.limen/`, sorted.
 local function siloFiles(dir: string): { string }
 	local out: { string } = {}
 	local function walk(at: string, prefix: string)
 		for _, name in runtime.listDir(at) do
-			if prefix == "" and (name == ".git" or name == ".jig") then
+			if prefix == "" and (name == ".git" or name == ".limen") then
 				continue
 			end
 			local full = `{at}/{name}`
@@ -146,7 +146,7 @@ local function cleanup(fs: { Fixture }, dirs: { string })
 				if worktree then
 					pcall(workspace.removeWorktree, runtime :: any, worktree, true)
 				end
-				local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+				local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 				if runtime.isDir(temp) then
 					pcall(workspace.remove, runtime, temp)
 				end
@@ -206,7 +206,7 @@ return function(report: Report)
 	local cmdJoined = table.concat(fromCommand, "\n")
 	report(
 		filesRes.ok and #onDisk > 0 and diskJoined == cmdJoined,
-		"the silo's file list equals what jig work files lists for that role",
+		"the silo's file list equals what limen work files lists for that role",
 		if diskJoined == cmdJoined
 			then `{#onDisk} files agree: {table.concat(onDisk, ", ")}`
 			else `silo=[{table.concat(onDisk, ", ")}] vs files=[{table.concat(fromCommand, ", ")}]{filesRes.stderr}`
@@ -253,7 +253,7 @@ return function(report: Report)
 		vocabulary = {},
 	}
 	local unitPlan = silo.plan(runtime :: any, target, customRole, loaded.roles, worktree.dir) :: silo.Plan
-	local unitDir = `{runtime.tempDir()}/jig-tests-silo-forbids-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local unitDir = `{runtime.tempDir()}/limen-tests-silo-forbids-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	table.insert(dirs, unitDir)
 	local copied, buildErr = silo.build(runtime :: any, unitPlan, worktree.dir, unitDir, { "src/generated/", "secret-output.txt" })
 	report(

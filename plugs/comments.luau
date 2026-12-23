@@ -14,7 +14,7 @@ local runtime = require("@runtime")
 local sourceComments = require("@notes/comments")
 
 -- The worktree's own folder, which no check judges.
-local OWN = ".jig/"
+local OWN = ".limen/"
 
 local function die(message: string): never
 	runtime.eprint(message)

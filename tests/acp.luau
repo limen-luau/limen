@@ -122,12 +122,12 @@ return function(report: Report)
 
 	-- Pure Luau command matcher check (runs on both Lune and Lute).
 	do
-		local match = launch.commandMatcher({ "lune run tests/only acp", "lune run jig work done /r *" }, true)
+		local match = launch.commandMatcher({ "lune run tests/only acp", "lune run limen work done /r *" }, true)
 		report(
 			match("lune run tests/only acp")
 				and match("& lune run tests/only acp")
 				and match("lune run tests\\only acp")
-				and match("lune run jig work done /r --note ok")
+				and match("lune run limen work done /r --note ok")
 				and not match("lune run tests/only acp; echo pwned")
 				and not match("git push origin main"),
 			"launch.commandMatcher uses the same whole-command regex matcher as stream launchers",

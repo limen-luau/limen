@@ -1,6 +1,6 @@
 --!strict
--- Workspace file loading, target resolution, and `jig workspace check [<dir>]`.
--- Reads `jig-workspace.json` at a workspace folder's root without modifying
+-- Workspace file loading, target resolution, and `limen workspace check [<dir>]`.
+-- Reads `limen-workspace.json` at a workspace folder's root without modifying
 -- anything on disk.
 
 local docs = require("@docs")
@@ -9,10 +9,10 @@ local schema = require("@schema")
 
 local ws = {}
 
-ws.FILENAME = "jig-workspace.json"
+ws.FILENAME = "limen-workspace.json"
 
 ws.USAGE = {
-	"lune run jig workspace check [<dir>]",
+	"lune run limen workspace check [<dir>]",
 }
 
 export type LoadedTarget = {
@@ -57,7 +57,7 @@ function ws.load(file: string): (schema.WorkspaceConfig?, { string })
 	return schema.validate.workspace(decoded, "workspace")
 end
 
--- Pack-loading options matching `jig docs` and `jig validate`.
+-- Pack-loading options matching `limen docs` and `limen validate`.
 ws.packOptionsFor = schema.load.packOptionsFor
 
 -- Loads a single workspace target entry, verifying path existence, target
@@ -129,7 +129,7 @@ local function printUsage(): number
 	return 2
 end
 
--- Entry point for `lune run jig workspace check [<dir>]`.
+-- Entry point for `lune run limen workspace check [<dir>]`.
 function ws.command(args: { string }, root: string, options: CommandOptions?): number
 	local opts = options or ({} :: CommandOptions)
 	local cliRoot = opts.cliRoot or root

@@ -29,7 +29,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -319,7 +319,7 @@ return function(report: Report)
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		pcall(workspace.remove, runtime, `{runtime.tempDir()}/jig/{runId}`)
+		pcall(workspace.remove, runtime, `{runtime.tempDir()}/limen/{runId}`)
 		pcall(workspace.remove, runtime, f.base)
 	end
 
@@ -476,8 +476,8 @@ return function(report: Report)
 			local wfRuns = scratch("concurrent-wf")
 			local wfChild = `{ROOT}/tests/workflow-child.luau`
 			local reviewWf = `{ROOT}/tests/fixtures/workflows/review.json`
-			local wfA = runtime.spawn(runtime.executable, { "run", wfChild, wfRuns, reviewWf, "--launcher", "fixture" }, { env = { JIG_PERSON = "" } })
-			local wfB = runtime.spawn(runtime.executable, { "run", wfChild, wfRuns, reviewWf, "--launcher", "fixture" }, { env = { JIG_PERSON = "" } })
+			local wfA = runtime.spawn(runtime.executable, { "run", wfChild, wfRuns, reviewWf, "--launcher", "fixture" }, { env = { LIMEN_PERSON = "" } })
+			local wfB = runtime.spawn(runtime.executable, { "run", wfChild, wfRuns, reviewWf, "--launcher", "fixture" }, { env = { LIMEN_PERSON = "" } })
 			wfA:closeStdin()
 			wfB:closeStdin()
 			local wfDoneA, wfDoneB = false, false
@@ -509,7 +509,7 @@ return function(report: Report)
 			end
 			report(
 				wfDoneA and wfDoneB and wfCodeA == 0 and wfCodeB == 0 and wfIdxOk and bothAwaiting and bothLogsOk,
-				"two jig run processes running simultaneously both appear in active.json with valid event logs",
+				"two limen run processes running simultaneously both appear in active.json with valid event logs",
 				`codes=({wfCodeA},{wfCodeB}); {wfIdxDetail}`
 			)
 			workspace.remove(runtime, wfRuns)

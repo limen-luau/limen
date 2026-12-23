@@ -1,12 +1,12 @@
 --!strict
--- `jig work` or `jig run` with the work nodes, against a fixture's root
+-- `limen work` or `limen run` with the work nodes, against a fixture's root
 -- rather than this repository's, in a process of its own: launchers come from
--- the layers of the pack of the run's brief's target, found as jig finds them,
--- and a workflow named by id from the file JIG_TEST_WORKFLOW names,
+-- the layers of the pack of the run's brief's target, found as limen finds them,
+-- and a workflow named by id from the file LIMEN_TEST_WORKFLOW names,
 -- else the target's override, else this repository's workflows/.
 --
---   lune run tests/work-child.luau <root> <runs> work <jig work arguments>...
---   lune run tests/work-child.luau <root> <runs> run <jig run arguments>...
+--   lune run tests/work-child.luau <root> <runs> work <limen work arguments>...
+--   lune run tests/work-child.luau <root> <runs> run <limen run arguments>...
 
 local brief = require("@brief")
 local command = require("@workflow/command")
@@ -19,7 +19,7 @@ local workflow = require("@workflow")
 
 local HERE = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 local root, runs, verb = runtime.args[1], runtime.args[2], runtime.args[3]
--- The person's layer, found as jig finds it.
+-- The person's layer, found as limen finds it.
 schema.person.use(schema.person.locate())
 local implementations = workflow.implementations()
 work.register(implementations)
@@ -28,7 +28,7 @@ local options: command.Options = {
 	runs = runs,
 	framework = HERE,
 	resolve = function(name: string, inputs: { [string]: string }): string?
-		return runtime.env("JIG_TEST_WORKFLOW") or lookup.override(root, name, inputs) or `{HERE}/workflows/{name}.json`
+		return runtime.env("LIMEN_TEST_WORKFLOW") or lookup.override(root, name, inputs) or `{HERE}/workflows/{name}.json`
 	end,
 	workflowOf = function(file: string): string?
 		local parsed = brief.parse(runtime.readFile(file))

@@ -204,7 +204,7 @@
 			}
 		},
 		"permissionEvent": {
-			"description": "Emitted when the client asks permission for a tool call and jig answers.",
+			"description": "Emitted when the client asks permission for a tool call and limen answers.",
 			"type": "object",
 			"required": ["at", "seq", "kind", "paths", "decision"],
 			"additionalProperties": false,

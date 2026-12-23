@@ -13,7 +13,7 @@
 -- language's declaration patterns: Rust `fn`, `struct`, `enum`, `trait`,
 -- `impl`, `mod`, `const`, `static`; Luau `function`, `local function`,
 -- `local Name =`, `export type`. A note reaches a session that reads what it
--- is anchored to, and an anchor that names nothing fails `jig notes check`.
+-- is anchored to, and an anchor that names nothing fails `limen notes check`.
 -- Pure Luau: files are read through what the caller passes.
 
 local schema = require("@schema")

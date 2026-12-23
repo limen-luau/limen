@@ -13,7 +13,7 @@ local planCheck = require("@conventions/plan")
 local runtime = require("@runtime")
 
 -- The worktree's own folder, which no check judges.
-local OWN = ".jig/"
+local OWN = ".limen/"
 
 local function die(message: string): never
 	runtime.eprint(message)

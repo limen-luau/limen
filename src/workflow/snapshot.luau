@@ -10,8 +10,8 @@ local resolve = require("./resolve")
 local status = require("./status")
 local types = require("./types")
 
-local OWN = ".jig/"
-local PLAN = ".jig/local/run/commits.json"
+local OWN = ".limen/"
+local PLAN = ".limen/local/run/commits.json"
 
 local snapshot = {}
 
@@ -50,7 +50,7 @@ local function packOf(run: types.Run, state: { [string]: any }, shared: { [strin
 end
 
 -- Uncommitted changes in `dir`, from `git status --porcelain=v1 -z`,
--- excluding jig's own folder.
+-- excluding limen's own folder.
 local function changedOf(dir: string): { schema.ChangedFile }
 	local out: { schema.ChangedFile } = {}
 	local entries = status.read(function(program: string, args: { string })

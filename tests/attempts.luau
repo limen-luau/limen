@@ -48,7 +48,7 @@ local function attemptFiles(dir: string): { [string]: string }
 			out[`{kind}/{path}`] = text
 		end
 	end
-	for path, text in files(`{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`) do
+	for path, text in files(`{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`) do
 		out[`temp/{path}`] = text
 	end
 	return out
@@ -120,7 +120,7 @@ local function asBefore(dir: string)
 	local function renumber(text: string): string
 		return (string.gsub(text, "implement%-2", "implement-1"))
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`
 	for _, folder in { `{dir}/packets`, `{dir}/sessions`, `{dir}/inputs`, temp } do
 		for path, text in files(folder) do
 			if string.find(path, "implement-2", 1, true) then

@@ -21,7 +21,7 @@ local ROOT = fixtures.ROOT
 local function child(f: Fixture, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work" }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function listed(result: runtime.RunResult): { string }
@@ -116,7 +116,7 @@ local function cleanup(fs: { Fixture })
 				if worktree then
 					pcall(workspace.removeWorktree, runtime :: any, worktree, true)
 				end
-				local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+				local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 				if runtime.isDir(temp) then
 					pcall(workspace.remove, runtime, temp)
 				end

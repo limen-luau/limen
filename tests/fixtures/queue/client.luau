@@ -45,7 +45,7 @@ local text = runtime.readFile(`{dir}/{packetRef.file}`)
 local acted = act.act(text, (step.behaviour or "good") :: act.Behaviour)
 if acted.done then
 	local packet = act.read(text)
-	local doneDir = `{packet.workspace}/.jig/local/run`
+	local doneDir = `{packet.workspace}/.limen/local/run`
 	workspace.makeDirs(runtime :: any, doneDir)
 	runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = working.attempt, note = acted.note }) .. "\n")
 end

@@ -1,5 +1,5 @@
 --!strict
--- A person at a question sends the run back to a step they name: `jig run
+-- A person at a question sends the run back to a step they name: `limen run
 -- --resume <id> --answer revise --to <node> --note <why>`. On fixture runs
 -- worked by the scripted client:
 --
@@ -30,10 +30,10 @@ local ROOT = fixtures.ROOT
 local NOTE = "remove embellishing language from the guide"
 local GATES = { "commit-docs", "commit-rules" }
 
-local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
+local function limen(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function packet(dir: string, name: string): string
@@ -65,7 +65,7 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`
 	if runtime.isDir(temp) then
 		workspace.remove(runtime, temp)
 	end
@@ -100,14 +100,14 @@ return function(report: Report)
 			why or "accepted"
 		)
 	end
-	local noAnswer = jig(f, "run", { "--resume", dir, "--to", "document", "--note", NOTE })
+	local noAnswer = limen(f, "run", { "--resume", dir, "--to", "document", "--note", NOTE })
 	report(
 		noAnswer.code == 2 and string.find(noAnswer.stderr .. noAnswer.stdout, "--to says where a send-back answer sends the run", 1, true) ~= nil and waitsOn(dir) == "review",
 		"sending back is refused with --to and no answer, saying why",
 		trim(noAnswer.stderr .. noAnswer.stdout)
 	)
 
-	local sent = jig(f, "run", { "--resume", dir, "--answer", "revise", "--to", "document", "--note", NOTE })
+	local sent = limen(f, "run", { "--resume", dir, "--answer", "revise", "--to", "document", "--note", NOTE })
 	local view = workflow.read(dir)
 	local awaiting = view.awaiting
 	local asked = nil

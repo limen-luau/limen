@@ -3,12 +3,12 @@
 -- document root, kind resolution (including specialization inheritance and
 -- bare-id disambiguation), validation against each kind's front matter schema,
 -- ordered sections, key uniqueness, cross-document references, and body links,
--- derived status via status plugs, and the `jig docs` commands.
+-- derived status via status plugs, and the `limen docs` commands.
 --
---   lune run jig docs list <target> [--kind <id>] [--format text | json]
---   lune run jig docs show <target> <path> [--format text | json]
---   lune run jig docs check <target> [--kind <id>] [--format text | json]
---   lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
+--   lune run limen docs list <target> [--kind <id>] [--format text | json]
+--   lune run limen docs show <target> <path> [--format text | json]
+--   lune run limen docs check <target> [--kind <id>] [--format text | json]
+--   lune run limen docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
 
 local docsImport = require("@self/import")
 local docsIndex = require("@self/index")
@@ -20,10 +20,10 @@ local schema = require("@schema")
 local docs = {}
 
 docs.USAGE = {
-	"lune run jig docs list <target> [--kind <id>] [--format text | json]",
-	"lune run jig docs show <target> <path> [--format text | json]",
-	"lune run jig docs check <target> [--kind <id>] [--format text | json]",
-	"lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]",
+	"lune run limen docs list <target> [--kind <id>] [--format text | json]",
+	"lune run limen docs show <target> <path> [--format text | json]",
+	"lune run limen docs check <target> [--kind <id>] [--format text | json]",
+	"lune run limen docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]",
 }
 
 export type Section = frontmatter.Section
@@ -65,13 +65,13 @@ function docs.planningRoot(checkout: string, target: schema.Target): string
 	return `{normalizePath(checkout)}/{root}`
 end
 
--- Where a target's seat folders live: `<dir-of-jig.json>/seats` for a project
--- target, or `<checkout>/.jig/seats` for a target file elsewhere.
+-- Where a target's seat folders live: `<dir-of-limen.json>/seats` for a project
+-- target, or `<checkout>/.limen/seats` for a target file elsewhere.
 function docs.seatsRoot(checkout: string, targetFile: string): string
 	if schema.locate.isSeat(targetFile) then
 		return `{normalizePath(schema.locate.parentDir(schema.locate.absolute(targetFile)))}/seats`
 	end
-	return `{normalizePath(schema.locate.absolute(checkout))}/.jig/seats`
+	return `{normalizePath(schema.locate.absolute(checkout))}/.limen/seats`
 end
 
 -- Builds a kind registry across one or more loaded packs (for example a
@@ -329,7 +329,7 @@ function docs.auditSeats(seatsDir: string, seats: { schema.LoadedSeat }): ({ str
 	local notices: { string } = {}
 
 	local seatByKey: { [string]: schema.LoadedSeat } = {}
-	local scopePrefixes: { [string]: boolean } = { jig = true }
+	local scopePrefixes: { [string]: boolean } = { limen = true }
 	for _, seat in seats do
 		seatByKey[seat.key] = seat
 		local prefix = string.match(seat.key, "^([^/]+)/")
@@ -361,17 +361,17 @@ function docs.auditSeats(seatsDir: string, seats: { schema.LoadedSeat }): ({ str
 					end
 				end
 				if #subDirs == 0 then
-					table.insert(problems, `seat folder ".jig/seats/{name}" matches no seat key`)
+					table.insert(problems, `seat folder ".limen/seats/{name}" matches no seat key`)
 				else
 					for _, sub in subDirs do
 						local candidate = `{name}/{sub}`
 						if not seatByKey[candidate] then
-							table.insert(problems, `seat folder ".jig/seats/{candidate}" matches no seat key`)
+							table.insert(problems, `seat folder ".limen/seats/{candidate}" matches no seat key`)
 						end
 					end
 				end
 			else
-				table.insert(problems, `seat folder ".jig/seats/{name}" matches no seat key`)
+				table.insert(problems, `seat folder ".limen/seats/{name}" matches no seat key`)
 			end
 		end
 	end
@@ -382,7 +382,7 @@ function docs.auditSeats(seatsDir: string, seats: { schema.LoadedSeat }): ({ str
 			if not runtime.isDir(seatFolder) then
 				table.insert(
 					notices,
-					`seat "{seat.key}" declares kinds but has no seat folder (.jig/seats/{seat.key})`
+					`seat "{seat.key}" declares kinds but has no seat folder (.limen/seats/{seat.key})`
 				)
 			end
 		end
@@ -558,7 +558,7 @@ end
 docs.analyze = docsIndex.analyze
 docs.buildIndex = docsIndex.build
 
--- Formats documents for `jig docs list`.
+-- Formats documents for `limen docs list`.
 function docs.renderList(
 	items: { Document },
 	statuses: { [string]: schema.DocumentStatus }?,
@@ -587,7 +587,7 @@ function docs.renderList(
 	return lines
 end
 
--- Formats one document for `jig docs show`.
+-- Formats one document for `limen docs show`.
 function docs.renderShow(
 	doc: Document,
 	status: schema.DocumentStatus?,
@@ -805,10 +805,10 @@ local function resolveDocumentFile(
 		return rel, full, seatKey, rootDir, nil
 	end
 
-	local jigDir = normalizePath(schema.locate.parentDir(ctx.seatsDir))
-	local underJig = `{jigDir}/{normArg}`
-	if runtime.isFile(underJig) then
-		local rel, full, seatKey, rootDir = classifyFile(ctx, orderedSeats, underJig, normArg)
+	local limenDir = normalizePath(schema.locate.parentDir(ctx.seatsDir))
+	local underLimen = `{limenDir}/{normArg}`
+	if runtime.isFile(underLimen) then
+		local rel, full, seatKey, rootDir = classifyFile(ctx, orderedSeats, underLimen, normArg)
 		return rel, full, seatKey, rootDir, nil
 	end
 
@@ -852,7 +852,7 @@ local function printUsage(): number
 	return 2
 end
 
--- Entry point for `lune run jig docs ...`.
+-- Entry point for `lune run limen docs ...`.
 function docs.command(args: { string }, root: string, options: CommandOptions?): number
 	local opts = options or ({} :: CommandOptions)
 	local cliRoot = opts.cliRoot or root

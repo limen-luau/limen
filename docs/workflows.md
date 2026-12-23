@@ -1,7 +1,7 @@
 # Workflows
 
 A workflow is a graph of typed nodes in a JSON file, such as
-`workflows/sprint.json`. `jig run` drives a workflow and writes every piece of
+`workflows/sprint.json`. `limen run` drives a workflow and writes every piece of
 run state into its own directory under `runs/`, allowing a run to pause at any
 node and resume later in a fresh process from that directory alone.
 
@@ -12,7 +12,7 @@ Every node declares one of four kinds.
 | Kind | What it is | What it is given |
 | :--- | :--- | :--- |
 | `deterministic` | Code. | The run's shared state, its inputs, an optional positive integer attempt counter (defaulting to `1`), and tools that refuse to start any program driven by a registered harness or a client pack launcher. When the active runtime supports spawning child processes, workflow tools also expose optional cooperative scheduling helpers (`defer` to schedule callbacks and `sleep` to delay for a given number of seconds); both are `nil` when spawning is unavailable. |
-| `gate` | Code or an external command that passes or fails with findings and changes nothing. | Before any gate runs, a version-1 JSON gate snapshot is written outside the worktree. Built-in gates receive the same context as a deterministic node; command-list gates receive only their expanded command arguments (`{jig}`, `{snapshot}`) and the worktree environment, with no internal run state or engine tools. |
+| `gate` | Code or an external command that passes or fails with findings and changes nothing. | Before any gate runs, a version-1 JSON gate snapshot is written outside the worktree. Built-in gates receive the same context as a deterministic node; command-list gates receive only their expanded command arguments (`{limen}`, `{snapshot}`) and the worktree environment, with no internal run state or engine tools. |
 | `agent` | Work by an agent: the run pauses at it for a client, just as it pauses at a `human` node for a person. | A workspace and a packet per attempt, its `budget`, and the feedback of whatever failed its last attempt. |
 | `human` | A question with named answers. | Nothing: the run waits for a person, or for its policy. |
 
@@ -65,7 +65,7 @@ before opening work so an invalid schema fails before any client starts. When a
 handoff schema declares decision anchors, the sender's packet automatically
 asks for code anchors on code-explaining decisions while keeping file paths
 forbidden elsewhere in the handoff. Decision anchors stay in the recorded
-handoff for downstream steps such as note generation, while jig strips them
+handoff for downstream steps such as note generation, while limen strips them
 before `clearance` checks and before receiver delivery so code paths never
 reach a restricted writer. The receiver lists the sender in `receives` and
 receives that handoff value alone, without shared run state, and with
@@ -76,7 +76,7 @@ An agent node declares what its sessions read in `inputs`: `"brief"`, `"diff"`,
 condenses a handoff receives exactly those inputs, and the run stores a copy in
 `inputs/` so gates can verify what the sender handed on against what it saw.
 
-`jig run` validates the workflow graph before executing any node. Validation
+`limen run` validates the workflow graph before executing any node. Validation
 checks that node ids are unique; every `start`, `next`, `onFail`, `on`, check,
 and `finally` names an existing node; every node is reachable; every cycle has
 a visit limit; agent retries do not exceed 2; every human answer leads
@@ -114,8 +114,8 @@ downstream commit steps infer no-change eligibility automatically by tracing
 backward along `next` edges across intervening `gate` nodes only, stopping at
 any other intermediate node kind. A no-change commit step verifies that the run
 branch holds at least one prior commit ahead of base and that no uncommitted
-edits remain outside `.jig/`. Gate scripts run isolated from internal workflow
-definitions, so jig forwards `allowNoChange` into the gate snapshot (snapshot
+edits remain outside `.limen/`. Gate scripts run isolated from internal workflow
+definitions, so limen forwards `allowNoChange` into the gate snapshot (snapshot
 schema `0.3.0`) whenever the target agent step enables it. Propagating
 `allowNoChange` across non-gate intermediate nodes or waiving required brief
 flags on zero-edit runs is not built yet.
@@ -140,7 +140,7 @@ non-empty `claim` string stating what passing guarantees. Validation rejects
 `claim` on `deterministic`, `agent`, and `human` nodes, and rejects empty
 `claim` strings on `gate` nodes.
 
-Before any gate runs, whether built-in or external, jig writes a
+Before any gate runs, whether built-in or external, limen writes a
 schema-verified version-1 JSON snapshot in a run-level folder outside the
 worktree so uncommitted-change detection, `git status`, clean-tree checks, and
 ownership checks never mistake the snapshot for worktree edits. External check
@@ -150,14 +150,14 @@ and shared libraries while forbidding direct or transitive dependencies on
 harness implementations beyond type definitions. Any check that inspects git
 history runs `git` directly against the worktree path recorded in the snapshot.
 
-For command-list gates, jig expands two optional placeholders wherever they
+For command-list gates, limen expands two optional placeholders wherever they
 appear inside each argument, passing arguments without placeholders verbatim,
 and launches the command in the active worktree with worktree environment
 variables applied (or in the run directory when no worktree exists).
 
 | Placeholder | Expands to |
 | :--- | :--- |
-| `{jig}` | `jig`'s installation root directory |
+| `{limen}` | `limen`'s installation root directory |
 | `{snapshot}` | The absolute path of the generated version-1 gate snapshot file |
 
 ### Gate snapshot format
@@ -176,7 +176,7 @@ an empty object, and optional fields are omitted when not applicable.
 | `run` | Yes | Run identifier |
 | `node` | Yes | Gate node identifier |
 | `attempt` | Yes | Attempt number (`>= 1`) |
-| `changed` | Yes | Array of status-code and unquoted relative-name pairs from NUL-delimited porcelain `git status` output (shared with commit-plan checking), omitting jig's private `.jig/` worktree folder, preserving spaces, quotation marks, and non-ASCII characters unquoted, and reporting only the new destination for renames and copies |
+| `changed` | Yes | Array of status-code and unquoted relative-name pairs from NUL-delimited porcelain `git status` output (shared with commit-plan checking), omitting limen's private `.limen/` worktree folder, preserving spaces, quotation marks, and non-ASCII characters unquoted, and reporting only the new destination for renames and copies |
 | `paths` | Yes | Sorted, unique list of recorded tool-call paths |
 | `policies` | Yes | Composed pack policies map |
 | `worktree`, `base`, `head` | No | Active worktree directory, base commit, and `HEAD` commit (omitted when not applicable) |
@@ -254,7 +254,7 @@ graph undergoes full workflow validation.
 
 `extends` names a workflow in `workflows/` or a path relative to the override
 file. A pack registers its overrides in `workflows` keyed by the id of the
-overridden workflow, so running `jig run sprint` with a brief for that pack's
+overridden workflow, so running `limen run sprint` with a brief for that pack's
 target runs the pack's override in place of `workflows/sprint.json`.
 
 ## The run directory
@@ -262,7 +262,7 @@ target runs the pack's override in place of `workflows/sprint.json`.
 Run directories live under `runs/`, which git ignores. Alongside individual run
 folders and queue coordination files, `runs/` also holds `active.json` and
 transient lock or temporary files, so callers scanning `runs/` must filter for
-actual run folders. Before any gate runs, jig also writes a version-1 JSON gate
+actual run folders. Before any gate runs, limen also writes a version-1 JSON gate
 snapshot into a run-level folder under the run directory, separate from the
 worktree.
 
@@ -273,12 +273,12 @@ worktree.
 | `events.jsonl` | Append-only JSON Lines log of live run progress events, starting at `seq` 1 on run creation and continuing across pauses, retries, and resumes (see [Live run events](#live-run-events)). |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). Restricted write nodes also store an optional alphabetically sorted `ignored` list of relative path strings inside their details object whenever newly created files matching the worktree's git ignore rules were skipped during copy-back (omitted when none matched), including alongside refused entries when another failure occurs. |
 | `handoffs/<node>.json` | Each value a node handed on. |
-| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `11` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, jig also writes the same rendered packet to `.jig/local/run/packet.md` inside that workspace (ensuring git ignores `.jig/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
-| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed stream launchers and ACP launchers, jig also writes a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.3.0`; stream launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `11` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, limen also writes the same rendered packet to `.limen/local/run/packet.md` inside that workspace (ensuring git ignores `.limen/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
+| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed stream launchers and ACP launchers, limen also writes a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.3.0`; stream launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
 | `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Validated structured findings reports written by seated pack checks via `{findings}` are also stored in `logs/` beside the check log and referenced by `findingsFile` on the seated check result. Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
-| `uncommitted/` | Backup of uncommitted work saved before retiring a dirty worktree: `tracked.patch` holds tracked diffs against `HEAD` (including binaries), and `untracked/` mirrors non-ignored untracked files while excluding `.jig` metadata and git-ignored files. Omitted when the worktree is clean at retirement (see [sprint.md#worktree-retirement-and-managing-runs](sprint.md#worktree-retirement-and-managing-runs)). |
+| `uncommitted/` | Backup of uncommitted work saved before retiring a dirty worktree: `tracked.patch` holds tracked diffs against `HEAD` (including binaries), and `untracked/` mirrors non-ignored untracked files while excluding `.limen` metadata and git-ignored files. Omitted when the worktree is clean at retirement (see [sprint.md#worktree-retirement-and-managing-runs](sprint.md#worktree-retirement-and-managing-runs)). |
 | `record.json` | The run's record as structured data, once a `record` node writes it. |
 | `report.md` | What ran, in order, and how the run ended, rendered from the files above, escaping pipe characters in recorded session end reasons, reported model names, and report failure text when building tabular Markdown records so pipelines or special characters do not corrupt tables and appending capped single-line refusal summaries to failed node outcomes when refusals occurred. Rewritten immediately after each interruption and includes an `Interruptions` section (omitted when none were recorded) listing node, attempt, reason, and wait duration or left-open status across visited and currently open nodes, reading dedicated node-detail interruption lists when present and falling back to scanning session records for interrupted entries, a `Command logs` section (omitted when no failed command has a recorded log) listing each failed command's node, optional check or step label, single-line command, optional exit status, and relative log location in visit order, deduplicated by relative log location and including failed checks from an active in-progress node, and a `Warnings` section (omitted when no warnings exist) displaying send-back command warnings from `answer.warned` events in `events.jsonl` (pairing each originating node identifier, falling back to `review` when missing, with its warning message in chronological order) alongside any requested-versus-reported model mismatch warnings. |
 
@@ -301,7 +301,7 @@ rechecks, and repeated commands within an attempt never overwrite earlier
 evidence. Skipped setup steps and skipped standing checks produce no log files,
 and logging is skipped cleanly whenever no run directory is configured. When a
 seated pack check declares `{findings}` and writes a valid findings document,
-jig also saves that validated JSON report in `logs/` beside the check log using
+limen also saves that validated JSON report in `logs/` beside the check log using
 the node id, attempt number, and check id (adding the seat slug on filename
 collision) and records its run-relative path in `findingsFile` on the seated
 check result (see [packs.md#seated-packs](packs.md#seated-packs)).
@@ -375,7 +375,7 @@ Every event carries four common fields: `at` (UTC ISO 8601 timestamp), `run`
 (non-empty run identifier), `seq` (integer sequence number starting at `1`), and
 `kind` (one of seventeen event kinds), followed by kind-specific fields.
 Sequence numbers rise strictly by `1` for each written event, never repeat, and
-carry across pauses, retries, and resumes. When a run resumes, jig finds the
+carry across pauses, retries, and resumes. When a run resumes, limen finds the
 highest valid integer `seq` already present in `events.jsonl` and tracks the
 counter in memory during the drive so sequence numbers stay monotonic without
 rescanning the whole file on every transition. Viewers can persist their last
@@ -396,11 +396,11 @@ Because every complete newline-terminated output line is appended immediately
 as it arrives, viewers can open the transcript named by `session.started` right
 away and follow long-running attempts live, while a transcript cut off
 mid-session still holds a valid header and complete lines. When a client exits
-without printing any output lines, jig appends one trailing newline so the file
+without printing any output lines, limen appends one trailing newline so the file
 ends with a double newline after the header.
 
 Whenever a stream launcher configures a `reader` or a launcher uses the `acp`
-protocol, jig writes a dedicated neutral newline-delimited JSON session event
+protocol, limen writes a dedicated neutral newline-delimited JSON session event
 log beside the raw transcript as updates arrive rather than post-processing
 after session completion. Live updates let observers follow activity across
 clients in one shared shape and preserve earlier events if a session is
@@ -454,7 +454,7 @@ one option, and `answer.warned` requires at least one non-empty string in both
 | `run.stopped` | None | `node` (non-empty string), `reason` (non-empty string), omitted when empty | When a run halts from failure, a limit, or an explicit stop; removes the run from `active.json` |
 
 To classify all seven `session.ended` outcomes consistently across launchers,
-jig evaluates conditions in a fixed precedence order: `timed-out`, `unstarted`,
+limen evaluates conditions in a fixed precedence order: `timed-out`, `unstarted`,
 `exhausted`, `interrupted`, `refused`, `finished`, and otherwise `failed`. A
 session qualifies as `refused` when its completion carries an explicit
 `refused` flag or when a non-ok failure reason contains `refused`
@@ -523,7 +523,7 @@ non-throwing so observability write failures never block or abort workflow
 execution. Any filesystem error logs a warning through an optional warning
 callback (taking one warning message string on run creation options and on
 session launch and completion calls), defaulting to standard error when
-omitted. If appending a non-terminal event fails, jig skips the matching
+omitted. If appending a non-terminal event fails, limen skips the matching
 `active.json` update because no new `seq` or `at` was recorded; finishing or
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
@@ -535,9 +535,9 @@ layer (see [schemas.md#live-run-progress-schemas](schemas.md#live-run-progress-s
 
 Because session transcripts and session event logs are created on
 disk before a client launches, clearing a launch marker after an abrupt runner
-crash would cause the next session to collide with leftover log files. Jig
+crash would cause the next session to collide with leftover log files. Limen
 records active launcher state in the checkpoint so resuming a run
-(`jig run --resume`) or closing work (`jig work done`) detects any orphaned
+(`limen run --resume`) or closing work (`limen work done`) detects any orphaned
 active session, records it as `interrupted` with an elapsed duration of zero
 seconds while forwarding its launched `model` and preserving its saved
 transcript and partial session event log intact, and clears the launch marker
@@ -551,34 +551,34 @@ so the following session claims the next numbered slot.
 ## Running a workflow
 
 ```sh
-lune run jig run sprint --input brief=<brief> --launcher claude-code
-lune run jig run <workflow> --policy chained
-lune run jig run --resume <id>
-lune run jig run --resume <id> --note "<message>"
-lune run jig run --resume <id> --answer accept
-lune run jig run show <id>
-lune run jig run diff <id> <id>
+lune run limen run sprint --input brief=<brief> --launcher claude-code
+lune run limen run <workflow> --policy chained
+lune run limen run --resume <id>
+lune run limen run --resume <id> --note "<message>"
+lune run limen run --resume <id> --answer accept
+lune run limen run show <id>
+lune run limen run diff <id> <id>
 ```
 
 A workflow is specified by its name in `workflows/` or by a file path. Each
 `--input name=value` sets one declared input; inputs of type `list` accept
 `--input` once per item.
 
-Runs are interactive by default. At a `human` node, jig writes `awaiting.json`,
+Runs are interactive by default. At a `human` node, limen writes `awaiting.json`,
 prints the question, its answers, and the resume command, and exits with status
 `0` without blocking on stdin. An `agent` node pauses the same way, writing its
-packet into the run directory (and to `.jig/local/run/packet.md` whenever the
+packet into the run directory (and to `.limen/local/run/packet.md` whenever the
 attempt has an existing workspace directory on disk), printing the workspace
 and starter prompt, and exiting with `0`, unless `--launcher` names a launcher
 to start the client automatically. Launched clients receive a prompt directing
-them to open `.jig/local/run/packet.md` with their file-reading tool and fall
-back to `jig work show` if file access fails. Resuming with
+them to open `.limen/local/run/packet.md` with their file-reading tool and fall
+back to `limen work show` if file access fails. Resuming with
 `--resume <id> --answer <option>` continues past the question; an unlisted
 answer is refused and the run stays waiting. Supplying `--note "<text>"` saves
 the reviewer's note beside the answer in the record with who gave it. When a
 human reviewer supplies non-whitespace text on an answer whose destination has
 a graph path returning to that review (such as `revise`, with or without
-`--to <node>`), jig stores the message in the checkpoint's `told` field with
+`--to <node>`), limen stores the message in the checkpoint's `told` field with
 the reviewer's identity, target node, and originating review. Gating delivery
 on graph reachability back to the originating review separates genuine revision
 cycles from forward approvals and keeps carried guidance alive across
@@ -618,24 +618,24 @@ the first unfinished node without repeating completed nodes, preserving shared
 state such as the worktree path, resolved target location, and pins;
 interruptions of the orchestrator process itself rely on this checkpoint
 resumption. If the runner exits while a launched client session is active,
-resuming the run or closing work with `jig work done` records that orphaned
+resuming the run or closing work with `limen work done` records that orphaned
 session as interrupted with zero elapsed seconds, forwards its launched
 `model`, and preserves its partial transcript and partial session event log so
 the next session uses the next index (see
 [Active launch state and crash recovery](#active-launch-state-and-crash-recovery)).
-Because a run records its resolved target location during brief intake (avoiding upward discovery from a worktree, where git-ignored `.jig/`
+Because a run records its resolved target location during brief intake (avoiding upward discovery from a worktree, where git-ignored `.limen/`
 folders are absent), resuming fails with an error naming that path if the
-target has moved or been removed rather than falling back to jig's `targets/`
+target has moved or been removed rather than falling back to limen's `targets/`
 folder. Runs whose state omits a stored target location fall back to `targets/`
 by target identifier.
 
 When a launched client session is interrupted by a transient network or service
 outage, or exits silently without emitting a `done` event while a healthy
-reader is attached and no timeout occurred, jig deletes any stale workspace
+reader is attached and no timeout occurred, limen deletes any stale workspace
 completion marker, skips checks, keeps the same attempt open, updates
 `report.md`, and retries up to twice after fixed 5-second and 15-second waits
 (see [sprint.md#interrupted-sessions](sprint.md#interrupted-sessions)). If all
-retries end with interruptions, `jig run` leaves the node paused on that
+retries end with interruptions, `limen run` leaves the node paused on that
 attempt for manual resumption and exits with status `1`; resuming manually
 starts a fresh retry allowance while preserving earlier interruption records.
 Configurable retry schedules for end users are not built yet.
@@ -649,13 +649,13 @@ launcher rule applies with `--answer`, `--to`, `--retry`, and standalone
 started by a queue is still active on a run, a resume that would take over its
 launcher is refused so two clients never work the same attempt.
 
-`jig run show <id>` prints a run summary from its directory.
-`jig run diff <id> <id>` places two runs' visits side by side, marks visits
+`limen run show <id>` prints a run summary from its directory.
+`limen run diff <id> <id>` places two runs' visits side by side, marks visits
 that differ, and names the differing nodes. `--resume <id> --stop` ends a
 waiting run through its `finally` node so a record is written, recording that a
 person stopped the run or quoting `--note "<why>"`.
 
-`jig run` exits with `0` when a run completes or pauses for a person, `1` when
+`limen run` exits with `0` when a run completes or pauses for a person, `1` when
 it stops at a failure or limit or pauses on an agent node after exhausting
 interruption retries, and `2` when the command is refused.
 
@@ -664,16 +664,16 @@ interruption retries, and `2` when the command is refused.
 When a run pauses waiting for a client on an active agent node that already has
 an opened attempt, such as after a stopped or timed-out client, resuming with a
 standalone `--note "<message>"` steers the next pass without needing
-`--answer`, `--recheck`, or `--retry`. Given non-empty note text, jig opens a
+`--answer`, `--recheck`, or `--retry`. Given non-empty note text, limen opens a
 fresh attempt for that node while keeping all uncommitted modifications and
 untracked files in the agent worktree intact, so the new attempt's packet
-reflects prior worktree edits. Right before opening the attempt, jig logs an
+reflects prior worktree edits. Right before opening the attempt, limen logs an
 `attempt.noted` event naming the node, new attempt number, `person` actor kind,
 sender name, and message, ordered strictly before the matching
 `attempt.started` event. Any configured or named launcher then executes against
 the fresh attempt.
 
-Jig delivers the message by populating the node's `told` context transiently
+Limen delivers the message by populating the node's `told` context transiently
 while generating the packet and restoring the previous value immediately
 afterward. That places the note in the packet under the same earlier unaccepted
 attempt heading and sender attribution style used for review send-backs, while
@@ -694,7 +694,7 @@ nodes awaiting a client.
 CLI commands and `work` subcommands that forward a note resolve and attach the
 configured operator identity as the sender. Programmatic callers invoke
 `workflow.resume` with optional `note` and `by` fields without `answer` on a
-client-waiting agent node; when `by` is omitted or blank, jig falls back to
+client-waiting agent node; when `by` is omitted or blank, limen falls back to
 `"a person"` so packet attribution and `attempt.noted` always carry a non-empty
 sender name.
 
@@ -708,7 +708,7 @@ sender name.
 ### Send-back command warnings
 
 When a human reviewer sends a run back to an earlier reachable node with a
-non-empty `--note`, jig checks that note for quoted commands outside the run's
+non-empty `--note`, limen checks that note for quoted commands outside the run's
 permitted command list before resuming execution. Alerting reviewers right
 away catches disallowed flags or subcommands for permitted tools before an
 agent spends a session hitting client refusals, while keeping the warning
@@ -732,11 +732,11 @@ warn, and trimmed spans matching any permitted command verbatim are allowed.
 Repeated disallowed commands within a single note are deduplicated in
 first-seen order.
 
-Jig reads permitted commands from the brief configuration in run state first,
+Limen reads permitted commands from the brief configuration in run state first,
 falling back to the destination node's latest attempt packet and then the
 newest non-check agent packet so warnings still work when allowed commands
 exist only in earlier packet records; when none exist, no warning is emitted.
-When disallowed commands are found, jig prints an advisory warning line before
+When disallowed commands are found, limen prints an advisory warning line before
 resuming, appends an `answer.warned` record to `events.jsonl` right after
 `answer.given`, and still forwards the reviewer's note unchanged to reopen the
 target node. Rendering send-back command warnings in the run report's `Warnings` section
@@ -757,30 +757,30 @@ permitted command list are not built yet.
 ## Running a queue
 
 ```sh
-lune run jig queue run --target ../project --target jig --parallel 2 --launcher claude-code --policy chained
-lune run jig queue run --target ../project jig --parallel 2 --launcher claude-code \
+lune run limen queue run --target ../project --target limen --parallel 2 --launcher claude-code --policy chained
+lune run limen queue run --target ../project limen --parallel 2 --launcher claude-code \
     --retries 3 --min-free 10 --queue night
 ```
 
-`jig queue run` works queued briefs from each target's `queued/` folder, oldest
+`limen queue run` works queued briefs from each target's `queued/` folder, oldest
 first, running up to `--parallel` runs concurrently. Each run executes in its
-own `jig run` process with `--launcher`, isolating crashes to one run.
+own `limen run` process with `--launcher`, isolating crashes to one run.
 `--policy` forwards to every started run; omitting it runs interactively.
 `--target` is required and accepts target ids, standalone target files, or
-project directories containing `.jig/jig.json`, passed sequentially or
+project directories containing `.limen/limen.json`, passed sequentially or
 repeated.
 
 A queue finishes when no brief remains queued and no active run can proceed. It
 prints a line per brief showing its record path, followed by accepted, stopped,
 and waiting totals. Runs paused for human answers remain waiting and can be
-answered individually with `jig run --resume`.
+answered individually with `limen run --resume`.
 
 ```sh
-lune run jig queue summary
-lune run jig queue summary night
+lune run limen queue summary
+lune run limen queue summary night
 ```
 
-`jig queue summary` reports on the most recently started queue unless a name is
+`limen queue summary` reports on the most recently started queue unless a name is
 given. It groups briefs into accepted, stopped, waiting, and otherwise (waiting
 on a client, unfinished, or unstarted) with each brief's spend and the queue
 total. Any client attempt with unrecorded spend is listed explicitly so the
@@ -823,6 +823,6 @@ do.
 
 The workflow engine in `src/workflow/` names no workflow and no client. Modules
 defining nodes register them by name (as `src/work/` does through
-`work.register`), and `jig` passes the registry to the engine. Workflows can
+`work.register`), and `limen` passes the registry to the engine. Workflows can
 name a registered report renderer in `report`; otherwise the engine writes its
 own report.

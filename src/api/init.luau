@@ -1,5 +1,5 @@
 --!strict
--- Root module of jig's published pack helper API (`require("@jig")`).
+-- Root module of limen's published pack helper API (`require("@limen")`).
 -- Exposes the API version alongside every published helper submodule.
 
 local changes = require("@self/changes")

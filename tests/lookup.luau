@@ -2,7 +2,7 @@
 -- A run names its brief by the path it started from, in queued/, and the
 -- brief moves to active/ when the run starts. What the brief leads to must
 -- still be found once the run is resumed: on a fixture target whose pack
--- overrides the sprint workflow, a run started through jig work and paused
+-- overrides the sprint workflow, a run started through limen work and paused
 -- at its first agent node resumes with a launcher, and its inputs, as a
 -- resumed run holds them, still lead to the target's workflow override.
 --
@@ -51,7 +51,7 @@ return function(report: Report)
 	local function child(verb: string, args: { string }): runtime.RunResult
 		local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 		table.move(args, 1, #args, #argv + 1, argv)
-		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+		return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 	end
 	local started = child("work", { "start", f.brief, "--policy", "chained" })
 	local id = ""

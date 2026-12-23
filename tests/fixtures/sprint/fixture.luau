@@ -1,6 +1,6 @@
 --!strict
 -- A sprint fixture under the system's temporary directory, never a real
--- target: a jig root with one target and its pack, layered over this
+-- target: a limen root with one target and its pack, layered over this
 -- repository's base, a target repository with one commit, and the brief
 -- queued in the target's planning.
 
@@ -42,7 +42,7 @@ local function ensureTemplate(): string
 	if templateBase and runtime.isDir(templateBase) then
 		return templateBase
 	end
-	local base = `{runtime.tempDir()}/jig-tests-{runner.uniqueId("sprint-tpl")}`
+	local base = `{runtime.tempDir()}/limen-tests-{runner.uniqueId("sprint-tpl")}`
 	local root, repo = `{base}/context`, `{base}/example`
 	workspace.makeDirs(runtime :: any, `{root}/targets`)
 	fixture.copyTree(`{fixture.DIR}/pack`, `{root}/packs/example`)
@@ -78,7 +78,7 @@ end
 
 -- A new fixture. `layout` is the target's planning; `fields` adds to the target file.
 function fixture.new(layout: { [string]: string }?, fields: { [string]: any }?): Fixture
-	local base = `{runtime.tempDir()}/jig-tests-{runner.uniqueId("sprint")}`
+	local base = `{runtime.tempDir()}/limen-tests-{runner.uniqueId("sprint")}`
 	fixture.copyTree(ensureTemplate(), base)
 	local root, repo = `{base}/context`, `{base}/example`
 	local target: { [string]: any } = {
@@ -134,7 +134,7 @@ function fixture.scripted(f: Fixture, id: string, behaviour: string)
 end
 
 -- A faster scripted launcher that reads the open packet and records done.json
--- directly without spawning shell subcommands for `jig work show` and `done`.
+-- directly without spawning shell subcommands for `limen work show` and `done`.
 function fixture.fastScripted(f: Fixture, id: string, behaviour: string)
 	fixture.launcher(f, {
 		id = id,

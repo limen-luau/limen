@@ -1,12 +1,12 @@
 # Voice
 
-How jig's documentation reads. These rules cover wording.
+How limen's documentation reads. These rules cover wording.
 
-Write for someone running jig on a project of their own for the first time.
+Write for someone running limen on a project of their own for the first time.
 
 ## Describe what is
 
-- Say what jig does now. Never say what a feature replaced, what was
+- Say what limen does now. Never say what a feature replaced, what was
   removed or renamed, or what changed in a version. A reader who never saw
   the old shape gains nothing from its history, and the commit log keeps it.
 - When something is gone, take out every sentence about it. Do not leave a

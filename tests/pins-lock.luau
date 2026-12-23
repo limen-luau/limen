@@ -16,7 +16,7 @@ local ROOT = fixtures.ROOT
 local PACK_DIR = `{ROOT}/packs/pins`
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -55,7 +55,7 @@ end
 local function runPackScript(args: { string }, cwd: string?): runtime.RunResult
 	local argv = { "run", `{PACK_DIR}/pins-agree.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 return function(report: Report)

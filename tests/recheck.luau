@@ -1,5 +1,5 @@
 --!strict
--- `jig run --resume <id> --recheck <node> --note <why>` on a fixture run. Its
+-- `limen run --resume <id> --recheck <node> --note <why>` on a fixture run. Its
 -- brief's first Done when command looks for a flag file outside the workspace,
 -- which preflight expects to fail on the base, and which stays down through
 -- the implement node's one attempt, so the run is failed by that check and
@@ -57,7 +57,7 @@ end
 local function child(f: fixtures.Fixture, file: string, verb: string, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = file } })
 end
 
 local function only(f: fixtures.Fixture): string

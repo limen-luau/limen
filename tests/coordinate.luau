@@ -1,6 +1,6 @@
 --!strict
--- End-to-end verification of `jig workspace check` and `jig coordinate` using
--- temporary fixture targets and a temporary jig home holding scripted runs:
+-- End-to-end verification of `limen workspace check` and `limen coordinate` using
+-- temporary fixture targets and a temporary limen home holding scripted runs:
 -- running runs, waiting human nodes with resume commands, accepted unlanded
 -- runs with merge commands (dropped once merged), accepted runs lacking a
 -- recorded head, queued briefs, typed document counts by kind and derived
@@ -19,7 +19,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -83,10 +83,10 @@ local function makeBranchCommit(dir: string, branch: string, relFile: string, co
 	return sha
 end
 
-local function runJig(args: { string }, options: { cwd: string?, env: { [string]: string }? }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, options: { cwd: string?, env: { [string]: string }? }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if options and options.env then
 		for k, v in options.env do
 			mergedEnv[k] = v
@@ -142,7 +142,7 @@ end
 
 local STATUS_PLUG_SCRIPT = table.concat({
 	"--!strict",
-	'local runtime = require("@jig/runtime")',
+	'local runtime = require("@limen/runtime")',
 	"local docPath = runtime.args[1]",
 	"local indexPath = runtime.args[2]",
 	"local index = runtime.jsonDecode(runtime.readFile(indexPath)) :: { [string]: any }",
@@ -291,8 +291,8 @@ return function(report: Report)
 	end
 
 	local base = scratch("coordinate")
-	local jigHome = `{base}/jig-home`
-	local runsDir = `{jigHome}/runs`
+	local limenHome = `{base}/limen-home`
+	local runsDir = `{limenHome}/runs`
 	workspace.makeDirs(runtime :: any, runsDir)
 
 	-- Fixture target 1: alpha (git repo, local pack with document kinds + status plug, queued briefs).
@@ -301,7 +301,7 @@ return function(report: Report)
 	write(`{alphaDir}/src/app.txt`, "alpha\n")
 	initRepo(alphaDir)
 
-	write(`{alphaDir}/.jig/packs/alpha/pack.json`, {
+	write(`{alphaDir}/.limen/packs/alpha/pack.json`, {
 		id = "alpha",
 		version = "0.1.0",
 		extends = {},
@@ -311,7 +311,7 @@ return function(report: Report)
 			note = "kinds/note.json",
 		},
 	})
-	write(`{alphaDir}/.jig/packs/alpha/roles/engineer.json`, {
+	write(`{alphaDir}/.limen/packs/alpha/roles/engineer.json`, {
 		id = "engineer",
 		label = "Engineer",
 		audience = "Alpha maintainers",
@@ -320,7 +320,7 @@ return function(report: Report)
 		forbids = { paths = {}, vocabulary = {} },
 		exposes = { alpha = { "README.md" } },
 	})
-	write(`{alphaDir}/.jig/packs/alpha/kinds/report.json`, {
+	write(`{alphaDir}/.limen/packs/alpha/kinds/report.json`, {
 		version = "1.0.0",
 		key = "number",
 		status = { "lune", "run", "{pack}/status.luau", "{document}", "{index}" },
@@ -337,7 +337,7 @@ return function(report: Report)
 			{ heading = "Summary", required = true },
 		},
 	})
-	write(`{alphaDir}/.jig/packs/alpha/kinds/note.json`, {
+	write(`{alphaDir}/.limen/packs/alpha/kinds/note.json`, {
 		version = "1.0.0",
 		schema = {
 			type = "object",
@@ -351,8 +351,8 @@ return function(report: Report)
 			{ heading = "Summary", required = true },
 		},
 	})
-	write(`{alphaDir}/.jig/packs/alpha/status.luau`, STATUS_PLUG_SCRIPT)
-	local alphaTargetFile = `{alphaDir}/.jig/jig.json`
+	write(`{alphaDir}/.limen/packs/alpha/status.luau`, STATUS_PLUG_SCRIPT)
+	local alphaTargetFile = `{alphaDir}/.limen/limen.json`
 	write(alphaTargetFile, {
 		id = "alpha",
 		pack = "./packs/alpha",
@@ -379,18 +379,18 @@ return function(report: Report)
 	-- Branches and commits on alpha for accepted-run ancestry checks.
 	local landedHead = makeBranchCommit(
 		alphaDir,
-		"jig/20261222T080000Z-lnd001",
+		"limen/20261222T080000Z-lnd001",
 		"src/landed.txt",
 		"landed\n",
 		"feat: landed change"
 	)
-	local mergeLanded = git(alphaDir, { "merge", "--ff-only", "--quiet", "jig/20261222T080000Z-lnd001" })
+	local mergeLanded = git(alphaDir, { "merge", "--ff-only", "--quiet", "limen/20261222T080000Z-lnd001" })
 	if not mergeLanded.ok then
 		error(`fixture setup merge failed: {mergeLanded.stderr}`, 0)
 	end
 	local unlandedHead = makeBranchCommit(
 		alphaDir,
-		"jig/20261222T090000Z-acc001",
+		"limen/20261222T090000Z-acc001",
 		"src/unlanded.txt",
 		"unlanded\n",
 		"feat: unlanded change"
@@ -400,13 +400,13 @@ return function(report: Report)
 	local betaDir = `{base}/beta`
 	write(`{betaDir}/README.md`, "# Beta\n")
 	initRepo(betaDir)
-	write(`{betaDir}/.jig/packs/beta/pack.json`, {
+	write(`{betaDir}/.limen/packs/beta/pack.json`, {
 		id = "beta",
 		version = "0.1.0",
 		extends = {},
 		roles = { "roles/engineer.json" },
 	})
-	write(`{betaDir}/.jig/packs/beta/roles/engineer.json`, {
+	write(`{betaDir}/.limen/packs/beta/roles/engineer.json`, {
 		id = "engineer",
 		label = "Engineer",
 		audience = "Beta maintainers",
@@ -415,14 +415,14 @@ return function(report: Report)
 		forbids = { paths = {}, vocabulary = {} },
 		exposes = { beta = { "README.md" } },
 	})
-	write(`{betaDir}/.jig/jig.json`, {
+	write(`{betaDir}/.limen/limen.json`, {
 		id = "beta",
 		pack = "./packs/beta",
 		integrate = "branch",
 	})
 
-	-- Scripted runs in temporary JIG_HOME for alpha.
-	local expectedMergeCmd = `git -C {alphaDir} merge --ff-only jig/20261222T090000Z-acc001`
+	-- Scripted runs in temporary LIMEN_HOME for alpha.
+	local expectedMergeCmd = `git -C {alphaDir} merge --ff-only limen/20261222T090000Z-acc001`
 	writeRun(runsDir, {
 		id = "20261222T100000Z-run001",
 		targetId = "alpha",
@@ -473,7 +473,7 @@ return function(report: Report)
 		status = "finished",
 		integrated = {
 			strategy = "branch",
-			branch = "jig/20261222T090000Z-acc001",
+			branch = "limen/20261222T090000Z-acc001",
 			base = "main",
 			head = unlandedHead,
 			how = expectedMergeCmd,
@@ -488,10 +488,10 @@ return function(report: Report)
 		status = "finished",
 		integrated = {
 			strategy = "branch",
-			branch = "jig/20261222T080000Z-lnd001",
+			branch = "limen/20261222T080000Z-lnd001",
 			base = "main",
 			head = landedHead,
-			how = `git -C {alphaDir} merge --ff-only jig/20261222T080000Z-lnd001`,
+			how = `git -C {alphaDir} merge --ff-only limen/20261222T080000Z-lnd001`,
 		},
 	})
 	writeRun(runsDir, {
@@ -503,14 +503,14 @@ return function(report: Report)
 		status = "finished",
 		integrated = {
 			strategy = "branch",
-			branch = "jig/20261222T070000Z-nohd01",
+			branch = "limen/20261222T070000Z-nohd01",
 			base = "main",
 		},
 	})
 
 	-- Valid workspace pointing to both targets.
 	local wsDir = `{base}/ws`
-	write(`{wsDir}/jig-workspace.json`, {
+	write(`{wsDir}/limen-workspace.json`, {
 		targets = {
 			{ path = "../alpha", id = "alpha" },
 			{ path = "../beta", id = "beta" },
@@ -518,24 +518,24 @@ return function(report: Report)
 	})
 
 	-- Capture fixture fingerprint and git HEADs before running any read-only command.
-	local fingerprintBefore = treeFingerprint({ alphaDir, betaDir, wsDir, jigHome })
+	local fingerprintBefore = treeFingerprint({ alphaDir, betaDir, wsDir, limenHome })
 	local alphaHeadBefore = (string.gsub(git(alphaDir, { "rev-parse", "HEAD" }).stdout, "%s+$", ""))
 	local betaHeadBefore = (string.gsub(git(betaDir, { "rev-parse", "HEAD" }).stdout, "%s+$", ""))
 
-	-- 1. `jig workspace check` succeeds on a valid workspace.
-	local checkOk = runJig({ "workspace", "check", wsDir }, { env = { JIG_HOME = jigHome } })
+	-- 1. `limen workspace check` succeeds on a valid workspace.
+	local checkOk = runLimen({ "workspace", "check", wsDir }, { env = { LIMEN_HOME = limenHome } })
 	report(
 		checkOk.ok
 			and contains(checkOk.stdout, "target alpha: ok")
 			and contains(checkOk.stdout, "target beta: ok")
 			and contains(checkOk.stdout, "2 target(s) valid"),
-		"jig workspace check validates a workspace file and both fixture targets",
+		"limen workspace check validates a workspace file and both fixture targets",
 		checkOk.stdout .. checkOk.stderr
 	)
 
-	-- 2. `jig coordinate --workspace` (text) lists running, waiting, accepted-not-landed,
+	-- 2. `limen coordinate --workspace` (text) lists running, waiting, accepted-not-landed,
 	--    no-head accepted, queued briefs, document counts by status, and empty sections on beta.
-	local coordText = runJig({ "coordinate", "--workspace", wsDir }, { env = { JIG_HOME = jigHome } })
+	local coordText = runLimen({ "coordinate", "--workspace", wsDir }, { env = { LIMEN_HOME = limenHome } })
 	report(
 		coordText.ok
 			and contains(coordText.stdout, "20261222T100000Z-run001")
@@ -544,7 +544,7 @@ return function(report: Report)
 			and contains(coordText.stdout, "at setup")
 			and contains(coordText.stdout, "20261222T110000Z-wait01")
 			and contains(coordText.stdout, "Accept the change and its docs?")
-			and contains(coordText.stdout, "lune run jig run --resume 20261222T110000Z-wait01 --answer <answer>")
+			and contains(coordText.stdout, "lune run limen run --resume 20261222T110000Z-wait01 --answer <answer>")
 			and contains(coordText.stdout, "20261222T090000Z-acc001")
 			and contains(coordText.stdout, expectedMergeCmd)
 			and not contains(coordText.stdout, "20261222T080000Z-lnd001")
@@ -556,15 +556,15 @@ return function(report: Report)
 			and contains(coordText.stdout, "alpha/note: 1")
 			and contains(coordText.stdout, "target beta")
 			and contains(coordText.stdout, "running: none"),
-		"jig coordinate --workspace text reports running, waiting + resume, unlanded + merge, no-head note, queued briefs, document counts, and empty sections",
+		"limen coordinate --workspace text reports running, waiting + resume, unlanded + merge, no-head note, queued briefs, document counts, and empty sections",
 		coordText.stdout .. coordText.stderr
 	)
 
-	-- 3. `jig coordinate --workspace --format json` validates against schemas/coordinate.json
+	-- 3. `limen coordinate --workspace --format json` validates against schemas/coordinate.json
 	--    and carries exact machine-readable state.
-	local coordJson = runJig(
+	local coordJson = runLimen(
 		{ "coordinate", "--workspace", wsDir, "--format", "json" },
-		{ env = { JIG_HOME = jigHome } }
+		{ env = { LIMEN_HOME = limenHome } }
 	)
 	local parsed, valErrs = validateCoordinateJson(coordJson.stdout, schemasLoaded, glossary)
 	local alphaState: schema.CoordinateLoadedTarget? = nil
@@ -610,7 +610,7 @@ return function(report: Report)
 			and alphaState ~= nil
 			and #alphaState.running == 2
 			and #alphaState.waiting == 1
-			and alphaState.waiting[1].resume == "lune run jig run --resume 20261222T110000Z-wait01 --answer <answer>"
+			and alphaState.waiting[1].resume == "lune run limen run --resume 20261222T110000Z-wait01 --answer <answer>"
 			and hasAcc001
 			and not hasLnd001
 			and hasNohd01
@@ -625,19 +625,19 @@ return function(report: Report)
 			and #betaState.unlanded == 0
 			and #betaState.queued == 0
 			and betaState.documents == nil,
-		"jig coordinate --format json validates against schemas/coordinate.json and matches every target section",
+		"limen coordinate --format json validates against schemas/coordinate.json and matches every target section",
 		`code={coordJson.code}; errs={joined(valErrs)}; out={coordJson.stdout}`
 	)
 
-	-- 4. Implicit discovery without --workspace: cwd with jig-workspace.json, and cwd inside a single target.
-	local implicitWs = runJig(
+	-- 4. Implicit discovery without --workspace: cwd with limen-workspace.json, and cwd inside a single target.
+	local implicitWs = runLimen(
 		{ "coordinate", "--format", "json" },
-		{ cwd = wsDir, env = { JIG_HOME = jigHome } }
+		{ cwd = wsDir, env = { LIMEN_HOME = limenHome } }
 	)
 	local implicitWsParsed, implicitWsErrs = validateCoordinateJson(implicitWs.stdout, schemasLoaded, glossary)
-	local implicitSingle = runJig(
+	local implicitSingle = runLimen(
 		{ "coordinate", "--format", "json" },
-		{ cwd = `{alphaDir}/src`, env = { JIG_HOME = jigHome } }
+		{ cwd = `{alphaDir}/src`, env = { LIMEN_HOME = limenHome } }
 	)
 	local implicitSingleParsed, implicitSingleErrs = validateCoordinateJson(implicitSingle.stdout, schemasLoaded, glossary)
 	report(
@@ -653,27 +653,27 @@ return function(report: Report)
 			and #implicitSingleParsed.targets == 1
 			and implicitSingleParsed.targets[1].ok == true
 			and (implicitSingleParsed.targets[1] :: schema.CoordinateLoadedTarget).id == "alpha",
-		"jig coordinate without --workspace uses cwd's jig-workspace.json or else the single target cwd belongs to",
+		"limen coordinate without --workspace uses cwd's limen-workspace.json or else the single target cwd belongs to",
 		`wsErrs={joined(implicitWsErrs)}; singleErrs={joined(implicitSingleErrs)}`
 	)
 
-	-- 5. Strict read-only invariant: nothing in the fixtures or jig home changed.
-	local fingerprintAfter = treeFingerprint({ alphaDir, betaDir, wsDir, jigHome })
+	-- 5. Strict read-only invariant: nothing in the fixtures or limen home changed.
+	local fingerprintAfter = treeFingerprint({ alphaDir, betaDir, wsDir, limenHome })
 	local alphaHeadAfter = (string.gsub(git(alphaDir, { "rev-parse", "HEAD" }).stdout, "%s+$", ""))
 	local betaHeadAfter = (string.gsub(git(betaDir, { "rev-parse", "HEAD" }).stdout, "%s+$", ""))
 	report(
 		fingerprintAfter == fingerprintBefore
 			and alphaHeadAfter == alphaHeadBefore
 			and betaHeadAfter == betaHeadBefore,
-		"jig workspace check and jig coordinate leave every fixture file and git ref untouched",
+		"limen workspace check and limen coordinate leave every fixture file and git ref untouched",
 		`fpBefore={string.sub(fingerprintBefore, 1, 12)}, fpAfter={string.sub(fingerprintAfter, 1, 12)}`
 	)
 
 	-- 6. Merging the accepted branch drops it from unlanded on the next coordinate call.
-	local merged = git(alphaDir, { "merge", "--ff-only", "--quiet", "jig/20261222T090000Z-acc001" })
-	local afterMergeJson = runJig(
+	local merged = git(alphaDir, { "merge", "--ff-only", "--quiet", "limen/20261222T090000Z-acc001" })
+	local afterMergeJson = runLimen(
 		{ "coordinate", "--workspace", wsDir, "--format", "json" },
-		{ env = { JIG_HOME = jigHome } }
+		{ env = { LIMEN_HOME = limenHome } }
 	)
 	local afterMerge, afterMergeErrs = validateCoordinateJson(afterMergeJson.stdout, schemasLoaded, glossary)
 	local accStillListed = false
@@ -702,30 +702,30 @@ return function(report: Report)
 		`mergeOk={merged.ok}; errs={joined(afterMergeErrs)}; accStill={accStillListed}; nohdStill={nohdStillListed}`
 	)
 
-	-- 7. Broken workspace: missing target path and id mismatch fail `jig workspace check`,
-	--    while `jig coordinate` reports failing targets in place and still prints the healthy one.
+	-- 7. Broken workspace: missing target path and id mismatch fail `limen workspace check`,
+	--    while `limen coordinate` reports failing targets in place and still prints the healthy one.
 	local brokenWsDir = `{base}/ws-broken`
-	write(`{brokenWsDir}/jig-workspace.json`, {
+	write(`{brokenWsDir}/limen-workspace.json`, {
 		targets = {
 			{ path = "../does-not-exist", id = "missing" },
 			{ path = "../alpha", id = "wrong-id" },
 			{ path = "../beta", id = "beta" },
 		},
 	})
-	local brokenCheck = runJig({ "workspace", "check", brokenWsDir }, { env = { JIG_HOME = jigHome } })
+	local brokenCheck = runLimen({ "workspace", "check", brokenWsDir }, { env = { LIMEN_HOME = limenHome } })
 	report(
 		brokenCheck.code == 1
 			and contains(brokenCheck.stdout, "../does-not-exist")
 			and contains(brokenCheck.stdout, "does not exist")
 			and contains(brokenCheck.stdout, "id mismatch"),
-		"jig workspace check fails a missing target path and an id mismatch",
+		"limen workspace check fails a missing target path and an id mismatch",
 		`code={brokenCheck.code}; out={brokenCheck.stdout}`
 	)
 
-	local brokenCoordText = runJig({ "coordinate", "--workspace", brokenWsDir }, { env = { JIG_HOME = jigHome } })
-	local brokenCoordJson = runJig(
+	local brokenCoordText = runLimen({ "coordinate", "--workspace", brokenWsDir }, { env = { LIMEN_HOME = limenHome } })
+	local brokenCoordJson = runLimen(
 		{ "coordinate", "--workspace", brokenWsDir, "--format", "json" },
-		{ env = { JIG_HOME = jigHome } }
+		{ env = { LIMEN_HOME = limenHome } }
 	)
 	local brokenParsed, brokenErrs = validateCoordinateJson(brokenCoordJson.stdout, schemasLoaded, glossary)
 	local failedCount, loadedBeta = 0, false
@@ -748,17 +748,17 @@ return function(report: Report)
 			and #brokenErrs == 0
 			and failedCount == 2
 			and loadedBeta,
-		"jig coordinate reports failing targets in place while still printing healthy targets and valid JSON",
+		"limen coordinate reports failing targets in place while still printing healthy targets and valid JSON",
 		`errs={joined(brokenErrs)}; failed={failedCount}; beta={loadedBeta}; out={brokenCoordText.stdout}`
 	)
 
-	-- 8. Invalid workspace schema fails `jig workspace check`.
+	-- 8. Invalid workspace schema fails `limen workspace check`.
 	local emptyWsDir = `{base}/ws-empty`
-	write(`{emptyWsDir}/jig-workspace.json`, { targets = {} })
-	local emptyCheck = runJig({ "workspace", "check", emptyWsDir }, { env = { JIG_HOME = jigHome } })
+	write(`{emptyWsDir}/limen-workspace.json`, { targets = {} })
+	local emptyCheck = runLimen({ "workspace", "check", emptyWsDir }, { env = { LIMEN_HOME = limenHome } })
 	report(
 		emptyCheck.code == 1 and contains(emptyCheck.stdout, "targets"),
-		"jig workspace check refuses a workspace file with an empty targets array",
+		"limen workspace check refuses a workspace file with an empty targets array",
 		`code={emptyCheck.code}; out={emptyCheck.stdout}`
 	)
 

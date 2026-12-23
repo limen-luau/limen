@@ -18,7 +18,7 @@ local workspace = require("@workspace")
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	runtime.makeDir(dir)
 	return dir
 end
@@ -119,14 +119,14 @@ return function(report: Report)
 
 	-- A worktree at the base, on its own branch, with {worktree} in the environment.
 	local dir = `{runs}/one`
-	local worktree, problem = workspace.addWorktree(runtime :: any, { checkout = repo, base = "main", dir = dir, branch = "jig/one", env = { MARK = "{worktree}/mark" } })
+	local worktree, problem = workspace.addWorktree(runtime :: any, { checkout = repo, base = "main", dir = dir, branch = "limen/one", env = { MARK = "{worktree}/mark" } })
 	local head = git(dir, { "rev-parse", "--abbrev-ref", "HEAD" })
 	report(
-		worktree ~= nil and runtime.isFile(`{dir}/hello.txt`) and string.match(head.stdout, "^jig/one") ~= nil and (worktree :: any).env.MARK == `{dir}/mark`,
+		worktree ~= nil and runtime.isFile(`{dir}/hello.txt`) and string.match(head.stdout, "^limen/one") ~= nil and (worktree :: any).env.MARK == `{dir}/mark`,
 		"a worktree is added at the base, on a branch named for the run, with {worktree} in its environment",
 		if worktree then `{worktree.branch} at {worktree.commit}; MARK={worktree.env.MARK}` else tostring(problem)
 	)
-	local again = workspace.addWorktree(runtime :: any, { checkout = repo, base = "main", dir = dir, branch = "jig/two" })
+	local again = workspace.addWorktree(runtime :: any, { checkout = repo, base = "main", dir = dir, branch = "limen/two" })
 	report(again == nil, "a worktree is never added over an existing directory", if again then "added" else "refused")
 
 	-- Instruction files in it or above it; the repository it is in is expected.
@@ -175,10 +175,10 @@ return function(report: Report)
 	git(dir, { "commit", "-q", "-am", "Say hello to the world" })
 	local kept, keptProblem = workspace.removeWorktree(runtime :: any, worktree :: any)
 	report(not kept and runtime.isDir(dir) and string.find(keptProblem or "", "1 commit", 1, true) ~= nil, "removing a worktree whose branch holds a commit no other ref does is refused", tostring(keptProblem))
-	git(repo, { "branch", "keep", "jig/one" })
+	git(repo, { "branch", "keep", "limen/one" })
 	local removed = workspace.removeWorktree(runtime :: any, worktree :: any)
 	report(removed and not runtime.isDir(dir), "once another ref holds the commit, the worktree and its branch are removed", if removed then "removed" else "kept")
-	local forcedTree = workspace.addWorktree(runtime :: any, { checkout = repo, base = "main", dir = `{runs}/forced`, branch = "jig/forced" }) :: any
+	local forcedTree = workspace.addWorktree(runtime :: any, { checkout = repo, base = "main", dir = `{runs}/forced`, branch = "limen/forced" }) :: any
 	runtime.writeFile(`{forcedTree.dir}/hello.txt`, "lost\n")
 	git(forcedTree.dir, { "commit", "-q", "-am", "A commit to lose" })
 	local forced = workspace.removeWorktree(runtime :: any, forcedTree, true)

@@ -1,5 +1,5 @@
 --!strict
--- Published comment reader for pack checks (`require("@jig/comments")`).
+-- Published comment reader for pack checks (`require("@limen/comments")`).
 -- Extracts comment lines with kind (doc, module, implementation) and block
 -- numbers for supported languages; returns nil for unsupported file paths.
 

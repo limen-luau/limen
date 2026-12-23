@@ -1,7 +1,7 @@
 --!strict
--- Transitive sourced extends: `jig install` follows `pack.extends` through
+-- Transitive sourced extends: `limen install` follows `pack.extends` through
 -- fetched packs at their pinned tags, records every installed pack in sorted
--- order in `.jig/jig.lock`, deduplicates shared packs, and refuses version
+-- order in `.limen/limen.lock`, deduplicates shared packs, and refuses version
 -- conflicts, missing sources, and cycles without touching an earlier install.
 --
 -- Run from tests/run or tests/only install-extends.
@@ -17,7 +17,7 @@ local ROOT = fixtures.ROOT
 local git = fixtures.git
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -39,10 +39,10 @@ local function contains(text: string, needle: string): boolean
 	return string.find(text, needle, 1, true) ~= nil
 end
 
-local function jig(args: { string }, cwd: string?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function limen(args: { string }, cwd: string?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 local function commitAll(repo: string, message: string): string
@@ -94,11 +94,11 @@ local function writeTargetRepo(repo: string)
 	write(`{repo}/docs/guide.md`, "# Guide\n")
 	initRepo(repo)
 	commitAll(repo, "feat: add sample target")
-	write(`{repo}/.git/info/exclude`, ".jig/\n")
+	write(`{repo}/.git/info/exclude`, ".limen/\n")
 end
 
 local function writeLocalPack(repo: string, extends: { string }, packGuides: { string }?)
-	local packDir = `{repo}/.jig/packs/sample`
+	local packDir = `{repo}/.limen/packs/sample`
 	local guides = { "roles/engineer.json" }
 	for _, guide in packGuides or {} do
 		table.insert(guides, guide)
@@ -130,7 +130,7 @@ local function writeLocalPack(repo: string, extends: { string }, packGuides: { s
 end
 
 local function writeTarget(repo: string, pack: string, sources: { [string]: string })
-	write(`{repo}/.jig/jig.json`, {
+	write(`{repo}/.limen/limen.json`, {
 		id = "sample",
 		pack = pack,
 		sources = sources,
@@ -196,7 +196,7 @@ return function(report: Report)
 		releasePack(cycleBRepo, "cycle-b", "0.1.0", { "cycle-a@0.1.0" })
 
 		-- 1. Target extends only top@0.1.0 with all three in sources: install writes
-		--    top, middle, and bottom into .jig/local/packs/ and jig.lock, and validate passes.
+		--    top, middle, and bottom into .limen/local/packs/ and limen.lock, and validate passes.
 		local repo = `{base}/sample-project`
 		writeTargetRepo(repo)
 		writeLocalPack(repo, { "top@0.1.0" }, { "guides/top.md", "guides/middle.md", "guides/bottom.md" })
@@ -207,9 +207,9 @@ return function(report: Report)
 		}
 		writeTarget(repo, "./packs/sample", chainSources)
 
-		local inst = jig({ "install", repo })
+		local inst = limen({ "install", repo })
 		local instOut = trim(inst.stdout .. inst.stderr)
-		local lockFile = `{repo}/.jig/jig.lock`
+		local lockFile = `{repo}/.limen/limen.lock`
 		local lockData = if runtime.isFile(lockFile) then runtime.jsonDecode(runtime.readFile(lockFile)) :: any else nil
 		local packs = if lockData and typeof(lockData.packs) == "table" then lockData.packs else {}
 		local repoStatus = trim(git(repo, { "status", "--porcelain" }).stdout)
@@ -217,7 +217,7 @@ return function(report: Report)
 		local expectedChainCommits: { [string]: string } = { top = top010, middle = middle010, bottom = bottom010 }
 		local allInstalled = true
 		for id, expectedCommit in expectedChainCommits do
-			local dir = `{repo}/.jig/local/packs/{id}`
+			local dir = `{repo}/.limen/local/packs/{id}`
 			local entry = packs[id]
 			if
 				not runtime.isFile(`{dir}/pack.json`)
@@ -235,15 +235,15 @@ return function(report: Report)
 
 		report(
 			inst.ok and allInstalled and repoStatus == "",
-			"jig install fetches top, middle, and bottom from pinned tags into .jig/local/packs/ and records all three in jig.lock",
+			"limen install fetches top, middle, and bottom from pinned tags into .limen/local/packs/ and records all three in limen.lock",
 			`ok={tostring(inst.ok)}; status={string.format("%q", repoStatus)}; out={instOut}`
 		)
 
-		local val = jig({ "validate", repo })
-		local targetObj = schema.load.target(`{repo}/.jig/jig.json`) :: schema.Target
+		local val = limen({ "validate", repo })
+		local targetObj = schema.load.target(`{repo}/.limen/limen.json`) :: schema.Target
 		local loaded, loadIssues = schema.load.packFor(targetObj, {
 			root = ROOT,
-			targetFile = `{repo}/.jig/jig.json`,
+			targetFile = `{repo}/.limen/limen.json`,
 			person = false,
 		})
 		local layerOrder = {}
@@ -265,26 +265,26 @@ return function(report: Report)
 				and contains(val.stdout, "target sample is valid")
 				and table.concat(layerOrder, ",") == "base,bottom,middle,top,sample"
 				and originsOk,
-			"jig validate passes and composes base -> bottom -> middle -> top -> sample with provenance on each sourced layer",
+			"limen validate passes and composes base -> bottom -> middle -> top -> sample with provenance on each sourced layer",
 			if loaded then `layers={table.concat(layerOrder, ",")}` else table.concat(loadIssues, "; ")
 		)
 
 		-- Tampering with a transitive installed pack is caught offline by validate.
 		local lockBefore = runtime.readFile(lockFile)
-		local bottomGuide = `{repo}/.jig/local/packs/bottom/guides/bottom.md`
+		local bottomGuide = `{repo}/.limen/local/packs/bottom/guides/bottom.md`
 		write(bottomGuide, "# Tampered\n")
-		local tamperVal = jig({ "validate", repo })
+		local tamperVal = limen({ "validate", repo })
 		local tamperOut = trim(tamperVal.stdout .. tamperVal.stderr)
 		local _, tamperIssues = schema.load.packFor(targetObj, {
 			root = ROOT,
-			targetFile = `{repo}/.jig/jig.json`,
+			targetFile = `{repo}/.limen/limen.json`,
 			person = false,
 		})
-		local reinstall = jig({ "install", repo })
+		local reinstall = limen({ "install", repo })
 		report(
 			not tamperVal.ok
 				and contains(tamperOut, "bottom@0.1.0")
-				and contains(tamperOut, "jig install")
+				and contains(tamperOut, "limen install")
 				and #tamperIssues == 1
 				and reinstall.ok,
 			"editing a transitively installed pack fails offline validation with one line until reinstalled",
@@ -308,11 +308,11 @@ return function(report: Report)
 		writeLocalPack(diamondB, { "right@0.1.0", "left@0.1.0" })
 		writeTarget(diamondB, "./packs/sample", diamondSources)
 
-		local instA = jig({ "install", diamondA })
-		local instB = jig({ "install", diamondB })
-		local valA = jig({ "validate", diamondA })
-		local lockA = if runtime.isFile(`{diamondA}/.jig/jig.lock`) then runtime.readFile(`{diamondA}/.jig/jig.lock`) else ""
-		local lockB = if runtime.isFile(`{diamondB}/.jig/jig.lock`) then runtime.readFile(`{diamondB}/.jig/jig.lock`) else ""
+		local instA = limen({ "install", diamondA })
+		local instB = limen({ "install", diamondB })
+		local valA = limen({ "validate", diamondA })
+		local lockA = if runtime.isFile(`{diamondA}/.limen/limen.lock`) then runtime.readFile(`{diamondA}/.limen/limen.lock`) else ""
+		local lockB = if runtime.isFile(`{diamondB}/.limen/limen.lock`) then runtime.readFile(`{diamondB}/.limen/limen.lock`) else ""
 		local decodedA = if lockA ~= "" then runtime.jsonDecode(lockA) :: any else nil
 		report(
 			instA.ok
@@ -337,7 +337,7 @@ return function(report: Report)
 			["conflict-right"] = "../../repos/conflict-right",
 			bottom = "../../repos/bottom",
 		})
-		local conflictRes = jig({ "install", repo })
+		local conflictRes = limen({ "install", repo })
 		local conflictOut = trim(conflictRes.stdout .. conflictRes.stderr)
 		report(
 			not conflictRes.ok
@@ -358,7 +358,7 @@ return function(report: Report)
 			top = "../../repos/top",
 			middle = "../../repos/middle",
 		})
-		local missingRes = jig({ "install", repo })
+		local missingRes = limen({ "install", repo })
 		local missingOut = trim(missingRes.stdout .. missingRes.stderr)
 		report(
 			not missingRes.ok
@@ -375,7 +375,7 @@ return function(report: Report)
 			["cycle-a"] = "../../repos/cycle-a",
 			["cycle-b"] = "../../repos/cycle-b",
 		})
-		local cycleRes = jig({ "install", repo })
+		local cycleRes = limen({ "install", repo })
 		local cycleOut = trim(cycleRes.stdout .. cycleRes.stderr)
 		report(
 			not cycleRes.ok
@@ -391,11 +391,11 @@ return function(report: Report)
 		local directRepo = `{base}/direct-project`
 		writeTargetRepo(directRepo)
 		writeTarget(directRepo, "top@0.1.0", chainSources)
-		local directInst = jig({ "install", directRepo })
-		local directTarget = schema.load.target(`{directRepo}/.jig/jig.json`) :: schema.Target
+		local directInst = limen({ "install", directRepo })
+		local directTarget = schema.load.target(`{directRepo}/.limen/limen.json`) :: schema.Target
 		local directLoaded, directIssues = schema.load.packFor(directTarget, {
 			root = ROOT,
-			targetFile = `{directRepo}/.jig/jig.json`,
+			targetFile = `{directRepo}/.limen/limen.json`,
 			person = false,
 		})
 		local directLayers = {}

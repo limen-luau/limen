@@ -150,7 +150,7 @@ return function(report: Report)
 	end
 
 	-- The template, hardened and bare, with and without a wall time.
-	local allowed = { "lune run build.luau", "lune run jig work done /r *", 'lune run jig notes for t.json "*" --checkout c' }
+	local allowed = { "lune run build.luau", "lune run limen work done /r *", 'lune run limen notes for t.json "*" --checkout c' }
 	local values: launch.Values = { prompt = "PROMPT", workspace = "/w", run = "/r", allow = allowed, model = "gemini-4-neon-medium", seconds = 600 }
 	local program, hardened = launch.argv(agy, values)
 	local _, bare = launch.argv(agy, values, true)
@@ -173,8 +173,8 @@ return function(report: Report)
 	report(
 		rules
 			== "command(regex:^(& )?lune run build\\.luau$)"
-				.. ` | command(regex:^(& )?lune run jig work done ("[/\\\\]r"|'[/\\\\]r'|[/\\\\]r) {any}$)`
-				.. ` | command(regex:^(& )?lune run jig notes for t\\.json "?{any}"? --checkout c$)`,
+				.. ` | command(regex:^(& )?lune run limen work done ("[/\\\\]r"|'[/\\\\]r'|[/\\\\]r) {any}$)`
+				.. ` | command(regex:^(& )?lune run limen notes for t\\.json "?{any}"? --checkout c$)`,
 		"its hardening allows each allowed command whole, as a PowerShell call too, its text literal, its slashes either way, each path it names bare or in quotes, its other quotes optional, and each * a run that cannot chain another command, inside one settings object",
 		rules
 	)
@@ -212,11 +212,11 @@ return function(report: Report)
 
 	-- Quoting and chaining against the Antigravity launcher's regex rules.
 	do
-		local JIG = "C:/Users/someone/jig/jig.luau"
-		local RUN = "C:/Users/someone/jig/runs/20261126T190825Z-3efcd3"
-		local SHOW = `lune run {JIG} work show {RUN}`
-		local DONE = `lune run {JIG} work done {RUN}`
-		local FILES = `lune run {JIG} work files {RUN}`
+		local LIMEN = "C:/Users/someone/limen/limen.luau"
+		local RUN = "C:/Users/someone/limen/runs/20261126T190825Z-3efcd3"
+		local SHOW = `lune run {LIMEN} work show {RUN}`
+		local DONE = `lune run {LIMEN} work done {RUN}`
+		local FILES = `lune run {LIMEN} work files {RUN}`
 		local _, qArgs = launch.argv(agy, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW, DONE, `{DONE} *`, FILES, `{FILES} *` } })
 		local qRules: { string } = (runtime.jsonDecode(qArgs[#qArgs]) :: any).permissions.allow
 		local function matches(command: string): boolean
@@ -230,8 +230,8 @@ return function(report: Report)
 		report(
 			matches(SHOW)
 				and matches(`& {SHOW}`)
-				and matches(`lune run "{back(JIG)}" work show "{back(RUN)}"`)
-				and matches(`lune run '{back(JIG)}' work show '{back(RUN)}'`)
+				and matches(`lune run "{back(LIMEN)}" work show "{back(RUN)}"`)
+				and matches(`lune run '{back(LIMEN)}' work show '{back(RUN)}'`)
 				and not matches(`{SHOW}; Set-Content -Path chained.txt -Value x`),
 			"the Antigravity launcher's regex allow rules accept bare and quoted paths with either slash and refuse chained commands",
 			`{#qRules} rule(s)`
@@ -541,7 +541,7 @@ return function(report: Report)
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		pcall(workspace.remove, runtime, `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`)
+		pcall(workspace.remove, runtime, `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`)
 		workspace.remove(runtime, sf.base)
 	end
 
@@ -550,7 +550,7 @@ return function(report: Report)
 	-- or unstarted, and exits 2 on bad input.
 	do
 		local reportCmd = agy.report :: { string }
-		local fakeBase = `{runtime.tempDir()}/jig-agy-report-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+		local fakeBase = `{runtime.tempDir()}/limen-agy-report-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 		local fakeHome = `{fakeBase}/home`
 		local emptyHome = `{fakeBase}/empty-home`
 		local logDir = `{fakeHome}/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000001/.system_generated/logs`
@@ -646,7 +646,7 @@ return function(report: Report)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)
-		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+		return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 	end
 	local began = os.clock()
 	local first_ = child({ override, "--input", `brief={f.brief}`, "--policy", "chained", "--launcher", "self-timing" })

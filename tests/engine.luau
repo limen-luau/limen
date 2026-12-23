@@ -13,7 +13,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(): string
-	local dir = `{runtime.tempDir()}/jig-tests-engine-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-engine-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	runtime.makeDir(dir)
 	return dir
 end

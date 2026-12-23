@@ -765,7 +765,7 @@ function acp.run(options: AcpOptions): AcpResult
 			method = "initialize",
 			params = {
 				protocolVersion = acp.PROTOCOL_VERSION,
-				clientInfo = { name = "jig", version = "0.1.0" },
+				clientInfo = { name = "limen", version = "0.1.0" },
 				clientCapabilities = {},
 			},
 		})

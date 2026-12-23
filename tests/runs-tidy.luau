@@ -1,10 +1,10 @@
 --!strict
 -- Ending a run removes its worktree while keeping its branch (saving
--- uncommitted tracked edits and untracked non-ignored files outside `.jig/`
+-- uncommitted tracked edits and untracked non-ignored files outside `.limen/`
 -- into the run directory, named in the record, and deleting the branch only
--- when its head is already in base); `jig runs` lists runs and orphan `jig/*`
--- branches; `jig runs prune` tidies ended worktrees and merged `jig/*`
--- branches without touching active runs; and `jig runs open <id>` restores a
+-- when its head is already in base); `limen runs` lists runs and orphan `limen/*`
+-- branches; `limen runs prune` tidies ended worktrees and merged `limen/*`
+-- branches without touching active runs; and `limen runs open <id>` restores a
 -- removed worktree on its branch. Run from tests/run or tests/only runs-tidy.
 
 local fixtures = require("./fixtures/sprint/fixture")
@@ -96,7 +96,7 @@ return function(report: Report)
 	)
 
 	-- 2. Stopped run holding a commit, a tracked edit, an untracked file,
-	--    plus a gitignored file and a .jig/ file (both excluded from saving).
+	--    plus a gitignored file and a .limen/ file (both excluded from saving).
 	local stoppedBrief = writeBrief(f, "stopped-work", "Work that stops mid-way")
 	local stoppedStart = startBrief(f, stoppedBrief, wfFile, "interactive", impl)
 	local stoppedPaused = shared.drive(stoppedStart.dir, "good", impl)
@@ -107,8 +107,8 @@ return function(report: Report)
 	workspace.makeDirs(runtime :: any, `{stoppedWt.dir}/notes`)
 	runtime.writeFile(`{stoppedWt.dir}/notes/scratch.txt`, "untracked note to keep\n")
 	runtime.writeFile(`{stoppedWt.dir}/ignored.tmp`, "gitignored output\n")
-	workspace.makeDirs(runtime :: any, `{stoppedWt.dir}/.jig/local`)
-	runtime.writeFile(`{stoppedWt.dir}/.jig/local/internal.txt`, "jig internal file\n")
+	workspace.makeDirs(runtime :: any, `{stoppedWt.dir}/.limen/local`)
+	runtime.writeFile(`{stoppedWt.dir}/.limen/local/internal.txt`, "limen internal file\n")
 
 	local stoppedView = workflow.resume({
 		dir = stoppedPaused.dir,
@@ -119,7 +119,7 @@ return function(report: Report)
 	local patchFile = `{stoppedView.dir}/uncommitted/tracked.patch`
 	local untrackedCopy = `{stoppedView.dir}/uncommitted/untracked/notes/scratch.txt`
 	local ignoredCopy = `{stoppedView.dir}/uncommitted/untracked/ignored.tmp`
-	local jigCopy = `{stoppedView.dir}/uncommitted/untracked/.jig/local/internal.txt`
+	local limenCopy = `{stoppedView.dir}/uncommitted/untracked/.limen/local/internal.txt`
 	local patchText = if runtime.isFile(patchFile) then runtime.readFile(patchFile) else ""
 	local untrackedText = if runtime.isFile(untrackedCopy) then runtime.readFile(untrackedCopy) else ""
 	report(
@@ -132,12 +132,12 @@ return function(report: Report)
 	report(
 		runtime.isFile(patchFile)
 			and string.find(patchText, "hello, edited after commit", 1, true) ~= nil
-			and string.find(patchText, ".jig", 1, true) == nil
+			and string.find(patchText, ".limen", 1, true) == nil
 			and untrackedText == "untracked note to keep\n"
 			and not runtime.isFile(ignoredCopy)
-			and not runtime.isFile(jigCopy),
-		"uncommitted tracked edits and non-ignored untracked files are saved in the run directory, excluding .jig/ and gitignored files",
-		`patch={tostring(runtime.isFile(patchFile))}; untracked={tostring(runtime.isFile(untrackedCopy))}; ignored={tostring(runtime.isFile(ignoredCopy))}; jig={tostring(runtime.isFile(jigCopy))}`
+			and not runtime.isFile(limenCopy),
+		"uncommitted tracked edits and non-ignored untracked files are saved in the run directory, excluding .limen/ and gitignored files",
+		`patch={tostring(runtime.isFile(patchFile))}; untracked={tostring(runtime.isFile(untrackedCopy))}; ignored={tostring(runtime.isFile(ignoredCopy))}; limen={tostring(runtime.isFile(limenCopy))}`
 	)
 	local stoppedRecordPath = (stoppedView.run.pins :: any).record
 	local stoppedRecordMd = if typeof(stoppedRecordPath) == "string" and runtime.isFile(stoppedRecordPath)
@@ -157,24 +157,24 @@ return function(report: Report)
 		`hasSection={tostring(string.find(stoppedRecordMd, "## Uncommitted changes", 1, true) ~= nil)}; sameJson={tostring(stoppedRecordJson == rebuiltJson)}`
 	)
 
-	-- 3. A run still waiting at review (interactive), plus an orphan jig/*
-	--    branch already in base and an unrelated non-jig branch.
+	-- 3. A run still waiting at review (interactive), plus an orphan limen/*
+	--    branch already in base and an unrelated non-limen branch.
 	local waitingBrief = writeBrief(f, "waiting-work", "Work waiting on a person")
 	local waitingStart = startBrief(f, waitingBrief, wfFile, "interactive", impl)
 	local waitingView = shared.drive(waitingStart.dir, "good", impl)
 	local waitingId = waitingView.run.id
 	local waitingWt = waitingView.checkpoint.state.worktree
 	local waitingBranch = waitingWt.branch :: string
-	git(f.repo, { "branch", "jig/orphan-merged", "main" })
+	git(f.repo, { "branch", "limen/orphan-merged", "main" })
 	git(f.repo, { "branch", "feature/untouched", "main" })
 
-	-- 4. `runs` lists all four correctly and excludes branches outside `jig/*`.
+	-- 4. `runs` lists all four correctly and excludes branches outside `limen/*`.
 	local listed = runs.list(target, targetFile, f.repo, runsDir)
 	local accEntry = findEntry(listed, acceptedId)
 	local stopEntry = findEntry(listed, stoppedId)
 	local waitEntry = findEntry(listed, waitingId)
 	local orphanEntry = findEntry(listed, "orphan-merged")
-	local nonJigEntry = findEntry(listed, "feature/untouched")
+	local nonLimenEntry = findEntry(listed, "feature/untouched")
 	report(
 		#listed == 4
 			and accEntry ~= nil
@@ -201,11 +201,11 @@ return function(report: Report)
 			and orphanEntry ~= nil
 			and orphanEntry.brief == nil
 			and orphanEntry.outcome == "orphan"
-			and orphanEntry.branch == "jig/orphan-merged"
+			and orphanEntry.branch == "limen/orphan-merged"
 			and orphanEntry.ahead == 0
 			and orphanEntry.inBase == true
 			and orphanEntry.worktree == false
-			and nonJigEntry == nil,
+			and nonLimenEntry == nil,
 		"runs lists accepted, stopped, waiting, and orphan entries with brief, outcome, branch, commits ahead, in-base, and worktree state",
 		runs.render(target.id, f.repo, listed)
 	)
@@ -231,7 +231,7 @@ return function(report: Report)
 	)
 
 	-- 6. `prune` removes the reopened ended worktree, deletes the orphan branch
-	--    already in base, and leaves the waiting run and non-jig branch untouched.
+	--    already in base, and leaves the waiting run and non-limen branch untouched.
 	local actions, pruneErrs = runs.prune(target, targetFile, f.repo, runsDir)
 	local actionsText = table.concat(actions, "\n")
 	report(
@@ -240,11 +240,11 @@ return function(report: Report)
 			and branchExists(f.repo, acceptedBranch)
 			and runtime.isDir(waitingWt.dir)
 			and branchExists(f.repo, waitingBranch)
-			and not branchExists(f.repo, "jig/orphan-merged")
+			and not branchExists(f.repo, "limen/orphan-merged")
 			and branchExists(f.repo, "feature/untouched")
 			and string.find(actionsText, `removed worktree for {acceptedId}`, 1, true) ~= nil
-			and string.find(actionsText, "deleted branch jig/orphan-merged", 1, true) ~= nil,
-		"prune removes ended worktrees, deletes orphan jig/* branches already in base, prints each action, and never touches waiting runs or non-jig branches",
+			and string.find(actionsText, "deleted branch limen/orphan-merged", 1, true) ~= nil,
+		"prune removes ended worktrees, deletes orphan limen/* branches already in base, prints each action, and never touches waiting runs or non-limen branches",
 		actionsText .. (if #pruneErrs > 0 then "\nerrors: " .. table.concat(pruneErrs, "; ") else "")
 	)
 
@@ -290,7 +290,7 @@ return function(report: Report)
 		checkout = f.repo,
 		base = "main",
 		dir = trapDir,
-		branch = "jig/trap-save",
+		branch = "limen/trap-save",
 	}) :: workspace.Worktree
 	runtime.writeFile(`{trapWt.dir}/src/hello.txt`, "unsaved edit\n")
 	local failWriteTools = {
@@ -372,7 +372,7 @@ return function(report: Report)
 		checkout = f.repo,
 		base = "main",
 		dir = trapFailDir,
-		branch = "jig/trap-delete-fail",
+		branch = "limen/trap-delete-fail",
 	}) :: workspace.Worktree
 	local failDeleteTools = {
 		isFile = runtime.isFile,
@@ -413,10 +413,10 @@ return function(report: Report)
 	)
 	workspace.remove(runtime, trapFailWt.dir)
 
-	-- 9. End-to-end CLI invocation through `jig.luau runs` and `jig.luau runs prune`
+	-- 9. End-to-end CLI invocation through `limen.luau runs` and `limen.luau runs prune`
 	--    on a seated temp repository with an orphan branch.
 	local cliRepo = `{f.base}/cli-seated`
-	workspace.makeDirs(runtime :: any, `{cliRepo}/.jig/packs/cli-demo/roles`)
+	workspace.makeDirs(runtime :: any, `{cliRepo}/.limen/packs/cli-demo/roles`)
 	git(cliRepo, { "init", "-q", "-b", "main" })
 	git(cliRepo, { "config", "user.name", "Fixture" })
 	git(cliRepo, { "config", "user.email", "fixture@example.invalid" })
@@ -424,11 +424,11 @@ return function(report: Report)
 	git(cliRepo, { "add", "README.md" })
 	git(cliRepo, { "commit", "-q", "-m", "chore: initial" })
 	runtime.writeFile(
-		`{cliRepo}/.jig/jig.json`,
+		`{cliRepo}/.limen/limen.json`,
 		runtime.jsonEncode({ id = "cli-demo", pack = "./packs/cli-demo", worktrees = "../{id}-runs", integrate = "branch" })
 	)
 	runtime.writeFile(
-		`{cliRepo}/.jig/packs/cli-demo/pack.json`,
+		`{cliRepo}/.limen/packs/cli-demo/pack.json`,
 		runtime.jsonEncode({
 			id = "cli-demo",
 			version = "0.1.0",
@@ -437,7 +437,7 @@ return function(report: Report)
 		})
 	)
 	runtime.writeFile(
-		`{cliRepo}/.jig/packs/cli-demo/roles/engineer.json`,
+		`{cliRepo}/.limen/packs/cli-demo/roles/engineer.json`,
 		runtime.jsonEncode({
 			id = "engineer",
 			label = "Engineer",
@@ -448,26 +448,26 @@ return function(report: Report)
 			exposes = {},
 		})
 	)
-	git(cliRepo, { "branch", "jig/cli-orphan", "main" })
+	git(cliRepo, { "branch", "limen/cli-orphan", "main" })
 
 	local cliList = runtime.run(
 		runtime.executable,
-		{ "run", `{fixtures.ROOT}/jig.luau`, "runs", "--target", cliRepo },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{fixtures.ROOT}/limen.luau`, "runs", "--target", cliRepo },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	local cliPrune = runtime.run(
 		runtime.executable,
-		{ "run", `{fixtures.ROOT}/jig.luau`, "runs", "prune", "--target", cliRepo },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{fixtures.ROOT}/limen.luau`, "runs", "prune", "--target", cliRepo },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	report(
 		cliList.ok
 			and string.find(cliList.stdout, "cli-orphan", 1, true) ~= nil
 			and string.find(cliList.stdout, "orphan", 1, true) ~= nil
 			and cliPrune.ok
-			and string.find(cliPrune.stdout, "deleted branch jig/cli-orphan", 1, true) ~= nil
-			and not branchExists(cliRepo, "jig/cli-orphan"),
-		"lune run jig runs and jig runs prune work end-to-end against a target directory",
+			and string.find(cliPrune.stdout, "deleted branch limen/cli-orphan", 1, true) ~= nil
+			and not branchExists(cliRepo, "limen/cli-orphan"),
+		"lune run limen runs and limen runs prune work end-to-end against a target directory",
 		`list=({cliList.code}) {trim(cliList.stdout .. cliList.stderr)}; prune=({cliPrune.code}) {trim(cliPrune.stdout .. cliPrune.stderr)}`
 	)
 

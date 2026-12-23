@@ -1,0 +1,22 @@
+{
+	"id": "technical-writer",
+	"audience": "People running limen on a project of their own for the first time",
+	"owns": {
+		"limen": ["README.md", "docs/**"]
+	},
+	"reads": {
+		"targets": {
+			"limen": ["README.md", "docs/**"]
+		},
+		"pack": ["roles/technical-writer.json", "guides/voice.md"]
+	},
+	"forbids": {
+		"paths": {
+			"limen": ["src/**", "scripts/**", "tests/**"]
+		},
+		"vocabulary": []
+	},
+	"exposes": {
+		"limen": ["README.md", "docs/**"]
+	}
+}

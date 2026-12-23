@@ -31,8 +31,8 @@ type Result = workflow.Result
 -- committed itself.
 local PLAN = planCheck.PLAN
 
--- jig's own folder in a worktree, which no status of it counts.
-local OWN = ".jig/"
+-- limen's own folder in a worktree, which no status of it counts.
+local OWN = ".limen/"
 
 local nodes = {}
 
@@ -115,7 +115,7 @@ function nodes.worktree(ctx: Ctx): Result
 		checkout = checkout,
 		base = base,
 		dir = dir,
-		branch = `jig/{run.id}`,
+		branch = `limen/{run.id}`,
 		env = target.env,
 		bin = target.bin,
 	})
@@ -308,7 +308,7 @@ function nodes.preflight(ctx: Ctx): Result
 	end
 	local at = worktree.dir
 	if plan.siloed then
-		at = `{ctx.tools.tempDir()}/jig/{ctx.run.id}/preflight/{ctx.node.id}`
+		at = `{ctx.tools.tempDir()}/limen/{ctx.run.id}/preflight/{ctx.node.id}`
 		if ctx.tools.isDir(at) then
 			ctx.tools.removeDir(at)
 		end
@@ -371,7 +371,7 @@ function nodes.preflight(ctx: Ctx): Result
 end
 
 -- Checks that the branch holds a commit since its base and that the worktree
--- holds no uncommitted changes outside jig's own folder.
+-- holds no uncommitted changes outside limen's own folder.
 local function verifyCommitted(ctx: Ctx, worktree: any): Result?
 	local log = git(ctx, worktree.dir, { "log", "--format=%h %s", `{worktree.commit}..HEAD` }) or ""
 	local commits = lines(log)
@@ -460,7 +460,7 @@ function nodes.commit(ctx: Ctx): Result
 
 	local made = {}
 	for index, entry in plan do
-		local message = `{ctx.tools.tempDir()}/jig/{ctx.run.id}-commit-{index}.txt`
+		local message = `{ctx.tools.tempDir()}/limen/{ctx.run.id}-commit-{index}.txt`
 		workspace.makeDirs(ctx.tools, string.match(message, "^(.*)/[^/]+$") :: string)
 		ctx.tools.writeFile(message, entry.message)
 		local args = { "add", "-A", "--" }

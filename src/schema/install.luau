@@ -1,7 +1,7 @@
 --!strict
--- Installs sourced packs from git tags into `.jig/local/packs/<id>/` (and
--- `.jig/local/packs/@<library>/<pack>/` for library packs), records their
--- commits and file-tree hashes in `.jig/jig.lock`, and resolves installed
+-- Installs sourced packs from git tags into `.limen/local/packs/<id>/` (and
+-- `.limen/local/packs/@<library>/<pack>/` for library packs), records their
+-- commits and file-tree hashes in `.limen/limen.lock`, and resolves installed
 -- packs offline against that lock.
 
 local locate = require("./locate")
@@ -42,7 +42,7 @@ export type Installed = {
 
 local install = {}
 
-install.LOCK = "jig.lock"
+install.LOCK = "limen.lock"
 install.LOCAL = "local"
 
 local function trim(text: string): string
@@ -63,7 +63,7 @@ local function makeDirs(dir: string)
 	end
 end
 
--- Compact JSON laid out with tabs for human-readable `.jig/jig.lock`.
+-- Compact JSON laid out with tabs for human-readable `.limen/limen.lock`.
 local function pretty(compact: string): string
 	local out, depth, quoted, index = {}, 0, false, 1
 	local function newline()
@@ -127,7 +127,7 @@ function install.resolveSource(source: string, baseDir: string): string
 	return locate.absolute(locate.join(baseDir, source))
 end
 
-function install.jigDirFor(targetFile: string): string
+function install.limenDirFor(targetFile: string): string
 	return locate.parentDir(locate.absolute(targetFile))
 end
 
@@ -139,15 +139,15 @@ function install.targetDirFor(targetFile: string): string
 end
 
 function install.lockFileFor(targetFile: string): string
-	return `{install.jigDirFor(targetFile)}/{install.LOCK}`
+	return `{install.limenDirFor(targetFile)}/{install.LOCK}`
 end
 
-function install.packsDir(jigDir: string): string
-	return `{jigDir}/{install.LOCAL}/packs`
+function install.packsDir(limenDir: string): string
+	return `{limenDir}/{install.LOCAL}/packs`
 end
 
 function install.packsDirFor(targetFile: string): string
-	return install.packsDir(install.jigDirFor(targetFile))
+	return install.packsDir(install.limenDirFor(targetFile))
 end
 
 local function normLower(path: string): string
@@ -162,9 +162,9 @@ local function pathsOverlap(a: string, b: string): boolean
 		or string.sub(nb, 1, #na + 1) == na .. "/"
 end
 
-function install.isInsideLocal(path: string, jigDir: string): boolean
+function install.isInsideLocal(path: string, limenDir: string): boolean
 	local normPath = normLower(path)
-	local normLocal = normLower(`{jigDir}/{install.LOCAL}`)
+	local normLocal = normLower(`{limenDir}/{install.LOCAL}`)
 	return normPath == normLocal or string.sub(normPath, 1, #normLocal + 1) == normLocal .. "/"
 end
 
@@ -261,7 +261,7 @@ local function sourceFor(sources: { [string]: string }?, id: string): (string?, 
 end
 
 -- Offline resolution for a pack `id@expectedVersion` against `target.sources`
--- and `.jig/jig.lock`. Returns (nil, nil) when `id` has no source.
+-- and `.limen/limen.lock`. Returns (nil, nil) when `id` has no source.
 function install.resolve(
 	target: types.Target,
 	targetFile: string?,
@@ -273,40 +273,40 @@ function install.resolve(
 		return nil, nil
 	end
 	if not targetFile or targetFile == "" then
-		return nil, `pack {id}@{expectedVersion} is sourced and requires a target file to resolve; run jig install <target dir>`
+		return nil, `pack {id}@{expectedVersion} is sourced and requires a target file to resolve; run limen install <target dir>`
 	end
 	local targetDir = install.targetDirFor(targetFile)
-	local jigDir = install.jigDirFor(targetFile)
-	local lockFile = `{jigDir}/{install.LOCK}`
-	local packDir = `{install.packsDir(jigDir)}/{id}`
-	local legacyPackDir = `{jigDir}/packs/{id}`
+	local limenDir = install.limenDirFor(targetFile)
+	local lockFile = `{limenDir}/{install.LOCK}`
+	local packDir = `{install.packsDir(limenDir)}/{id}`
+	local legacyPackDir = `{limenDir}/packs/{id}`
 	local normSource = install.normalizeSource(rawSource)
 
 	local lock, lockErr = install.readLock(lockFile)
 	if not lock then
-		return nil, `pack {id}@{expectedVersion} is not installed ({lockErr}); run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} is not installed ({lockErr}); run limen install {targetDir}`
 	end
 	local entry = lock.packs[id]
 	if not entry then
-		return nil, `pack {id}@{expectedVersion} is not installed (absent from {install.LOCK}); run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} is not installed (absent from {install.LOCK}); run limen install {targetDir}`
 	end
 	if entry.version ~= expectedVersion then
-		return nil, `pack {id}@{expectedVersion} is installed at {entry.version}; run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} is installed at {entry.version}; run limen install {targetDir}`
 	end
 	if entry.source ~= normSource then
-		return nil, `pack {id}@{expectedVersion} is installed from {entry.source}, not {normSource}; run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} is installed from {entry.source}, not {normSource}; run limen install {targetDir}`
 	end
 	if lib and folder then
 		local expectedTag = packid.tagFor(id, expectedVersion)
 		if entry.tag ~= expectedTag then
-			return nil, `pack {id}@{expectedVersion} is locked at tag {tostring(entry.tag)}, not {expectedTag}; run jig install {targetDir}`
+			return nil, `pack {id}@{expectedVersion} is locked at tag {tostring(entry.tag)}, not {expectedTag}; run limen install {targetDir}`
 		end
 	end
 	if not runtime.isFile(`{packDir}/pack.json`) then
 		if runtime.isFile(`{legacyPackDir}/pack.json`) then
-			return nil, `pack {id}@{expectedVersion} is in the old location ({legacyPackDir}) instead of {packDir}; run jig install {targetDir}`
+			return nil, `pack {id}@{expectedVersion} is in the old location ({legacyPackDir}) instead of {packDir}; run limen install {targetDir}`
 		end
-		return nil, `pack {id}@{expectedVersion} is not installed at {packDir}; run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} is not installed at {packDir}; run limen install {targetDir}`
 	end
 	local okManifest, decodedManifest = pcall(runtime.jsonDecode, runtime.readFile(`{packDir}/pack.json`))
 	if
@@ -315,11 +315,11 @@ function install.resolve(
 		or (decodedManifest :: { [string]: unknown }).id ~= id
 		or (decodedManifest :: { [string]: unknown }).version ~= expectedVersion
 	then
-		return nil, `pack {id}@{expectedVersion} at {packDir} does not match {install.LOCK}; run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} at {packDir} does not match {install.LOCK}; run limen install {targetDir}`
 	end
 	local actualSha = install.hashTree(packDir)
 	if actualSha ~= entry.sha256 then
-		return nil, `pack {id}@{expectedVersion} installed files no longer match {install.LOCK}; run jig install {targetDir}`
+		return nil, `pack {id}@{expectedVersion} installed files no longer match {install.LOCK}; run limen install {targetDir}`
 	end
 	return {
 		dir = packDir,
@@ -329,7 +329,7 @@ function install.resolve(
 end
 
 export type RunOptions = {
-	-- Bundled packs directory, defaulting to jig's own `packs/`.
+	-- Bundled packs directory, defaulting to limen's own `packs/`.
 	packs: string?,
 }
 
@@ -388,16 +388,16 @@ local function collectWanted(
 	targetFile: string,
 	bundledDir: string
 ): ({ Wanted }?, { [string]: Wanted }?, { string }, LocalPackInfo?)
-	local jigDir = install.jigDirFor(targetFile)
+	local limenDir = install.limenDirFor(targetFile)
 	if string.sub(target.pack, 1, 2) == "./" then
-		local localDir = locate.normalize(locate.join(jigDir, target.pack))
-		if install.isInsideLocal(localDir, jigDir) then
-			return nil, nil, { `target.pack {target.pack} must not be inside .jig/local/` }, nil
+		local localDir = locate.normalize(locate.join(limenDir, target.pack))
+		if install.isInsideLocal(localDir, limenDir) then
+			return nil, nil, { `target.pack {target.pack} must not be inside .limen/local/` }, nil
 		end
 	end
 	local sources: { [string]: string } = target.sources or {}
 	local hasSources = next(sources) ~= nil
-	local existingLock = install.readLock(`{jigDir}/{install.LOCK}`)
+	local existingLock = install.readLock(`{limenDir}/{install.LOCK}`)
 	local byId: { [string]: Wanted } = {}
 	local issues: { string } = {}
 	local localPack: LocalPackInfo? = nil
@@ -422,7 +422,7 @@ local function collectWanted(
 	end
 
 	if string.sub(target.pack, 1, 2) == "./" then
-		local dir = locate.normalize(locate.join(jigDir, target.pack))
+		local dir = locate.normalize(locate.join(limenDir, target.pack))
 		local manifest = `{dir}/pack.json`
 		if not runtime.isFile(manifest) then
 			if hasSources then
@@ -504,8 +504,8 @@ local function collectWanted(
 		table.sort(keys)
 		for _, key in keys do
 			local seat = target.seats[key]
-			local isJig = string.sub(key, 1, 4) == "jig/"
-			local id = if isJig then string.sub(key, 5) else key
+			local builtinName = string.match(key, "^limen/(.+)$")
+			local id = builtinName or key
 			local src, srcKey = sourceFor(sources, id)
 			if src ~= nil then
 				want(id, seat.version, `target.seats[{string.format("%q", key)}]`, false)
@@ -518,7 +518,7 @@ local function collectWanted(
 		end
 	end
 
-	local packsRoot = install.packsDir(jigDir)
+	local packsRoot = install.packsDir(limenDir)
 	local list: { Wanted } = {}
 	for _, item in byId do
 		local dest = locate.normalize(`{packsRoot}/{item.id}`)
@@ -539,12 +539,12 @@ end
 
 -- Fetches every sourced pack referenced by `target` and transitively extended
 -- by those packs, verifies each tag and `pack.json`, and atomically updates
--- `.jig/local/packs/<id>/` (or `@<library>/<pack>/`) and `.jig/jig.lock`.
+-- `.limen/local/packs/<id>/` (or `@<library>/<pack>/`) and `.limen/limen.lock`.
 function install.run(target: types.Target, targetFile: string, options: RunOptions?): ({ Installed }?, { string })
 	local sources = target.sources
-	local jigDir = install.jigDirFor(targetFile)
-	local lockFile = `{jigDir}/{install.LOCK}`
-	local bundledDir = (options and options.packs) or locate.jigPacks()
+	local limenDir = install.limenDirFor(targetFile)
+	local lockFile = `{limenDir}/{install.LOCK}`
+	local bundledDir = (options and options.packs) or locate.limenPacks()
 
 	local wanted, byIdMap, collectIssues, localPack = collectWanted(target, targetFile, bundledDir)
 	if not wanted or not byIdMap then
@@ -562,7 +562,7 @@ function install.run(target: types.Target, targetFile: string, options: RunOptio
 	local sourceMap = sources :: { [string]: string }
 	local byId: { [string]: Wanted } = byIdMap
 	local token = string.sub(runtime.sha256(`{targetFile}:{runtime.now()}:{os.clock()}:{math.random()}`), 1, 12)
-	local stageDir = `{runtime.tempDir()}/jig-install-{token}`
+	local stageDir = `{runtime.tempDir()}/limen-install-{token}`
 	makeDirs(stageDir)
 
 	local function cleanup()
@@ -623,7 +623,7 @@ function install.run(target: types.Target, targetFile: string, options: RunOptio
 			return
 		end
 
-		local dest = locate.normalize(`{install.packsDir(jigDir)}/{id}`)
+		local dest = locate.normalize(`{install.packsDir(limenDir)}/{id}`)
 		if localPack and pathsOverlap(dest, localPack.dir) then
 			table.insert(issues, `pack {id} install path {dest} collides with target.pack {target.pack}`)
 			return
@@ -632,7 +632,7 @@ function install.run(target: types.Target, targetFile: string, options: RunOptio
 		local rawSource, _, lib, packFolder = sourceFor(sourceMap, id)
 		local isLibrary = lib ~= nil and packFolder ~= nil
 		local normSource = install.normalizeSource(rawSource :: string)
-		local cloneSource = install.resolveSource(rawSource :: string, jigDir)
+		local cloneSource = install.resolveSource(rawSource :: string, limenDir)
 		local tag = packid.tagFor(id, version)
 
 		local remoteCommit, remoteErr = resolveRemoteTag(cloneSource, tag)
@@ -782,9 +782,9 @@ function install.run(target: types.Target, targetFile: string, options: RunOptio
 	end)
 
 	-- Every pack fetched and verified: replace installed directories and lock.
-	local packsRoot = install.packsDir(jigDir)
+	local packsRoot = install.packsDir(limenDir)
 	makeDirs(packsRoot)
-	locate.provisionApi(`{jigDir}/{install.LOCAL}`)
+	locate.provisionApi(`{limenDir}/{install.LOCAL}`)
 	local lockPacks: { [string]: LockEntry } = {}
 	local installed: { Installed } = {}
 
@@ -826,10 +826,10 @@ function install.run(target: types.Target, targetFile: string, options: RunOptio
 	runtime.writeFile(lockTmp, pretty(runtime.jsonEncode({ version = 1, packs = lockPacks })))
 	runtime.rename(lockTmp, lockFile)
 
-	-- Remove legacy `.jig/packs/<id>/` copies for locked ids, keeping the
+	-- Remove legacy `.limen/packs/<id>/` copies for locked ids, keeping the
 	-- project's own pack and any folder without a matching pack.json.
 	for id in lockPacks do
-		local legacyDir = `{jigDir}/packs/{id}`
+		local legacyDir = `{limenDir}/packs/{id}`
 		if localPack and pathsOverlap(legacyDir, localPack.dir) then
 			continue
 		end

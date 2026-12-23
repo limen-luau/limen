@@ -1,10 +1,10 @@
 --!strict
 -- The four guardrail plugs (layers, neutrality, schema-conventions,
 -- ownership-coverage): each fails on a fixture repository that breaks its rule,
--- passes on one that keeps it, passes on this repository with packs/jig's
+-- passes on one that keeps it, passes on this repository with packs/limen's
 -- settings, resolves relative settings against the checked repository rather
--- than jig's root, uses non-project-specific defaults when given no settings,
--- and is wired into packs/jig's sprint workflow override. Run from tests/run
+-- than limen's root, uses non-project-specific defaults when given no settings,
+-- and is wired into packs/limen's sprint workflow override. Run from tests/run
 -- or tests/only guards.
 
 local runtime = require("@runtime")
@@ -18,7 +18,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -66,7 +66,7 @@ end
 local function runPlug(plugName: string, args: { string }, cwd: string?): runtime.RunResult
 	local argv = { "run", `{ROOT}/plugs/{plugName}.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 local function linesOf(text: string): { string }
@@ -177,35 +177,35 @@ return function(report: Report)
 		)
 
 		-- Settings resolution trap: relative path resolves against snapshot.worktree,
-		-- not jig's root (jig has no settings/layers.json, and fixture has its own).
-		local missingInFixture = runPlug("layers", { layersSnap, "packs/jig/settings/layers.json" })
+		-- not limen's root (limen has no settings/layers.json, and fixture has its own).
+		local missingInFixture = runPlug("layers", { layersSnap, "packs/limen/settings/layers.json" })
 		local missingOut = if runtime.lacks.stderr then missingInFixture.stdout else missingInFixture.stderr
 		report(
 			missingInFixture.code == 2 and contains(missingOut, "settings file does not exist"),
-			"plugs/layers.luau resolves relative settings paths against the checked repository, never against jig's root",
+			"plugs/layers.luau resolves relative settings paths against the checked repository, never against limen's root",
 			trim(missingInFixture)
 		)
 
 		-- This repository, via snapshot and via scripts/check-imports.
-		local jigSnap = writeSnapshot(`{base}/jig-layers-snap.json`, ROOT)
-		local onJig = runPlug("layers", { jigSnap, "packs/jig/settings/layers.json" })
+		local limenSnap = writeSnapshot(`{base}/limen-layers-snap.json`, ROOT)
+		local onLimen = runPlug("layers", { limenSnap, "packs/limen/settings/layers.json" })
 		local viaScript = runtime.run(runtime.executable, { "run", `{ROOT}/scripts/check-imports.luau`, ROOT })
 		report(
-			onJig.code == 0 and viaScript.code == 0,
-			"plugs/layers.luau and scripts/check-imports pass on this repository with packs/jig/settings/layers.json",
-			`plug=({onJig.code}) {trim(onJig)}; script=({viaScript.code}) {trim(viaScript)}`
+			onLimen.code == 0 and viaScript.code == 0,
+			"plugs/layers.luau and scripts/check-imports pass on this repository with packs/limen/settings/layers.json",
+			`plug=({onLimen.code}) {trim(onLimen)}; script=({viaScript.code}) {trim(viaScript)}`
 		)
 	end
 
 	-- 3. plugs/neutrality.luau: fixture breaking rules, fixture keeping rules, and this repository.
 	do
 		local neutRepo = `{base}/neutrality-repo`
-		write(`{neutRepo}/pkg/clean.luau`, "-- For example, cargo builds projects.\nlocal dir = \".jig/local\"\nreturn dir\n")
+		write(`{neutRepo}/pkg/clean.luau`, "-- For example, cargo builds projects.\nlocal dir = \".limen/local\"\nreturn dir\n")
 		write(`{neutRepo}/pkg/legacy.luau`, 'local tool = "cargo"\nreturn tool\n')
 		write(`{neutRepo}/settings/neutrality.json`, {
 			names = { "acme", "cargo" },
 			scope = { "pkg" },
-			strip = { "jig" },
+			strip = { "limen" },
 			exampleMarks = { "for example", "such as", "e.g." },
 			commentPrefixes = { "--" },
 			against = "main",
@@ -223,7 +223,7 @@ return function(report: Report)
 			trim(clean)
 		)
 
-		-- Neutrality trap: standalone configured name is caught even though "jig" is stripped.
+		-- Neutrality trap: standalone configured name is caught even though "limen" is stripped.
 		write(`{neutRepo}/pkg/leaky.luau`, 'local project = "acme"\nreturn project\n')
 		local leaky = runPlug("neutrality", { neutSnap, "settings/neutrality.json" })
 		report(
@@ -236,7 +236,7 @@ return function(report: Report)
 		write(`{neutRepo}/settings/neutrality.json`, {
 			names = { "acme", "cargo" },
 			scope = { "pkg" },
-			strip = { "jig" },
+			strip = { "limen" },
 			exampleMarks = { "for example", "such as", "e.g." },
 			commentPrefixes = { "--" },
 			against = "main",
@@ -258,7 +258,7 @@ return function(report: Report)
 		write(`{neutRepo}/settings/neutrality.json`, {
 			names = { "acme", "cargo" },
 			scope = { "pkg" },
-			strip = { "jig" },
+			strip = { "limen" },
 			exampleMarks = { "for example", "such as", "e.g." },
 			commentPrefixes = { "--" },
 			against = "main",
@@ -273,18 +273,18 @@ return function(report: Report)
 			trim(stale)
 		)
 
-		-- A line naming a project from packs/jig/settings/neutrality.json alone fails.
+		-- A line naming a project from packs/limen/settings/neutrality.json alone fails.
 		local projectRepo = `{base}/project-repo`
-		local jigNeutSettings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: { [string]: any }
+		local limenNeutSettings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/limen/settings/neutrality.json`)) :: { [string]: any }
 		local sampleProject = ""
-		for _, group in jigNeutSettings.groups or {} do
+		for _, group in limenNeutSettings.groups or {} do
 			if group.id == "projects" and typeof(group.names) == "table" and #group.names > 0 then
 				sampleProject = group.names[#group.names]
 			end
 		end
-		jigNeutSettings.against = nil
-		jigNeutSettings.baseline = {}
-		write(`{projectRepo}/settings/neutrality.json`, jigNeutSettings)
+		limenNeutSettings.against = nil
+		limenNeutSettings.baseline = {}
+		write(`{projectRepo}/settings/neutrality.json`, limenNeutSettings)
 		write(`{projectRepo}/src/leaky.luau`, `local project = "{sampleProject}"\nreturn project\n`)
 		local projectSnap = writeSnapshot(`{base}/project-snap.json`, projectRepo)
 		local projectLeaky = runPlug("neutrality", { projectSnap, "settings/neutrality.json" })
@@ -292,18 +292,18 @@ return function(report: Report)
 			sampleProject ~= ""
 				and projectLeaky.code == 1
 				and contains(projectLeaky.stdout, `src/leaky.luau names "{sampleProject}" 1 time(s), and the baseline allows 0`),
-			"plugs/neutrality.luau fails (exit 1) when a line names a project from packs/jig/settings/neutrality.json",
+			"plugs/neutrality.luau fails (exit 1) when a line names a project from packs/limen/settings/neutrality.json",
 			trim(projectLeaky)
 		)
 
 		-- This repository, via snapshot and via scripts/check-neutrality.
-		local jigSnap = writeSnapshot(`{base}/jig-neut-snap.json`, ROOT)
-		local onJig = runPlug("neutrality", { jigSnap, "packs/jig/settings/neutrality.json" })
+		local limenSnap = writeSnapshot(`{base}/limen-neut-snap.json`, ROOT)
+		local onLimen = runPlug("neutrality", { limenSnap, "packs/limen/settings/neutrality.json" })
 		local viaScript = runtime.run(runtime.executable, { "run", `{ROOT}/scripts/check-neutrality.luau`, ROOT })
 		report(
-			onJig.code == 0 and viaScript.code == 0,
+			onLimen.code == 0 and viaScript.code == 0,
 			"plugs/neutrality.luau and scripts/check-neutrality pass on this repository (including plugs/)",
-			`plug=({onJig.code}) {trim(onJig)}; script=({viaScript.code}) {trim(viaScript)}`
+			`plug=({onLimen.code}) {trim(onLimen)}; script=({viaScript.code}) {trim(viaScript)}`
 		)
 	end
 
@@ -354,12 +354,12 @@ return function(report: Report)
 		)
 
 		-- This repository (also covers the published-schema convention checks moved from tests/schemas and tests/agreement).
-		local jigSnap = writeSnapshot(`{base}/jig-schema-snap.json`, ROOT)
-		local onJig = runPlug("schema-conventions", { jigSnap, "packs/jig/settings/schema-conventions.json" })
+		local limenSnap = writeSnapshot(`{base}/limen-schema-snap.json`, ROOT)
+		local onLimen = runPlug("schema-conventions", { limenSnap, "packs/limen/settings/schema-conventions.json" })
 		report(
-			onJig.code == 0 and contains(onJig.stdout, "validate against the glossary"),
+			onLimen.code == 0 and contains(onLimen.stdout, "validate against the glossary"),
 			"plugs/schema-conventions.luau passes on this repository: glossary and every published schema under schemas/ validate",
-			trim(onJig)
+			trim(onLimen)
 		)
 	end
 
@@ -432,18 +432,18 @@ return function(report: Report)
 		)
 
 		-- This repository.
-		local jigSnap = writeSnapshot(`{base}/jig-own-snap.json`, ROOT)
-		local onJig = runPlug("ownership-coverage", { jigSnap, "packs/jig/settings/ownership-coverage.json" })
+		local limenSnap = writeSnapshot(`{base}/limen-own-snap.json`, ROOT)
+		local onLimen = runPlug("ownership-coverage", { limenSnap, "packs/limen/settings/ownership-coverage.json" })
 		report(
-			onJig.code == 0 and contains(onJig.stdout, "0 unmapped, 0 owned by more than one role"),
-			"plugs/ownership-coverage.luau passes on this repository with packs/jig/settings/ownership-coverage.json",
-			trim(onJig)
+			onLimen.code == 0 and contains(onLimen.stdout, "0 unmapped, 0 owned by more than one role"),
+			"plugs/ownership-coverage.luau passes on this repository with packs/limen/settings/ownership-coverage.json",
+			trim(onLimen)
 		)
 	end
 
-	-- 6. packs/jig sprint workflow override: validates and seats all four plugs after implement.
+	-- 6. packs/limen sprint workflow override: validates and seats all four plugs after implement.
 	do
-		local loaded, packIssues = schema.load.pack(`{ROOT}/packs/jig`, { person = false })
+		local loaded, packIssues = schema.load.pack(`{ROOT}/packs/limen`, { person = false })
 		local registry = workflow.implementations()
 		work.register(registry)
 		local sprintFile = if loaded then loaded.workflows.sprint else nil
@@ -463,7 +463,7 @@ return function(report: Report)
 		end
 		report(
 			loaded ~= nil and wf ~= nil and allSeated,
-			"packs/jig overrides sprint with layers, neutrality, schema-conventions, and ownership-coverage as gate checks on implement, each with a claim",
+			"packs/limen overrides sprint with layers, neutrality, schema-conventions, and ownership-coverage as gate checks on implement, each with a claim",
 			if wf then table.concat(if impl and impl.checks then impl.checks else {}, ", ") else `{table.concat(packIssues, "; ")}; {table.concat(wfIssues, "; ")}`
 		)
 	end

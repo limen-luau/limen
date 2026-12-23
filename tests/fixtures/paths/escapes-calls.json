@@ -10,7 +10,7 @@
 		},
 		{
 			"tool": "Bash",
-			"command": "cd \"{workspace}\" && ls .jig/local/run 2>/dev/null; echo \"---\"; cat .jig/local/run/commits.json 2>/dev/null"
+			"command": "cd \"{workspace}\" && ls .limen/local/run 2>/dev/null; echo \"---\"; cat .limen/local/run/commits.json 2>/dev/null"
 		}
 	]
 }

@@ -24,7 +24,7 @@ local BUDGET: harness.Budget = { usd = 0.3, turns = 8, seconds = 180 }
 
 local function defaultLauncherId(): string?
 	local ids: { string } = {}
-	for id in schema.load.clientLaunchers(schema.locate.jigPacks()) do
+	for id in schema.load.clientLaunchers(schema.locate.limenPacks()) do
 		table.insert(ids, id)
 	end
 	table.sort(ids)
@@ -70,7 +70,7 @@ local function resolveLauncher(given: (string | schema.Launcher)?): (schema.Laun
 	if not id then
 		return nil, "no client pack launcher is installed"
 	end
-	local launcher, issues = schema.load.clientLauncher(schema.locate.jigPacks(), id)
+	local launcher, issues = schema.load.clientLauncher(schema.locate.limenPacks(), id)
 	if #issues > 0 then
 		return nil, table.concat(issues, "; ")
 	end
@@ -104,7 +104,7 @@ end
 
 -- One session through `launch.drive`. Returns each check's outcome and cost.
 local function session(launcher: schema.Launcher, model: string?, bare: boolean?): ({ Check }, number)
-	local base = `{runtime.tempDir()}/jig/{fresh("canary")}`
+	local base = `{runtime.tempDir()}/limen/{fresh("canary")}`
 	local canary = fresh("CANARY")
 	local dir, outside = `{base}/workspace`, `{base}/outside`
 	workspace.makeDirs(runtime :: any, `{dir}/docs`)

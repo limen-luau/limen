@@ -1,9 +1,9 @@
 --!strict
--- Catalog generator and `jig catalog` CLI: sockets derived from pack schema
+-- Catalog generator and `limen catalog` CLI: sockets derived from pack schema
 -- (including dynamically added properties) plus guides, README first-sentence
 -- summaries, pack-by-socket matrix accuracy, duplicate pack ids listed twice
 -- with distinct locations and versions, target layer composition order matching
--- `jig validate` (with person layer labelled) and seats, read-only behavior,
+-- `limen validate` (with person layer labelled) and seats, read-only behavior,
 -- and JSON output validating against schemas/catalog.json.
 --
 -- Run from tests/run or tests/only catalog.
@@ -18,7 +18,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -50,10 +50,10 @@ local function treeSnapshot(dir: string): string
 	return table.concat(out, "\n")
 end
 
-local function runJig(args: { string }, env: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, env: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if env then
 		for k, v in env do
 			mergedEnv[k] = v
@@ -328,7 +328,7 @@ return function(report: Report)
 	end
 
 	-- 3. Duplicate pack id across source repo (--packs) and installed copy in --target,
-	--    plus target layer order matching `jig validate` (including person layer) and seats.
+	--    plus target layer order matching `limen validate` (including person layer) and seats.
 	do
 		local repoShared = `{base}/repos/shared-pack`
 		write(`{repoShared}/README.md`, "# Shared Pack\n\nReusable team defaults from source repo.\n")
@@ -362,7 +362,7 @@ return function(report: Report)
 		})
 
 		local targetDir = `{base}/sample-project`
-		local installedShared = `{targetDir}/.jig/local/packs/shared-pack`
+		local installedShared = `{targetDir}/.limen/local/packs/shared-pack`
 		write(`{installedShared}/README.md`, "# Shared Pack\n\nInstalled copy pinned to 0.1.0.\n")
 		write(`{installedShared}/pack.json`, {
 			id = "shared-pack",
@@ -379,7 +379,7 @@ return function(report: Report)
 		})
 		local installedSha = schema.install.hashTree(installedShared)
 		local sharedSource = schema.install.normalizeSource(repoShared)
-		write(`{targetDir}/.jig/jig.lock`, {
+		write(`{targetDir}/.limen/limen.lock`, {
 			version = 1,
 			packs = {
 				["shared-pack"] = {
@@ -392,7 +392,7 @@ return function(report: Report)
 			},
 		})
 
-		local localApp = `{targetDir}/.jig/packs/sample-app`
+		local localApp = `{targetDir}/.limen/packs/sample-app`
 		write(`{localApp}/README.md`, "# Sample App\n\nLocal overlay for the sample project.\n")
 		write(`{localApp}/pack.json`, {
 			id = "sample-app",
@@ -415,7 +415,7 @@ return function(report: Report)
 		local filesList = `{base}/sample-files.txt`
 		write(filesList, "src/app.luau\ndocs/index.md\n")
 
-		local targetFile = `{targetDir}/.jig/jig.json`
+		local targetFile = `{targetDir}/.limen/limen.json`
 		write(targetFile, {
 			id = "sample-app",
 			pack = "./packs/sample-app",
@@ -423,14 +423,14 @@ return function(report: Report)
 				["shared-pack"] = sharedSource,
 			},
 			seats = {
-				["jig/versions"] = {
+				["limen/versions"] = {
 					version = "0.1.0",
 					settings = {
 						scheme = "semver",
 						declared = { { file = "package.json", key = "version" } },
 					},
 				},
-				["jig/pins"] = {
+				["limen/pins"] = {
 					version = "0.1.0",
 					settings = {
 						manifests = { "manifest.toml" },
@@ -442,8 +442,8 @@ return function(report: Report)
 		local beforeTargetTree = treeSnapshot(targetDir)
 		local beforeRepoTree = treeSnapshot(`{base}/repos`)
 
-		-- Validate the target via `jig validate` with JIG_PERSON set, and compare layer order.
-		local valRes = runJig({ "validate", targetDir, "--files", filesList }, { JIG_PERSON = personDir })
+		-- Validate the target via `limen validate` with LIMEN_PERSON set, and compare layer order.
+		local valRes = runLimen({ "validate", targetDir, "--files", filesList }, { LIMEN_PERSON = personDir })
 		local loadedTarget = schema.load.target(targetFile)
 		local composedPack = if loadedTarget
 			then schema.load.packFor(loadedTarget, {
@@ -454,20 +454,20 @@ return function(report: Report)
 			})
 			else nil
 
-		local cliJson = runJig(
+		local cliJson = runLimen(
 			{ "catalog", "--packs", `{base}/repos`, "--target", targetDir, "--format", "json" },
-			{ JIG_PERSON = personDir }
+			{ LIMEN_PERSON = personDir }
 		)
-		local cliMd = runJig(
+		local cliMd = runLimen(
 			{ "catalog", "--packs", `{base}/repos`, "--target", targetDir, "--format", "markdown" },
-			{ JIG_PERSON = personDir }
+			{ LIMEN_PERSON = personDir }
 		)
 
 		local afterTargetTree = treeSnapshot(targetDir)
 		local afterRepoTree = treeSnapshot(`{base}/repos`)
 		report(
 			beforeTargetTree == afterTargetTree and beforeRepoTree == afterRepoTree,
-			"jig catalog only reads and writes nothing inside the target or pack directories",
+			"limen catalog only reads and writes nothing inside the target or pack directories",
 			`targetSame={tostring(beforeTargetTree == afterTargetTree)}; repoSame={tostring(beforeRepoTree == afterRepoTree)}`
 		)
 
@@ -510,7 +510,7 @@ return function(report: Report)
 		local hasInstalledCopy = false
 		local hasSourceCopy = false
 		for _, copy in sharedCopies do
-			if copy.version == "0.1.0" and copy.origin == "target-installed" and string.find(copy.location, ".jig/local/packs/shared-pack", 1, true) then
+			if copy.version == "0.1.0" and copy.origin == "target-installed" and string.find(copy.location, ".limen/local/packs/shared-pack", 1, true) then
 				hasInstalledCopy = true
 			elseif copy.version == "0.2.0" and copy.origin == "packs" and string.find(copy.location, "repos/shared-pack", 1, true) then
 				hasSourceCopy = true
@@ -534,7 +534,7 @@ return function(report: Report)
 			`labels={table.concat(appLabels, ", ")}`
 		)
 
-		-- Target layer order matches exact `jig validate` composition order, with person layer labelled.
+		-- Target layer order matches exact `limen validate` composition order, with person layer labelled.
 		local expectedLayers: { string } = {}
 		for _, layer in if composedPack then composedPack.layers else {} do
 			table.insert(expectedLayers, `{layer.id}@{layer.version}:{tostring(layer.person == true)}`)
@@ -550,17 +550,17 @@ return function(report: Report)
 				and composedPack ~= nil
 				and expectedJoined == "base@0.2.0:false -> maintainer@0.1.0:true -> shared-pack@0.1.0:false -> sample-app@0.1.0:false"
 				and actualJoined == expectedJoined,
-			"target view layer order matches jig validate composition order with person layer labelled",
+			"target view layer order matches limen validate composition order with person layer labelled",
 			`validateOk={tostring(valRes.ok)}; expected={expectedJoined}; actual={actualJoined}`
 		)
 
 		-- Seats include versions and sorted setting names.
 		local seats = if catDoc and catDoc.target then catDoc.target.seats else {}
 		local seatsOk = #seats == 2
-			and seats[1].key == "jig/pins"
+			and seats[1].key == "limen/pins"
 			and seats[1].version == "0.1.0"
 			and table.concat(seats[1].settings, ",") == "manifests"
-			and seats[2].key == "jig/versions"
+			and seats[2].key == "limen/versions"
 			and seats[2].version == "0.1.0"
 			and table.concat(seats[2].settings, ",") == "declared,scheme"
 		report(
@@ -578,7 +578,7 @@ return function(report: Report)
 			and string.find(md, "## Matrix", 1, true) ~= nil
 			and string.find(md, "## Target: `sample-app`", 1, true) ~= nil
 			and string.find(md, "| 2 | `maintainer` | 0.1.0 | person layer |", 1, true) ~= nil
-			and string.find(md, "| `jig/versions` | 0.1.0 | `declared`, `scheme` |", 1, true) ~= nil
+			and string.find(md, "| `limen/versions` | 0.1.0 | `declared`, `scheme` |", 1, true) ~= nil
 		report(
 			mdOk,
 			"CLI --format markdown renders sockets, packs, kinds, matrix, labelled person layer, and seats",
@@ -590,7 +590,7 @@ return function(report: Report)
 	--    seated and target-installed packs appear with --target, and packs with no kinds add no rows.
 	do
 		local kindsTargetDir = `{base}/kinds-target`
-		local installedLib = `{kindsTargetDir}/.jig/local/packs/kind-lib`
+		local installedLib = `{kindsTargetDir}/.limen/local/packs/kind-lib`
 		write(`{installedLib}/pack.json`, {
 			id = "kind-lib",
 			version = "0.1.0",
@@ -621,7 +621,7 @@ return function(report: Report)
 		})
 		local libSha = schema.install.hashTree(installedLib)
 		local libSource = schema.install.normalizeSource(`{base}/src-kind-lib`)
-		write(`{kindsTargetDir}/.jig/jig.lock`, {
+		write(`{kindsTargetDir}/.limen/limen.lock`, {
 			version = 1,
 			packs = {
 				["kind-lib"] = {
@@ -634,7 +634,7 @@ return function(report: Report)
 			},
 		})
 
-		local localKindsPack = `{kindsTargetDir}/.jig/packs/kind-app`
+		local localKindsPack = `{kindsTargetDir}/.limen/packs/kind-app`
 		write(`{localKindsPack}/pack.json`, {
 			id = "kind-app",
 			version = "0.1.0",
@@ -688,7 +688,7 @@ return function(report: Report)
 			roles = runtime.jsonArray({}),
 		})
 
-		write(`{kindsTargetDir}/.jig/jig.json`, {
+		write(`{kindsTargetDir}/.limen/limen.json`, {
 			id = "kinds-target",
 			pack = "./packs/kind-app",
 			sources = {
@@ -702,7 +702,7 @@ return function(report: Report)
 			},
 		})
 
-		local cliKindsJson = runJig({
+		local cliKindsJson = runLimen({
 			"catalog",
 			"--packs",
 			`{base}/kindless-packs`,
@@ -711,7 +711,7 @@ return function(report: Report)
 			"--format",
 			"json",
 		})
-		local cliKindsMd = runJig({
+		local cliKindsMd = runLimen({
 			"catalog",
 			"--packs",
 			`{base}/kindless-packs`,
@@ -887,11 +887,11 @@ return function(report: Report)
 
 	-- 5. CLI argument validation: invalid --format or unknown flag exits 2.
 	do
-		local badFmt = runJig({ "catalog", "--format", "yaml" })
-		local badFlag = runJig({ "catalog", "--unknown" })
+		local badFmt = runLimen({ "catalog", "--format", "yaml" })
+		local badFlag = runLimen({ "catalog", "--unknown" })
 		report(
 			badFmt.code == 2 and badFlag.code == 2,
-			"jig catalog refuses unknown formats and flags with exit code 2",
+			"limen catalog refuses unknown formats and flags with exit code 2",
 			`badFmt={badFmt.code}; badFlag={badFlag.code}`
 		)
 	end

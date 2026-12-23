@@ -1,5 +1,5 @@
 {
-	"skip": [".git", ".jig", "scratch", "runs", "local"],
+	"skip": [".git", ".limen", "scratch", "runs", "local"],
 	"extensions": [".luau", ".lua"],
 	"rules": [
 		{
@@ -58,7 +58,7 @@
 				"src/conventions/commits.luau",
 				"src/notes/comments.luau"
 			],
-			"reason": "the pack helper API exposes only its published helpers and never reaches jig's engine, work, gates, schema loader, or harnesses"
+			"reason": "the pack helper API exposes only its published helpers and never reaches limen's engine, work, gates, schema loader, or harnesses"
 		},
 		{
 			"id": "standalone-pack-checks",
@@ -84,7 +84,7 @@
 				"imports",
 				"template"
 			],
-			"reason": "standalone check packs import only @jig/... and their own files"
+			"reason": "standalone check packs import only @limen/... and their own files"
 		}
 	]
 }

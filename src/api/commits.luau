@@ -1,7 +1,7 @@
 --!strict
--- Published Conventional Commits helper for pack checks (`require("@jig/commits")`).
+-- Published Conventional Commits helper for pack checks (`require("@limen/commits")`).
 -- Exposes commit parsing, git-log formatting/reading, and policy evaluation on
--- plain policy objects without exposing jig's internal pack loader.
+-- plain policy objects without exposing limen's internal pack loader.
 
 local commits = require("../conventions/commits")
 

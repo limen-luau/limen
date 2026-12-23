@@ -1,12 +1,12 @@
 --!strict
 -- Pack and library identifiers: flat `<id>` and library-qualified
 -- `@<library>/<pack>` forms, `@<library>` source keys, pinned `<pack>@<version>`
--- references, and seat keys. The library name `jig` is reserved for the `@jig`
+-- references, and seat keys. The library name `limen` is reserved for the `@limen`
 -- pack helper API alias. Pure Luau.
 
 local packid = {}
 
-packid.RESERVED_LIBRARY = "jig"
+packid.RESERVED_LIBRARY = "limen"
 
 -- Lowercase ASCII words joined by single hyphens.
 function packid.isId(value: string): boolean
@@ -33,7 +33,7 @@ function packid.parseLibraryPack(value: string): (string?, string?, string?)
 		return nil, nil, "is not a qualified pack id: use @<library>/<pack>, like @example/tools"
 	end
 	if lib == packid.RESERVED_LIBRARY then
-		return nil, nil, 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+		return nil, nil, 'uses reserved library name "limen", which belongs to the @limen pack helper API'
 	end
 	if not packid.isId(lib) or not packid.isId(name) then
 		return nil, nil, "is not a qualified pack id: use lowercase hyphenated words as @<library>/<pack>"
@@ -64,7 +64,7 @@ function packid.validateSourceKey(value: string): string?
 	if string.sub(value, 1, 1) == "@" then
 		local lib = string.sub(value, 2)
 		if lib == packid.RESERVED_LIBRARY then
-			return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+			return 'uses reserved library name "limen", which belongs to the @limen pack helper API'
 		end
 		if string.find(lib, "/", 1, true) or not packid.isId(lib) then
 			return "is not a library source key: use @<library>, like @example"
@@ -94,7 +94,7 @@ function packid.validateRef(value: string): string?
 	end
 	local idErr = packid.validate(idPart)
 	if idErr then
-		if string.sub(idPart, 1, 1) == "@" and string.match(idPart, "^@jig/") then
+		if string.sub(idPart, 1, 1) == "@" and string.match(idPart, "^@limen/") then
 			return idErr
 		end
 		return "is not a pack reference: use <id>@<version> or @<library>/<pack>@<version>"
@@ -105,15 +105,15 @@ function packid.validateRef(value: string): string?
 	return nil
 end
 
--- Validates a `target.seats` key: `jig/<id>`, flat `<id>`, or `@<library>/<pack>`.
+-- Validates a `target.seats` key: `limen/<id>`, flat `<id>`, or `@<library>/<pack>`.
 function packid.validateSeatKey(value: string): string?
 	if string.sub(value, 1, 1) == "@" then
 		local _, _, reason = packid.parseLibraryPack(value)
 		return reason
 	end
-	local name = string.match(value, "^jig/(.+)$") or value
+	local name = string.match(value, "^limen/(.+)$") or value
 	if string.find(name, "/", 1, true) or not packid.isId(name) then
-		return "is not a seat key: use jig/<name>, <id>, or @<library>/<pack>"
+		return "is not a seat key: use limen/<name>, <id>, or @<library>/<pack>"
 	end
 	return nil
 end

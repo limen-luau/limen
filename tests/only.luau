@@ -19,7 +19,7 @@ if #runtime.args ~= 1 or not string.match(name, "^[%w_%-:]+$") then
 end
 
 local safeName = string.gsub(name, "[^%w_%-]", "-")
-local tempHome = workspace.normalize(`{runtime.tempDir()}/jig-tests-home-{runner.uniqueId(safeName)}`)
+local tempHome = workspace.normalize(`{runtime.tempDir()}/limen-tests-home-{runner.uniqueId(safeName)}`)
 workspace.makeDirs(runtime :: any, tempHome)
 runner.redirectHome(tempHome)
 
@@ -54,7 +54,7 @@ local leaked = runner.leakedWorktrees(tempHome)
 if #leaked > 0 then
 	suite.report(
 		false,
-		"no test suite wrote worktrees under the temporary home's .jig/worktrees",
+		"no test suite wrote worktrees under the temporary home's .limen/worktrees",
 		`leaked: {table.concat(leaked, ", ")}`
 	)
 end

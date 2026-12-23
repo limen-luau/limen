@@ -220,7 +220,7 @@ return function(report: Report)
 		checkout = f.repo,
 		base = "main",
 		dir = `{f.base}/example-runs/worktree-rerun`,
-		branch = "jig/worktree-rerun",
+		branch = "limen/worktree-rerun",
 		env = { EXAMPLE_MARK = `{f.base}/example-runs/worktree-rerun/mark` },
 	}) :: any
 	table.insert(worktrees, wt)
@@ -361,9 +361,9 @@ return function(report: Report)
 
 	-- Engineer edits src/manifest.txt in its silo and closes implement.
 	runtime.writeFile(`{implWorkspace}/src/manifest.txt`, "v2\n")
-	workspace.makeDirs(runtime :: any, `{implWorkspace}/.jig/local/run`)
+	workspace.makeDirs(runtime :: any, `{implWorkspace}/.limen/local/run`)
 	runtime.writeFile(
-		`{implWorkspace}/.jig/local/run/commits.json`,
+		`{implWorkspace}/.limen/local/run/commits.json`,
 		runtime.jsonEncode({
 			commits = { { message = "feat: update manifest to v2", files = { "src/manifest.txt" } } },
 		})
@@ -390,9 +390,9 @@ return function(report: Report)
 	-- Close condense with a valid change-facts handoff so the run opens the siloed document node.
 	local condenseWorkspace = atCondense.awaiting and atCondense.awaiting.workspace
 	if atCondense.awaiting and atCondense.awaiting.node == "condense" and typeof(condenseWorkspace) == "string" then
-		workspace.makeDirs(runtime :: any, `{condenseWorkspace}/.jig/local/run`)
+		workspace.makeDirs(runtime :: any, `{condenseWorkspace}/.limen/local/run`)
 		runtime.writeFile(
-			`{condenseWorkspace}/.jig/local/run/handoff.json`,
+			`{condenseWorkspace}/.limen/local/run/handoff.json`,
 			runtime.jsonEncode({
 				behavior = "The manifest now selects version v2.",
 				interfaces = runtime.jsonArray({}),

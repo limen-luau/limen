@@ -28,14 +28,14 @@
 		{
 			"id": "comments",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/comments.luau", "{snapshot}"],
+			"run": ["lune", "run", "{limen}/plugs/comments.luau", "{snapshot}"],
 			"claim": "No comment the work added names a plan, and no implementation comment runs too long",
 			"onFail": "review"
 		},
 		{
 			"id": "plan",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/plan.luau", "{snapshot}"],
+			"run": ["lune", "run", "{limen}/plugs/plan.luau", "{snapshot}"],
 			"claim": "The commit plan holds every change, once, and answers every flag",
 			"onFail": "review"
 		},
@@ -57,14 +57,14 @@
 		{
 			"id": "clearance",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/clearance.luau", "{snapshot}"],
+			"run": ["lune", "run", "{limen}/plugs/clearance.luau", "{snapshot}"],
 			"claim": "The handoff carries nothing its receiver may not hold",
 			"onFail": "review"
 		},
 		{
 			"id": "anchors",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/anchors.luau", "{snapshot}"],
+			"run": ["lune", "run", "{limen}/plugs/anchors.luau", "{snapshot}"],
 			"claim": "Every decision anchor in the handoff matches code in the worktree",
 			"onFail": "review"
 		},
@@ -87,7 +87,7 @@
 		{
 			"id": "document-plan",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/plan.luau", "{snapshot}"],
+			"run": ["lune", "run", "{limen}/plugs/plan.luau", "{snapshot}"],
 			"claim": "The commit plan holds every change, once, and answers every flag",
 			"onFail": "review"
 		},
@@ -95,7 +95,7 @@
 		{
 			"id": "commit-rules",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/commit-rules.luau", "{snapshot}"],
+			"run": ["lune", "run", "{limen}/plugs/commit-rules.luau", "{snapshot}"],
 			"claim": "Every commit keeps the commit policy",
 			"next": "review",
 			"onFail": "review"

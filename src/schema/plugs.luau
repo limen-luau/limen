@@ -1,5 +1,5 @@
 --!strict
--- Placeholder declarations, validation, expansion, and pack/`@jig` helper API
+-- Placeholder declarations, validation, expansion, and pack/`@limen` helper API
 -- staging shared by every plug socket: pack checks, document kind status and
 -- import plugs, launcher reader/report commands, and workflow gate commands.
 
@@ -55,7 +55,7 @@ local ALLOWED: { [Socket]: { string } } = {
 		"command",
 		"home",
 	}),
-	workflow = table.freeze({ "jig", "snapshot" }),
+	workflow = table.freeze({ "limen", "snapshot" }),
 }
 
 plugs.ALLOWED = table.freeze(ALLOWED)
@@ -189,16 +189,16 @@ local function ancestorLuaurc(io: StageFs, dir: string): string?
 	return nil
 end
 
-local function luaurcHasJig(io: StageFs, file: string): boolean
+local function luaurcHasLimen(io: StageFs, file: string): boolean
 	local ok, decoded = pcall(io.jsonDecode, io.readFile(file))
 	if not ok or typeof(decoded) ~= "table" then
 		return false
 	end
 	local aliases = (decoded :: { [string]: unknown }).aliases
-	return typeof(aliases) == "table" and typeof((aliases :: { [string]: unknown }).jig) == "string"
+	return typeof(aliases) == "table" and typeof((aliases :: { [string]: unknown }).limen) == "string"
 end
 
-local function packMentionsJigAlias(io: StageFs, dir: string): boolean
+local function packMentionsLimenAlias(io: StageFs, dir: string): boolean
 	local function scan(at: string): boolean
 		for _, name in io.listDir(at) do
 			if name == ".git" then
@@ -210,7 +210,7 @@ local function packMentionsJigAlias(io: StageFs, dir: string): boolean
 					return true
 				end
 			elseif (string.sub(name, -5) == ".luau" or string.sub(name, -4) == ".lua") and io.isFile(full) then
-				if string.find(io.readFile(full), "@jig", 1, true) ~= nil then
+				if string.find(io.readFile(full), "@limen", 1, true) ~= nil then
 					return true
 				end
 			end
@@ -220,27 +220,27 @@ local function packMentionsJigAlias(io: StageFs, dir: string): boolean
 	return io.isDir(dir) and scan(dir)
 end
 
--- Returns a stateful pack stager ensuring `@jig` resolves to an isolated copy
--- of the published helper API: provisions `.jig/local/api/` for installed
--- packs (unless `readOnly`), leaves external packs with their own non-`@jig`
+-- Returns a stateful pack stager ensuring `@limen` resolves to an isolated copy
+-- of the published helper API: provisions `.limen/local/api/` for installed
+-- packs (unless `readOnly`), leaves external packs with their own non-`@limen`
 -- `.luaurc` untouched, and otherwise stages packs under `stageRoot` beside
 -- `api/` and `.luaurc`.
 function plugs.packStager(options: StageOptions): PackStager
 	local io: StageFs = options.fs or (runtime :: any)
-	local jigDir = install.jigDirFor(options.targetFile)
+	local limenDir = install.limenDirFor(options.targetFile)
 	local staged: { [string]: string } = {}
 	local stageCount = 0
 
 	return function(spec: PackSpec, seatSlug: string?): string
 		local absDir = locate.absolute(spec.dir)
-		if not options.readOnly and install.isInsideLocal(absDir, jigDir) then
-			local localDir = `{jigDir}/{install.LOCAL}`
+		if not options.readOnly and install.isInsideLocal(absDir, limenDir) then
+			local localDir = `{limenDir}/{install.LOCAL}`
 			locate.provisionApi(localDir, io)
 			return absDir
 		end
-		if not locate.isInside(absDir, locate.jigRoot()) then
+		if not locate.isInside(absDir, locate.limenRoot()) then
 			local existingRc = ancestorLuaurc(io, absDir)
-			if existingRc and not luaurcHasJig(io, existingRc) and not packMentionsJigAlias(io, absDir) then
+			if existingRc and not luaurcHasLimen(io, existingRc) and not packMentionsLimenAlias(io, absDir) then
 				return absDir
 			end
 		end

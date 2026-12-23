@@ -1,5 +1,5 @@
 --!strict
--- Published change reader for pack checks (`require("@jig/changes")`).
+-- Published change reader for pack checks (`require("@limen/changes")`).
 -- Reports changed files with 1-based added lines between a base commit and
 -- the working tree (committed and uncommitted together, renames followed,
 -- binary files skipped) and lists non-merge commits between base and HEAD.
@@ -34,7 +34,7 @@ export type ChangeSet = {
 }
 
 -- Worktree-internal folder excluded from change reporting.
-local OWN = ".jig/"
+local OWN = ".limen/"
 local BINARY_SCAN_BYTES = 8000
 
 local changes = {}

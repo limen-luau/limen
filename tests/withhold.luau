@@ -19,7 +19,7 @@ local workspace = require("@workspace")
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local function scratch(name: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end

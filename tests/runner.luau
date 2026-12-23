@@ -46,26 +46,26 @@ local function normHome(path: string): string
 end
 
 function runner.redirectHome(tempHome: string)
-	if runtime.env("JIG_TEST_SKIP_HOME_REDIRECT") == "1" then
+	if runtime.env("LIMEN_TEST_SKIP_HOME_REDIRECT") == "1" then
 		return
 	end
 	runtime.setEnv("USERPROFILE", tempHome)
 	runtime.setEnv("HOME", tempHome)
 end
 
--- Verifies jig's home resolves inside `tempHome` before any test module runs.
+-- Verifies limen's home resolves inside `tempHome` before any test module runs.
 function runner.assertHomeRedirected(tempHome: string): (boolean, string)
 	local expected = workspace.normalize(tempHome)
 	local expectedKey = normHome(expected)
 	local resolved, err = workspace.worktreesOf(".", { id = "probe" }, runtime.env)
 	if not resolved then
-		return false, `jig home could not be resolved (expected inside {expected}): {tostring(err)}`
+		return false, `limen home could not be resolved (expected inside {expected}): {tostring(err)}`
 	end
 	local resolvedNorm = workspace.normalize(resolved)
-	local resolvedHome = string.match(resolvedNorm, "^(.*)/%.jig/worktrees/probe$") or resolvedNorm
+	local resolvedHome = string.match(resolvedNorm, "^(.*)/%.limen/worktrees/probe$") or resolvedNorm
 	local resolvedKey = normHome(resolvedNorm)
 	if string.sub(resolvedKey, 1, #expectedKey + 1) ~= expectedKey .. "/" then
-		return false, `jig home resolved to {resolvedHome}, outside temporary home {expected}`
+		return false, `limen home resolved to {resolvedHome}, outside temporary home {expected}`
 	end
 	for _, key in { "USERPROFILE", "HOME" } do
 		local value = runtime.env(key)
@@ -131,12 +131,12 @@ function runner.new(options: Options?): Runner
 	}
 end
 
--- Entries found inside `<homeDir>/.jig/worktrees`, or empty when the folder is
+-- Entries found inside `<homeDir>/.limen/worktrees`, or empty when the folder is
 -- absent or empty.
 function runner.leakedWorktrees(homeDir: string): { string }
 	local dir = string.gsub(homeDir, "\\", "/")
 	dir = string.gsub(dir, "/+$", "") :: string
-	local worktreesDir = `{dir}/.jig/worktrees`
+	local worktreesDir = `{dir}/.limen/worktrees`
 	local found: { string } = {}
 	if runtime.isFile(worktreesDir) then
 		table.insert(found, worktreesDir)
@@ -164,11 +164,11 @@ function runner.leakedWorktrees(homeDir: string): { string }
 end
 
 -- Guard check: fails the suite if any test left entries under
--- `<homeDir>/.jig/worktrees`.
+-- `<homeDir>/.limen/worktrees`.
 function runner.checkHomeWorktrees(suite: Runner, homeDir: string): boolean
 	local dir = string.gsub(homeDir, "\\", "/")
 	dir = string.gsub(dir, "/+$", "") :: string
-	local worktreesDir = `{dir}/.jig/worktrees`
+	local worktreesDir = `{dir}/.limen/worktrees`
 	local leaked = runner.leakedWorktrees(homeDir)
 	local detail = if #leaked > 0
 		then `leaked: {table.concat(leaked, ", ")}`
@@ -177,7 +177,7 @@ function runner.checkHomeWorktrees(suite: Runner, homeDir: string): boolean
 	suite.run("home-worktrees-guard", function(guardReport)
 		guardReport(
 			#leaked == 0,
-			"no test suite wrote worktrees under the temporary home's .jig/worktrees",
+			"no test suite wrote worktrees under the temporary home's .limen/worktrees",
 			detail
 		)
 	end)

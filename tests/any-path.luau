@@ -2,7 +2,7 @@
 -- A brief named by any path, and a base fetched before branching, on fixture
 -- targets:
 --
---   relative paths  `jig brief check`, `jig work start` and `jig run` given a
+--   relative paths  `limen brief check`, `limen work start` and `limen run` given a
 --                   brief relative to the working directory resolve it there,
 --                   as they do an absolute one; a path to nothing still fails,
 --                   naming it
@@ -27,11 +27,11 @@ local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
--- `jig work` or `jig run` against a fixture, from `cwd`.
+-- `limen work` or `limen run` against a fixture, from `cwd`.
 local function child(f: fixtures.Fixture, wf: string, verb: string, args: { string }, cwd: string?): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd, env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = wf } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd, env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = wf } })
 end
 
 -- The run a fixture gained since this was last asked. Run ids begin with a
@@ -73,21 +73,21 @@ local function behind(fields: { [string]: any }?): (fixtures.Fixture, string, st
 end
 
 return function(report: Report)
-	-- jig brief check, from the folder that holds queued/.
+	-- limen brief check, from the folder that holds queued/.
 	local f = fixtures.new(nil)
 	local fWf = shared.implementOnlyWorkflow(f)
 	local briefs = string.match(f.brief, "^(.*)/queued/[^/]+$") :: string
 	local function check(path: string): runtime.RunResult
 		return runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "brief", "check", path, "--target", `{f.root}/targets/example.json` },
-			{ cwd = briefs, env = { JIG_PERSON = "" } }
+			{ "run", `{ROOT}/limen.luau`, "brief", "check", path, "--target", `{f.root}/targets/example.json` },
+			{ cwd = briefs, env = { LIMEN_PERSON = "" } }
 		)
 	end
 	local relative, absolute = check("queued/say-hello.md"), check(f.brief)
 	report(
 		relative.ok and relative.stdout == absolute.stdout and string.find(relative.stdout, "move it", 1, true) == nil,
-		"jig brief check given queued/x.md from the planning folder reads it as the brief in queued/, as the absolute path is",
+		"limen brief check given queued/x.md from the planning folder reads it as the brief in queued/, as the absolute path is",
 		trim(relative.stdout .. relative.stderr)
 	)
 	local nothing = check("queued/nothing.md")
@@ -97,12 +97,12 @@ return function(report: Report)
 		trim(nothing.stdout .. nothing.stderr)
 	)
 
-	-- jig work start and jig run, from the same folder.
+	-- limen work start and limen run, from the same folder.
 	local started = child(f, fWf, "work", { "start", "queued/say-hello.md" }, briefs)
 	local startedView = workflow.read(latestRun(f))
 	report(
 		started.ok and startedView.run.inputs.brief == `{briefs}/queued/say-hello.md` and startedView.awaiting ~= nil and startedView.awaiting.node == "implement",
-		"jig work start given a relative brief records it absolute, and its brief node takes it from queued/",
+		"limen work start given a relative brief records it absolute, and its brief node takes it from queued/",
 		`{tostring(startedView.run.inputs.brief)}; {trim(started.stdout .. started.stderr)}`
 	)
 	workspace.remove(runtime, f.base)
@@ -113,7 +113,7 @@ return function(report: Report)
 	local ranView = workflow.read(latestRun(g))
 	report(
 		ran.ok and ranView.run.inputs.brief == `{gBriefs}/queued/say-hello.md` and ranView.awaiting ~= nil and ranView.awaiting.node == "implement",
-		"jig run given a relative brief records it absolute, and its brief node takes it from queued/",
+		"limen run given a relative brief records it absolute, and its brief node takes it from queued/",
 		`{tostring(ranView.run.inputs.brief)}; {ranView.checkpoint.status}`
 	)
 	workspace.remove(runtime, g.base)

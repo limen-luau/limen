@@ -18,7 +18,7 @@ local ROOT = fixtures.ROOT
 local PACK_DIR = `{ROOT}/packs/versions`
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -73,7 +73,7 @@ end
 local function runPackScript(scriptName: string, args: { string }, cwd: string?): runtime.RunResult
 	local argv = { "run", `{PACK_DIR}/{scriptName}` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 local function commandsWorkflow(base: string): string
@@ -566,7 +566,7 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/versions"] = {
+			["limen/versions"] = {
 				version = "0.1.0",
 				settings = {
 					scheme = "semver",
@@ -595,12 +595,12 @@ return function(report: Report)
 				and cmdCheck ~= nil
 				and not cmdCheck.ok
 				and #seated == 2
-				and seated[1].seat == "jig/versions"
+				and seated[1].seat == "limen/versions"
 				and seated[1].id == "versions-agree"
 				and seated[1].ok == false
 				and seated[1].code == 1
 				and contains(seated[1].summary, "disagree")
-				and contains(cmdCheck.summary, "jig/versions:versions-agree"),
+				and contains(cmdCheck.summary, "limen/versions:versions-agree"),
 			"packs/versions seated on a sprint fixture fails the commands gate on a planted disagreement",
 			if cmdCheck then cmdCheck.summary else "missing commands check"
 		)

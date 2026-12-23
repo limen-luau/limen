@@ -1,5 +1,5 @@
 --!strict
--- A note given with `jig run --resume <id> [--launcher <id>] --note "<text>"`
+-- A note given with `limen run --resume <id> [--launcher <id>] --note "<text>"`
 -- when a run waits on a client at an agent node opens the next attempt with
 -- the note in its packet, records who gave it in events.jsonl, keeps the
 -- worktree's changes, reaches only that next attempt (never later attempts or
@@ -43,10 +43,10 @@ local function joined(lines: { string }?): string
 	return table.concat(lines, "; ")
 end
 
-local function jig(f: fixtures.Fixture, file: string, verb: string, args: { string }): runtime.RunResult
+local function limen(f: fixtures.Fixture, file: string, verb: string, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = file } })
 end
 
 local function only(f: fixtures.Fixture): string
@@ -89,7 +89,7 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -164,7 +164,7 @@ return function(report: Report)
 		if not runtime.lacks.spawn then
 			fixtures.fastScripted(f, "scripted-hang", "hang")
 			fixtures.fastScripted(f, "scripted", "good")
-			local stopped = jig(f, wf, "run", { "--resume", dir, "--launcher", "scripted-hang" })
+			local stopped = limen(f, wf, "run", { "--resume", dir, "--launcher", "scripted-hang" })
 			local hungView = workflow.read(dir)
 			local firstSession = ((hungView.checkpoint.working or {} :: any).sessions or {})[1] or {}
 			report(
@@ -179,7 +179,7 @@ return function(report: Report)
 		end
 
 		-- Blank note is refused and leaves attempt 1 untouched.
-		local blank = jig(f, wf, "run", { "--resume", dir, "--launcher", "none", "--note", "   " })
+		local blank = limen(f, wf, "run", { "--resume", dir, "--launcher", "none", "--note", "   " })
 		local blankOut = messageOf(blank)
 		report(
 			blank.code == 2
@@ -194,7 +194,7 @@ return function(report: Report)
 		local resumeArgs = if not runtime.lacks.spawn
 			then { "--resume", dir, "--launcher", "scripted", "--note", NOTE }
 			else { "--resume", dir, "--launcher", "none", "--note", NOTE }
-		local resumed = jig(f, wf, "run", resumeArgs)
+		local resumed = limen(f, wf, "run", resumeArgs)
 		if runtime.lacks.spawn then
 			shared.drive(dir, "good", impl)
 		end
@@ -268,7 +268,7 @@ return function(report: Report)
 
 		-- Refusal on a run waiting on a person (review).
 		local eventsBeforeRefusal = #logEvents
-		local atPerson = jig(f, wf, "run", { "--resume", dir, "--launcher", "none", "--note", "this should be refused" })
+		local atPerson = limen(f, wf, "run", { "--resume", dir, "--launcher", "none", "--note", "this should be refused" })
 		local atPersonOut = messageOf(atPerson)
 		local _, eventsAfterRefusal = checkEventLog(dir, eventListSchema, loadedSchemas)
 		report(
@@ -283,7 +283,7 @@ return function(report: Report)
 
 		-- Refusal on a finished run.
 		workflow.resume({ dir = dir, answer = "accept", by = "Reviewer", implementations = impl })
-		local atFinished = jig(f, wf, "run", { "--resume", dir, "--launcher", "none", "--note", "too late" })
+		local atFinished = limen(f, wf, "run", { "--resume", dir, "--launcher", "none", "--note", "too late" })
 		local atFinishedOut = messageOf(atFinished)
 		report(
 			atFinished.code == 2
@@ -344,9 +344,9 @@ return function(report: Report)
 		local wf = shared.implementOnlyWorkflow(f, {
 			implement = { retries = 0, checks = { "ownership", "paths" }, budget = { usd = 1, turns = 20, seconds = 2 } },
 		}, nil, { "plan" })
-		jig(f, wf, "run", { wf, "--input", `brief={f.brief}`, "--policy", "chained", "--launcher", "scripted-hang" })
+		limen(f, wf, "run", { wf, "--input", `brief={f.brief}`, "--policy", "chained", "--launcher", "scripted-hang" })
 		local dir = only(f)
-		local resumed = jig(f, wf, "run", { "--resume", dir, "--launcher", "scripted" })
+		local resumed = limen(f, wf, "run", { "--resume", dir, "--launcher", "scripted" })
 		local after = workflow.read(dir)
 		local implRecord: workflow.NodeRecord? = nil
 		for _, entry in after.records do

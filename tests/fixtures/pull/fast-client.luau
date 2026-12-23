@@ -1,6 +1,6 @@
 --!strict
 -- A fast scripted client for launcher tests that do not test the shell
--- `jig work` command line itself: reads the open attempt's packet directly
+-- `limen work` command line itself: reads the open attempt's packet directly
 -- from the run directory, acts on it with `act.act`, and records `done.json`
 -- for its launcher to close the node.
 --
@@ -40,7 +40,7 @@ if not acted.done then
 end
 
 local packet = act.read(text)
-local doneDir = `{packet.workspace}/.jig/local/run`
+local doneDir = `{packet.workspace}/.limen/local/run`
 workspace.makeDirs(runtime :: any, doneDir)
 runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = working.attempt, note = acted.note }) .. "\n")
 runtime.exit(0)

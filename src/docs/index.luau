@@ -1,7 +1,7 @@
 --!strict
 -- Document corpus analysis and index builder: key uniqueness across kinds and
 -- descendants, cross-document reference resolution, relative body-link
--- verification, target run collection from jig's runs home, and the `{index}`
+-- verification, target run collection from limen's runs home, and the `{index}`
 -- JSON structure handed to status plugs.
 
 local frontmatter = require("./frontmatter")

@@ -1,6 +1,6 @@
 --!strict
--- Seated packs: a target seats packs under `seats`, each key `jig/<name>`
--- naming `packs/<name>` in jig's repository, and the commands gate runs every
+-- Seated packs: a target seats packs under `seats`, each key `limen/<name>`
+-- naming `packs/<name>` in limen's repository, and the commands gate runs every
 -- check of every seated pack after the target's own checks, in key order,
 -- from the worktree, with settings written beside the snapshot outside the
 -- worktree.
@@ -20,7 +20,7 @@ local ROOT = fixtures.ROOT
 local FIXTURE_PACK = `{ROOT}/tests/fixtures/seats/packs/settings-gate`
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -117,7 +117,7 @@ return function(report: Report)
 			path = ".",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/settings-gate"] = {
+				["limen/settings-gate"] = {
 					version = "0.2.0",
 					settings = { fail = false },
 					notes = "Written for a newer pack version",
@@ -134,7 +134,7 @@ return function(report: Report)
 			joined
 		)
 
-		-- jig validate refuses a target whose seated pack version mismatches.
+		-- limen validate refuses a target whose seated pack version mismatches.
 		fixtures.copyTree(`{ROOT}/packs/base`, `{base}/packs/base`)
 		local targetFile = `{base}/targets/example.json`
 		write(targetFile, {
@@ -142,7 +142,7 @@ return function(report: Report)
 			path = ".",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/settings-gate"] = {
+				["limen/settings-gate"] = {
 					version = "0.2.0",
 					settings = { fail = false },
 				},
@@ -150,15 +150,15 @@ return function(report: Report)
 		})
 		local valRes = runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "validate", targetFile },
-			{ cwd = base, env = { JIG_PERSON = "" } }
+			{ "run", `{ROOT}/limen.luau`, "validate", targetFile },
+			{ cwd = base, env = { LIMEN_PERSON = "" } }
 		)
 		local valOut = string.gsub(valRes.stdout .. valRes.stderr, "%s+$", "")
 		report(
 			not valRes.ok
 				and string.find(valOut, "0.2.0", 1, true) ~= nil
 				and string.find(valOut, "0.1.0", 1, true) ~= nil,
-			"jig validate refuses a target with a seat version mismatch, naming both versions",
+			"limen validate refuses a target with a seat version mismatch, naming both versions",
 			valOut
 		)
 		workspace.remove(runtime, base)
@@ -178,7 +178,7 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/settings-gate"] = {
+			["limen/settings-gate"] = {
 				version = "0.1.0",
 				settings = {
 					fail = false,
@@ -217,7 +217,7 @@ return function(report: Report)
 				and string.find(cmdCheck.summary, "1 target check(s) passed", 1, true) ~= nil
 				and string.find(cmdCheck.summary, "1 seated check(s) passed", 1, true) ~= nil
 				and seatedEntry ~= nil
-				and seatedEntry.seat == "jig/settings-gate"
+				and seatedEntry.seat == "limen/settings-gate"
 				and seatedEntry.id == "policy-check"
 				and seatedEntry.ok == true
 				and seatedEntry.summary == "all seated rules hold",
@@ -248,7 +248,7 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/z-gate"] = {
+			["limen/z-gate"] = {
 				version = "0.1.0",
 				settings = {
 					fail = true,
@@ -258,7 +258,7 @@ return function(report: Report)
 					recordFile = recordFile,
 				},
 			},
-			["jig/a-gate"] = {
+			["limen/a-gate"] = {
 				version = "0.1.0",
 				settings = {
 					fail = false,
@@ -297,9 +297,9 @@ return function(report: Report)
 				and cmdCheck ~= nil
 				and not cmdCheck.ok
 				and #seated == 2
-				and seated[1].seat == "jig/a-gate"
+				and seated[1].seat == "limen/a-gate"
 				and seated[1].ok == true
-				and seated[2].seat == "jig/z-gate"
+				and seated[2].seat == "limen/z-gate"
 				and seated[2].ok == false
 				and seated[2].code == 1
 				and seated[2].summary == "z-gate found two issues"
@@ -307,7 +307,7 @@ return function(report: Report)
 				and seated[2].findings[1] == "first seated finding"
 				and seated[2].findings[2] == "second seated finding"
 				and table.concat(runOrder, ",") == "a-gate,z-gate"
-				and string.find(cmdCheck.summary, "1 of 2 seated check(s) failed (jig/z-gate:policy-check)", 1, true) ~= nil
+				and string.find(cmdCheck.summary, "1 of 2 seated check(s) failed (limen/z-gate:policy-check)", 1, true) ~= nil
 				and string.find(cmdCheck.summary, "z-gate found two issues", 1, true) ~= nil
 				and string.find(feedbackText, "first seated finding", 1, true) ~= nil
 				and string.find(feedbackText, "second seated finding", 1, true) ~= nil,
@@ -326,7 +326,7 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/settings-gate"] = {
+			["limen/settings-gate"] = {
 				version = "9.9.9",
 				settings = { fail = false },
 			},
@@ -357,7 +357,7 @@ return function(report: Report)
 		local targetPath2 = `{sf2.root}/targets/example.json`
 		local targetData2 = runtime.jsonDecode(runtime.readFile(targetPath2)) :: { [string]: any }
 		targetData2.seats = {
-			["jig/settings-gate"] = {
+			["limen/settings-gate"] = {
 				version = "0.1.0",
 				settings = { fail = false },
 			},
@@ -366,7 +366,7 @@ return function(report: Report)
 
 		local wfFile2 = commandsWorkflow(sf2.base)
 		local started2 = shared.start(sf2, "interactive", wfFile2, impl)
-		targetData2.seats["jig/settings-gate"].version = "9.9.9"
+		targetData2.seats["limen/settings-gate"].version = "9.9.9"
 		write(targetPath2, targetData2)
 		local driven = shared.drive(started2.dir, "good", impl)
 		local cmdCheck = commandsCheckOf(driven)
@@ -386,17 +386,17 @@ return function(report: Report)
 		workspace.remove(runtime, sf2.base)
 	end
 
-	-- 5. A seat in a fixture project's `.jig/jig.json` (worktree holds no `.jig/jig.json`).
+	-- 5. A seat in a fixture project's `.limen/limen.json` (worktree holds no `.limen/limen.json`).
 	do
 		local base = scratch("seats-project")
-		local jigRoot = `{base}/jig-root`
+		local limenRoot = `{base}/limen-root`
 		local repo = `{base}/sample-project`
-		workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
-		fixtures.copyTree(`{ROOT}/packs/base`, `{jigRoot}/packs/base`)
-		fixtures.copyTree(`{ROOT}/schemas`, `{jigRoot}/schemas`)
-		installSeatPack(jigRoot, "settings-gate", "0.1.0")
+		workspace.makeDirs(runtime :: any, `{limenRoot}/targets`)
+		fixtures.copyTree(`{ROOT}/packs/base`, `{limenRoot}/packs/base`)
+		fixtures.copyTree(`{ROOT}/schemas`, `{limenRoot}/schemas`)
+		installSeatPack(limenRoot, "settings-gate", "0.1.0")
 
-		write(`{repo}/.gitignore`, ".jig/\n.artifacts/\n")
+		write(`{repo}/.gitignore`, ".limen/\n.artifacts/\n")
 		write(`{repo}/src/hello.txt`, "hello\n")
 		write(`{repo}/docs/guide.md`, "# Guide\n")
 		write(`{repo}/build.luau`, 'print("BUILD-OK")\n')
@@ -407,7 +407,7 @@ return function(report: Report)
 		fixtures.git(repo, { "add", "." })
 		fixtures.git(repo, { "commit", "-q", "-m", "feat: add sample project" })
 
-		local packDir = `{repo}/.jig/packs/sample`
+		local packDir = `{repo}/.limen/packs/sample`
 		write(`{packDir}/pack.json`, {
 			id = "sample",
 			version = "0.1.0",
@@ -428,21 +428,21 @@ return function(report: Report)
 			exposes = { sample = { "docs/**", "README.md" } },
 		})
 
-		local seatFile = `{repo}/.jig/jig.json`
+		local seatFile = `{repo}/.limen/limen.json`
 		write(seatFile, {
 			id = "sample",
 			pack = "./packs/sample",
 			worktrees = "../{id}-runs",
 			env = { EXAMPLE_MARK = "{worktree}/mark" },
 			seats = {
-				["jig/settings-gate"] = {
+				["limen/settings-gate"] = {
 					version = "0.1.0",
 					settings = {
 						fail = true,
 						summary = "project seat blocked sprint",
 						findings = { "project-level setting triggered failure" },
 					},
-					notes = "Seated from the project's own .jig/jig.json.",
+					notes = "Seated from the project's own .limen/limen.json.",
 				},
 			},
 		})
@@ -454,7 +454,7 @@ return function(report: Report)
 		local wfFile = commandsWorkflow(base)
 		local created = workflow.create({
 			file = wfFile,
-			root = jigRoot,
+			root = limenRoot,
 			runs = `{base}/runs`,
 			inputs = { brief = briefFile },
 			policy = "interactive",
@@ -463,7 +463,7 @@ return function(report: Report)
 		workflow.resume({ dir = created.dir, implementations = impl })
 		local driven = shared.drive(created.dir, "good", impl)
 		local wt = driven.checkpoint.state.worktree
-		local wtHasSeat = wt ~= nil and runtime.isFile(`{wt.dir}/.jig/jig.json`)
+		local wtHasSeat = wt ~= nil and runtime.isFile(`{wt.dir}/.limen/limen.json`)
 		local cmdCheck = commandsCheckOf(driven)
 		local details: any = if cmdCheck then cmdCheck.details else nil
 		local seatedEntry = if details and typeof(details.seated) == "table" then details.seated[1] else nil
@@ -477,10 +477,10 @@ return function(report: Report)
 				and cmdCheck ~= nil
 				and not cmdCheck.ok
 				and seatedEntry ~= nil
-				and seatedEntry.seat == "jig/settings-gate"
+				and seatedEntry.seat == "limen/settings-gate"
 				and seatedEntry.summary == "project seat blocked sprint"
 				and seatedEntry.findings[1] == "project-level setting triggered failure",
-			"a seat in a fixture project's .jig/jig.json runs via {settings} even though the worktree holds no .jig/jig.json",
+			"a seat in a fixture project's .limen/limen.json runs via {settings} even though the worktree holds no .limen/limen.json",
 			`wtHasSeat={tostring(wtHasSeat)}; summary={if cmdCheck then cmdCheck.summary else "missing"}`
 		)
 		cleanupView(driven)
@@ -494,7 +494,7 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/settings-gate"] = {
+			["limen/settings-gate"] = {
 				version = "0.1.0",
 				settings = {
 					exitCode = 2,
@@ -524,7 +524,7 @@ return function(report: Report)
 				and cmdCheck ~= nil
 				and not cmdCheck.ok
 				and seatedEntry ~= nil
-				and seatedEntry.seat == "jig/settings-gate"
+				and seatedEntry.seat == "limen/settings-gate"
 				and seatedEntry.ok == false
 				and seatedEntry.code == 2
 				and seatedEntry.summary == "the check could not run"

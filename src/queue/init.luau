@@ -1,6 +1,6 @@
 --!strict
--- `jig queue run`: works the briefs queued on targets, a few at a time, with
--- no one watching. Each run is a `jig run` process of its own, so a crash
+-- `limen queue run`: works the briefs queued on targets, a few at a time, with
+-- no one watching. Each run is a `limen run` process of its own, so a crash
 -- takes down one run and not the queue.
 --
 -- Nothing here is a second source of truth. A brief's move from queued/ to
@@ -28,7 +28,7 @@
 -- and of the runs folder is checked against a floor; under it nothing starts,
 -- and it is checked again after as long as a first retry waits.
 --
--- `jig queue summary [<queue>]` says what a queue did, the latest when none
+-- `limen queue summary [<queue>]` says what a queue did, the latest when none
 -- is named, from the run records its file names (see summary.luau).
 
 local planning = require("@planning")
@@ -42,9 +42,9 @@ local summary = require("@self/summary")
 local queue = {}
 
 queue.USAGE = {
-	"lune run jig queue run --target <id | file | dir>... --parallel <n> --launcher <id> [--policy interactive | chained]",
+	"lune run limen queue run --target <id | file | dir>... --parallel <n> --launcher <id> [--policy interactive | chained]",
 	"                       [--retries <n>] [--min-free <GB>] [--queue <name>]",
-	"lune run jig queue summary [<queue>]",
+	"lune run limen queue summary [<queue>]",
 }
 
 -- The lock's file, in the runs folder.
@@ -56,7 +56,7 @@ local TICK = 0.25
 export type Options = {
 	-- Where run directories go; root/runs by default.
 	runs: string?,
-	-- `jig run` with these arguments, as a program and its arguments.
+	-- `limen run` with these arguments, as a program and its arguments.
 	child: (args: { string }) -> (string, { string }),
 	-- The workflow a brief names.
 	workflowOf: (brief: string) -> string?,
@@ -200,7 +200,7 @@ function queue.held(runs: string, id: string): (number?, string?)
 	return nil, nil
 end
 
--- `jig queue summary [<queue>]`: the queue named, else the one started last.
+-- `limen queue summary [<queue>]`: the queue named, else the one started last.
 local function summarize(args: { string }, runs: string): number
 	if #args > 1 then
 		return refuse("usage: " .. queue.USAGE[3])
@@ -220,14 +220,14 @@ local function summarize(args: { string }, runs: string): number
 			end
 		end
 		if not latest then
-			return refuse(`jig queue summary: no queue has run here: {folder} holds no queue file`)
+			return refuse(`limen queue summary: no queue has run here: {folder} holds no queue file`)
 		end
 		name = latest.name
 	end
 	local file = `{folder}/{name}.json`
 	local book = load(file)
 	if not book or typeof(book.briefs) ~= "table" then
-		return refuse(`jig queue summary: no queue {name}: {file} is not a queue file`)
+		return refuse(`limen queue summary: no queue {name}: {file} is not a queue file`)
 	end
 	runtime.print(summary.render(name :: string, file, summary.of(book, runs)))
 	return 0
@@ -243,7 +243,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 	end
 	local named, given, problem = parse(table.move(args, 2, #args, 1, {}))
 	if problem then
-		return refuse(`jig queue run: {problem}`)
+		return refuse(`limen queue run: {problem}`)
 	end
 	if #given == 0 or not named.launcher or not named.parallel then
 		return refuse("usage: " .. table.concat(queue.USAGE, "\n"))
@@ -253,19 +253,19 @@ function queue.command(args: { string }, root: string, options: Options): number
 	local minFree = tonumber(named["min-free"] or "10")
 	local backoff = tonumber(named.backoff or "30")
 	if not parallel then
-		return refuse(`jig queue run: --parallel takes a whole number from 1, not {named.parallel}`)
+		return refuse(`limen queue run: --parallel takes a whole number from 1, not {named.parallel}`)
 	elseif not retries then
-		return refuse(`jig queue run: --retries takes a whole number from 0, not {named.retries}`)
+		return refuse(`limen queue run: --retries takes a whole number from 0, not {named.retries}`)
 	elseif not minFree or minFree < 0 then
-		return refuse(`jig queue run: --min-free takes a number of gigabytes from 0, not {named["min-free"]}`)
+		return refuse(`limen queue run: --min-free takes a number of gigabytes from 0, not {named["min-free"]}`)
 	elseif not backoff or backoff <= 0 then
-		return refuse("jig queue run: --backoff takes a number of seconds above 0")
+		return refuse("limen queue run: --backoff takes a number of seconds above 0")
 	elseif named.policy and named.policy ~= "interactive" and named.policy ~= "chained" then
-		return refuse(`jig queue run: --policy is interactive or chained, not {named.policy}`)
+		return refuse(`limen queue run: --policy is interactive or chained, not {named.policy}`)
 	elseif named.queue and not string.match(named.queue, "^[%w][%w%-_.]*$") then
-		return refuse(`jig queue run: --queue {named.queue} is not a name of letters, digits, '-', '_' and '.'`)
+		return refuse(`limen queue run: --queue {named.queue} is not a name of letters, digits, '-', '_' and '.'`)
 	elseif runtime.lacks.spawn then
-		return refuse(`jig queue run: {runtime.name} cannot start a process and watch it ({runtime.lacks.spawn}): run it on Lune`)
+		return refuse(`limen queue run: {runtime.name} cannot start a process and watch it ({runtime.lacks.spawn}): run it on Lune`)
 	end
 	local launcher = named.launcher :: string
 	local floor = (minFree :: number) * 1e9
@@ -276,7 +276,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 		local file = schema.locate.target(root, item)
 		local target, issues = schema.load.target(file)
 		if not target then
-			return refuse(`jig queue run: target {item}: {table.concat(issues, "; ")}`)
+			return refuse(`limen queue run: target {item}: {table.concat(issues, "; ")}`)
 		end
 		local checkout = schema.locate.checkout(target, file, root)
 		local dirs = planning.briefs(checkout, planning.layout(target))
@@ -286,7 +286,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 	-- The lock: refused while another runner lives, taken over once it is gone.
 	local me = runtime.pid()
 	if not me then
-		return refuse("jig queue run: this process's id cannot be found, so no lock can name it")
+		return refuse("limen queue run: this process's id cannot be found, so no lock can name it")
 	end
 	makeDirs(`{runs}/queues/pids`)
 	local lockFile = `{runs}/{queue.LOCK}`
@@ -295,7 +295,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 		local alive = runtime.alive(previous.pid)
 		if alive ~= false then
 			local how = if alive then "is running" else "may be running: the system cannot say"
-			return refuse(`jig queue run: another runner holds {lockFile}: process {previous.pid}, which {how}, working queue {previous.queue}`)
+			return refuse(`limen queue run: another runner holds {lockFile}: process {previous.pid}, which {how}, working queue {previous.queue}`)
 		end
 		runtime.print(`taking over {lockFile} from process {previous.pid}, which is gone`)
 	end
@@ -316,7 +316,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 	save(lockFile, lock)
 	local check: Lock? = load(lockFile)
 	if not check or check.pid ~= me then
-		return refuse(`jig queue run: another runner took {lockFile} at the same moment: process {check and check.pid or "unknown"}`)
+		return refuse(`limen queue run: another runner took {lockFile} at the same moment: process {check and check.pid or "unknown"}`)
 	end
 
 	-- The queue's file.
@@ -521,7 +521,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 		end
 		item.state = "done"
 		if not item.run or not runtime.isFile(`{runs}/{item.run}/run.json`) then
-			entry.ended = `jig run made no run: {item.output[#item.output] or `it exited with {item.exited}`}`
+			entry.ended = `limen run made no run: {item.output[#item.output] or `it exited with {item.exited}`}`
 			say(item, entry.ended :: string)
 			return
 		end
@@ -620,7 +620,7 @@ function queue.command(args: { string }, root: string, options: Options): number
 		runtime.print(`  {entry.target} {entry.id}: {line}`)
 	end
 	runtime.print(`{counts.accepted} accepted, {counts.stopped} stopped, {counts.waiting} waiting, {counts.otherwise} otherwise`)
-	runtime.print(`for what each run cost and which flags went unanswered: lune run jig queue summary {name}`)
+	runtime.print(`for what each run cost and which flags went unanswered: lune run limen queue summary {name}`)
 
 	-- The lock goes, unless an earlier runner's children still work: the next
 	-- runner takes it over and leaves their runs to them.

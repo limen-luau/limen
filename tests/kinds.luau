@@ -1,7 +1,7 @@
 --!strict
--- Document kinds declared by packs, specialization, layer merging, `jig docs`
+-- Document kinds declared by packs, specialization, layer merging, `limen docs`
 -- commands (`list`, `show`, `check`), bare-id disambiguation, fenced code
--- block headings, and `jig catalog` listing of kinds.
+-- block headings, and `limen catalog` listing of kinds.
 --
 -- Run from tests/run or tests/only kinds.
 
@@ -14,7 +14,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -27,10 +27,10 @@ local function write(path: string, value: unknown)
 	runtime.writeFile(path, if typeof(value) == "string" then value else runtime.jsonEncode(value) .. "\n")
 end
 
-local function runJig(args: { string }, env: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, env: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if env then
 		for k, v in env do
 			mergedEnv[k] = v
@@ -118,7 +118,7 @@ return function(report: Report)
 	-- 1. Fixture pack with base kind (`fixture/report`) and specialized kind
 	--    (`fixture/incident-report`) plus a temporary target with planning docs.
 	local targetDir = `{base}/sample-project`
-	local packDir = `{targetDir}/.jig/packs/fixture`
+	local packDir = `{targetDir}/.limen/packs/fixture`
 	write(`{packDir}/pack.json`, {
 		id = "fixture",
 		version = "0.1.0",
@@ -134,7 +134,7 @@ return function(report: Report)
 	write(`{packDir}/templates/report.md`, "---\nkind: fixture/report\nversion: 1.0.0\n---\n\n## Summary\n\n## Follow-up\n")
 	write(`{packDir}/guides/report.md`, "# Writing reports\n")
 
-	local targetFile = `{targetDir}/.jig/jig.json`
+	local targetFile = `{targetDir}/.limen/limen.json`
 	write(targetFile, {
 		id = "sample-project",
 		pack = "./packs/fixture",
@@ -209,12 +209,12 @@ return function(report: Report)
 		"# Scratchpad\n\nNo front matter at all.\n"
 	)
 
-	-- Pack validates cleanly via `jig validate`.
-	local valPack = runJig({ "validate", packDir })
-	report(valPack.ok, "fixture pack with base and specialized kinds passes jig validate", valPack.stdout .. valPack.stderr)
+	-- Pack validates cleanly via `limen validate`.
+	local valPack = runLimen({ "validate", packDir })
+	report(valPack.ok, "fixture pack with base and specialized kinds passes limen validate", valPack.stdout .. valPack.stderr)
 
-	-- `jig docs list` lists both documents with kind, version, and title, ignoring files without `kind`.
-	local listAll = runJig({ "docs", "list", targetDir })
+	-- `limen docs list` lists both documents with kind, version, and title, ignoring files without `kind`.
+	local listAll = runLimen({ "docs", "list", targetDir })
 	local listLines = linesOf(listAll.stdout)
 	report(
 		listAll.ok
@@ -228,14 +228,14 @@ return function(report: Report)
 			and contains(listAll.stdout, "Cache Timeout")
 			and not contains(listAll.stdout, "untyped.md")
 			and not contains(listAll.stdout, "readme.md"),
-		"jig docs list shows documents with kind, version, and title and ignores files without kind",
+		"limen docs list shows documents with kind, version, and title and ignores files without kind",
 		listAll.stdout .. listAll.stderr
 	)
 
 	-- Specialized document is also a document of the base kind; bare kind id resolves when unique.
-	local listBaseQualified = runJig({ "docs", "list", targetDir, "--kind", "fixture/report" })
-	local listBaseBare = runJig({ "docs", "list", targetDir, "--kind", "report" })
-	local listSubBare = runJig({ "docs", "list", targetDir, "--kind", "incident-report" })
+	local listBaseQualified = runLimen({ "docs", "list", targetDir, "--kind", "fixture/report" })
+	local listBaseBare = runLimen({ "docs", "list", targetDir, "--kind", "report" })
+	local listSubBare = runLimen({ "docs", "list", targetDir, "--kind", "incident-report" })
 	report(
 		listBaseQualified.ok
 			and #linesOf(listBaseQualified.stdout) == 2
@@ -248,8 +248,8 @@ return function(report: Report)
 		`base={listBaseBare.stdout}; sub={listSubBare.stdout}`
 	)
 
-	-- `jig docs show` prints kind, fields, and sections.
-	local showRes = runJig({ "docs", "show", targetDir, "reports/weekly.md" })
+	-- `limen docs show` prints kind, fields, and sections.
+	local showRes = runLimen({ "docs", "show", targetDir, "reports/weekly.md" })
 	report(
 		showRes.ok
 			and contains(showRes.stdout, "kind: fixture/report")
@@ -259,13 +259,13 @@ return function(report: Report)
 			and contains(showRes.stdout, "Summary")
 			and contains(showRes.stdout, "Details")
 			and contains(showRes.stdout, "Follow-up"),
-		"jig docs show prints a document's kind, fields, and sections",
+		"limen docs show prints a document's kind, fields, and sections",
 		showRes.stdout .. showRes.stderr
 	)
 
-	-- `jig docs check` passes on valid documents (and ignores files without `kind`).
-	local checkOk = runJig({ "docs", "check", targetDir })
-	report(checkOk.ok, "jig docs check passes on valid documents while ignoring files without kind", checkOk.stdout .. checkOk.stderr)
+	-- `limen docs check` passes on valid documents (and ignores files without `kind`).
+	local checkOk = runLimen({ "docs", "check", targetDir })
+	report(checkOk.ok, "limen docs check passes on valid documents while ignoring files without kind", checkOk.stdout .. checkOk.stderr)
 
 	-- 2. Invalid documents: missing required field, wrong field type, missing
 	--    required section (including heading only inside a fenced code block),
@@ -287,7 +287,7 @@ return function(report: Report)
 		"---\nkind: fixture/report\nversion: 1.0.0\ntitle: Out Of Order\nstatus: open\npriority: 2\n---\n\n## Follow-up\n\nFirst.\n\n## Summary\n\nSecond.\n"
 	)
 
-	local checkFail = runJig({ "docs", "check", targetDir })
+	local checkFail = runLimen({ "docs", "check", targetDir })
 	local failLines = linesOf(checkFail.stdout)
 	local hasMissingField, hasWrongType, hasMissingSec, hasBadOrder = false, false, false, false
 	for _, line in failLines do
@@ -311,11 +311,11 @@ return function(report: Report)
 			and hasWrongType
 			and hasMissingSec
 			and hasBadOrder,
-		"jig docs check exits 1 with one line per problem for missing field, wrong type, fenced-only missing section, and section order",
+		"limen docs check exits 1 with one line per problem for missing field, wrong type, fenced-only missing section, and section order",
 		`code={checkFail.code}; lines={#failLines}; out={table.concat(failLines, " | ")}`
 	)
 
-	-- 3. Specialization errors are refused at pack load time (and fail `jig validate`).
+	-- 3. Specialization errors are refused at pack load time (and fail `limen validate`).
 	do
 		local function testBadSpec(name: string, mutate: ({ [string]: any }) -> (), expectedNeedle: string)
 			local pDir = `{base}/spec-{name}`
@@ -380,7 +380,7 @@ return function(report: Report)
 		end, "reorders section")
 	end
 
-	-- Broken kind schema fails `jig validate` at load time, not lazily on check.
+	-- Broken kind schema fails `limen validate` at load time, not lazily on check.
 	do
 		local brokenDir = `{base}/broken-kind-pack`
 		write(`{brokenDir}/pack.json`, {
@@ -395,10 +395,10 @@ return function(report: Report)
 			schema = { type = "object", properties = { link = { type = "string", format = "uri" } } },
 			sections = runtime.jsonArray({}),
 		})
-		local valBroken = runJig({ "validate", brokenDir })
+		local valBroken = runLimen({ "validate", brokenDir })
 		report(
 			valBroken.code == 1 and contains(valBroken.stdout, 'unsupported keyword "format"'),
-			"a broken kind schema fails jig validate at pack load time",
+			"a broken kind schema fails limen validate at pack load time",
 			valBroken.stdout .. valBroken.stderr
 		)
 	end
@@ -486,7 +486,7 @@ return function(report: Report)
 	-- 5. Ambiguous bare kind id across two packs active on one target.
 	do
 		local ambigTarget = `{base}/ambig-project`
-		local packA = `{ambigTarget}/.jig/packs/pack-a`
+		local packA = `{ambigTarget}/.limen/packs/pack-a`
 		write(`{packA}/pack.json`, {
 			id = "pack-a",
 			version = "0.1.0",
@@ -501,7 +501,7 @@ return function(report: Report)
 
 		-- Second pack installed as a sourced seat declaring its own `report` kind.
 		local packBRepo = `{base}/pack-b-src`
-		local packBInstalled = `{ambigTarget}/.jig/local/packs/pack-b`
+		local packBInstalled = `{ambigTarget}/.limen/local/packs/pack-b`
 		write(`{packBInstalled}/pack.json`, {
 			id = "pack-b",
 			version = "0.1.0",
@@ -511,7 +511,7 @@ return function(report: Report)
 		})
 		write(`{packBInstalled}/kinds/report.json`, reportA)
 		local packBSource = schema.install.normalizeSource(packBRepo)
-		write(`{ambigTarget}/.jig/jig.lock`, {
+		write(`{ambigTarget}/.limen/limen.lock`, {
 			version = 1,
 			packs = {
 				["pack-b"] = {
@@ -523,7 +523,7 @@ return function(report: Report)
 				},
 			},
 		})
-		write(`{ambigTarget}/.jig/jig.json`, {
+		write(`{ambigTarget}/.limen/limen.json`, {
 			id = "ambig-project",
 			pack = "./packs/pack-a",
 			sources = { ["pack-b"] = packBSource },
@@ -541,9 +541,9 @@ return function(report: Report)
 			"---\nkind: pack-b/report\nversion: 1.0.0\ntitle: From B\nstatus: open\npriority: 1\n---\n\n## Summary\n\nB.\n\n## Follow-up\n\nB.\n"
 		)
 
-		local bareErr = runJig({ "docs", "list", ambigTarget, "--kind", "report" })
-		local qualA = runJig({ "docs", "list", ambigTarget, "--kind", "pack-a/report" })
-		local qualB = runJig({ "docs", "list", ambigTarget, "--kind", "pack-b/report" })
+		local bareErr = runLimen({ "docs", "list", ambigTarget, "--kind", "report" })
+		local qualA = runLimen({ "docs", "list", ambigTarget, "--kind", "pack-a/report" })
+		local qualB = runLimen({ "docs", "list", ambigTarget, "--kind", "pack-b/report" })
 		report(
 			bareErr.code == 1
 				and contains(bareErr.stdout, "ambiguous")
@@ -560,10 +560,10 @@ return function(report: Report)
 		)
 	end
 
-	-- 6. `jig catalog` lists the kinds socket, each pack's kinds, and matrix mark.
+	-- 6. `limen catalog` lists the kinds socket, each pack's kinds, and matrix mark.
 	do
-		local catJson = runJig({ "catalog", "--packs", `{targetDir}/.jig/packs`, "--format", "json" })
-		local catMd = runJig({ "catalog", "--packs", `{targetDir}/.jig/packs`, "--format", "markdown" })
+		local catJson = runLimen({ "catalog", "--packs", `{targetDir}/.limen/packs`, "--format", "json" })
+		local catMd = runLimen({ "catalog", "--packs", `{targetDir}/.limen/packs`, "--format", "markdown" })
 		local okDecode, decoded = pcall(runtime.jsonDecode, catJson.stdout)
 		local doc = if okDecode and typeof(decoded) == "table" then decoded :: schema.Catalog else nil
 		local hasKindsSocket = false
@@ -606,7 +606,7 @@ return function(report: Report)
 				and contains(catMd.stdout, "- Kinds: `incident-report`, `report`")
 				and schemaIssues ~= nil
 				and #schemaIssues == 0,
-			"jig catalog lists kinds in sockets, pack contributions, matrix, and Markdown output",
+			"limen catalog lists kinds in sockets, pack contributions, matrix, and Markdown output",
 			`kinds={kindsList}; schemaIssues={joined(schemaIssues)}`
 		)
 	end

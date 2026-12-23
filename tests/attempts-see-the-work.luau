@@ -158,9 +158,9 @@ local function visit(view: workflow.View, id: string): workflow.NodeRecord?
 end
 
 local function writePlan(at: string, message: string, files: { string })
-	workspace.makeDirs(runtime :: any, `{at}/.jig/local/run`)
+	workspace.makeDirs(runtime :: any, `{at}/.limen/local/run`)
 	runtime.writeFile(
-		`{at}/.jig/local/run/commits.json`,
+		`{at}/.limen/local/run/commits.json`,
 		runtime.jsonEncode({
 			commits = { { message = message, files = files } },
 		})
@@ -176,7 +176,7 @@ local function cleanup(fs: { Fixture })
 				if worktree then
 					pcall(workspace.removeWorktree, runtime :: any, worktree, true)
 				end
-				local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+				local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 				if runtime.isDir(temp) then
 					pcall(workspace.remove, runtime, temp)
 				end

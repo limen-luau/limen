@@ -27,7 +27,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -74,7 +74,7 @@ local function cleanupView(view: workflow.View)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -256,8 +256,8 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/style"] = { version = "0.1.0", settings = {} },
-			["jig/alpha"] = { version = "0.1.0", settings = {} },
+			["limen/style"] = { version = "0.1.0", settings = {} },
+			["limen/alpha"] = { version = "0.1.0", settings = {} },
 		}
 		write(targetPath, targetData)
 
@@ -351,19 +351,19 @@ return function(report: Report)
 				and srcGuides[4].pack == "personal"
 				and srcGuides[4].id == "personal-only"
 				and srcGuides[4].seat == nil
-				and srcGuides[5].seat == "jig/alpha"
+				and srcGuides[5].seat == "limen/alpha"
 				and srcGuides[5].id == "first"
 				and srcGuides[5].pack == "alpha"
 				and srcGuides[5].file == "guides/first.md"
 				and srcGuides[5].sha256 == shaOf(`{sf.root}/packs/alpha/guides/first.md`)
-				and srcGuides[6].seat == "jig/alpha"
+				and srcGuides[6].seat == "limen/alpha"
 				and srcGuides[6].id == "second"
-				and srcGuides[7].seat == "jig/style"
+				and srcGuides[7].seat == "limen/style"
 				and srcGuides[7].id == "tone"
 				and srcGuides[7].pack == "style"
 				and srcGuides[7].file == "guides/tone.md"
 				and srcGuides[7].sha256 == shaOf(`{sf.root}/packs/style/guides/tone.md`)
-				and srcGuides[8].seat == "jig/style"
+				and srcGuides[8].seat == "limen/style"
 				and srcGuides[8].id == "clarity"
 				and srcGuides[8].pack == "style-base"
 				and srcGuides[8].file == "guides/clarity.md"
@@ -418,7 +418,7 @@ return function(report: Report)
 		local targetPath = `{sf.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/style"] = {
+			["limen/style"] = {
 				version = "0.1.0",
 				settings = { recordFile = logFile },
 				off = { "clarity" },
@@ -454,7 +454,7 @@ return function(report: Report)
 		local targetPath2 = `{sf2.root}/targets/example.json`
 		local targetData2 = runtime.jsonDecode(runtime.readFile(targetPath2)) :: { [string]: any }
 		targetData2.seats = {
-			["jig/style"] = {
+			["limen/style"] = {
 				version = "0.1.0",
 				settings = { recordFile = logFile2, failIds = { "layout" } },
 				off = { "layout" },
@@ -474,7 +474,7 @@ return function(report: Report)
 				and cmdCheck2 ~= nil
 				and cmdCheck2.ok
 				and table.concat(ranIds2, ",") == "tone"
-				and contains(cmdCheck2.summary, "1 seated check(s) passed, 1 left off (jig/style: 1)"),
+				and contains(cmdCheck2.summary, "1 seated check(s) passed, 1 left off (limen/style: 1)"),
 			"off naming a check-only id skips that check, keeps all guides, and reports 1 left off in the gate summary",
 			`ran={table.concat(ranIds2, ",")}; summary={if cmdCheck2 then cmdCheck2.summary else "none"}`
 		)
@@ -488,7 +488,7 @@ return function(report: Report)
 		local targetPath3 = `{sf3.root}/targets/example.json`
 		local targetData3 = runtime.jsonDecode(runtime.readFile(targetPath3)) :: { [string]: any }
 		targetData3.seats = {
-			["jig/style"] = {
+			["limen/style"] = {
 				version = "0.1.0",
 				settings = { recordFile = logFile3, failIds = { "tone" } },
 				off = { "tone" },
@@ -514,7 +514,7 @@ return function(report: Report)
 				and cmdCheck3 ~= nil
 				and cmdCheck3.ok
 				and table.concat(ranIds3, ",") == "layout"
-				and contains(cmdCheck3.summary, "1 seated check(s) passed, 1 left off (jig/style: 1)"),
+				and contains(cmdCheck3.summary, "1 seated check(s) passed, 1 left off (limen/style: 1)"),
 			"off naming a shared guide+check id removes both the winning higher-layer guide and the check and counts 1 left off",
 			`ran={table.concat(ranIds3, ",")}; bytes={tostring(implData3.sources and implData3.sources.seatedGuidesBytes)}; summary={if cmdCheck3 then cmdCheck3.summary else "none"}`
 		)
@@ -528,7 +528,7 @@ return function(report: Report)
 		local targetPath4 = `{sf4.root}/targets/example.json`
 		local targetData4 = runtime.jsonDecode(runtime.readFile(targetPath4)) :: { [string]: any }
 		targetData4.seats = {
-			["jig/style"] = {
+			["limen/style"] = {
 				version = "0.1.0",
 				settings = { recordFile = logFile4, failIds = { "tone", "layout" } },
 				off = { "tone", "layout" },
@@ -545,7 +545,7 @@ return function(report: Report)
 			cmdCheck4 ~= nil
 				and cmdCheck4.ok
 				and #ranIds4 == 0
-				and contains(cmdCheck4.summary, "0 seated check(s) ran, 2 left off (jig/style: 2)"),
+				and contains(cmdCheck4.summary, "0 seated check(s) ran, 2 left off (limen/style: 2)"),
 			"switching off every check of a seat runs none and still reports the count left off in the gate summary",
 			if cmdCheck4 then cmdCheck4.summary else "none"
 		)
@@ -565,7 +565,7 @@ return function(report: Report)
 			path = ".",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/style"] = {
+				["limen/style"] = {
 					version = "0.1.0",
 					settings = {},
 					off = { "no-such-part" },
@@ -576,7 +576,7 @@ return function(report: Report)
 		local unknownJoined = table.concat(unknownIssues, "; ")
 		report(
 			seatsUnknown == nil
-				and contains(unknownJoined, "jig/style")
+				and contains(unknownJoined, "limen/style")
 				and contains(unknownJoined, "no-such-part"),
 			"an unknown id in off fails validation naming the seat and the unknown id",
 			unknownJoined
@@ -600,7 +600,7 @@ return function(report: Report)
 			path = ".",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/missing-guide"] = { version = "0.1.0", settings = {} },
+				["limen/missing-guide"] = { version = "0.1.0", settings = {} },
 			},
 		}
 		local seatsMissing, seatsMissingIssues = schema.load.seats(missingTarget, { root = base })
@@ -610,7 +610,7 @@ return function(report: Report)
 				and contains(directMissingJoined, "missing-guide")
 				and contains(directMissingJoined, "guides/absent.md")
 				and seatsMissing == nil
-				and contains(seatsMissingJoined, "jig/missing-guide")
+				and contains(seatsMissingJoined, "limen/missing-guide")
 				and contains(seatsMissingJoined, "guides/absent.md"),
 			"a missing guide file fails pack and seat loading, naming the pack or seat and the missing path",
 			seatsMissingJoined
@@ -633,14 +633,14 @@ return function(report: Report)
 			path = ".",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/not-markdown"] = { version = "0.1.0", settings = {} },
+				["limen/not-markdown"] = { version = "0.1.0", settings = {} },
 			},
 		}
 		local seatsNotMd, seatsNotMdIssues = schema.load.seats(notMdTarget, { root = base })
 		local seatsNotMdJoined = table.concat(seatsNotMdIssues, "; ")
 		report(
 			seatsNotMd == nil
-				and contains(seatsNotMdJoined, "jig/not-markdown")
+				and contains(seatsNotMdJoined, "limen/not-markdown")
 				and contains(seatsNotMdJoined, "guides/tone.txt"),
 			"a non-Markdown guide path fails loading naming the seat and path",
 			seatsNotMdJoined
@@ -667,7 +667,7 @@ return function(report: Report)
 			path = ".",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/dup-guide"] = { version = "0.1.0", settings = {} },
+				["limen/dup-guide"] = { version = "0.1.0", settings = {} },
 			},
 		}
 		local seatsDup, seatsDupIssues = schema.load.seats(dupTarget, { root = base })
@@ -677,7 +677,7 @@ return function(report: Report)
 				and contains(directDupJoined, "dup-guide")
 				and contains(directDupJoined, "tone")
 				and seatsDup == nil
-				and contains(seatsDupJoined, "jig/dup-guide")
+				and contains(seatsDupJoined, "limen/dup-guide")
 				and contains(seatsDupJoined, "tone"),
 			"a duplicate guide id fails validation naming the pack or seat and the duplicate id",
 			seatsDupJoined
@@ -691,11 +691,11 @@ return function(report: Report)
 			attempt = 1,
 			role = "engineer",
 			workspace = "/tmp/ws",
-			branch = "jig/run-v10",
+			branch = "limen/run-v10",
 			guides = { { path = "guides/role.md", text = "# Role\n\nKeep it plain.\n" } },
 			commands = { "lune run build.luau" },
-			show = "lune run jig.luau work show /runs/run-v10",
-			done = "lune run jig.luau work done /runs/run-v10",
+			show = "lune run limen.luau work show /runs/run-v10",
+			done = "lune run limen.luau work done /runs/run-v10",
 		}
 		local v10Rendered = agent.render(v10Packet)
 		report(

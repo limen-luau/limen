@@ -1,88 +1,88 @@
 --!strict
--- The jig command line.
+-- The limen command line.
 --
---   lune run jig validate <pack directory>   validate a pack, every file it names,
+--   lune run limen validate <pack directory>   validate a pack, every file it names,
 --                                            and its roles' boundaries in every
 --                                            target pinned to it
---   lune run jig validate <target file>      validate a target, its pack, and the
+--   lune run limen validate <target file>      validate a target, its pack, and the
 --                                            boundaries of that pack's roles in it
---   lune run jig scope check [target]        map every tracked file of a target,
+--   lune run limen scope check [target]        map every tracked file of a target,
 --                                            or of every target, to its one owner
---   lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained]
+--   lune run limen run <workflow> [--input <name>=<value>]... [--policy interactive | chained]
 --                    [--launcher <id> [--bare]] run a workflow from workflows/, or from a
 --                                            file, into runs/<id>/
---   lune run jig run --resume <id> [--answer <option> [--note <text>]] [--launcher <id> | none]
+--   lune run limen run --resume <id> [--answer <option> [--note <text>]] [--launcher <id> | none]
 --                                            continue a run that stopped mid-node or
 --                                            waits on a question; a note is kept
 --                                            with the answer. With no launcher
 --                                            named, on the one the run last ran;
 --                                            none waits for a client
---   lune run jig run --resume <id> --recheck <node> --note <why>
+--   lune run limen run --resume <id> --recheck <node> --note <why>
 --                                            judge a failed agent node again on its
 --                                            workspace as it stands, its checks and
 --                                            nothing else; the run goes on when they
 --                                            pass
---   lune run jig brief validate <brief>      check a brief: every field and section,
+--   lune run limen brief validate <brief>      check a brief: every field and section,
 --                                            and the commands under Done when
---   lune run jig brief check <brief> --target <id>
+--   lune run limen brief check <brief> --target <id>
 --                                            check a brief against its target without
 --                                            a run: its role, base and workflow there,
 --                                            each Done when command, and what a run
 --                                            would meet, listed apart
---   lune run jig checks <target> --checkout <dir>
+--   lune run limen checks <target> --checkout <dir>
 --                                            run the target's setup and checks in a
 --                                            worktree of it, with its environment
---   lune run jig commits check <range> --target <id>
+--   lune run limen commits check <range> --target <id>
 --                                            every commit in a range of the target's
 --                                            checkout against its composed commit
 --                                            policy, each finding naming its rule
---   lune run jig init <repo> [--id <id>]
---                                            draft .jig/jig.json and a pack
+--   lune run limen init <repo> [--id <id>]
+--                                            draft .limen/limen.json and a pack
 --                                            extending base into a repository,
 --                                            marked for review, and exclude
---                                            .jig/ in .git/info/exclude
---   lune run jig install <target dir>        fetch every sourced pack named by
---                                            the target into .jig/local/packs/<id>/
---                                            and write .jig/jig.lock
---   lune run jig notes for <target> <path> [--notes <dir>] [--checkout <dir>]
+--                                            .limen/ in .git/info/exclude
+--   lune run limen install <target dir>        fetch every sourced pack named by
+--                                            the target into .limen/local/packs/<id>/
+--                                            and write .limen/limen.lock
+--   lune run limen notes for <target> <path> [--notes <dir>] [--checkout <dir>]
 --                                            the notes for a file, each with the
 --                                            anchor that matched; --checkout reads
 --                                            the file from a run's worktree
---   lune run jig notes check <target> [--notes <dir>]
+--   lune run limen notes check <target> [--notes <dir>]
 --                                            every note's anchors name something
---   lune run jig notes baseline <target>     planning references in the target's
+--   lune run limen notes baseline <target>     planning references in the target's
 --                                            comments, and how long its comment
 --                                            blocks run: doc, module documentation
 --                                            and implementation apart
---   lune run jig queue run --target <id | file>... --parallel <n> --launcher <id>
+--   lune run limen queue run --target <id | file>... --parallel <n> --launcher <id>
 --                          [--policy interactive | chained] [--retries <n>]
 --                          [--min-free <GB>] [--queue <name>]
 --                                            work the briefs queued on the targets,
---                                            n runs at a time, each a jig run process;
+--                                            n runs at a time, each a limen run process;
 --                                            started again, it resumes what it began
---   lune run jig queue summary [<queue>]     what a queue did, the latest by default:
+--   lune run limen queue summary [<queue>]     what a queue did, the latest by default:
 --                                            each brief by how its run stands, the
 --                                            cost, and the flags left unanswered,
 --                                            read from the run records
---   lune run jig run show <id>               print a run from its directory
---   lune run jig run diff <id> <id>          two runs' visits side by side
---   lune run jig runs [--target <id | dir>]  list runs and jig/* branches for a target
---   lune run jig runs prune [--target <id | dir>]
---                                            remove ended worktrees and merged jig/* branches
---   lune run jig runs open <id>              restore a run's worktree on its branch
---   lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
+--   lune run limen run show <id>               print a run from its directory
+--   lune run limen run diff <id> <id>          two runs' visits side by side
+--   lune run limen runs [--target <id | dir>]  list runs and limen/* branches for a target
+--   lune run limen runs prune [--target <id | dir>]
+--                                            remove ended worktrees and merged limen/* branches
+--   lune run limen runs open <id>              restore a run's worktree on its branch
+--   lune run limen catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
 --                                            generated catalog of sockets, packs, matrix,
 --                                            and optional target layers and seats
---   lune run jig docs list <target> [--kind <id>] [--format text | json]
+--   lune run limen docs list <target> [--kind <id>] [--format text | json]
 --                                            list typed documents under the target's document root
---   lune run jig docs show <target> <path> [--format text | json]
+--   lune run limen docs show <target> <path> [--format text | json]
 --                                            print a document's kind, key, status, fields, references and sections
---   lune run jig docs check <target> [--kind <id>] [--format text | json]
+--   lune run limen docs check <target> [--kind <id>] [--format text | json]
 --                                            validate documents against their kinds' schemas, sections, keys and links
---   lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
+--   lune run limen docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
 --                                            convert and validate existing Markdown files into a seat folder
---   lune run jig workspace check [<dir>]     validate jig-workspace.json and that each listed target loads
---   lune run jig coordinate [--workspace <dir>] [--format text | json]
+--   lune run limen workspace check [<dir>]     validate limen-workspace.json and that each listed target loads
+--   lune run limen coordinate [--workspace <dir>] [--format text | json]
 --                                            read-only live state across a workspace's targets or the current target
 --
 -- Options, for running on fixtures instead of a real checkout:
@@ -113,17 +113,17 @@ local workspace = require("@workspace")
 local TARGETS = "targets"
 
 local function usage(): never
-	runtime.eprint("usage: lune run jig validate <pack directory | target file | project directory> [--files <list>]")
-	runtime.eprint("       lune run jig scope check [target] [--files <list>] [--pack <dir>]")
-	runtime.eprint("       lune run jig brief validate <brief>")
-	runtime.eprint("       lune run jig brief check <brief> --target <id | file | dir>")
-	runtime.eprint("       lune run jig checks <target> --checkout <dir>")
-	runtime.eprint("       lune run jig commits check <range> --target <id | file | dir>")
-	runtime.eprint("       lune run jig init <repo> [--id <id>]")
-	runtime.eprint("       lune run jig install <target dir>")
-	runtime.eprint("       lune run jig notes for <target> <path> [--notes <dir>]")
-	runtime.eprint("       lune run jig notes check <target> [--notes <dir>]")
-	runtime.eprint("       lune run jig notes baseline <target>")
+	runtime.eprint("usage: lune run limen validate <pack directory | target file | project directory> [--files <list>]")
+	runtime.eprint("       lune run limen scope check [target] [--files <list>] [--pack <dir>]")
+	runtime.eprint("       lune run limen brief validate <brief>")
+	runtime.eprint("       lune run limen brief check <brief> --target <id | file | dir>")
+	runtime.eprint("       lune run limen checks <target> --checkout <dir>")
+	runtime.eprint("       lune run limen commits check <range> --target <id | file | dir>")
+	runtime.eprint("       lune run limen init <repo> [--id <id>]")
+	runtime.eprint("       lune run limen install <target dir>")
+	runtime.eprint("       lune run limen notes for <target> <path> [--notes <dir>]")
+	runtime.eprint("       lune run limen notes check <target> [--notes <dir>]")
+	runtime.eprint("       lune run limen notes baseline <target>")
 	for _, line in workflowCommand.USAGE do
 		runtime.eprint(`       {line}`)
 	end
@@ -164,7 +164,7 @@ local OPTIONS = {
 local positional: { string }, options: { [string]: string } = {}, {}
 do
 	local index = 1
-	-- `jig run`, `jig work`, `jig queue`, `jig runs`, `jig catalog`, `jig docs`, `jig workspace` and `jig coordinate` read their own arguments.
+	-- `limen run`, `limen work`, `limen queue`, `limen runs`, `limen catalog`, `limen docs`, `limen workspace` and `limen coordinate` read their own arguments.
 	while
 		index <= #runtime.args
 		and runtime.args[1] ~= "run"
@@ -285,7 +285,7 @@ local function describeLayers(loaded: schema.LoadedPack): { string }
 	if loaded.person then
 		table.insert(lines, `the person's layer is {loaded.person.dir}`)
 	else
-		table.insert(lines, `no person's layer: set {schema.person.VARIABLE} to a pack directory, or keep one at ~/.config/jig/person`)
+		table.insert(lines, `no person's layer: set {schema.person.VARIABLE} to a pack directory, or keep one at ~/.config/limen/person`)
 	end
 	for _, role in loaded.roles do
 		local binds = false
@@ -713,10 +713,10 @@ local function commitsCheck(range: string)
 	end
 end
 
-local function hasJigExclude(text: string): boolean
+local function hasLimenExclude(text: string): boolean
 	for line in string.gmatch(text .. "\n", "([^\r\n]*)\r?\n") do
 		local trimmed = string.match(line, "^%s*(.-)%s*$")
-		if trimmed == ".jig/" or trimmed == ".jig" or trimmed == "/.jig/" or trimmed == "/.jig" then
+		if trimmed == ".limen/" or trimmed == ".limen" or trimmed == "/.limen/" or trimmed == "/.limen" then
 			return true
 		end
 	end
@@ -785,10 +785,10 @@ local function pretty(compact: string): string
 	return table.concat(out) .. "\n"
 end
 
--- A drafted target and pack inside a repository's `.jig/` folder: `.jig/jig.json`
+-- A drafted target and pack inside a repository's `.limen/` folder: `.limen/limen.json`
 -- with its local `./packs/<id>` pack, the checks its manifests imply and the
 -- default integration; a pack extending base whose engineer owns the tracked
--- tree and whose technical writer owns its documentation; and `.jig/` added to
+-- tree and whose technical writer owns its documentation; and `.limen/` added to
 -- `.git/info/exclude` (never `.gitignore`). Everything is listed for review.
 local function init(repo: string)
 	local checkout = absolute(repo)
@@ -801,10 +801,10 @@ local function init(repo: string)
 	local slug = string.gsub(string.lower(name), "[^%w]+", "-") :: string
 	slug = string.gsub(string.gsub(slug, "^%-+", ""), "%-+$", "") :: string
 	local id = options.id or slug
-	local seatDir = `{checkout}/.jig`
-	local targetFile, packDir = `{seatDir}/jig.json`, `{seatDir}/packs/{id}`
+	local seatDir = `{checkout}/.limen`
+	local targetFile, packDir = `{seatDir}/limen.json`, `{seatDir}/packs/{id}`
 	if runtime.isFile(targetFile) or runtime.isDir(packDir) then
-		fail({ `{targetFile} or {packDir} exists already; jig init drafts a new target only` }, id)
+		fail({ `{targetFile} or {packDir} exists already; limen init drafts a new target only` }, id)
 		return
 	end
 	local baseFile = `{absoluteRoot()}/packs/base/pack.json`
@@ -918,10 +918,10 @@ local function init(repo: string)
 	runtime.writeFile(`{packDir}/roles/engineer.json`, pretty(runtime.jsonEncode(role("engineer", code))))
 	runtime.writeFile(`{packDir}/roles/technical-writer.json`, pretty(runtime.jsonEncode(role("technical-writer", docs))))
 	local existingExclude = if runtime.isFile(excludeFile) then runtime.readFile(excludeFile) else ""
-	if not hasJigExclude(existingExclude) then
+	if not hasLimenExclude(existingExclude) then
 		workspace.makeDirs(runtime :: any, schema.locate.parentDir(excludeFile))
 		local prefix = if existingExclude == "" or string.sub(existingExclude, -1) == "\n" then existingExclude else existingExclude .. "\n"
-		runtime.writeFile(excludeFile, prefix .. ".jig/\n")
+		runtime.writeFile(excludeFile, prefix .. ".limen/\n")
 	end
 	runtime.print(`drafted {targetFile} and {packDir}, from {#tracked} tracked file(s): {#code} entr(ies) for engineer, {#docs} for technical-writer, {#targetChecks} check(s)`)
 	for _, item in target.review do
@@ -1166,8 +1166,8 @@ if runtime.args[1] == "run" then
 elseif runtime.args[1] == "work" then
 	runtime.exit(workflowCommand.work(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), implementations(), COMMANDS))
 elseif runtime.args[1] == "queue" then
-	-- Each run is `jig run` in a process of its own, from this script.
-	local script = `{absoluteRoot()}/jig.luau`
+	-- Each run is `limen run` in a process of its own, from this script.
+	local script = `{absoluteRoot()}/limen.luau`
 	runtime.exit(queue.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), {
 		child = function(args: { string }): (string, { string })
 			local argv = { "run", script, "run" }

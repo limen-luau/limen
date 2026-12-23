@@ -9,7 +9,7 @@
 --   * an accepted and integrated run writes one note per anchored decision into
 --     the target's notes folder with anchors, run id, brief id, decision and
 --     reason, leaves unanchored decisions in the handoff only, lists written
---     notes in the record, and passes `jig notes check`;
+--     notes in the record, and passes `limen notes check`;
 --   * a stopped run writes no notes;
 --   * an existing note name gets a numbered suffix and is never overwritten;
 --   * a target with no planning folder configured writes no notes and says so
@@ -45,7 +45,7 @@ local function cleanupView(f: fixtures.Fixture, view: workflow.View?)
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+		local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 		if runtime.isDir(temp) then
 			pcall(workspace.remove, runtime, temp)
 		end
@@ -171,7 +171,7 @@ return function(report: Report)
 	-- 1. Accepted and integrated run writes one note per anchored decision,
 	--    keeps unanchored decisions in the handoff only, lists written notes in
 	--    the record, withholds anchors from the technical writer, and passes
-	--    `jig notes check` on the landed checkout.
+	--    `limen notes check` on the landed checkout.
 	do
 		local f = fixtures.new(nil, { integrate = "fast-forward" })
 		local wf = sprintWithAnchors(f)
@@ -202,7 +202,7 @@ return function(report: Report)
 		local condenseMd = runtime.readFile(`{view.dir}/packets/condense-1.md`)
 		local docMd = runtime.readFile(`{view.dir}/packets/document-1.md`)
 		local docData = runtime.jsonDecode(runtime.readFile(`{view.dir}/packets/document-1.json`)) :: any
-		local docHandoffFile = `{docData.workspace}/.jig/local/run/handoffs/condense.json`
+		local docHandoffFile = `{docData.workspace}/.limen/local/run/handoffs/condense.json`
 		local docHandoffText = if runtime.isFile(docHandoffFile) then runtime.readFile(docHandoffFile) else ""
 
 		report(
@@ -253,15 +253,15 @@ return function(report: Report)
 			`count={#loadedNotes}; issues={table.concat(parseIssues, "; ")}`
 		)
 
-		-- `jig notes check` passes on the target checkout against the landed code.
+		-- `limen notes check` passes on the target checkout against the landed code.
 		local checked = runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "notes", "check", `{f.root}/targets/example.json` },
-			{ env = { JIG_PERSON = "" } }
+			{ "run", `{ROOT}/limen.luau`, "notes", "check", `{f.root}/targets/example.json` },
+			{ env = { LIMEN_PERSON = "" } }
 		)
 		report(
 			checked.ok and contains(checked.stdout, "2 note(s) for example, 3 anchor(s), each naming something"),
-			"jig notes check passes on the written notes against the landed code",
+			"limen notes check passes on the written notes against the landed code",
 			(string.gsub(checked.stdout .. checked.stderr, "%s+$", ""))
 		)
 
@@ -614,7 +614,7 @@ return function(report: Report)
 	-- 7. A scripted handoff that reaches record without the anchors gate writes
 	--    only resolving anchors, lists dropped anchors under the note with
 	--    reasons, skips a decision with no resolving anchor, and passes
-	--    `jig notes check` on every note written.
+	--    `limen notes check` on every note written.
 	do
 		local f = fixtures.new(nil, { integrate = "fast-forward" })
 		local wf = sprintWithoutAnchors(f)
@@ -681,12 +681,12 @@ return function(report: Report)
 
 		local checked = runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "notes", "check", `{f.root}/targets/example.json` },
-			{ env = { JIG_PERSON = "" } }
+			{ "run", `{ROOT}/limen.luau`, "notes", "check", `{f.root}/targets/example.json` },
+			{ env = { LIMEN_PERSON = "" } }
 		)
 		report(
 			checked.ok and contains(checked.stdout, "1 note(s) for example, 1 anchor(s), each naming something"),
-			"jig notes check passes on every note written after record drops unresolvable anchors",
+			"limen notes check passes on every note written after record drops unresolvable anchors",
 			(string.gsub(checked.stdout .. checked.stderr, "%s+$", ""))
 		)
 

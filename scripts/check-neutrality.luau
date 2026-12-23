@@ -1,6 +1,6 @@
 --!strict
 -- Entry point for this repository's neutrality check: runs plugs/neutrality.luau
--- with packs/jig/settings/neutrality.json, optionally pruning the baseline first.
+-- with packs/limen/settings/neutrality.json, optionally pruning the baseline first.
 --
 --   lune run scripts/check-neutrality [root] [--against <ref>] [--prune]
 --

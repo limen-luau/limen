@@ -490,7 +490,7 @@ local function checkIdConvention(state: CompileState, id: string, path: string, 
 		addSchemaError(state, path, `"$id" "{id}" must be "{checker.ID_PREFIX}<relative-path>.json" using lowercase ASCII`)
 	end
 	local lower = string.lower(id)
-	if string.find(lower, "%f[%w]jig%f[^%w]") then
+	if string.find(lower, "%f[%w]limen%f[^%w]") then
 		addSchemaError(state, path, `"$id" "{id}" must not contain the framework's name`)
 	end
 	if expectedPath then

@@ -17,7 +17,7 @@ Why the rounding rule keeps fractional servings at quarter-cup steps.
 
 An anchor is a forward-slash relative file path, a glob, or `path#Symbol`.
 Sharing one anchor syntax and resolution rule across manually written notes and
-sprint-generated notes ensures every note passes `jig notes check` and matches
+sprint-generated notes ensures every note passes `limen notes check` and matches
 future work packets. Symbols are located from language declarations rather than
 comment mentions:
 
@@ -31,11 +31,11 @@ comment mentions:
 | `run` | No | Optional scalar string holding the originating sprint run identifier; parsed alongside `anchors`, omitted on manually authored notes, and emitted on sprint-generated notes |
 | `brief` | No | Optional scalar string holding the originating brief identifier; parsed alongside `anchors`, omitted on manually authored notes, and emitted on sprint-generated notes |
 
-`jig notes check` fails whenever an anchor matches nothing, catching renamed or
+`limen notes check` fails whenever an anchor matches nothing, catching renamed or
 moved symbols instead of letting notes go stale.
 
 During a sprint, a client receives the notes anchored to files its role may
-read inside its work packet, and the packet lists `jig notes for` so the client
+read inside its work packet, and the packet lists `limen notes for` so the client
 can query the notes on any individual file. Nothing is written into the target
 repository to deliver notes.
 
@@ -62,8 +62,8 @@ writing any note into the target checkout's notes directory (`planning.root`
 and `planning.notes`), never inside the run's temporary worktree. Waiting until
 integration succeeds prevents stopped or unintegrated sprints from leaving
 orphaned rationale files in the target checkout, and sharing one internal
-anchor-validation routine with `jig notes check` guarantees that every written
-note passes `jig notes check` even when a workflow omits the `anchors` gate.
+anchor-validation routine with `limen notes check` guarantees that every written
+note passes `limen notes check` even when a workflow omits the `anchors` gate.
 
 Validation inspects tracked files and blobs directly in git's object store at
 the run's integrated commit rather than reading the local checkout directory,
@@ -132,13 +132,13 @@ deterministically from saved run state alone (see
 
 ### Anchor-resolution interfaces
 
-The internal anchor-validation routine shared by `jig notes check` and the
+The internal anchor-validation routine shared by `limen notes check` and the
 record stage returns both concise failure reasons for record bullets and
 prefixed diagnostics for CLI checks through these interfaces:
 
 | Interface | Signature / Shape | Default and behavior |
 | :--- | :--- | :--- |
-| `notes.resolveAnchors` | `({ string }, { string }, (string) -> string, { [string]: boolean }?) -> ResolvedAnchors` | Partitions a decision's anchor strings into `kept` and `dropped` against a tracked file list and file-reading callback using the same rules as `jig notes check`. When the optional tracked-file presence map is omitted, builds one from the tracked file list |
+| `notes.resolveAnchors` | `({ string }, { string }, (string) -> string, { [string]: boolean }?) -> ResolvedAnchors` | Partitions a decision's anchor strings into `kept` and `dropped` against a tracked file list and file-reading callback using the same rules as `limen notes check`. When the optional tracked-file presence map is omitted, builds one from the tracked file list |
 | `notes.DroppedAnchor` | `{ anchor: string, reason: string }` | Pairs one rejected anchor string with its concise validation failure reason |
 | `notes.ResolvedAnchors` | `{ kept: { string }, dropped: { DroppedAnchor } }` | Holds the surviving `kept` anchor strings and rejected `dropped` anchor entries returned by `notes.resolveAnchors` |
 
@@ -159,7 +159,7 @@ longer than the active cap set by the pack's `policies.comments` across all
 three comment categories: `implementation-lines`, `module-lines`, and
 `doc-lines` (see [packs.md#the-comment-policy](packs.md#the-comment-policy)).
 Shared comment-policy helpers live in `src/notes/`, keeping pack validation,
-`jig notes baseline`, and the external `comments` check script aligned on one
+`limen notes baseline`, and the external `comments` check script aligned on one
 implementation.
 
 Comment parsing classifies lines into three categories:
@@ -200,7 +200,7 @@ patterns while leaving clearly bounded edges for unconventional exports.
 ### Gate enforcement and baselines
 
 The `comments` gate inspects only newly added comment lines in modified or
-untracked Rust and Luau files (skipping other languages and `.jig/`), so
+untracked Rust and Luau files (skipping other languages and `.limen/`), so
 untouched pre-existing over-limit blocks continue passing even when unrelated
 lines in the same file change. Adding even one line to an existing comment
 block subjects the entire resulting block length to its applicable cap. Each
@@ -210,7 +210,7 @@ into a note. Passing runs summarize active caps, or note that no comment block
 cap is configured when none of the three length rules is active and no planning
 vocabulary appears.
 
-`jig notes baseline` reports what a target already contains in Rust and Luau
+`limen notes baseline` reports what a target already contains in Rust and Luau
 files, counting planning references, block totals, length bands, and over-limit
 tallies separately for doc comments, module documentation, and implementation
 comments. Baseline reporting reflects the target's resolved comment policy,

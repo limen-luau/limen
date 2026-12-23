@@ -1,18 +1,18 @@
 --!strict
--- A project seated in its own checkout, in `.jig/jig.json` beside a local pack
--- in `.jig/packs/sample/`:
+-- A project seated in its own checkout, in `.limen/limen.json` beside a local pack
+-- in `.limen/packs/sample/`:
 --
 --   * a brief inside the project runs a sprint fixture to review with the
---     target found in `.jig/jig.json` and nothing of the project in jig's root;
+--     target found in `.limen/limen.json` and nothing of the project in limen's root;
 --   * a resumed run reads the recorded target file (and fails naming it if
 --     that file is gone, while an old run with no recorded file still finds
 --     `targets/<id>.json`);
---   * a mismatched id between `.jig/jig.json` and the brief is refused,
+--   * a mismatched id between `.limen/limen.json` and the brief is refused,
 --     naming both ids;
---   * a `./` pack path resolves from `.jig/` while its `extends` still
---     resolve to jig's packs;
---   * a brief with no `.jig/` above it still finds `targets/<id>.json`;
---   * CLI commands without a brief accept a directory holding `.jig/jig.json`.
+--   * a `./` pack path resolves from `.limen/` while its `extends` still
+--     resolve to limen's packs;
+--   * a brief with no `.limen/` above it still finds `targets/<id>.json`;
+--   * CLI commands without a brief accept a directory holding `.limen/limen.json`.
 --
 -- Run from tests/run or tests/only project-seat.
 
@@ -31,7 +31,7 @@ local ROOT = fixtures.ROOT
 local git = fixtures.git
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -53,34 +53,34 @@ local function norm(path: string): string
 	return string.lower(schema.locate.normalize(path))
 end
 
-local function jig(args: { string }, cwd: string?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function limen(args: { string }, cwd: string?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 type SeatFixture = {
 	base: string,
-	jigRoot: string,
+	limenRoot: string,
 	repo: string,
 	seatFile: string,
 	brief: string,
 }
 
--- Builds a temporary jig root holding only packs/base and schemas/ (nothing of
--- the project), and a temporary git repository holding `.jig/jig.json` and
--- `.jig/packs/sample/`.
+-- Builds a temporary limen root holding only packs/base and schemas/ (nothing of
+-- the project), and a temporary git repository holding `.limen/limen.json` and
+-- `.limen/packs/sample/`.
 local function buildSeatFixture(label: string): SeatFixture
 	local base = scratch(label)
-	local jigRoot = `{base}/jig-root`
+	local limenRoot = `{base}/limen-root`
 	local repo = `{base}/sample-project`
-	workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
-	fixtures.copyTree(`{ROOT}/packs/base`, `{jigRoot}/packs/base`)
-	fixtures.copyTree(`{ROOT}/schemas`, `{jigRoot}/schemas`)
+	workspace.makeDirs(runtime :: any, `{limenRoot}/targets`)
+	fixtures.copyTree(`{ROOT}/packs/base`, `{limenRoot}/packs/base`)
+	fixtures.copyTree(`{ROOT}/schemas`, `{limenRoot}/schemas`)
 
-	-- Tracked project files; `.jig/` and `.artifacts/` are ignored by git so
-	-- worktrees hold no `.jig/jig.json`.
-	write(`{repo}/.gitignore`, ".jig/\n.artifacts/\n")
+	-- Tracked project files; `.limen/` and `.artifacts/` are ignored by git so
+	-- worktrees hold no `.limen/limen.json`.
+	write(`{repo}/.gitignore`, ".limen/\n.artifacts/\n")
 	write(`{repo}/src/hello.txt`, "hello\n")
 	write(`{repo}/docs/guide.md`, "# Guide\n\nThe sample says hello.\n")
 	write(`{repo}/build.luau`, 'print("BUILD-OK")\n')
@@ -91,8 +91,8 @@ local function buildSeatFixture(label: string): SeatFixture
 	git(repo, { "add", "." })
 	git(repo, { "commit", "-q", "-m", "feat: add the sample project" })
 
-	-- Local pack inside `.jig/packs/sample/`, extending base@0.2.0 from jig.
-	local packDir = `{repo}/.jig/packs/sample`
+	-- Local pack inside `.limen/packs/sample/`, extending base@0.2.0 from limen.
+	local packDir = `{repo}/.limen/packs/sample`
 	write(`{packDir}/pack.json`, {
 		id = "sample",
 		version = "0.1.0",
@@ -128,8 +128,8 @@ local function buildSeatFixture(label: string): SeatFixture
 		spend = false,
 	})
 
-	-- `.jig/jig.json` omits `path` (defaults to `repo`) and uses a `./` pack.
-	local seatFile = `{repo}/.jig/jig.json`
+	-- `.limen/limen.json` omits `path` (defaults to `repo`) and uses a `./` pack.
+	local seatFile = `{repo}/.limen/limen.json`
 	write(seatFile, {
 		id = "sample",
 		pack = "./packs/sample",
@@ -148,7 +148,7 @@ local function buildSeatFixture(label: string): SeatFixture
 
 	return {
 		base = base,
-		jigRoot = jigRoot,
+		limenRoot = limenRoot,
 		repo = repo,
 		seatFile = seatFile,
 		brief = briefFile,
@@ -166,7 +166,7 @@ local function cleanupWorktrees(runsDir: string)
 			if tree then
 				pcall(workspace.removeWorktree, runtime :: any, tree, true)
 			end
-			local temp = `{runtime.tempDir()}/jig/{id}`
+			local temp = `{runtime.tempDir()}/limen/{id}`
 			if runtime.isDir(temp) then
 				pcall(workspace.remove, runtime, temp)
 			end
@@ -192,18 +192,18 @@ end
 return function(report: Report)
 	local impl = shared.registry()
 
-	-- 1. `.jig/jig.json` omits `path`, resolves `./packs/sample` from `.jig/`,
-	--    composes `extends` against jig's packs, and ignores bare `.jig/` folders.
+	-- 1. `.limen/limen.json` omits `path`, resolves `./packs/sample` from `.limen/`,
+	--    composes `extends` against limen's packs, and ignores bare `.limen/` folders.
 	do
 		local f = buildSeatFixture("seat-pack")
 		local target, targetIssues = schema.load.target(f.seatFile)
 		report(
 			target ~= nil and norm(target.path) == norm(f.repo),
-			"schema.load.target defaults absent path in .jig/jig.json to the directory holding .jig/",
+			"schema.load.target defaults absent path in .limen/limen.json to the directory holding .limen/",
 			if target then `path={target.path}` else table.concat(targetIssues, "; ")
 		)
 		local loaded, packIssues = if target
-			then scope.packFor(target, nil, { root = f.jigRoot, targetFile = f.seatFile })
+			then scope.packFor(target, nil, { root = f.limenRoot, targetFile = f.seatFile })
 			else nil, { "no target" }
 		local layerNames: { string } = {}
 		for _, layer in if loaded then loaded.layers else {} do
@@ -213,37 +213,37 @@ return function(report: Report)
 			loaded ~= nil
 				and table.concat(layerNames, " ") == "base@0.2.0 sample@0.1.0"
 				and loaded.launchers.scripted ~= nil,
-			"a ./ pack path resolves from .jig/ and its extends still resolve to jig's packs",
+			"a ./ pack path resolves from .limen/ and its extends still resolve to limen's packs",
 			if loaded then table.concat(layerNames, " ") else table.concat(packIssues, "; ")
 		)
 
-		-- A bare `.jig/` folder (such as a worktree's run files) is skipped when walking up.
-		workspace.makeDirs(runtime :: any, `{f.repo}/nested/.jig/local/run`)
-		write(`{f.repo}/nested/.jig/local/run/commits.json`, { commits = {} })
-		local walked = schema.locate.target(f.jigRoot, "sample", `{f.repo}/nested/file.txt`)
+		-- A bare `.limen/` folder (such as a worktree's run files) is skipped when walking up.
+		workspace.makeDirs(runtime :: any, `{f.repo}/nested/.limen/local/run`)
+		write(`{f.repo}/nested/.limen/local/run/commits.json`, { commits = {} })
+		local walked = schema.locate.target(f.limenRoot, "sample", `{f.repo}/nested/file.txt`)
 		report(
 			norm(walked) == norm(f.seatFile),
-			"walking up skips a bare .jig/ folder with no jig.json and finds the ancestor .jig/jig.json",
+			"walking up skips a bare .limen/ folder with no limen.json and finds the ancestor .limen/limen.json",
 			walked
 		)
 
 		-- A non-seat target file without `path` is refused by load.target.
-		local noPathFile = `{f.jigRoot}/targets/no-path.json`
+		local noPathFile = `{f.limenRoot}/targets/no-path.json`
 		write(noPathFile, { id = "no-path", pack = "base@0.2.0" })
 		local noPath, noPathIssues = schema.load.target(noPathFile)
 		report(
 			noPath == nil and string.find(table.concat(noPathIssues, "; "), "target.path", 1, true) ~= nil,
-			"a target file outside .jig/jig.json still requires path",
+			"a target file outside .limen/limen.json still requires path",
 			table.concat(noPathIssues, "; ")
 		)
 
-		-- 2. Sprint fixture runs to review with target found in `.jig/jig.json`
-		--    (and nothing for `sample` under `f.jigRoot/targets/`).
+		-- 2. Sprint fixture runs to review with target found in `.limen/limen.json`
+		--    (and nothing for `sample` under `f.limenRoot/targets/`).
 		local wfFile = sprintWorkflow(f.base)
 		local runsDir = `{f.base}/runs`
 		local created = workflow.create({
 			file = wfFile,
-			root = f.jigRoot,
+			root = f.limenRoot,
 			runs = runsDir,
 			inputs = { brief = f.brief },
 			policy = "interactive",
@@ -252,7 +252,7 @@ return function(report: Report)
 		workflow.resume({ dir = created.dir, implementations = impl })
 		local opened = workflow.read(created.dir)
 		local wt = opened.checkpoint.state.worktree
-		local wtHasSeat = wt ~= nil and runtime.isFile(`{wt.dir}/.jig/jig.json`)
+		local wtHasSeat = wt ~= nil and runtime.isFile(`{wt.dir}/.limen/limen.json`)
 		local packet = workflow.packet(created.dir, impl) or ""
 		local atReview = shared.drive(created.dir, "good", impl)
 		local recordedFile = atReview.run.pins and atReview.run.pins.targetFile
@@ -265,13 +265,13 @@ return function(report: Report)
 				and norm(recordedFile) == norm(f.seatFile)
 				and string.find(packet, "SEAT-NOTE-7a1", 1, true) ~= nil
 				and string.find(packet, f.seatFile, 1, true) ~= nil,
-			"a brief inside the project runs a sprint fixture to review with the target found in .jig/jig.json, recording it in the run",
+			"a brief inside the project runs a sprint fixture to review with the target found in .limen/limen.json, recording it in the run",
 			`status={atReview.checkpoint.status}; awaiting={if atReview.awaiting then atReview.awaiting.node else "none"}; targetFile={tostring(recordedFile)}`
 		)
 
 		-- 3a. A resumed run reads the recorded target file (both via workflow.resume
 		--     to integrate & record, and via lookup.launcher with recorded pins).
-		local launcher, launcherErr = lookup.launcher(f.jigRoot, "scripted", atReview.run.inputs, atReview.run.pins)
+		local launcher, launcherErr = lookup.launcher(f.limenRoot, "scripted", atReview.run.inputs, atReview.run.pins)
 		local accepted = workflow.resume({ dir = created.dir, answer = "accept", implementations = impl }) :: workflow.View
 		local recordPath = `{f.repo}/.artifacts/records/say-hello.md`
 		report(
@@ -294,7 +294,7 @@ return function(report: Report)
 		local runsDir = `{f.base}/runs`
 		local created = workflow.create({
 			file = wfFile,
-			root = f.jigRoot,
+			root = f.limenRoot,
 			runs = runsDir,
 			inputs = { brief = f.brief },
 			policy = "interactive",
@@ -302,10 +302,10 @@ return function(report: Report)
 		})
 		workflow.resume({ dir = created.dir, implementations = impl })
 		local atReview = shared.drive(created.dir, "good", impl)
-		-- Even if a targets/sample.json exists in jigRoot, resume must use the recorded file.
-		write(`{f.jigRoot}/targets/sample.json`, { id = "sample", path = "../sample-project", pack = "base@0.2.0" })
+		-- Even if a targets/sample.json exists in limenRoot, resume must use the recorded file.
+		write(`{f.limenRoot}/targets/sample.json`, { id = "sample", path = "../sample-project", pack = "base@0.2.0" })
 		runtime.removeFile(f.seatFile)
-		local _, launcherMissing = lookup.launcher(f.jigRoot, "scripted", atReview.run.inputs, atReview.run.pins)
+		local _, launcherMissing = lookup.launcher(f.limenRoot, "scripted", atReview.run.inputs, atReview.run.pins)
 		local afterGone = workflow.resume({ dir = created.dir, answer = "accept", implementations = impl }) :: workflow.View
 		local integrateRec = nil
 		for _, rec in afterGone.records do
@@ -347,7 +347,7 @@ return function(report: Report)
 		workspace.remove(runtime, old.base)
 	end
 
-	-- 4. A mismatched id between `.jig/jig.json` and the brief is refused, naming both ids.
+	-- 4. A mismatched id between `.limen/limen.json` and the brief is refused, naming both ids.
 	do
 		local f = buildSeatFixture("seat-mismatch")
 		local wrongBrief = `{f.repo}/.artifacts/briefs/queued/wrong-target.md`
@@ -355,7 +355,7 @@ return function(report: Report)
 		local wfFile = sprintWorkflow(f.base)
 		local created = workflow.create({
 			file = wfFile,
-			root = f.jigRoot,
+			root = f.limenRoot,
 			runs = `{f.base}/runs`,
 			inputs = { brief = wrongBrief },
 			policy = "interactive",
@@ -363,7 +363,7 @@ return function(report: Report)
 		})
 		local stopped = workflow.resume({ dir = created.dir, implementations = impl }) :: workflow.View
 		local briefRec = stopped.records[1]
-		local _, lookupErr = lookup.launcher(f.jigRoot, "scripted", { brief = wrongBrief })
+		local _, lookupErr = lookup.launcher(f.limenRoot, "scripted", { brief = wrongBrief })
 		report(
 			stopped.checkpoint.status == "stopped"
 				and briefRec ~= nil
@@ -372,13 +372,13 @@ return function(report: Report)
 				and string.find(briefRec.summary, "other-project", 1, true) ~= nil
 				and string.find(lookupErr or "", "sample", 1, true) ~= nil
 				and string.find(lookupErr or "", "other-project", 1, true) ~= nil,
-			"a mismatched id between .jig/jig.json and the brief is refused, naming both ids",
+			"a mismatched id between .limen/limen.json and the brief is refused, naming both ids",
 			`brief={if briefRec then briefRec.summary else "none"}; lookup={tostring(lookupErr)}`
 		)
 		workspace.remove(runtime, f.base)
 	end
 
-	-- 5. A brief with no `.jig/` above it still finds `targets/<id>.json`.
+	-- 5. A brief with no `.limen/` above it still finds `targets/<id>.json`.
 	do
 		local plain = fixtures.new(nil)
 		local found = schema.locate.target(plain.root, "example", plain.brief)
@@ -393,34 +393,34 @@ return function(report: Report)
 				and atReview.awaiting.node == "review"
 				and typeof(recorded) == "string"
 				and norm(recorded) == norm(`{plain.root}/targets/example.json`),
-			"a brief with no .jig/ above it still finds targets/<id>.json and runs to review",
+			"a brief with no .limen/ above it still finds targets/<id>.json and runs to review",
 			`found={found}; recorded={tostring(recorded)}`
 		)
 		cleanupWorktrees(`{plain.base}/runs`)
 		workspace.remove(runtime, plain.base)
 	end
 
-	-- 6. CLI commands without a brief accept a directory holding `.jig/jig.json`.
+	-- 6. CLI commands without a brief accept a directory holding `.limen/limen.json`.
 	do
 		local f = buildSeatFixture("seat-cli")
-		local validateRes = jig({ "validate", f.repo })
+		local validateRes = limen({ "validate", f.repo })
 		report(
 			validateRes.ok and string.find(validateRes.stdout, "target sample is valid", 1, true) ~= nil,
-			"jig validate accepts a directory holding .jig/jig.json",
+			"limen validate accepts a directory holding .limen/limen.json",
 			trim(validateRes.stdout .. validateRes.stderr)
 		)
 
-		local scopeRes = jig({ "scope", "check", f.repo })
+		local scopeRes = limen({ "scope", "check", f.repo })
 		report(
 			scopeRes.ok and string.find(scopeRes.stdout, "sample: 5 tracked, 5 mapped, 0 unmapped", 1, true) ~= nil,
-			"jig scope check accepts a directory holding .jig/jig.json",
+			"limen scope check accepts a directory holding .limen/limen.json",
 			trim(scopeRes.stdout .. scopeRes.stderr)
 		)
 
-		local commitsRes = jig({ "commits", "check", "HEAD", "--target", f.repo })
+		local commitsRes = limen({ "commits", "check", "HEAD", "--target", f.repo })
 		report(
 			commitsRes.ok and string.find(commitsRes.stdout, "1 commit(s) in HEAD, 0 breaking", 1, true) ~= nil,
-			"jig commits check --target accepts a directory holding .jig/jig.json",
+			"limen commits check --target accepts a directory holding .limen/limen.json",
 			trim(commitsRes.stdout .. commitsRes.stderr)
 		)
 
@@ -429,42 +429,42 @@ return function(report: Report)
 			checkout = f.repo,
 			base = "main",
 			dir = wtDir,
-			branch = "jig/cli-checks",
+			branch = "limen/cli-checks",
 		}) :: any
-		local checksRes = jig({ "checks", f.repo, "--checkout", wt.dir })
-		local checksOwn = jig({ "checks", f.repo, "--checkout", f.repo })
+		local checksRes = limen({ "checks", f.repo, "--checkout", wt.dir })
+		local checksOwn = limen({ "checks", f.repo, "--checkout", f.repo })
 		report(
 			checksRes.ok
 				and string.find(checksRes.stdout, "hello-exists passed", 1, true) ~= nil
 				and not checksOwn.ok
 				and string.find(checksOwn.stdout .. checksOwn.stderr, "own checkout", 1, true) ~= nil,
-			"jig checks accepts a directory holding .jig/jig.json and still refuses its own checkout",
+			"limen checks accepts a directory holding .limen/limen.json and still refuses its own checkout",
 			`pass={trim(checksRes.stdout)}; own={trim(checksOwn.stdout .. checksOwn.stderr)}`
 		)
 		workspace.removeWorktree(runtime :: any, wt, true)
 
-		local notesCheckRes = jig({ "notes", "check", f.repo })
-		local notesForRes = jig({ "notes", "for", f.repo, "src/hello.txt" })
-		local notesBaseRes = jig({ "notes", "baseline", f.repo })
+		local notesCheckRes = limen({ "notes", "check", f.repo })
+		local notesForRes = limen({ "notes", "for", f.repo, "src/hello.txt" })
+		local notesBaseRes = limen({ "notes", "baseline", f.repo })
 		report(
 			notesCheckRes.ok
 				and notesForRes.ok
 				and string.find(notesForRes.stdout, "SEAT-NOTE-7a1", 1, true) ~= nil
 				and notesBaseRes.ok
 				and string.find(notesBaseRes.stdout, "sample:", 1, true) ~= nil,
-			"jig notes check, for, and baseline accept a directory holding .jig/jig.json",
+			"limen notes check, for, and baseline accept a directory holding .limen/limen.json",
 			`check={trim(notesCheckRes.stdout)}; for={trim(notesForRes.stdout)}`
 		)
 
-		local briefCheckRes = jig({ "brief", "check", f.brief, "--target", f.repo })
+		local briefCheckRes = limen({ "brief", "check", f.brief, "--target", f.repo })
 		report(
 			briefCheckRes.ok and string.find(briefCheckRes.stdout, "brief say-hello checks against target sample", 1, true) ~= nil,
-			"jig brief check --target accepts a directory holding .jig/jig.json",
+			"limen brief check --target accepts a directory holding .limen/limen.json",
 			trim(briefCheckRes.stdout .. briefCheckRes.stderr)
 		)
 
 		if runtime.lacks.spawn then
-			runtime.print(`skip  jig queue run --target <dir>: {runtime.name} cannot start and watch processes, so this runs on Lune`)
+			runtime.print(`skip  limen queue run --target <dir>: {runtime.name} cannot start and watch processes, so this runs on Lune`)
 		else
 			local wfFile = sprintWorkflow(f.base)
 			local runsDir = `{f.base}/queue-runs`
@@ -473,7 +473,7 @@ return function(report: Report)
 				{
 					"run",
 					`{ROOT}/tests/queue-child.luau`,
-					f.jigRoot,
+					f.limenRoot,
 					runsDir,
 					"run",
 					"--target",
@@ -487,11 +487,11 @@ return function(report: Report)
 					"--min-free",
 					"0",
 				},
-				{ env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = wfFile } }
+				{ env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = wfFile } }
 			)
 			report(
 				queueRes.ok and string.find(queueRes.stdout, "1 accepted, 0 stopped, 0 waiting", 1, true) ~= nil,
-				"jig queue run --target accepts a directory holding .jig/jig.json",
+				"limen queue run --target accepts a directory holding .limen/limen.json",
 				trim(string.sub(queueRes.stdout .. queueRes.stderr, -300))
 			)
 			cleanupWorktrees(runsDir)

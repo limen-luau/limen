@@ -100,7 +100,7 @@ local function findKind(list: { schema.RunEvent }, kind: string, predicate: ((sc
 end
 
 local function findReportingClient(): schema.Launcher?
-	for _, launcher in schema.load.clientLaunchers(schema.locate.jigPacks()) do
+	for _, launcher in schema.load.clientLaunchers(schema.locate.limenPacks()) do
 		if launcher.report ~= nil and launcher.reader ~= nil then
 			return launcher
 		end
@@ -267,7 +267,7 @@ return function(report: Report)
 		return
 	end
 
-	local scratch = `{runtime.tempDir()}/jig-tests-reported-model-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local scratch = `{runtime.tempDir()}/limen-tests-reported-model-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, scratch)
 	local reportScript = FIXTURE_REPORT
 

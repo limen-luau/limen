@@ -52,7 +52,7 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -180,7 +180,7 @@ return function(report: Report)
 				and docVisit.status == "failed"
 				and docPlan ~= nil
 				and docPlan.ok == false
-				and string.find(docPlan.summary, "no commit plan: write .jig/local/run/commits.json with the commits to make", 1, true) ~= nil
+				and string.find(docPlan.summary, "no commit plan: write .limen/local/run/commits.json with the commits to make", 1, true) ~= nil
 				and string.find(docPlan.summary, "docs/guide.md", 1, true) ~= nil
 				and commitDocs == nil
 				and headAfter == headBefore

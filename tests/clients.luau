@@ -110,7 +110,7 @@ local function unstarted(report: Report)
 	)
 	report(
 		string.find(started.stdout, "implement: its client ended before taking a turn", 1, true) ~= nil,
-		"jig run says the client ended before taking a turn and the run waits on the same attempt",
+		"limen run says the client ended before taking a turn and the run waits on the same attempt",
 		trim(string.sub(started.stdout, -300))
 	)
 	child({ "--resume", dir, "--launcher", "scripted" })

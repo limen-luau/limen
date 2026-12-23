@@ -7,7 +7,7 @@
 --     import, launcher, and workflow sockets;
 --   * unknown placeholders in check, status, import, launcher, and workflow
 --     commands fail load/validation naming the socket and its allowed set;
---   * pack and `@jig` helper API staging lives in src/schema/plugs.luau and is
+--   * pack and `@limen` helper API staging lives in src/schema/plugs.luau and is
 --     shared by src/docs/plug.luau and src/gates/init.luau;
 --   * packOptionsFor and targetForDir each live in src/schema/load.luau and are
 --     used by every former caller;
@@ -33,10 +33,10 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 local git = fixtures.git
 
-local EXPECTED_REUSE = "Before writing a helper, look for one: the project's shared modules, and the `@jig/*` helpers in pack scripts. When two copies must change together, extract them into one; when they only look alike, wait for a third before abstracting, since the wrong abstraction costs more than the duplication. Never reimplement parsing, matching, or reading of something the project or jig already owns; call it. If your change duplicates code, say where and why in your handoff."
+local EXPECTED_REUSE = "Before writing a helper, look for one: the project's shared modules, and the `@limen/*` helpers in pack scripts. When two copies must change together, extract them into one; when they only look alike, wait for a third before abstracting, since the wrong abstraction costs more than the duplication. Never reimplement parsing, matching, or reading of something the project or limen already owns; call it. If your change duplicates code, say where and why in your handoff."
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -104,7 +104,7 @@ local function cleanupRuns(runsDir: string)
 			if tree then
 				pcall(workspace.removeWorktree, runtime :: any, tree, true)
 			end
-			local temp = `{runtime.tempDir()}/jig/{id}`
+			local temp = `{runtime.tempDir()}/limen/{id}`
 			if runtime.isDir(temp) then
 				pcall(workspace.remove, runtime, temp)
 			end
@@ -201,7 +201,7 @@ return function(report: Report)
 						'"{settings}"',
 						'"{findings}"',
 						'"{home}"',
-						'"{jig}"',
+						'"{limen}"',
 					} do
 						if contains(line, ph) then
 							noHandExpandedGsub = false
@@ -240,8 +240,8 @@ return function(report: Report)
 			{ partial = true }
 		)
 		local workflowOut = schema.plugs.expand(
-			{ "lune", "run", "{jig}/plugs/plan.luau", "{snapshot}" },
-			{ jig = "/j", snapshot = "/sn" },
+			{ "lune", "run", "{limen}/plugs/plan.luau", "{snapshot}" },
+			{ limen = "/j", snapshot = "/sn" },
 			"workflow"
 		)
 		local expandsOk = table.concat(statusOut, " ") == "lune run /p/s.luau /d /i"
@@ -398,7 +398,7 @@ return function(report: Report)
 			version = "0.1.0",
 			start = "check",
 			nodes = {
-				{ id = "check", kind = "gate", run = { "lune", "run", "{jig}/plugs/plan.luau", "{pack}" } },
+				{ id = "check", kind = "gate", run = { "lune", "run", "{limen}/plugs/plan.luau", "{pack}" } },
 			},
 		}, nil, ROOT)
 		local wfMsg = table.concat(wfIssues, "; ")
@@ -406,7 +406,7 @@ return function(report: Report)
 			#wfIssues > 0
 				and contains(wfMsg, "workflow")
 				and contains(wfMsg, "{pack}")
-				and contains(wfMsg, "{jig}")
+				and contains(wfMsg, "{limen}")
 				and contains(wfMsg, "{snapshot}"),
 			"an unknown placeholder in a workflow gate command fails workflow validation naming the workflow socket and its allowed set",
 			wfMsg
@@ -429,12 +429,12 @@ return function(report: Report)
 			return list
 		end
 
-		-- Mechanism 1: pack and @jig helper API staging.
+		-- Mechanism 1: pack and @limen helper API staging.
 		local stagingFns = {
 			"copyPackTree",
 			"ancestorLuaurc",
-			"luaurcHasJig",
-			"packMentionsJigAlias",
+			"luaurcHasLimen",
+			"packMentionsLimenAlias",
 			"packStager",
 		}
 		local stagingSingle = true
@@ -454,7 +454,7 @@ return function(report: Report)
 			and contains(gatesText, "schema.plugs.packStager(")
 		report(
 			stagingSingle and #oldPackDirFor == 0 and #oldPackDirForCheck == 0 and stagingCallers,
-			"pack and @jig helper API staging lives in src/schema/plugs.luau and is used by docs/plug and gates",
+			"pack and @limen helper API staging lives in src/schema/plugs.luau and is used by docs/plug and gates",
 			`{table.concat(stagingParts, "; ")}; packDirFor=[{table.concat(oldPackDirFor, ",")}]; packDirForCheck=[{table.concat(oldPackDirForCheck, ",")}]; callers={tostring(stagingCallers)}`
 		)
 
@@ -462,22 +462,22 @@ return function(report: Report)
 		local packOptsHomes = homesOf("packOptionsFor")
 		local docsInitText = runtime.readFile(`{ROOT}/src/docs/init.luau`)
 		local coordWsText = runtime.readFile(`{ROOT}/src/coordinate/workspace.luau`)
-		local jigCliText = runtime.readFile(`{ROOT}/jig.luau`)
+		local limenCliText = runtime.readFile(`{ROOT}/limen.luau`)
 		local packOptsCallers = contains(docsInitText, "schema.load.packOptionsFor(")
 			and contains(coordWsText, "schema.load.packOptionsFor(")
-			and contains(jigCliText, "schema.load.packOptionsFor(")
-		local seatedOpts = schema.load.packOptionsFor("/proj/.jig/jig.json", "/jig", "/cli", false)
-		local centralOpts = schema.load.packOptionsFor("/work/targets/app.json", "/jig", "/cli", false)
-		local packOptsBehavior = seatedOpts.root == "/jig"
-			and seatedOpts.packs == "/jig/packs"
+			and contains(limenCliText, "schema.load.packOptionsFor(")
+		local seatedOpts = schema.load.packOptionsFor("/proj/.limen/limen.json", "/limen", "/cli", false)
+		local centralOpts = schema.load.packOptionsFor("/work/targets/app.json", "/limen", "/cli", false)
+		local packOptsBehavior = seatedOpts.root == "/limen"
+			and seatedOpts.packs == "/limen/packs"
 			and centralOpts.root == "/work"
-			and centralOpts.packs == "/jig/packs"
+			and centralOpts.packs == "/limen/packs"
 		report(
 			#packOptsHomes == 1
 				and packOptsHomes[1] == "src/schema/load.luau"
 				and packOptsCallers
 				and packOptsBehavior,
-			"packOptionsFor is defined in exactly one module (src/schema/load.luau) and used by docs, coordinate/workspace, and jig CLI",
+			"packOptionsFor is defined in exactly one module (src/schema/load.luau) and used by docs, coordinate/workspace, and limen CLI",
 			`homes=[{table.concat(packOptsHomes, ",")}]; callers={tostring(packOptsCallers)}; behavior={tostring(packOptsBehavior)}`
 		)
 
@@ -538,14 +538,14 @@ return function(report: Report)
 	--    duplicating if the extended pack is seated again).
 	do
 		local base = scratch("pack-guides-replace")
-		local jigRoot = `{base}/jig-root`
+		local limenRoot = `{base}/limen-root`
 		local repo = `{base}/sample-app`
-		workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
-		fixtures.copyTree(`{ROOT}/packs/base`, `{jigRoot}/packs/base`)
-		fixtures.copyTree(`{ROOT}/schemas`, `{jigRoot}/schemas`)
+		workspace.makeDirs(runtime :: any, `{limenRoot}/targets`)
+		fixtures.copyTree(`{ROOT}/packs/base`, `{limenRoot}/packs/base`)
+		fixtures.copyTree(`{ROOT}/schemas`, `{limenRoot}/schemas`)
 
 		-- Parent pack extending base: declares two guides and a `builder` role.
-		local parentDir = `{jigRoot}/packs/parent-lib`
+		local parentDir = `{limenRoot}/packs/parent-lib`
 		write(`{parentDir}/pack.json`, {
 			id = "parent-lib",
 			version = "0.1.0",
@@ -572,7 +572,7 @@ return function(report: Report)
 		write(`{parentDir}/guides/shared-parent.md`, "# Shared Parent\n\nLOWER-SHARED-MARKER-111 should be overridden.\n")
 
 		-- Extra seated pack declaring one guide of its own.
-		local extraDir = `{jigRoot}/packs/extra-seat`
+		local extraDir = `{limenRoot}/packs/extra-seat`
 		write(`{extraDir}/pack.json`, {
 			id = "extra-seat",
 			version = "0.1.0",
@@ -586,8 +586,8 @@ return function(report: Report)
 
 		-- Fixture repository with local pack extending parent-lib, removing and
 		-- replacing parent-lib's `builder` role, overriding `shared-rule`, and
-		-- also seating both `jig/parent-lib` (already in its layers!) and `jig/extra-seat`.
-		write(`{repo}/.gitignore`, ".jig/\n.artifacts/\n")
+		-- also seating both `limen/parent-lib` (already in its layers!) and `limen/extra-seat`.
+		write(`{repo}/.gitignore`, ".limen/\n.artifacts/\n")
 		write(`{repo}/src/hello.txt`, "hello\n")
 		write(`{repo}/docs/guide.md`, "# Guide\n\nHello.\n")
 		write(`{repo}/build.luau`, 'print("BUILD-OK")\n')
@@ -598,7 +598,7 @@ return function(report: Report)
 		git(repo, { "add", "." })
 		git(repo, { "commit", "-q", "-m", "feat: add sample app" })
 
-		local localPackDir = `{repo}/.jig/packs/local-app`
+		local localPackDir = `{repo}/.limen/packs/local-app`
 		write(`{localPackDir}/pack.json`, {
 			id = "local-app",
 			version = "0.1.0",
@@ -635,14 +635,14 @@ return function(report: Report)
 		write(`{localPackDir}/guides/shared-local.md`, "# Shared Local\n\nHIGHER-SHARED-MARKER-222 wins.\n")
 		write(`{localPackDir}/guides/local-rule.md`, "# Local Rule\n\nLOCAL-RULE-MARKER-555.\n")
 
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample-app",
 			pack = "./packs/local-app",
 			worktrees = "../{id}-runs",
 			seats = {
-				["jig/parent-lib"] = { version = "0.1.0", settings = {} },
-				["jig/base"] = { version = "0.2.0", settings = {} },
-				["jig/extra-seat"] = { version = "0.1.0", settings = {} },
+				["limen/parent-lib"] = { version = "0.1.0", settings = {} },
+				["limen/base"] = { version = "0.2.0", settings = {} },
+				["limen/extra-seat"] = { version = "0.1.0", settings = {} },
 			},
 		})
 
@@ -670,7 +670,7 @@ return function(report: Report)
 			schema.person.use(nil)
 			local created = workflow.create({
 				file = wfFile,
-				root = jigRoot,
+				root = limenRoot,
 				runs = runsDir,
 				inputs = { brief = briefFile },
 				policy = "interactive",

@@ -1,5 +1,5 @@
 --!strict
--- Published findings helper for pack checks (`require("@jig/findings")`).
+-- Published findings helper for pack checks (`require("@limen/findings")`).
 -- Builds, encodes, and writes check findings documents matching
 -- `schemas/finding.json`.
 

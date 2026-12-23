@@ -2,7 +2,7 @@
 
 Everything here runs on Luau through `src/runtime/`, one interface with an
 implementation per runtime. Pack checks reach the same runtime adapter through
-the host-supplied `@jig/runtime` alias, which resolves consistently on both
+the host-supplied `@limen/runtime` alias, which resolves consistently on both
 Lune and Lute (see
 [packs.md#pack-helper-api-and-compatibility](packs.md#pack-helper-api-and-compatibility)).
 The capability matrix decided which runtime is

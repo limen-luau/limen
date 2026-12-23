@@ -70,7 +70,7 @@ return function(report: Report)
 		if base then `launchers: {if next(base.launchers) == nil then "none" else "present"}` else "failed to load"
 	)
 
-	local clientLaunchers = schema.load.clientLaunchers(schema.locate.jigPacks())
+	local clientLaunchers = schema.load.clientLaunchers(schema.locate.limenPacks())
 	local ids = {}
 	for id in clientLaunchers do
 		table.insert(ids, id)
@@ -79,7 +79,7 @@ return function(report: Report)
 	local packsOk = #ids > 0
 	local packSummary = {}
 	for _, id in ids do
-		local launcher, issues, origin = schema.load.clientLauncher(schema.locate.jigPacks(), id)
+		local launcher, issues, origin = schema.load.clientLauncher(schema.locate.limenPacks(), id)
 		local readerOk = if launcher and launcher.reader and origin
 			then launcher.reader[1] == "lune"
 				and launcher.reader[2] == "run"

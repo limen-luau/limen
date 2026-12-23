@@ -1,6 +1,6 @@
 --!strict
 -- The commit deterministic node checks what it made: it fails when the run's
--- branch holds no commit since its base, fails when anything outside `.jig/`
+-- branch holds no commit since its base, fails when anything outside `.limen/`
 -- is left uncommitted in the worktree, and still passes a `nothing` plan when
 -- an earlier commit on the branch exists. Also checks that `commits-exist` and
 -- `tree-clean` left the workflow and built-in gates, that built-in claims live
@@ -64,8 +64,8 @@ local function makeCtx(
 end
 
 local function writePlan(wtDir: string, body: { [string]: any })
-	workspace.makeDirs(runtime :: any, `{wtDir}/.jig/local/run`)
-	runtime.writeFile(`{wtDir}/.jig/.gitignore`, "*\n")
+	workspace.makeDirs(runtime :: any, `{wtDir}/.limen/local/run`)
+	runtime.writeFile(`{wtDir}/.limen/.gitignore`, "*\n")
 	runtime.writeFile(`{wtDir}/{workNodes.PLAN}`, runtime.jsonEncode(body))
 end
 
@@ -75,7 +75,7 @@ return function(report: Report)
 		checkout = f.repo,
 		base = "main",
 		dir = `{f.base}/example-runs/commit-step`,
-		branch = "jig/commit-step",
+		branch = "limen/commit-step",
 	}) :: any
 	local shortBase = string.sub(wt.commit, 1, 7)
 
@@ -89,13 +89,13 @@ return function(report: Report)
 		noCommits.summary
 	)
 
-	-- A clean commit plan commits and leaves only `.jig/`, passing the post-commit checks.
+	-- A clean commit plan commits and leaves only `.limen/`, passing the post-commit checks.
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, world\n")
 	writePlan(wt.dir, { commits = { { message = "feat: say hello to the world", files = { "src/hello.txt" } } } })
 	local clean = workNodes.commit(makeCtx(f, wt))
 	report(
 		clean.ok and string.find(clean.summary, "1 commit(s):", 1, true) == 1,
-		"commit passes when it commits cleanly and leaves only .jig/",
+		"commit passes when it commits cleanly and leaves only .limen/",
 		clean.summary
 	)
 

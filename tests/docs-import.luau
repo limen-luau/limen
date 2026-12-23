@@ -1,7 +1,7 @@
 --!strict
--- Importing legacy Markdown files via `jig docs import`: fixture import plug
--- with `{pack}`, `{source}`, `{output}` and `@jig` provisioning into a seat
--- folder passing `jig docs check`, rejected and invalid outputs not written
+-- Importing legacy Markdown files via `limen docs import`: fixture import plug
+-- with `{pack}`, `{source}`, `{output}` and `@limen` provisioning into a seat
+-- folder passing `limen docs check`, rejected and invalid outputs not written
 -- with non-zero exit and reasons reported, no-plug envelope injection keeping
 -- front matter and body, `--dry-run` writing nothing with the same report,
 -- existing destinations skipped without overwrite, untouched source files,
@@ -20,7 +20,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -33,10 +33,10 @@ local function write(path: string, value: unknown)
 	runtime.writeFile(path, if typeof(value) == "string" then value else runtime.jsonEncode(value) .. "\n")
 end
 
-local function runJig(args: { string }, env: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, env: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if env then
 		for k, v in env do
 			mergedEnv[k] = v
@@ -47,12 +47,12 @@ end
 
 local function runDocsCmd(
 	args: { string },
-	jigRoot: string,
+	limenRoot: string,
 	runsDir: string
 ): (number, { string }, string)
 	local lines: { string } = {}
-	local code = docs.command(args, jigRoot, {
-		cliRoot = jigRoot,
+	local code = docs.command(args, limenRoot, {
+		cliRoot = limenRoot,
 		person = false,
 		runs = runsDir,
 		write = function(line: string)
@@ -108,14 +108,14 @@ local function snapshotsEqual(a: { [string]: string }, b: { [string]: string }):
 	return countA == countB
 end
 
--- Fixture import plug using `@jig` and `{pack}`/`{source}`/`{output}`.
+-- Fixture import plug using `@limen` and `{pack}`/`{source}`/`{output}`.
 -- Converts simple `Key: value` header lines into `shelf/entry` front matter,
 -- rejects files containing `REJECT:` on stderr, and passes `BAD_RESULT:`
 -- through with a missing required section so validation catches it.
 local ENTRY_IMPORT_PLUG = table.concat({
 	"--!strict",
-	'local jig = require("@jig")',
-	'local runtime = require("@jig/runtime")',
+	'local limen = require("@limen")',
+	'local runtime = require("@limen/runtime")',
 	"",
 	"local packDir = runtime.args[1]",
 	"local sourceFile = runtime.args[2]",
@@ -136,7 +136,7 @@ local ENTRY_IMPORT_PLUG = table.concat({
 	'\t"kind: shelf/entry",',
 	'\t"version: 1.0.0",',
 	'\t`title: {title}`,',
-	'\t`importer: {marker}-{jig.version}`,',
+	'\t`importer: {marker}-{limen.version}`,',
 	"}",
 	"if code then",
 	'\ttable.insert(lines, `code: {code}`)',
@@ -174,7 +174,7 @@ local function installSourcedPacks(
 			sha256 = schema.install.hashTree(entry.dir),
 		}
 	end
-	write(`{targetDir}/.jig/jig.lock`, {
+	write(`{targetDir}/.limen/limen.lock`, {
 		version = 1,
 		packs = lockPacks,
 	})
@@ -251,7 +251,7 @@ return function(report: Report)
 		--   - sourced seat `binder` declaring `binder/card` (no import plug, referencing `shelf/entry`)
 		--   - local pack `workshop` declaring `workshop/special-entry` extending `shelf/entry@1.0.0`
 		local projectDir = `{base}/sample-project`
-		local localPack = `{projectDir}/.jig/packs/workshop`
+		local localPack = `{projectDir}/.limen/packs/workshop`
 		write(`{localPack}/pack.json`, {
 			id = "workshop",
 			version = "0.1.0",
@@ -281,7 +281,7 @@ return function(report: Report)
 			},
 		})
 
-		local shelfPack = `{projectDir}/.jig/local/packs/shelf`
+		local shelfPack = `{projectDir}/.limen/local/packs/shelf`
 		write(`{shelfPack}/pack.json`, {
 			id = "shelf",
 			version = "0.1.0",
@@ -332,7 +332,7 @@ return function(report: Report)
 			},
 		})
 
-		local binderPack = `{projectDir}/.jig/local/packs/binder`
+		local binderPack = `{projectDir}/.limen/local/packs/binder`
 		write(`{binderPack}/pack.json`, {
 			id = "binder",
 			version = "0.1.0",
@@ -367,7 +367,7 @@ return function(report: Report)
 			{ id = "shelf", version = "0.1.0", dir = shelfPack },
 			{ id = "binder", version = "0.1.0", dir = binderPack },
 		})
-		write(`{projectDir}/.jig/jig.json`, {
+		write(`{projectDir}/.limen/limen.json`, {
 			id = "sample-project",
 			pack = "./packs/workshop",
 			sources = sources,
@@ -402,13 +402,13 @@ return function(report: Report)
 		local beforeEntries = snapshotFiles(legacyEntries)
 
 		-- 2. `--dry-run` writes nothing (not even seat folder) and prints the report.
-		local dryRes = runJig(
+		local dryRes = runLimen(
 			{ "docs", "import", projectDir, legacyEntries, "--as", "shelf/entry", "--dry-run" },
-			{ JIG_HOME = emptyRuns }
+			{ LIMEN_HOME = emptyRuns }
 		)
 		report(
 			dryRes.code == 1
-				and not runtime.isDir(`{projectDir}/.jig/seats/shelf`)
+				and not runtime.isDir(`{projectDir}/.limen/seats/shelf`)
 				and contains(dryRes.stdout, "written: root.md -> shelf/root.md")
 				and contains(dryRes.stdout, "written: nested/child.md -> shelf/nested/child.md")
 				and contains(dryRes.stdout, "failed: reject.md")
@@ -421,19 +421,19 @@ return function(report: Report)
 		)
 
 		-- 3. Real import writes only valid files, matches dry-run report verbatim,
-		--    provisions `@jig` for installed pack, keeps sources unchanged, and
-		--    resulting seat folder passes `jig docs check`.
-		local realRes = runJig(
+		--    provisions `@limen` for installed pack, keeps sources unchanged, and
+		--    resulting seat folder passes `limen docs check`.
+		local realRes = runLimen(
 			{ "docs", "import", projectDir, legacyEntries, "--as", "shelf/entry" },
-			{ JIG_HOME = emptyRuns }
+			{ LIMEN_HOME = emptyRuns }
 		)
 		local afterEntries = snapshotFiles(legacyEntries)
-		local checkAfterEntries = runJig({ "docs", "check", projectDir }, { JIG_HOME = emptyRuns })
-		local rootWritten = runtime.isFile(`{projectDir}/.jig/seats/shelf/root.md`)
-		local childWritten = runtime.isFile(`{projectDir}/.jig/seats/shelf/nested/child.md`)
-		local rejectWritten = runtime.isFile(`{projectDir}/.jig/seats/shelf/reject.md`)
-		local badWritten = runtime.isFile(`{projectDir}/.jig/seats/shelf/bad-schema.md`)
-		local rootText = if rootWritten then runtime.readFile(`{projectDir}/.jig/seats/shelf/root.md`) else ""
+		local checkAfterEntries = runLimen({ "docs", "check", projectDir }, { LIMEN_HOME = emptyRuns })
+		local rootWritten = runtime.isFile(`{projectDir}/.limen/seats/shelf/root.md`)
+		local childWritten = runtime.isFile(`{projectDir}/.limen/seats/shelf/nested/child.md`)
+		local rejectWritten = runtime.isFile(`{projectDir}/.limen/seats/shelf/reject.md`)
+		local badWritten = runtime.isFile(`{projectDir}/.limen/seats/shelf/bad-schema.md`)
+		local rootText = if rootWritten then runtime.readFile(`{projectDir}/.limen/seats/shelf/root.md`) else ""
 		report(
 			realRes.code == 1
 				and realRes.stdout == dryRes.stdout
@@ -442,17 +442,17 @@ return function(report: Report)
 				and not rejectWritten
 				and not badWritten
 				and contains(rootText, "importer: shelfplug-")
-				and runtime.isFile(`{projectDir}/.jig/local/api/init.luau`)
+				and runtime.isFile(`{projectDir}/.limen/local/api/init.luau`)
 				and snapshotsEqual(beforeEntries, afterEntries)
 				and checkAfterEntries.ok
 				and contains(checkAfterEntries.stdout, "2 document(s) checked"),
-			"import writes valid plug results keeping relative paths, skips writing failures, matches dry-run report, keeps sources untouched, and passes jig docs check",
+			"import writes valid plug results keeping relative paths, skips writing failures, matches dry-run report, keeps sources untouched, and passes limen docs check",
 			`code={realRes.code}; check=({checkAfterEntries.code}) {checkAfterEntries.stdout}; out={realRes.stdout}`
 		)
 
 		-- 4. Existing destinations are not overwritten and are reported as skipped.
 		local sentinel = "---\nkind: shelf/entry\nversion: 1.0.0\ncode: e-1\ntitle: Edited Root\nimporter: manual\n---\n\n## Summary\n\nKeep this manual edit.\n"
-		write(`{projectDir}/.jig/seats/shelf/root.md`, sentinel)
+		write(`{projectDir}/.limen/seats/shelf/root.md`, sentinel)
 		local cleanOnlyDir = `{base}/legacy-existing-check`
 		write(`{cleanOnlyDir}/root.md`, "# Replacement Attempt\n\nCode: e-1\nBody: Must not overwrite.\n")
 		write(`{cleanOnlyDir}/fresh.md`, "# Fresh Entry\n\nCode: e-3\nParent: e-1\nBody: New entry.\n")
@@ -461,8 +461,8 @@ return function(report: Report)
 			ROOT,
 			emptyRuns
 		)
-		local rootStillSentinel = runtime.readFile(`{projectDir}/.jig/seats/shelf/root.md`) == sentinel
-		local freshWritten = runtime.isFile(`{projectDir}/.jig/seats/shelf/fresh.md`)
+		local rootStillSentinel = runtime.readFile(`{projectDir}/.limen/seats/shelf/root.md`) == sentinel
+		local freshWritten = runtime.isFile(`{projectDir}/.limen/seats/shelf/fresh.md`)
 		report(
 			skipCode == 0
 				and rootStillSentinel
@@ -493,13 +493,13 @@ return function(report: Report)
 			emptyRuns
 		)
 		local afterMemos = snapshotFiles(legacyMemos)
-		local memoDest = `{projectDir}/.jig/seats/shelf/with-fm.md`
+		local memoDest = `{projectDir}/.limen/seats/shelf/with-fm.md`
 		local memoContent = if runtime.isFile(memoDest) then runtime.readFile(memoDest) else ""
-		local checkAfterMemos = runJig({ "docs", "check", projectDir }, { JIG_HOME = emptyRuns })
+		local checkAfterMemos = runLimen({ "docs", "check", projectDir }, { LIMEN_HOME = emptyRuns })
 		report(
 			memoCode == 1
 				and runtime.isFile(memoDest)
-				and not runtime.isFile(`{projectDir}/.jig/seats/shelf/no-fm-missing-tag.md`)
+				and not runtime.isFile(`{projectDir}/.limen/seats/shelf/no-fm-missing-tag.md`)
 				and contains(memoContent, "kind: shelf/memo")
 				and contains(memoContent, "version: 1.0.0")
 				and contains(memoContent, "tag: ops")
@@ -509,7 +509,7 @@ return function(report: Report)
 				and contains(memoOut, "frontmatter.tag: is required")
 				and snapshotsEqual(beforeMemos, afterMemos)
 				and checkAfterMemos.ok,
-			"kind without an import plug adds kind and version, keeps front matter and body, rejects invalid files, and passes jig docs check",
+			"kind without an import plug adds kind and version, keeps front matter and body, rejects invalid files, and passes limen docs check",
 			`code={memoCode}; check=({checkAfterMemos.code}) {checkAfterMemos.stdout}; out={memoOut}`
 		)
 
@@ -518,7 +518,7 @@ return function(report: Report)
 		--    flags the failure as `(only missing reference)`; a file with both a
 		--    missing reference and a missing section is NOT labeled missing-ref-only;
 		--    after importing the missing `shelf/entry`, re-running `binder/card`
-		--    succeeds and passes `jig docs check`.
+		--    succeeds and passes `limen docs check`.
 		local legacyCards = `{base}/legacy-cards`
 		write(
 			`{legacyCards}/c-ready.md`,
@@ -539,9 +539,9 @@ return function(report: Report)
 		)
 		report(
 			cardFirstCode == 1
-				and runtime.isFile(`{projectDir}/.jig/seats/binder/c-ready.md`)
-				and not runtime.isFile(`{projectDir}/.jig/seats/binder/c-waiting.md`)
-				and not runtime.isFile(`{projectDir}/.jig/seats/binder/c-broken.md`)
+				and runtime.isFile(`{projectDir}/.limen/seats/binder/c-ready.md`)
+				and not runtime.isFile(`{projectDir}/.limen/seats/binder/c-waiting.md`)
+				and not runtime.isFile(`{projectDir}/.limen/seats/binder/c-broken.md`)
 				and contains(cardFirstOut, "failed: c-waiting.md (only missing reference)")
 				and contains(cardFirstOut, 'unresolved reference "e-4"')
 				and contains(cardFirstOut, "failed: c-broken.md\n")
@@ -565,11 +565,11 @@ return function(report: Report)
 			ROOT,
 			emptyRuns
 		)
-		local finalCheck = runJig({ "docs", "check", projectDir }, { JIG_HOME = emptyRuns })
+		local finalCheck = runLimen({ "docs", "check", projectDir }, { LIMEN_HOME = emptyRuns })
 		report(
 			lateCode == 0
 				and cardSecondCode == 0
-				and runtime.isFile(`{projectDir}/.jig/seats/binder/c-waiting.md`)
+				and runtime.isFile(`{projectDir}/.limen/seats/binder/c-waiting.md`)
 				and contains(cardSecondOut, "skipped: c-ready.md -> binder/c-ready.md (destination already exists)")
 				and contains(cardSecondOut, "written: c-waiting.md -> binder/c-waiting.md")
 				and finalCheck.ok,
@@ -579,7 +579,7 @@ return function(report: Report)
 
 		-- 7. Explicit `--to <seat key>` overrides destination (and unknown seat fails cleanly),
 		--    and no-plug import of a plain Markdown file with no front matter works when schema allows it.
-		local noFmPack = `{projectDir}/.jig/local/packs/plain`
+		local noFmPack = `{projectDir}/.limen/local/packs/plain`
 		write(`{noFmPack}/pack.json`, {
 			id = "plain",
 			version = "0.1.0",
@@ -603,7 +603,7 @@ return function(report: Report)
 			{ id = "binder", version = "0.1.0", dir = binderPack },
 			{ id = "plain", version = "0.1.0", dir = noFmPack },
 		})
-		write(`{projectDir}/.jig/jig.json`, {
+		write(`{projectDir}/.limen/limen.json`, {
 			id = "sample-project",
 			pack = "./packs/workshop",
 			sources = updatedSources,
@@ -626,9 +626,9 @@ return function(report: Report)
 			ROOT,
 			emptyRuns
 		)
-		local plainDest = `{projectDir}/.jig/seats/plain/loose.md`
+		local plainDest = `{projectDir}/.limen/seats/plain/loose.md`
 		local plainText = if runtime.isFile(plainDest) then runtime.readFile(plainDest) else ""
-		local plainCheck = runJig({ "docs", "check", projectDir }, { JIG_HOME = emptyRuns })
+		local plainCheck = runLimen({ "docs", "check", projectDir }, { LIMEN_HOME = emptyRuns })
 		report(
 			plainCode == 0
 				and runtime.isFile(plainDest)

@@ -1,8 +1,8 @@
 --!strict
 -- One locator for target files: walks up from a starting path to the nearest
--- `.jig/jig.json` file, else falls back to `targets/<id>.json` under jig's
--- root. Never stops at a bare `.jig/` folder, since a worktree keeps run files
--- there without a `jig.json`.
+-- `.limen/limen.json` file, else falls back to `targets/<id>.json` under limen's
+-- root. Never stops at a bare `.limen/` folder, since a worktree keeps run files
+-- there without a `limen.json`.
 
 local apiVersion = require("../api/version")
 local runtime = require("@runtime")
@@ -20,7 +20,7 @@ export type ApiFs = {
 
 local locate = {}
 
-locate.SEAT = ".jig/jig.json"
+locate.SEAT = ".limen/limen.json"
 
 local function slashes(path: string): string
 	return (string.gsub(path, "\\", "/"))
@@ -84,7 +84,7 @@ end
 
 function locate.isSeat(file: string): boolean
 	local norm = slashes(file)
-	return norm == locate.SEAT or string.match(norm, "/%.jig/jig%.json$") ~= nil
+	return norm == locate.SEAT or string.match(norm, "/%.limen/limen%.json$") ~= nil
 end
 
 function locate.hasSeat(dir: string): boolean
@@ -92,10 +92,10 @@ function locate.hasSeat(dir: string): boolean
 	return runtime.isFile(`{base}/{locate.SEAT}`)
 end
 
--- The absolute directory holding `.jig/` for a `.jig/jig.json` target file.
+-- The absolute directory holding `.limen/` for a `.limen/limen.json` target file.
 function locate.seatRoot(file: string): string
 	local abs = locate.absolute(file)
-	local root = string.match(abs, "^(.*)/%.jig/jig%.json$")
+	local root = string.match(abs, "^(.*)/%.limen/limen%.json$")
 	if root == nil or root == "" then
 		return "/"
 	end
@@ -128,7 +128,7 @@ local function ancestors(dir: string): { string }
 end
 
 -- Walks up from `start` (its directory when `start` is not a directory) to the
--- nearest `.jig/jig.json` file. Returns its absolute path, or nil.
+-- nearest `.limen/limen.json` file. Returns its absolute path, or nil.
 function locate.walkUp(start: string): string?
 	local abs = locate.absolute(start)
 	local dir = if runtime.isDir(abs) then abs else locate.parentDir(abs)
@@ -151,7 +151,7 @@ local function repoTarget(root: string, id: string): string
 end
 
 -- Finds a target's file: walks up from `from` (or from `idOrPath` when it is
--- a directory) to the nearest `.jig/jig.json`, accepts an existing or explicit
+-- a directory) to the nearest `.limen/limen.json`, accepts an existing or explicit
 -- file path directly, and otherwise returns `targets/<id>.json` under `root`.
 function locate.target(root: string, idOrPath: string, from: string?): string
 	if typeof(from) == "string" and from ~= "" then
@@ -213,13 +213,13 @@ function locate.checkout(target: { read path: string }, targetFile: string, fall
 	return locate.join(base, target.path)
 end
 
--- Maps a seat key (`jig/<name>`) to `packs/<name>` under `root`, falling back
+-- Maps a seat key (`limen/<name>`) to `packs/<name>` under `root`, falling back
 -- to `fallbackPacks/<name>` when given. Returns the absolute normalized path,
 -- or nil and why when the key's namespace is unsupported.
 function locate.seatDir(key: string, root: string?, fallbackPacks: string?): (string?, string?)
 	local prefix, name = string.match(key, "^([^/]+)/(.+)$")
-	if prefix ~= "jig" or not name or name == "" then
-		return nil, `seat {key}: only jig/<name> packs in jig's packs/ are supported`
+	if prefix ~= "limen" or not name or name == "" then
+		return nil, `seat {key}: only limen/<name> packs in limen's packs/ are supported`
 	end
 	local basePacks = if root and root ~= "" then `{string.gsub(slashes(root), "/+$", "")}/packs` else "packs"
 	local primary = locate.absolute(`{basePacks}/{name}`)
@@ -232,7 +232,7 @@ function locate.seatDir(key: string, root: string?, fallbackPacks: string?): (st
 	return primary, nil
 end
 
-local JIG_ROOT: string = (function(): string
+local LIMEN_ROOT: string = (function(): string
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
 	source = string.match(source, '^%[string "(.*)"%]$') or source
 	source = string.gsub(source, "^@", "")
@@ -244,18 +244,18 @@ local JIG_ROOT: string = (function(): string
 end)()
 
 -- This repository's root directory, normalized and absolute.
-function locate.jigRoot(): string
-	return JIG_ROOT
+function locate.limenRoot(): string
+	return LIMEN_ROOT
 end
 
 -- This repository's own `packs/` directory, normalized and absolute.
-function locate.jigPacks(): string
-	return `{JIG_ROOT}/packs`
+function locate.limenPacks(): string
+	return `{LIMEN_ROOT}/packs`
 end
 
 -- This repository's published pack helper API directory, normalized and absolute.
-function locate.jigApi(): string
-	return `{JIG_ROOT}/src/api`
+function locate.limenApi(): string
+	return `{LIMEN_ROOT}/src/api`
 end
 
 local API_STAMP = ".api-version"
@@ -322,11 +322,11 @@ local function apiFiles(io: ApiFs): ({ ApiFile }, string)
 	local files: { ApiFile } = {}
 	local hashParts: { string } = {}
 	for _, spec in API_SOURCES do
-		local content = io.readFile(`{JIG_ROOT}/{spec.src}`)
+		local content = io.readFile(`{LIMEN_ROOT}/{spec.src}`)
 		table.insert(files, { dest = spec.dest, content = content })
 		table.insert(hashParts, `{spec.dest}\0{io.sha256(content)}\n`)
 	end
-	local rawCommits = io.readFile(`{JIG_ROOT}/src/conventions/commits.luau`)
+	local rawCommits = io.readFile(`{LIMEN_ROOT}/src/conventions/commits.luau`)
 	local commitsContent, replaced = string.gsub(rawCommits, "return table%.freeze%(commits%)%s*$", function()
 		return COMMITS_EXPORT
 	end, 1)
@@ -335,7 +335,7 @@ local function apiFiles(io: ApiFs): ({ ApiFile }, string)
 	end
 	table.insert(files, { dest = "commits.luau", content = commitsContent })
 	table.insert(hashParts, `commits.luau\0{io.sha256(commitsContent)}\n`)
-	local rawComments = io.readFile(`{JIG_ROOT}/src/notes/comments.luau`)
+	local rawComments = io.readFile(`{LIMEN_ROOT}/src/notes/comments.luau`)
 	local commentsContent, commentsReplaced = string.gsub(rawComments, "return table%.freeze%(comments%)%s*$", function()
 		return COMMENTS_EXPORT
 	end, 1)
@@ -348,17 +348,17 @@ local function apiFiles(io: ApiFs): ({ ApiFile }, string)
 	return files, stamp
 end
 
--- `.luaurc` contents exposing only `@jig` to pack checks, pointing at `apiPath`
+-- `.luaurc` contents exposing only `@limen` to pack checks, pointing at `apiPath`
 -- (default `./api`, a self-contained copy beside `.luaurc`).
 function locate.apiLuaurc(apiPath: string?): string
 	return runtime.jsonEncode({
 		aliases = {
-			jig = apiPath or "./api",
+			limen = apiPath or "./api",
 		},
 	}) .. "\n"
 end
 
--- Copies the published `@jig` modules as a self-contained tree into `apiDir`,
+-- Copies the published `@limen` modules as a self-contained tree into `apiDir`,
 -- refreshing whenever the API version, contents, or files differ.
 function locate.syncApi(apiDir: string, fs: ApiFs?): string
 	local io: ApiFs = fs or (runtime :: any)
@@ -388,8 +388,8 @@ function locate.syncApi(apiDir: string, fs: ApiFs?): string
 	return target
 end
 
--- Materializes the self-contained `@jig` API copy at `<parentDir>/api` and
--- writes `<parentDir>/.luaurc` pointing `@jig` to `./api`.
+-- Materializes the self-contained `@limen` API copy at `<parentDir>/api` and
+-- writes `<parentDir>/.luaurc` pointing `@limen` to `./api`.
 function locate.provisionApi(parentDir: string, fs: ApiFs?): string
 	local io: ApiFs = fs or (runtime :: any)
 	local base = string.gsub(locate.absolute(parentDir), "/+$", "")

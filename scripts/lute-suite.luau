@@ -20,7 +20,7 @@ end
 local jobs = jobsArg or 1
 local started = runtime.clock()
 
-local subset = runtime.env("JIG_TEST_MODULES")
+local subset = runtime.env("LIMEN_TEST_MODULES")
 local moduleList: { string }
 if subset and subset ~= "" then
 	moduleList = {}

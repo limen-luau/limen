@@ -1,10 +1,10 @@
 --!strict
--- `jig run` (and `jig work`) with the fixture nodes registered and a fixture
+-- `limen run` (and `limen work`) with the fixture nodes registered and a fixture
 -- launcher backed by a fixture reader, in a process of its own, so a test can
 -- see a run end its process and a fresh one take it up.
 --
---   lune run tests/workflow-child.luau <runs directory> <jig run arguments>...
---   lune run tests/workflow-child.luau <runs directory> work <jig work arguments>...
+--   lune run tests/workflow-child.luau <runs directory> <limen run arguments>...
+--   lune run tests/workflow-child.luau <runs directory> work <limen work arguments>...
 
 local command = require("@workflow/command")
 local nodes = require("./fixtures/workflows/nodes")

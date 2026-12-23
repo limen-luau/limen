@@ -1,11 +1,11 @@
 --!strict
--- `jig runs`: inspects runs and `jig/*` branches for a target, prunes ended
--- runs' worktrees and merged `jig/*` branches, and reopens a finished run's
+-- `limen runs`: inspects runs and `limen/*` branches for a target, prunes ended
+-- runs' worktrees and merged `limen/*` branches, and reopens a finished run's
 -- worktree on its branch.
 --
---   lune run jig runs [--target <id | dir>]
---   lune run jig runs prune [--target <id | dir>]
---   lune run jig runs open <id>
+--   lune run limen runs [--target <id | dir>]
+--   lune run limen runs prune [--target <id | dir>]
+--   lune run limen runs open <id>
 
 local runtime = require("@runtime")
 local schema = require("@schema")
@@ -16,9 +16,9 @@ local workspace = require("@workspace")
 local runs = {}
 
 runs.USAGE = {
-	"lune run jig runs [--target <id | dir>]",
-	"lune run jig runs prune [--target <id | dir>]",
-	"lune run jig runs open <id>",
+	"lune run limen runs [--target <id | dir>]",
+	"lune run limen runs prune [--target <id | dir>]",
+	"lune run limen runs open <id>",
 }
 
 export type Outcome = "accepted" | "stopped" | "waiting" | "client" | "unfinished" | "orphan"
@@ -51,15 +51,15 @@ local function refuse(message: string): number
 	return 2
 end
 
--- All local branches under `jig/*`, sorted.
-local function jigBranches(checkout: string): { string }
+-- All local branches under `limen/*`, sorted.
+local function limenBranches(checkout: string): { string }
 	local out: { string } = {}
-	local listed = workspace.git(runtime :: any, checkout, { "for-each-ref", "--format=%(refname:short)", "refs/heads/jig" })
+	local listed = workspace.git(runtime :: any, checkout, { "for-each-ref", "--format=%(refname:short)", "refs/heads/limen" })
 	if not listed.ok then
 		return out
 	end
 	for line in string.gmatch(listed.stdout, "[^\r\n]+") do
-		if string.sub(line, 1, 4) == "jig/" then
+		if string.find(line, "limen/", 1, true) == 1 then
 			table.insert(out, line)
 		end
 	end
@@ -152,15 +152,15 @@ function runs.readRunView(dir: string): workflow.View?
 end
 
 -- Resolves the runs directories to inspect for a target: explicit `runsDir`
--- when given, else `JIG_HOME/runs` when `JIG_HOME` is set, else `<home>/.jig/runs`
+-- when given, else `LIMEN_HOME/runs` when `LIMEN_HOME` is set, else `<home>/.limen/runs`
 -- (when `USERPROFILE` or `HOME` is set) plus `<root>/runs`.
 function runs.runsDirs(root: string, explicitRuns: string?): { string }
 	if explicitRuns and explicitRuns ~= "" then
 		return { workspace.normalize(explicitRuns) }
 	end
-	local jigHome = runtime.env("JIG_HOME")
-	if jigHome and jigHome ~= "" then
-		return { workspace.normalize(`{jigHome}/runs`) }
+	local limenHome = runtime.env("LIMEN_HOME")
+	if limenHome and limenHome ~= "" then
+		return { workspace.normalize(`{limenHome}/runs`) }
 	end
 	local dirs: { string } = {}
 	local seen: { [string]: boolean } = {}
@@ -177,7 +177,7 @@ function runs.runsDirs(root: string, explicitRuns: string?): { string }
 		home = runtime.env("HOME")
 	end
 	if home and home ~= "" then
-		add(`{home}/.jig/runs`)
+		add(`{home}/.limen/runs`)
 	end
 	add(`{root}/runs`)
 	return dirs
@@ -279,7 +279,7 @@ function runs.views(
 end
 
 -- Lists every run in `runsDir` belonging to `target`, plus every orphan
--- `jig/*` branch in `checkout` that has no run directory.
+-- `limen/*` branch in `checkout` that has no run directory.
 function runs.list(target: schema.Target, targetFile: string, checkout: string, runsDir: string): { Entry }
 	local wtByBranch: { [string]: string } = {}
 	for _, wt in workspace.worktrees(runtime :: any, checkout) do
@@ -287,7 +287,7 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 			wtByBranch[wt.branch] = wt.dir
 		end
 	end
-	local branches = jigBranches(checkout)
+	local branches = limenBranches(checkout)
 	local branchSet: { [string]: boolean } = {}
 	for _, branch in branches do
 		branchSet[branch] = true
@@ -303,7 +303,7 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 		local wt = view.checkpoint.state.worktree
 		local branch = (view.run.pins and typeof(view.run.pins.branch) == "string" and view.run.pins.branch)
 			or (typeof(wt) == "table" and typeof(wt.branch) == "string" and wt.branch)
-			or `jig/{id}`
+			or `limen/{id}`
 		local branchExists = branchSet[branch] == true
 		seenBranches[branch] = true
 		local stateBrief = view.checkpoint.state.brief
@@ -339,7 +339,7 @@ function runs.list(target: schema.Target, targetFile: string, checkout: string, 
 
 	for _, branch in branches do
 		if not seenBranches[branch] then
-			local orphanId = string.sub(branch, 5)
+			local orphanId = string.match(branch, "^limen/(.+)$") or branch
 			local ahead, inBase = branchStats(checkout, branch, defaultBase)
 			local usualDir: string? = if worktreesRoot then `{worktreesRoot}/{orphanId}` else nil
 			local activeWt = wtByBranch[branch]
@@ -429,7 +429,7 @@ local function recordUncommittedPin(runDir: string, saved: workspace.SavedUncomm
 end
 
 -- Retires the worktree of every ended run whose worktree still exists and
--- deletes `jig/*` branches already in base that have no worktree. Never
+-- deletes `limen/*` branches already in base that have no worktree. Never
 -- touches a run that is still going or waiting.
 function runs.prune(
 	target: schema.Target,
@@ -485,7 +485,7 @@ function runs.prune(
 		end
 	end
 
-	-- Delete jig/* branches already in base that have no worktree.
+	-- Delete limen/* branches already in base that have no worktree.
 	local checkedOut: { [string]: string } = {}
 	for _, wt in workspace.worktrees(runtime :: any, checkout) do
 		if wt.branch then
@@ -533,7 +533,7 @@ function runs.open(
 		local wt = view.checkpoint.state.worktree
 		local branch = (view.run.pins and typeof(view.run.pins.branch) == "string" and view.run.pins.branch)
 			or (typeof(wt) == "table" and typeof(wt.branch) == "string" and wt.branch)
-			or `jig/{view.run.id}`
+			or `limen/{view.run.id}`
 		local checkout: string? = if typeof(wt) == "table" and typeof(wt.checkout) == "string" and wt.checkout ~= ""
 			then workspace.normalize(wt.checkout)
 			else nil
@@ -570,10 +570,10 @@ function runs.open(
 		return `opened {branch} in {worktreeDir}`, nil
 	end
 
-	-- Fallback: an orphan `jig/<id>` branch in the resolved target.
+	-- Fallback: an orphan `limen/<id>` branch in the resolved target.
 	local target, _, checkout, targetErr = resolveTarget(cliRoot, cwd, options and options.target)
 	if target and checkout then
-		local branch = `jig/{id}`
+		local branch = `limen/{id}`
 		if workspace.git(runtime :: any, checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }).ok then
 			local worktreesRoot, rootErr = workspace.worktreesOf(checkout, target, runtime.env)
 			if not worktreesRoot then
@@ -624,14 +624,14 @@ function runs.command(args: { string }, root: string, options: Options?): number
 	local cwd = (options and options.cwd) or runtime.cwd()
 	local positional, targetArg, problem = parseArgs(args)
 	if problem then
-		return refuse(`jig runs: {problem}`)
+		return refuse(`limen runs: {problem}`)
 	end
 
 	local verb = positional[1]
 	if verb == nil then
 		local target, targetFile, checkout, err = resolveTarget(cliRoot, cwd, targetArg)
 		if not target or not targetFile or not checkout then
-			return refuse(`jig runs: {err}`)
+			return refuse(`limen runs: {err}`)
 		end
 		local entries = runs.list(target, targetFile, checkout, runsDir)
 		runtime.print(runs.render(target.id, checkout, entries))
@@ -639,7 +639,7 @@ function runs.command(args: { string }, root: string, options: Options?): number
 	elseif verb == "prune" and #positional == 1 then
 		local target, targetFile, checkout, err = resolveTarget(cliRoot, cwd, targetArg)
 		if not target or not targetFile or not checkout then
-			return refuse(`jig runs prune: {err}`)
+			return refuse(`limen runs prune: {err}`)
 		end
 		local actions, errs = runs.prune(target, targetFile, checkout, runsDir)
 		if #actions == 0 and #errs == 0 then
@@ -660,7 +660,7 @@ function runs.command(args: { string }, root: string, options: Options?): number
 			target = targetArg,
 		})
 		if not opened then
-			return refuse(`jig runs open: {err}`)
+			return refuse(`limen runs open: {err}`)
 		end
 		runtime.print(opened)
 		return 0

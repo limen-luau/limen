@@ -1,6 +1,6 @@
 --!strict
--- Agents pull from jig: a sprint run's agent nodes worked by the scripted
--- client, a process of its own, through `jig work` alone, and by launchers,
+-- Agents pull from limen: a sprint run's agent nodes worked by the scripted
+-- client, a process of its own, through `limen work` alone, and by launchers,
 -- with clients that misbehave. Each guarantee is seen to hold for a client
 -- that ignores its packet:
 --
@@ -36,11 +36,11 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 local CLIENT = `{ROOT}/tests/fixtures/pull/client.luau`
 
--- What a client must never be told: a client's name (from jig's neutrality
+-- What a client must never be told: a client's name (from limen's neutrality
 -- settings), its tools, its quirks.
 local function clientWords(): { string }
 	local words = { "anthropic", "openai", "mcp", "bash", "glob", "grep", "allowedtools", "slash command", "skill", "powershell", "subagent" }
-	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: any
+	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/limen/settings/neutrality.json`)) :: any
 	for _, group in settings.groups or {} do
 		if group.id == "clients" then
 			for _, name in group.names or {} do
@@ -61,11 +61,11 @@ local function trim(text: string): string
 	return (string.gsub(text, "%s+$", ""))
 end
 
--- `jig work` or `jig run` against the fixture, in a process of its own.
+-- `limen work` or `limen run` against the fixture, in a process of its own.
 local function child(f: fixtures.Fixture, verb: string, args: { string }, env: { [string]: string }?): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local given = { JIG_PERSON = "" }
+	local given = { LIMEN_PERSON = "" }
 	for name, value in env or {} do
 		given[name] = value
 	end
@@ -88,7 +88,7 @@ local function client(f: fixtures.Fixture, behaviour: string, dir: string): runt
 	local view = workflow.read(dir)
 	local working = view.checkpoint.working :: workflow.Working
 	local data = runtime.jsonDecode(runtime.readFile(`{dir}/{(working.packet :: any).data}`)) :: any
-	return runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, { "run", CLIENT, behaviour, launch.prompt(data.show) }, { cwd = data.workspace, env = { LIMEN_PERSON = "" } })
 end
 
 local function visit(view: workflow.View, id: string): workflow.NodeRecord?
@@ -166,7 +166,7 @@ return function(report: Report)
 		if base and alphaPack and betaPack then "alpha-client, beta-client" else "validation failed"
 	)
 	if alpha then
-		local values: launch.Values = { prompt = "PROMPT", workspace = "/w", run = "/r", usd = 1, turns = 20, allow = { "lune run build.luau", "/jig work done /r" } }
+		local values: launch.Values = { prompt = "PROMPT", workspace = "/w", run = "/r", usd = 1, turns = 20, allow = { "lune run build.luau", "/limen work done /r" } }
 		local program, hardened = launch.argv(alpha, values)
 		local _, bare = launch.argv(alpha, values, true)
 		local _, modelled = launch.argv(alpha, (function()
@@ -179,7 +179,7 @@ return function(report: Report)
 			program == "alpha-cli"
 				and string.find(joined, "-p PROMPT", 1, true) ~= nil
 				and string.find(joined, "--max-budget-usd 1.00 --max-turns 20", 1, true) ~= nil
-				and string.find(joined, "Shell(lune run build.luau) Shell(/jig work done /r)", 1, true) ~= nil
+				and string.find(joined, "Shell(lune run build.luau) Shell(/limen work done /r)", 1, true) ~= nil
 				and string.find(joined, "--model", 1, true) == nil
 				and string.find(table.concat(modelled, " "), "--model alpha-fast", 1, true) ~= nil,
 			"a launcher's template is filled: the prompt, the budget, each allowed command in the launcher's form, and a group with no value left out whole",
@@ -214,13 +214,13 @@ return function(report: Report)
 	)
 	workspace.remove(runtime, broken.base)
 
-	-- The protocol, with the scripted client as a process of its own and jig work alone.
+	-- The protocol, with the scripted client as a process of its own and limen work alone.
 	local pulled = fixtures.new(nil)
 	local started = child(pulled, "work", { "start", pulled.brief, "--policy", "chained" })
 	local dir = only(pulled)
 	report(
 		started.ok and string.find(started.stdout, "\nWorkspace: ", 1, true) ~= nil and waitsOn(dir) == "implement#1",
-		"jig work start creates the run from a brief and prints its first agent node's packet",
+		"limen work start creates the run from a brief and prints its first agent node's packet",
 		trim(string.sub(started.stdout, 1, 160) .. started.stderr)
 	)
 	local file = `{dir}/packets/implement-1.md`
@@ -230,7 +230,7 @@ return function(report: Report)
 	local recorded = runtime.readFile(file)
 	report(
 		once.ok and once.stdout == twice.stdout and trim(once.stdout) == trim(recorded) and rendered == recorded and runtime.sha256(rendered) == (workflow.read(dir).awaiting :: any).sha256,
-		"jig work show prints the same packet twice, the packet the run recorded, and it renders again from the run directory alone to the bytes its hash names",
+		"limen work show prints the same packet twice, the packet the run recorded, and it renders again from the run directory alone to the bytes its hash names",
 		`{#once.stdout} and {#twice.stdout} bytes shown; {#rendered} rendered; {#recorded} recorded`
 	)
 	local lower = string.lower(recorded)
@@ -243,9 +243,9 @@ return function(report: Report)
 	report(#named == 0, "the packet names no client, none of a client's tools, and no client's quirks", if #named == 0 then "none" else table.concat(named, ", "))
 	local fromHere = runtime.run(runtime.executable, { "run", `{ROOT}/tests/work-child.luau`, pulled.root, `{pulled.base}/runs`, "work", "show" }, {
 		cwd = (workflow.read(dir).awaiting :: any).workspace,
-		env = { JIG_PERSON = "" },
+		env = { LIMEN_PERSON = "" },
 	})
-	report(fromHere.ok and fromHere.stdout == once.stdout, "jig work show with no run named finds the run whose client works in the directory it runs in", trim(fromHere.stderr))
+	report(fromHere.ok and fromHere.stdout == once.stdout, "limen work show with no run named finds the run whose client works in the directory it runs in", trim(fromHere.stderr))
 
 	local engineer = client(pulled, "good", dir)
 	report(
@@ -277,13 +277,13 @@ return function(report: Report)
 	-- A handoff missing a field is refused, naming it, and the node stays open.
 	local refused = fixtures.new(nil)
 	local refusedWf = shared.noPreflightWorkflow(refused)
-	child(refused, "work", { "start", refused.brief, "--policy", "chained" }, { JIG_TEST_WORKFLOW = refusedWf })
+	child(refused, "work", { "start", refused.brief, "--policy", "chained" }, { LIMEN_TEST_WORKFLOW = refusedWf })
 	local refusedDir = only(refused)
 	client(refused, "good", refusedDir)
 	local bad = client(refused, "bad-handoff", refusedDir)
 	report(
 		string.find(bad.stdout, "done exit 2", 1, true) ~= nil and string.find(bad.stdout, "handoff.behavior: is required", 1, true) ~= nil and waitsOn(refusedDir) == "condense#1",
-		"jig work done refuses a handoff missing a required field, naming the field, and the node stays open on the same attempt",
+		"limen work done refuses a handoff missing a required field, naming the field, and the node stays open on the same attempt",
 		trim(string.match(bad.stdout, "Refused[^\n]*\n\n[^\n]*") or bad.stdout)
 	)
 	client(refused, "good", refusedDir)
@@ -313,7 +313,7 @@ return function(report: Report)
 	local ran = child(launched, "run", { fixtures.SPRINT, "--input", `brief={launched.brief}`, "--policy", "chained", "--launcher", "scripted" })
 	local launchedDir = only(launched)
 	local launchedView = workflow.read(launchedDir)
-	report(ran.ok and launchedView.checkpoint.status == "finished", "jig run with a launcher starts a client for each agent node, and the run finishes", trim(string.sub(ran.stdout, -300) .. ran.stderr))
+	report(ran.ok and launchedView.checkpoint.status == "finished", "limen run with a launcher starts a client for each agent node, and the run finishes", trim(string.sub(ran.stdout, -300) .. ran.stderr))
 	local transcript = `{launchedDir}/sessions/implement-1-1.txt`
 	local said = if runtime.isFile(transcript) then runtime.readFile(transcript) else ""
 	report(
@@ -324,19 +324,19 @@ return function(report: Report)
 	local implementVisit = visit(launchedView, "implement") or {} :: any
 	report(
 		((implementVisit.details or {}).closed or {}).by == "client",
-		"a launched client's jig work done leaves closing to its launcher, which keeps its word",
+		"a launched client's limen work done leaves closing to its launcher, which keeps its word",
 		runtime.jsonEncode((implementVisit.details or {}).closed or {})
 	)
 	local differences = compare.records(dir, launchedDir, pulled.base, launched.base)
 	local unexpected = compare.unexpected(differences, { "launcher", "spend", "transcripts" })
 	report(
 		#differences > 0 and #unexpected == 0 and compare.shape(dir) == compare.shape(launchedDir),
-		"the record of a run worked through jig work and of one worked through a launcher differ only in the launcher, spend and what transcripts hold",
+		"the record of a run worked through limen work and of one worked through a launcher differ only in the launcher, spend and what transcripts hold",
 		if #unexpected == 0 then compare.describe(differences) else compare.describe(unexpected)
 	)
 	workspace.remove(runtime, pulled.base)
 
-	-- A client that changes a file it does not own and exits without jig work done.
+	-- A client that changes a file it does not own and exits without limen work done.
 	local quiet = fixtures.new(nil)
 	fixtures.fastScripted(quiet, "scripted-quiet", "outside-owns-quiet")
 	local quietWf = shared.implementOnlyWorkflow(quiet, { implement = { retries = 0, checks = { "ownership", "paths" } } }, nil, { "plan" })

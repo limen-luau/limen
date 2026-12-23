@@ -78,7 +78,7 @@ return function(report: Report)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)
-		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
+		return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = file } })
 	end
 
 	child({ file, "--input", `brief={f.brief}`, "--policy", "chained" })

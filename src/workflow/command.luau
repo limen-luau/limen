@@ -1,8 +1,8 @@
 --!strict
--- `jig run` and `jig work`. Kept apart from jig so a test can drive the same
+-- `limen run` and `limen work`. Kept apart from limen so a test can drive the same
 -- commands with its own registry. Each returns the exit code.
 --
--- `jig run` starts a workflow, resumes one, stops one where it waits, shows a
+-- `limen run` starts a workflow, resumes one, stops one where it waits, shows a
 -- run, or sets two runs side by side: 0 when a run finished or waits on a
 -- person or a client, 1 when it stopped or a client ran out of time, 2 when
 -- the command was refused. With `--launcher`, it starts a client for each
@@ -10,7 +10,7 @@
 -- the run on the launcher it last ran, as the run recorded it, saying so;
 -- `--launcher none` waits for a client instead.
 --
--- `jig work` is how any client works a run, through a shell: it prints plain
+-- `limen work` is how any client works a run, through a shell: it prints plain
 -- text meant to be read by an agent, and the same for every client. `start`
 -- creates a run from a brief and prints its first packet; `show` prints the
 -- packet the run waits on again; `done` closes that node, judges it, and says
@@ -36,7 +36,7 @@ export type Options = {
 	launcher: ((id: string, inputs: { [string]: any }, pins: { [string]: any }?) -> (schema.Launcher?, string?, schema.FileOrigin?))?,
 	-- The workflow a brief names.
 	workflowOf: ((brief: string) -> string?)?,
-	-- The directory `jig work` was run from, for a client that names no run.
+	-- The directory `limen work` was run from, for a client that names no run.
 	cwd: string?,
 	-- The framework's own checkout, whose commit a recheck records; `root`
 	-- when absent.
@@ -47,22 +47,22 @@ export type Options = {
 }
 
 command.USAGE = {
-	"lune run jig run <workflow> [--input <name>=<value>]... [--policy interactive | chained] [--launcher <id> [--bare]]",
-	"lune run jig run --resume <id> [--answer <option> [--to <node>]] [--note <text>] [--launcher <id> | none] [--bare] [--input model=<name>]",
-	"lune run jig run --resume <id> --stop [--note <why>]",
-	"lune run jig run --resume <id> --recheck <node> --note <why> [--launcher <id> | none] [--bare]",
-	"lune run jig run --resume <id> --retry <node> --note <why> [--launcher <id> | none] [--bare] [--input model=<name>]",
-	"lune run jig run show <id>",
-	"lune run jig run diff <id> <id>",
+	"lune run limen run <workflow> [--input <name>=<value>]... [--policy interactive | chained] [--launcher <id> [--bare]]",
+	"lune run limen run --resume <id> [--answer <option> [--to <node>]] [--note <text>] [--launcher <id> | none] [--bare] [--input model=<name>]",
+	"lune run limen run --resume <id> --stop [--note <why>]",
+	"lune run limen run --resume <id> --recheck <node> --note <why> [--launcher <id> | none] [--bare]",
+	"lune run limen run --resume <id> --retry <node> --note <why> [--launcher <id> | none] [--bare] [--input model=<name>]",
+	"lune run limen run show <id>",
+	"lune run limen run diff <id> <id>",
 }
 
 command.WORK_USAGE = {
-	"lune run jig work start <brief> [--input <name>=<value>]... [--policy interactive | chained]",
-	"lune run jig work show [<run>]",
-	"lune run jig work done [<run>] [--note <text>]",
-	"lune run jig work files <run> [<folder>]",
-	"lune run jig work remove <run> <path>...",
-	"lune run jig work resume <run> [--answer <option> [--note <text>]]",
+	"lune run limen work start <brief> [--input <name>=<value>]... [--policy interactive | chained]",
+	"lune run limen work show [<run>]",
+	"lune run limen work done [<run>] [--note <text>]",
+	"lune run limen work files <run> [<folder>]",
+	"lune run limen work remove <run> <path>...",
+	"lune run limen work resume <run> [--answer <option> [--note <text>]]",
 }
 
 local VALUES = { input = true, policy = true, resume = true, answer = true, note = true, launcher = true, recheck = true, retry = true, to = true, ["pid-file"] = true }
@@ -213,7 +213,7 @@ local function showOf(view: workflow.View): string?
 	return data.show
 end
 
--- What the run waits on, or how it ended, for a person running `jig run`.
+-- What the run waits on, or how it ended, for a person running `limen run`.
 local function finish(view: workflow.View, timedOut: string?, unstarted: string?, interrupted: string?): number
 	local cp, id = view.checkpoint, view.run.id
 	if cp.status == "awaiting" and view.awaiting then
@@ -230,12 +230,12 @@ local function finish(view: workflow.View, timedOut: string?, unstarted: string?
 			end
 			runtime.print(`awaiting {awaiting.node}: attempt {awaiting.attempt} waits for a client, working in {awaiting.workspace}`)
 			runtime.print(`a client starts with the prompt: {launch.prompt(showOf(view) or "")}`)
-			runtime.print(`or launch one:  lune run jig run --resume {id} --launcher <id>`)
+			runtime.print(`or launch one:  lune run limen run --resume {id} --launcher <id>`)
 			return if timedOut or unstarted or interrupted then 1 else 0
 		end
 		runtime.print(`awaiting {awaiting.node}: {awaiting.question}`)
 		runtime.print(`answers: {table.concat(awaiting.options :: { string }, ", ")}`)
-		runtime.print(`resume:  lune run jig run --resume {id} --answer <answer>`)
+		runtime.print(`resume:  lune run limen run --resume {id} --answer <answer>`)
 		return 0
 	end
 	local ended = if cp.stopped then `stopped at {cp.stopped.at}{if cp.stopped.reason == "failed" then "" else ": " .. cp.stopped.reason}` else cp.status
@@ -247,14 +247,14 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 	local runs = (options and options.runs) or `{root}/runs`
 	local positional, named, inputs, problem = parse(args, FLAGS)
 	if problem then
-		return refuse(`jig run: {problem}`)
+		return refuse(`limen run: {problem}`)
 	end
 	local none = named.launcher == "none"
 	if named.bare and (none or (not named.launcher and not named.resume)) then
-		return refuse("jig run: --bare leaves a launcher's hardening off, so it goes with --launcher")
+		return refuse("limen run: --bare leaves a launcher's hardening off, so it goes with --launcher")
 	end
 	if named.launcher and not none and runtime.lacks.spawn then
-		return refuse(`jig run: {runtime.name} cannot stop a client it starts ({runtime.lacks.spawn}), so it launches none: run jig run --launcher on Lune, or work the run through jig work`)
+		return refuse(`limen run: {runtime.name} cannot stop a client it starts ({runtime.lacks.spawn}), so it launches none: run limen run --launcher on Lune, or work the run through limen work`)
 	end
 	if named["pid-file"] then
 		-- For a runner that started this process and watches whether it lives.
@@ -337,13 +337,13 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 					pid, queueName = options.held(folder, before.run.id)
 				end
 				if pid then
-					return refuse(`jig run: process {pid}, which queue {queueName or "unknown"} started, still works run {before.run.id}, so no second client is started: resume it once that process ends, or give --launcher none`)
+					return refuse(`limen run: process {pid}, which queue {queueName or "unknown"} started, still works run {before.run.id}, so no second client is started: resume it once that process ends, or give --launcher none`)
 				end
 			end
 			id = guessed
 		end
 		if named.bare and not (id and id ~= "none") then
-			return refuse("jig run: --bare leaves a launcher's hardening off, so it goes with a launcher: --launcher, or the one the run last ran")
+			return refuse("limen run: --bare leaves a launcher's hardening off, so it goes with a launcher: --launcher, or the one the run last ran")
 		end
 		-- A resume takes one input: the model for its launcher, which the run's
 		-- own model input may not suit.
@@ -351,13 +351,13 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		local declared: { [string]: string } = before.run.workflow.inputs or {}
 		for _, pair in inputs do
 			if pair[1] ~= "model" then
-				return refuse(`jig run: a resume takes no input but model, for its launcher; {pair[1]} was given`)
+				return refuse(`limen run: a resume takes no input but model, for its launcher; {pair[1]} was given`)
 			elseif model ~= nil then
-				return refuse("jig run: --input model is given twice")
+				return refuse("limen run: --input model is given twice")
 			elseif not id or id == "none" then
-				return refuse("jig run: --input model names the model for a launcher's client, so it goes with --launcher")
+				return refuse("limen run: --input model names the model for a launcher's client, so it goes with --launcher")
 			elseif not declared.model then
-				return refuse(`jig run: {before.run.workflow.id} takes no input called model`)
+				return refuse(`limen run: {before.run.workflow.id} takes no input called model`)
 			end
 			model = pair[2]
 		end
@@ -385,16 +385,16 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			})
 		end
 		if named.stop and named.launcher and not none then
-			return refuse("jig run: --stop ends the run, so no launcher goes with it")
+			return refuse("limen run: --stop ends the run, so no launcher goes with it")
 		end
 		if named.recheck and named.stop then
-			return refuse("jig run: --recheck judges a node again and --stop ends the run; give one")
+			return refuse("limen run: --recheck judges a node again and --stop ends the run; give one")
 		end
 		if named.retry ~= nil and (named.stop ~= nil or named.recheck ~= nil or named.answer ~= nil) then
-			return refuse("jig run: --retry tries a node again from the question the run waits at, so it goes with no --stop, --recheck or --answer")
+			return refuse("limen run: --retry tries a node again from the question the run waits at, so it goes with no --stop, --recheck or --answer")
 		end
 		if named.to ~= nil and named.answer == nil then
-			return refuse("jig run: --to says where a send-back answer sends the run, so it goes with --answer")
+			return refuse("limen run: --to says where a send-back answer sends the run, so it goes with --answer")
 		end
 		local framework = (options and options.framework) or root
 		local view, refused = workflow.resume({
@@ -441,7 +441,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 				values[pair[1]] = values[pair[1]] or {}
 				table.insert(values[pair[1]], pair[2])
 			elseif values[pair[1]] ~= nil then
-				return refuse(`jig run: --input {pair[1]} is given twice`)
+				return refuse(`limen run: --input {pair[1]} is given twice`)
 			elseif string.match(kind, "^path") then
 				values[pair[1]] = absolute(pair[2])
 			else
@@ -533,7 +533,7 @@ function command.work(args: { string }, root: string, implementations: workflow.
 	local runs = (options and options.runs) or `{root}/runs`
 	local positional, named, inputs, problem = parse(args, {})
 	if problem then
-		return refuse(`jig work: {problem}`)
+		return refuse(`limen work: {problem}`)
 	end
 	local verb = positional[1]
 
@@ -577,17 +577,17 @@ function command.work(args: { string }, root: string, implementations: workflow.
 	if verb == "start" and #positional == 2 and not named.answer and not named.note then
 		local brief = positional[2]
 		if not runtime.isFile(brief) then
-			return refuse(`jig work start: {brief} is not a file`)
+			return refuse(`limen work start: {brief} is not a file`)
 		end
 		brief = absolute(brief)
 		local name = options and options.workflowOf and options.workflowOf(brief)
 		if not name then
-			return refuse(`jig work start: {brief} names no workflow`)
+			return refuse(`limen work start: {brief} names no workflow`)
 		end
 		local values: { [string]: any } = { brief = brief }
 		for _, pair in inputs do
 			if values[pair[1]] ~= nil then
-				return refuse(`jig work start: --input {pair[1]} is given twice`)
+				return refuse(`limen work start: --input {pair[1]} is given twice`)
 			end
 			values[pair[1]] = pair[2]
 		end
@@ -654,7 +654,7 @@ function command.work(args: { string }, root: string, implementations: workflow.
 		if working.launched then
 			-- The client's launcher closes the node once the client exits, with
 			-- what it reports of the session; this keeps the client's word.
-			local word = `{view.awaiting.workspace}/.jig/local/run/done.json`
+			local word = `{view.awaiting.workspace}/.limen/local/run/done.json`
 			runtime.writeFile(word, runtime.jsonEncode({ attempt = working.attempt, note = named.note }) .. "\n")
 			return say(`Your part of {working.node} is done: it is judged once you exit. Stop here.`, 0)
 		end
@@ -696,7 +696,7 @@ function command.work(args: { string }, root: string, implementations: workflow.
 			if string.find("/" .. path .. "/", "/%.%./") then
 				return refuse(`{positional[index]}: a path may not leave your workspace`)
 			end
-			if first == ".git" or first == ".jig" then
+			if first == ".git" or first == ".limen" then
 				return refuse(`{positional[index]}: {first} is not yours to remove`)
 			end
 			local full = `{workspace}/{path}`

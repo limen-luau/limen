@@ -23,7 +23,7 @@ type Report = runner.Report
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(label: string): string
-	local dir = workspace.normalize(`{runtime.tempDir()}/jig-tests-{runner.uniqueId(label)}`)
+	local dir = workspace.normalize(`{runtime.tempDir()}/limen-tests-{runner.uniqueId(label)}`)
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -165,8 +165,8 @@ return function(report: Report)
 			env = {
 				USERPROFILE = fakeRealHome,
 				HOME = fakeRealHome,
-				JIG_TEST_SKIP_HOME_REDIRECT = "1",
-				JIG_TEST_MODULES = "glob",
+				LIMEN_TEST_SKIP_HOME_REDIRECT = "1",
+				LIMEN_TEST_MODULES = "glob",
 			},
 		})
 		local out = serialRes.stdout .. serialRes.stderr
@@ -193,8 +193,8 @@ return function(report: Report)
 			env = {
 				USERPROFILE = fakeRealHome,
 				HOME = fakeRealHome,
-				JIG_TEST_SKIP_HOME_REDIRECT = "1",
-				JIG_TEST_MODULES = "glob",
+				LIMEN_TEST_SKIP_HOME_REDIRECT = "1",
+				LIMEN_TEST_MODULES = "glob",
 			},
 		})
 		local out = shardedRes.stdout .. shardedRes.stderr
@@ -366,7 +366,7 @@ return function(report: Report)
 	do
 		local luteRes = runtime.run(runtime.executable, { "run", "scripts/lute-suite", "--jobs", "2" }, {
 			cwd = ROOT,
-			env = { JIG_TEST_MODULES = "glob,json" },
+			env = { LIMEN_TEST_MODULES = "glob,json" },
 		})
 		local out = luteRes.stdout .. luteRes.stderr
 		report(

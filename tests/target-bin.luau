@@ -1,12 +1,12 @@
 --!strict
 -- Target `bin` directories: placed first on PATH (`Path` on Windows with `;`,
 -- `PATH` elsewhere with `:`), in declared order, ahead of `target.env`'s
--- `PATH` and the inherited `PATH` jig started with.
+-- `PATH` and the inherited `PATH` limen started with.
 --
 --   * workspace.envFor builds the platform PATH spelling and separator, puts
 --     `bin` first in order, puts `env`'s PATH next, and keeps inherited PATH;
 --   * schema.load.target refuses missing or non-directory `bin` entries
---     (both standalone targets and `.jig/jig.json` seats);
+--     (both standalone targets and `.limen/limen.json` seats);
 --   * a fixture target whose `bin` holds a small script runs it by name in a
 --     Done when command, in the worktree and in a silo, and fails without `bin`;
 --   * `bin` order and `bin`-over-`env.PATH` precedence hold when tools collide,
@@ -36,7 +36,7 @@ local pathKey = if isWindows then "Path" else "PATH"
 local pathSep = if isWindows then ";" else ":"
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -207,7 +207,7 @@ local function cleanupFixtures(fs: { Fixture })
 					if wt then
 						pcall(workspace.removeWorktree, runtime :: any, wt, true)
 					end
-					local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+					local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 					if runtime.isDir(temp) then
 						pcall(workspace.remove, runtime, temp)
 					end
@@ -312,15 +312,15 @@ return function(report: Report)
 			table.concat(fileIssues, "; ")
 		)
 
-		-- Seated `.jig/jig.json` resolves relative bin against the checkout holding `.jig/`.
-		local seatFile = `{repo}/.jig/jig.json`
+		-- Seated `.limen/limen.json` resolves relative bin against the checkout holding `.limen/`.
+		local seatFile = `{repo}/.limen/limen.json`
 		write(seatFile, runtime.jsonEncode({ id = "seated", pack = "base@0.2.0", bin = { "tools/bin" } }))
 		local seatedOk, seatedIssues = schema.load.target(seatFile)
 		write(seatFile, runtime.jsonEncode({ id = "seated", pack = "base@0.2.0", bin = { "tools/absent" } }))
 		local seatedBad, seatedBadIssues = schema.load.target(seatFile)
 		report(
 			seatedOk ~= nil and seatedBad == nil and string.find(table.concat(seatedBadIssues, "; "), "target.bin[1]", 1, true) ~= nil,
-			"a seated .jig/jig.json resolves relative bin directories against the checkout holding .jig/",
+			"a seated .limen/limen.json resolves relative bin directories against the checkout holding .limen/",
 			`ok={seatedOk ~= nil} ({table.concat(seatedIssues, "; ")}); missing={table.concat(seatedBadIssues, "; ")}`
 		)
 
@@ -328,7 +328,7 @@ return function(report: Report)
 	end
 
 	-- 3. Fixture target with bin: works by name in worktree and silo, fails without bin,
-	--    respects declared order, preserves jig's starting PATH after bin, and works for direct checks.
+	--    respects declared order, preserves limen's starting PATH after bin, and works for direct checks.
 	do
 		local originalPath = runtime.env("PATH") or ""
 		local done = {
@@ -397,7 +397,7 @@ return function(report: Report)
 		report(
 			string.sub(wtPathValue, 1, #expectedPrefix) == expectedPrefix
 				and string.sub(wtPathValue, #expectedPrefix + 1) == originalPath,
-			"worktree PATH puts declared bin directories first in order and keeps the PATH jig started with immediately after",
+			"worktree PATH puts declared bin directories first in order and keeps the PATH limen started with immediately after",
 			`prefixMatch={string.sub(wtPathValue, 1, #expectedPrefix) == expectedPrefix}; tailMatch={string.sub(wtPathValue, #expectedPrefix + 1) == originalPath}`
 		)
 
@@ -482,7 +482,7 @@ return function(report: Report)
 			checkout = f.repo,
 			base = "main",
 			dir = wtDir,
-			branch = "jig/paths-check",
+			branch = "limen/paths-check",
 			bin = { outsideBin },
 		}) :: workspace.Worktree
 		local wf = runtime.jsonDecode(runtime.readFile(fixtures.SPRINT)) :: any

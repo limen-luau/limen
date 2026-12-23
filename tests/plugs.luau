@@ -1,6 +1,6 @@
 --!strict
 -- Scripted gate checks (plugs) and gate snapshots: a gate node whose `run` is
--- a list of strings gets a snapshot written outside the worktree, has `{jig}`
+-- a list of strings gets a snapshot written outside the worktree, has `{limen}`
 -- and `{snapshot}` replaced, runs from the worktree, and is judged by exit
 -- code (0 passes, 1 fails with stdout line 1 as summary and remaining
 -- non-empty lines as feedback, any other code fails as "the check could not
@@ -20,7 +20,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	runtime.makeDir(dir)
 	return dir
 end
@@ -86,7 +86,7 @@ return function(report: Report)
 			'local runtime = require("@runtime")',
 			'local outFile = runtime.args[1]',
 			'local payload = {',
-			'	jig = runtime.args[2],',
+			'	limen = runtime.args[2],',
 			'	snapshot = runtime.args[3],',
 			'	cwd = runtime.cwd(),',
 			'}',
@@ -261,14 +261,14 @@ return function(report: Report)
 		`summary={if brokenRec then brokenRec.summary else "none"}; feedback={table.concat(brokenFeedback, " | ")}`
 	)
 
-	-- 5. Placeholders ({jig}, {snapshot}), working directory (worktree), and
+	-- 5. Placeholders ({limen}, {snapshot}), working directory (worktree), and
 	-- snapshot contents matching schemas/snapshot.json on a real fixture worktree.
 	local f = fixtures.new(nil)
 	local wt = workspace.addWorktree(runtime :: any, {
 		checkout = f.repo,
 		base = "main",
 		dir = `{f.base}/example-runs/plug-snap`,
-		branch = "jig/plug-snap",
+		branch = "limen/plug-snap",
 	}) :: any
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, plugs\n")
 	runtime.writeFile(`{wt.dir}/src/with spaces.luau`, "-- hello\nreturn 1\n")
@@ -303,7 +303,7 @@ return function(report: Report)
 		nodes = {
 			{ id = "seed", kind = "deterministic", run = "seed", handoff = { to = "work", schema = "change-facts" }, next = "work" },
 			{ id = "work", kind = "agent", run = "worker", role = "engineer", receives = { "seed" }, checks = { "inspect" }, next = "inspect" },
-			{ id = "inspect", kind = "gate", run = { runtime.executable, "run", echoScript, echoOut, "{jig}", "{snapshot}" } },
+			{ id = "inspect", kind = "gate", run = { runtime.executable, "run", echoScript, echoOut, "{limen}", "{snapshot}" } },
 		},
 	}, snapRegistry, f.root)
 
@@ -313,11 +313,11 @@ return function(report: Report)
 		return string.lower((string.gsub(string.gsub(p, "\\", "/"), "/+$", "")))
 	end
 	report(
-		norm(echoed.jig or "") == norm(ROOT)
+		norm(echoed.limen or "") == norm(ROOT)
 			and norm(echoed.snapshot or "") == norm(expectedSnap)
 			and norm(echoed.cwd or "") == norm(wt.dir),
-		"{jig} is replaced with jig's root, {snapshot} with runs/<run>/snapshots/<node>-<attempt>.json, and the command runs from the worktree",
-		`jig={tostring(echoed.jig)}; snapshot={tostring(echoed.snapshot)}; cwd={tostring(echoed.cwd)}`
+		"{limen} is replaced with limen's root, {snapshot} with runs/<run>/snapshots/<node>-<attempt>.json, and the command runs from the worktree",
+		`limen={tostring(echoed.limen)}; snapshot={tostring(echoed.snapshot)}; cwd={tostring(echoed.cwd)}`
 	)
 
 	local snapExists = runtime.isFile(expectedSnap)
@@ -369,7 +369,7 @@ return function(report: Report)
 			and typeof(snapData.policies) == "table"
 			and typeof(snapData.policies.commits) == "table"
 			and norm(snapData.brief or "") == norm(f.brief)
-			and norm(snapData.plan or "") == norm(`{wt.dir}/.jig/local/run/commits.json`)
+			and norm(snapData.plan or "") == norm(`{wt.dir}/.limen/local/run/commits.json`)
 			and norm(snapData.handoff or "") == norm(`{snapView.dir}/handoffs/seed.json`)
 			and typeof(snapData.receiver) == "table"
 			and snapData.receiver.node == "work"

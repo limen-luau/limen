@@ -269,17 +269,17 @@ return function(report: Report)
 		if barePreflight then barePreflight.summary else "no preflight"
 	)
 
-	-- jig brief check says how the command is judged, without running it.
+	-- limen brief check says how the command is judged, without running it.
 	local checked = fixture(briefText(usual))
 	table.insert(made, checked)
 	local result = runtime.run(
 		runtime.executable,
-		{ "run", `{ROOT}/jig.luau`, "brief", "check", checked.brief, "--target", `{checked.root}/targets/example.json` },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{ROOT}/limen.luau`, "brief", "check", checked.brief, "--target", `{checked.root}/targets/example.json` },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	report(
 		result.ok and string.find(result.stdout, `done when 2, no worse than the base, by the count its last line prints: {COUNT}`, 1, true) ~= nil,
-		"jig brief check reports a no-worse command as no worse than the base",
+		"limen brief check reports a no-worse command as no worse than the base",
 		(string.gsub(result.stdout .. result.stderr, "%s+$", ""))
 	)
 

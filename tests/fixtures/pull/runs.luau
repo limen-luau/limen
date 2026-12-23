@@ -30,7 +30,7 @@ function runs.only(f: fixtures.Fixture): string
 	return `{f.base}/runs/{id}`
 end
 
--- A fixture, its workflow file, and a way to run `jig run` on it.
+-- A fixture, its workflow file, and a way to run `limen run` on it.
 function runs.setup(): (fixtures.Fixture, string, (args: { string }) -> runtime.RunResult)
 	local f = fixtures.new(nil)
 	fixtures.launcher(f, {
@@ -48,7 +48,7 @@ function runs.setup(): (fixtures.Fixture, string, (args: { string }) -> runtime.
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)
-		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
+		return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = file } })
 	end
 	return f, file, child
 end
@@ -60,7 +60,7 @@ function runs.cleanup(f: fixtures.Fixture, dir: string)
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		workspace.remove(runtime, temp)
 	end

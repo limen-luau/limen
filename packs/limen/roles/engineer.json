@@ -1,12 +1,12 @@
 {
 	"id": "engineer",
-	"audience": "jig's maintainers, and every project that runs its workflows",
+	"audience": "limen's maintainers, and every project that runs its workflows",
 	"owns": {
-		"jig": [
+		"limen": [
 			".gitignore",
 			".luaurc",
 			"examples/**",
-			"jig.luau",
+			"limen.luau",
 			"packs/**",
 			"plugs/**",
 			"rokit.toml",
@@ -20,13 +20,13 @@
 	},
 	"reads": {
 		"targets": {
-			"jig": [
+			"limen": [
 				".gitignore",
 				".luaurc",
 				"README.md",
 				"docs/**",
 				"examples/**",
-				"jig.luau",
+				"limen.luau",
 				"packs/**",
 				"plugs/**",
 				"rokit.toml",

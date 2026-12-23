@@ -40,7 +40,7 @@ export type Result = {
 }
 
 local DEFAULT_TIMEOUT = 240
-local GUARD_FAIL_LINE = "FAIL  no test suite wrote worktrees under the temporary home's .jig/worktrees"
+local GUARD_FAIL_LINE = "FAIL  no test suite wrote worktrees under the temporary home's .limen/worktrees"
 local HOME_FAIL_LINE = "FAIL  test home redirected to temporary folder"
 
 local shard = {}

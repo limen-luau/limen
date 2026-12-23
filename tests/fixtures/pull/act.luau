@@ -250,7 +250,7 @@ function act.act(text: string, behaviour: Behaviour): Acted
 			})
 			return { done = true, found = found }
 		end
-		local given = `{at}/.jig/local/run/handoffs/condense.json`
+		local given = `{at}/.limen/local/run/handoffs/condense.json`
 		table.insert(found, `handoff: {if runtime.isFile(given) then "present" else "absent"}`)
 		runtime.writeFile(`{at}/docs/guide.md`, "# Guide\n\nThe example greets the whole world.\n")
 		plan(packet.plan :: string, "docs: say the example greets the world", { "docs/guide.md" })

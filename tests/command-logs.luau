@@ -262,7 +262,7 @@ return function(report: Report)
 		local targetPath = `{f.root}/targets/example.json`
 		local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 		targetData.seats = {
-			["jig/settings-gate"] = {
+			["limen/settings-gate"] = {
 				version = "0.1.0",
 				settings = {
 					fail = true,
@@ -358,7 +358,7 @@ return function(report: Report)
 
 	-- 4. Raw line endings and Windows-style paths are written as received, and slots never overwrite.
 	do
-		local dir = `{runtime.tempDir()}/jig-tests-logs-raw-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+		local dir = `{runtime.tempDir()}/limen-tests-logs-raw-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 		workspace.makeDirs(runtime :: any, dir)
 		local writer = commandLogs.writer(runtime :: any, dir, "commands", 1)
 		local rawOut = "C:\\work\\src\\main.luau:12\r\nsecond line\r\n"

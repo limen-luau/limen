@@ -21,8 +21,8 @@ type Ctx = workflow.DeterministicContext
 export type Answer = { flag: number, text: string, found: string?, evidence: string? }
 
 -- Where a session leaves its commit plan, inside its worktree.
-local PLAN = ".jig/local/run/commits.json"
-local OWN = ".jig/"
+local PLAN = ".limen/local/run/commits.json"
+local OWN = ".limen/"
 
 local plan = {}
 
@@ -94,7 +94,7 @@ function plan.status(ctx: Ctx, dir: string, args: { string }): { { code: string,
 	end, dir, args)
 end
 
--- Every file the worktree holds uncommitted, but jig's own.
+-- Every file the worktree holds uncommitted, but limen's own.
 function plan.pending(ctx: Ctx, dir: string): { string }
 	local out = {}
 	for _, entry in plan.status(ctx, dir, { "--untracked-files=all" }) or {} do
@@ -119,7 +119,7 @@ local function trim(value: string): string
 end
 
 -- Evaluates a decoded commit plan against `changed` (the worktree's pending
--- paths, excluding `.jig/`), an optional commit `policy`, optional `flags`
+-- paths, excluding `.limen/`), an optional commit `policy`, optional `flags`
 -- the plan must answer, and whether `allowNoChange` permits an absent or empty
 -- plan when nothing changed. When `policy` is nil, messages are not checked.
 function plan.evaluate(

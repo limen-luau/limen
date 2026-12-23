@@ -74,7 +74,7 @@
 			"description": "Compatible host API version ranges required by this pack.",
 			"additionalProperties": false,
 			"properties": {
-				"jig": {
+				"limen": {
 					"$ref": "schema:/common.json#/$defs/versionRange",
 					"description": "Semantic version range for the published pack helper API."
 				}

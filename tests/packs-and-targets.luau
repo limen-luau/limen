@@ -55,7 +55,7 @@ return function(report: Report)
 		local loaded, issues = schema.load.pack(dir)
 		report(loaded ~= nil, dir .. " validates", if loaded then "valid" else table.concat(issues, "; "))
 	end
-	for _, file in { "targets/jig.json", FIXTURES .. "/targets/valid.json", FIXTURES .. "/targets/with-env-and-checks.json" } do
+	for _, file in { "targets/limen.json", FIXTURES .. "/targets/valid.json", FIXTURES .. "/targets/with-env-and-checks.json" } do
 		local target, issues = schema.load.target(file)
 		report(target ~= nil, file .. " validates", if target then "valid" else table.concat(issues, "; "))
 	end

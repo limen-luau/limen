@@ -49,7 +49,7 @@ if working and packetRef then
 	local acted = act.act(text, "good")
 	if acted.done then
 		local packet = act.read(text)
-		local doneDir = `{packet.workspace}/.jig/local/run`
+		local doneDir = `{packet.workspace}/.limen/local/run`
 		workspace.makeDirs(runtime :: any, doneDir)
 		runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = working.attempt, note = acted.note }) .. "\n")
 	end

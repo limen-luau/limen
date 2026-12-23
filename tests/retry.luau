@@ -1,6 +1,6 @@
 --!strict
 -- A failed agent node is tried again from the question its failure led the
--- run to: `jig run --resume <id> --retry <node> --note <why>`. On fixture
+-- run to: `limen run --resume <id> --retry <node> --note <why>`. On fixture
 -- runs worked by fixture launchers, whose docs writer twice edits a file
 -- without a commit plan, so its plan check fails both attempts and the run
 -- waits at review:
@@ -25,7 +25,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local NOTE = "the launcher refused a quoted command, now allowed"
 
--- A fixture with a fast scripted launcher and a way to run `jig run` on it,
+-- A fixture with a fast scripted launcher and a way to run `limen run` on it,
 -- with `patch` laid over the no-preflight sprint workflow.
 local function setup(patch: { [string]: any }?): (fixtures.Fixture, string, (args: { string }) -> runtime.RunResult)
 	local f = fixtures.new(nil)
@@ -34,7 +34,7 @@ local function setup(patch: { [string]: any }?): (fixtures.Fixture, string, (arg
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "run" }
 		table.move(args, 1, #args, #argv + 1, argv)
-		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "", JIG_TEST_WORKFLOW = file } })
+		return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = file } })
 	end
 	return f, file, child
 end

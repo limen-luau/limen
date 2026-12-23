@@ -28,10 +28,10 @@ local ROOT = fixtures.ROOT
 local RETRY_NOTE = "the writer had no way to list its files, which it now has"
 local REVISE_NOTE = "greet the world by name, not as everyone"
 
-local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
+local function limen(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function packet(dir: string, name: string): string
@@ -71,7 +71,7 @@ return function(report: Report)
 	report(waitsOn(dir) == "review", "a writer that changes a file without a commit plan fails both its attempts, and the run waits at review", waitsOn(dir))
 	local before = chained(dir)
 
-	local retried = jig(f, "run", { "--resume", dir, "--retry", "document", "--note", RETRY_NOTE })
+	local retried = limen(f, "run", { "--resume", dir, "--retry", "document", "--note", RETRY_NOTE })
 	local asked = nil
 	for _, entry in workflow.read(dir).records do
 		if entry.retry then
@@ -102,7 +102,7 @@ return function(report: Report)
 		`before the retry {before}, after {after}; document visits: {table.concat(documents, " ")}; waits on {waitsOn(dir)}`
 	)
 
-	local revised = jig(f, "run", { "--resume", dir, "--answer", "revise", "--note", REVISE_NOTE })
+	local revised = limen(f, "run", { "--resume", dir, "--answer", "revise", "--note", REVISE_NOTE })
 	local answer = nil
 	for _, entry in workflow.read(dir).records do
 		if entry.answer and entry.answer.option == "revise" then
@@ -132,7 +132,7 @@ return function(report: Report)
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`
 	if runtime.isDir(temp) then
 		workspace.remove(runtime, temp)
 	end

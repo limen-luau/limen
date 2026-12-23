@@ -1,6 +1,6 @@
 {
 	"id": "codex",
-	"description": "Codex CLI, through codex exec, which works without asking. Not yet run by jig: its flags are as Codex documents them, and its output is not read, so it reports no spend. Its sandbox lets it write only in its workspace, which is where a launched client's jig work done writes.",
+	"description": "Codex CLI, through codex exec, which works without asking. Not yet run by limen: its flags are as Codex documents them, and its output is not read, so it reports no spend. Its sandbox lets it write only in its workspace, which is where a launched client's limen work done writes.",
 	"command": [
 		"codex",
 		"exec",

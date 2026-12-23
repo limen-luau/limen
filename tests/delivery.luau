@@ -27,7 +27,7 @@ export type Options = {
 }
 
 local function resolveLauncher(id: string?): (schema.Launcher?, string?)
-	local packsDir = schema.locate.jigPacks()
+	local packsDir = schema.locate.limenPacks()
 	local chosen = id
 	if not chosen or chosen == "" then
 		local ids: { string } = {}
@@ -80,7 +80,7 @@ local function copyTree(from: string, to: string)
 	end
 end
 
--- A jig root with the fixture target and its pack, and the target's
+-- A limen root with the fixture target and its pack, and the target's
 -- repository with one commit.
 local function fixture(base: string, files: { [string]: string }, env: { [string]: string }?): (string, string)
 	local context, repo = `{base}/context`, `{base}/example`
@@ -122,7 +122,7 @@ function delivery.handoff(report: Report, options: Options?): number
 		report(false, "the live handoff check resolves its launcher", launcherErr or "unknown launcher")
 		return 0
 	end
-	local base = `{runtime.tempDir()}/jig/{fresh("handoff")}`
+	local base = `{runtime.tempDir()}/limen/{fresh("handoff")}`
 	local sender = fresh("SENDER-ONLY")
 	-- The build prints CANARY_BUILD, which only the target's environment holds.
 	local context, repo = fixture(base, {

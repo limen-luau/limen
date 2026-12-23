@@ -34,7 +34,7 @@ local LIVE_CLIENT = `{ROOT}/tests/fixtures/pull/live-client.luau`
 local INTERRUPTED_CLIENT = `{ROOT}/tests/fixtures/pull/interrupted-client.luau`
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end

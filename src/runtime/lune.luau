@@ -220,7 +220,7 @@ local runtime: Runtime = {
 	exit = function(code: number): never
 		return process.exit(code)
 	end,
-	-- A process whose reader has gone, as a `jig run` whose runner was killed,
+	-- A process whose reader has gone, as a `limen run` whose runner was killed,
 	-- goes on with its work: what it would have printed there is dropped.
 	print = function(text: string)
 		pcall(stdio.write, text .. "\n")

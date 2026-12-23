@@ -31,7 +31,7 @@ end
 local timingsFile = `scratch/test-timings-{runtime.name}.json`
 
 local moduleList: { string }
-local subset = runtime.env("JIG_TEST_MODULES")
+local subset = runtime.env("LIMEN_TEST_MODULES")
 if subset and subset ~= "" then
 	moduleList = {}
 	for part in string.gmatch(subset, "[^,]+") do
@@ -85,7 +85,7 @@ if jobs > 1 then
 
 	if not result.anyGuardFailed and not result.anyHomeFailed then
 		runtime.print(
-			"pass  no test suite wrote worktrees under the temporary home's .jig/worktrees\n      every shard child's temporary home .jig/worktrees was clean"
+			"pass  no test suite wrote worktrees under the temporary home's .limen/worktrees\n      every shard child's temporary home .limen/worktrees was clean"
 		)
 	end
 
@@ -103,7 +103,7 @@ if jobs > 1 then
 end
 
 -- Serial run: one temporary home for the process, asserted before any module runs.
-local tempHome = workspace.normalize(`{runtime.tempDir()}/jig-tests-home-{runner.uniqueId("serial")}`)
+local tempHome = workspace.normalize(`{runtime.tempDir()}/limen-tests-home-{runner.uniqueId("serial")}`)
 workspace.makeDirs(runtime :: any, tempHome)
 runner.redirectHome(tempHome)
 

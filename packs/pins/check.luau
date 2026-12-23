@@ -2,9 +2,9 @@
 -- Settings loading, manifest discovery, cross-manifest pin agreement,
 -- lockfile agreement, and installed-package peer agreement for the pins pack.
 
-local glob = require("@jig/glob")
+local glob = require("@limen/glob")
 local pesde = require("./pesde")
-local runtime = require("@jig/runtime")
+local runtime = require("@limen/runtime")
 
 export type AllowEntry = {
 	repo: string,
@@ -30,7 +30,7 @@ export type Report = {
 
 local WORKTREE_SKIP_DIRS: { [string]: boolean } = {
 	[".git"] = true,
-	[".jig"] = true,
+	[".limen"] = true,
 	node_modules = true,
 }
 

@@ -2,7 +2,7 @@
 -- An allowed command is allowed however a client quotes the paths it names.
 -- A client asked to run a command with paths in it may put each in double or
 -- single quotes, and turn its slashes, as one docs writer did, quoting both
--- paths of `jig work show` with backslashes in them, and was refused. Every
+-- paths of `limen work show` with backslashes in them, and was refused. Every
 -- path an allow list entry names matches bare and quoted, either way, while a
 -- wildcard still admits nothing that ends, chains or substitutes a command,
 -- quoted or not. Read through a matcher of the regular expressions the
@@ -18,11 +18,11 @@ local schema = require("@schema")
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 -- A run's commands as a packet names them, its paths as a Windows machine's.
-local JIG = "C:/Users/someone/jig/jig.luau"
-local RUN = "C:/Users/someone/jig/runs/20261126T190825Z-3efcd3"
-local SHOW = `lune run {JIG} work show {RUN}`
-local DONE = `lune run {JIG} work done {RUN}`
-local FILES = `lune run {JIG} work files {RUN}`
+local LIMEN = "C:/Users/someone/limen/limen.luau"
+local RUN = "C:/Users/someone/limen/runs/20261126T190825Z-3efcd3"
+local SHOW = `lune run {LIMEN} work show {RUN}`
+local DONE = `lune run {LIMEN} work done {RUN}`
+local FILES = `lune run {LIMEN} work files {RUN}`
 
 local function back(path: string): string
 	return (string.gsub(path, "/", "\\"))
@@ -38,7 +38,7 @@ return function(report: Report)
 		hardening = { "--settings", '{"permissions":{"allow":{allowJson}}}' },
 		spend = false,
 	}
-	local allow = { SHOW, DONE, `{DONE} *`, FILES, `{FILES} *`, 'lune run jig notes for t.json "*" --checkout c' }
+	local allow = { SHOW, DONE, `{DONE} *`, FILES, `{FILES} *`, 'lune run limen notes for t.json "*" --checkout c' }
 	local _, args = launch.argv(regexLauncher, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = allow })
 	local settings = runtime.jsonDecode(args[#args]) :: any
 	local rules: { string } = settings.permissions.allow
@@ -62,25 +62,25 @@ return function(report: Report)
 
 	-- The matcher reads as the client does: what the shipped list allowed
 	-- before is allowed, and what it refused is refused.
-	local plain = { SHOW, `& {SHOW}`, `lune run {back(JIG)} work show {back(RUN)}`, `{DONE} --note "it is done"` }
+	local plain = { SHOW, `& {SHOW}`, `lune run {back(LIMEN)} work show {back(RUN)}`, `{DONE} --note "it is done"` }
 	local wrong = each(plain, true)
 	report(#wrong == 0, "each command as the packet names it, its slashes either way, is allowed", if #wrong == 0 then `{#plain} command(s)` else table.concat(wrong, " | "))
 
 	-- What the docs writer ran, refused: both paths in double quotes, with
 	-- backslashes; and its twin in single quotes.
-	local writer = `lune run "{back(JIG)}" work show "{back(RUN)}"`
-	local single = `lune run '{back(JIG)}' work show '{back(RUN)}'`
+	local writer = `lune run "{back(LIMEN)}" work show "{back(RUN)}"`
+	local single = `lune run '{back(LIMEN)}' work show '{back(RUN)}'`
 	wrong = each({ writer, single }, true)
-	report(#wrong == 0, "jig work show with both paths quoted, as the docs writer ran it, double or single, is allowed", if #wrong == 0 then writer else table.concat(wrong, " | "))
+	report(#wrong == 0, "limen work show with both paths quoted, as the docs writer ran it, double or single, is allowed", if #wrong == 0 then writer else table.concat(wrong, " | "))
 
 	local quoted = {
-		`lune run "{JIG}" work show {RUN}`,
-		`lune run {JIG} work show '{RUN}'`,
-		`& lune run "{JIG}" work show "{RUN}"`,
-		`& lune run "{back(JIG)}" work show '{RUN}'`,
-		`lune run "{JIG}" work done "{RUN}" --note "it is done"`,
-		`lune run '{JIG}' work files '{back(RUN)}'`,
-		`lune run "{JIG}" work files "{RUN}" "docs/guide"`,
+		`lune run "{LIMEN}" work show {RUN}`,
+		`lune run {LIMEN} work show '{RUN}'`,
+		`& lune run "{LIMEN}" work show "{RUN}"`,
+		`& lune run "{back(LIMEN)}" work show '{RUN}'`,
+		`lune run "{LIMEN}" work done "{RUN}" --note "it is done"`,
+		`lune run '{LIMEN}' work files '{back(RUN)}'`,
+		`lune run "{LIMEN}" work files "{RUN}" "docs/guide"`,
 	}
 	wrong = each(quoted, true)
 	report(#wrong == 0, "every path an entry names matches bare or quoted, each on its own, with either slash", if #wrong == 0 then `{#quoted} command(s)` else table.concat(wrong, " | "))
@@ -89,16 +89,16 @@ return function(report: Report)
 	-- not name, nor quotes that do not pair.
 	local refused = {
 		`{SHOW}; Set-Content -Path chained.txt -Value x`,
-		`lune run "{JIG}" work show "{RUN}"; Set-Content -Path chained.txt -Value x`,
-		`lune run '{JIG}' work show '{RUN}' && Set-Content -Path chained.txt -Value x`,
-		`lune run "{JIG}" work show "{RUN}" | Set-Content -Path chained.txt`,
-		`lune run "{JIG}" work done "{RUN}" --note "a; Set-Content -Path chained.txt -Value x"`,
-		`lune run "{JIG}" work done "{RUN}" --note "$(Set-Content -Path chained.txt -Value x)"`,
-		`lune run "{JIG}" work files "{RUN}" "docs; Set-Content -Path chained.txt -Value x"`,
-		`lune run "{JIG}' work show "{RUN}"`,
-		`lune run "{JIG}" work show "{RUN}/../other"`,
-		`lune run "{JIG}" work show "C:/Users/someone/elsewhere"`,
-		`lune run "{JIG} work show {RUN}"`,
+		`lune run "{LIMEN}" work show "{RUN}"; Set-Content -Path chained.txt -Value x`,
+		`lune run '{LIMEN}' work show '{RUN}' && Set-Content -Path chained.txt -Value x`,
+		`lune run "{LIMEN}" work show "{RUN}" | Set-Content -Path chained.txt`,
+		`lune run "{LIMEN}" work done "{RUN}" --note "a; Set-Content -Path chained.txt -Value x"`,
+		`lune run "{LIMEN}" work done "{RUN}" --note "$(Set-Content -Path chained.txt -Value x)"`,
+		`lune run "{LIMEN}" work files "{RUN}" "docs; Set-Content -Path chained.txt -Value x"`,
+		`lune run "{LIMEN}' work show "{RUN}"`,
+		`lune run "{LIMEN}" work show "{RUN}/../other"`,
+		`lune run "{LIMEN}" work show "C:/Users/someone/elsewhere"`,
+		`lune run "{LIMEN} work show {RUN}"`,
 	}
 	wrong = each(refused, false)
 	report(#wrong == 0, "a chained or substituted command is refused, quoted or not, and so is a path not named or quotes that do not pair", if #wrong == 0 then `{#refused} command(s)` else table.concat(wrong, " | "))
@@ -125,7 +125,7 @@ return function(report: Report)
 		spend = true,
 	}
 	local _, literalArgs = launch.argv(literalLauncher, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW } })
-	local forms = { `Bash({SHOW})`, `Bash(lune run "{JIG}" work show "{RUN}")`, `Bash(lune run '{JIG}' work show '{RUN}')`, `PowerShell(lune run "{JIG}" work show "{RUN}")` }
+	local forms = { `Bash({SHOW})`, `Bash(lune run "{LIMEN}" work show "{RUN}")`, `Bash(lune run '{LIMEN}' work show '{RUN}')`, `PowerShell(lune run "{LIMEN}" work show "{RUN}")` }
 	local missing = {}
 	for _, form in forms do
 		if not table.find(literalArgs, form) then

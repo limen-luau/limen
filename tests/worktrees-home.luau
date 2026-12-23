@@ -1,8 +1,8 @@
 --!strict
--- Default run worktrees live in `~/.jig/worktrees/<target id>/<run id>`:
+-- Default run worktrees live in `~/.limen/worktrees/<target id>/<run id>`:
 --
 --   * without `target.worktrees`, `workspace.worktreesOf` and the `worktree`
---     node place worktrees under `<home>/.jig/worktrees/<target>/<run id>`,
+--     node place worktrees under `<home>/.limen/worktrees/<target>/<run id>`,
 --     resolving `<home>` from `USERPROFILE`, then `HOME`, and creating folders
 --     as needed;
 --   * a target's `worktrees` setting still resolves relative to the checkout
@@ -33,7 +33,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -172,8 +172,8 @@ return function(report: Report)
 			makeEnv({ USERPROFILE = winHome, HOME = unixHome })
 		)
 		report(
-			fromProfile == workspace.normalize(`{winHome}/.jig/worktrees/app`) and profileErr == nil,
-			"workspace.worktreesOf defaults to <USERPROFILE>/.jig/worktrees/<target>, preferring USERPROFILE over HOME",
+			fromProfile == workspace.normalize(`{winHome}/.limen/worktrees/app`) and profileErr == nil,
+			"workspace.worktreesOf defaults to <USERPROFILE>/.limen/worktrees/<target>, preferring USERPROFILE over HOME",
 			tostring(fromProfile or profileErr)
 		)
 
@@ -188,9 +188,9 @@ return function(report: Report)
 			makeEnv({ USERPROFILE = "", HOME = unixHome })
 		)
 		report(
-			fromHome == workspace.normalize(`{unixHome}/.jig/worktrees/app`)
+			fromHome == workspace.normalize(`{unixHome}/.limen/worktrees/app`)
 				and homeErr == nil
-				and fromHomeEmpty == workspace.normalize(`{unixHome}/.jig/worktrees/app`)
+				and fromHomeEmpty == workspace.normalize(`{unixHome}/.limen/worktrees/app`)
 				and homeEmptyErr == nil,
 			"workspace.worktreesOf falls back to HOME when USERPROFILE is absent or empty",
 			`nil={tostring(fromHome or homeErr)}; empty={tostring(fromHomeEmpty or homeEmptyErr)}`
@@ -222,7 +222,7 @@ return function(report: Report)
 		)
 	end
 
-	-- 2. Default worktree node lands under injected home at .jig/worktrees/<target>/<run id>
+	-- 2. Default worktree node lands under injected home at .limen/worktrees/<target>/<run id>
 	--    and creates missing parent directories.
 	do
 		local f, targetFile = makeTargetFixture("default-node", nil)
@@ -233,7 +233,7 @@ return function(report: Report)
 		local ctx = worktreeCtx(f, targetFile, "run-default-1", tools)
 
 		local result = workNodes.worktree(ctx)
-		local expectedDir = workspace.normalize(`{fakeHome}/.jig/worktrees/example/run-default-1`)
+		local expectedDir = workspace.normalize(`{fakeHome}/.limen/worktrees/example/run-default-1`)
 		local wt = ctx.state.worktree
 		report(
 			result.ok
@@ -241,7 +241,7 @@ return function(report: Report)
 				and norm(wt.dir) == norm(expectedDir)
 				and runtime.isDir(expectedDir)
 				and runtime.isFile(`{expectedDir}/src/hello.txt`),
-			"the worktree node places the default worktree under injected home at .jig/worktrees/<target>/<run id>",
+			"the worktree node places the default worktree under injected home at .limen/worktrees/<target>/<run id>",
 			if result.ok then `dir={wt.dir}` else result.summary
 		)
 		if typeof(wt) == "table" then
@@ -267,7 +267,7 @@ return function(report: Report)
 				and typeof(wt) == "table"
 				and norm(wt.dir) == norm(expectedDir)
 				and runtime.isDir(expectedDir)
-				and not runtime.isDir(`{fakeHome}/.jig`),
+				and not runtime.isDir(`{fakeHome}/.limen`),
 			"a target with a worktrees setting still creates its worktree relative to the checkout, leaving home untouched",
 			if result.ok then `dir={wt.dir}` else result.summary
 		)
@@ -314,7 +314,7 @@ return function(report: Report)
 			allLaunchers[id] = launcher
 		end
 		local upward, configs = workspace.upwardOf(allLaunchers, env)
-		local siloDir = `{fakeHome}/.jig/workspaces/silo-ok`
+		local siloDir = `{fakeHome}/.limen/workspaces/silo-ok`
 		local plan: silo.Plan = {
 			tracked = { "src/hello.txt", "docs/guide.md" },
 			readable = { "docs/guide.md" },
@@ -352,10 +352,10 @@ return function(report: Report)
 		local dirtyTools = isolatedTools(f.base, dirtyEnv)
 		local dirtyCtx = worktreeCtx(f, targetFile, "run-dirty-home", dirtyTools)
 		local dirtyResult = workNodes.worktree(dirtyCtx)
-		local refusedDir = workspace.normalize(`{dirtyHome}/.jig/worktrees/example/run-dirty-home`)
+		local refusedDir = workspace.normalize(`{dirtyHome}/.limen/worktrees/example/run-dirty-home`)
 
 		local dirtyUpward, dirtyConfigs = workspace.upwardOf(allLaunchers, dirtyEnv)
-		local dirtySiloDir = `{dirtyHome}/.jig/workspaces/silo-dirty`
+		local dirtySiloDir = `{dirtyHome}/.limen/workspaces/silo-dirty`
 		silo.build(dirtyTools :: any, plan, f.repo, dirtySiloDir, {})
 		local wtDirty = workspace.instructions(dirtyTools, refusedDir, dirtyUpward, dirtyConfigs)
 		local wsDirty = workspace.hazards(dirtyTools, dirtySiloDir, dirtyUpward, dirtyConfigs, true)
@@ -402,7 +402,7 @@ return function(report: Report)
 			checkout = f.repo,
 			base = "main",
 			dir = recordedDir,
-			branch = "jig/run-existing-1",
+			branch = "limen/run-existing-1",
 			env = { EXAMPLE_MARK = "{worktree}/mark" },
 		}) :: workspace.Worktree
 		local runDir = `{f.base}/runs/run-existing-1`
@@ -445,7 +445,7 @@ return function(report: Report)
 			opened.ok
 				and opened.workspace ~= nil
 				and norm(opened.workspace :: string) == norm(recordedDir)
-				and not runtime.isDir(`{fakeHome}/.jig`),
+				and not runtime.isDir(`{fakeHome}/.limen`),
 			"a run that already has a worktree keeps using the directory its state recorded without moving",
 			if opened.ok then `workspace={tostring(opened.workspace)}` else tostring(opened.summary)
 		)
@@ -456,12 +456,12 @@ return function(report: Report)
 	-- 7. runtime.setEnv updates in-process env and propagates to child processes
 	--    (both without options.env and merged beneath per-call options.env).
 	do
-		local key = "JIG_SETENV_TEST"
+		local key = "LIMEN_SETENV_TEST"
 		local value = `{base}/env-home`
 		runtime.setEnv(key, value)
 		local inProc = runtime.env(key)
 		local childPlain = runtime.run("sh", { "-c", `printf "%s" "${key}"` })
-		local childExtra = runtime.run("sh", { "-c", `printf "%s|%s" "${key}" "$JIG_EXTRA"` }, { env = { JIG_EXTRA = "extra-1" } })
+		local childExtra = runtime.run("sh", { "-c", `printf "%s|%s" "${key}" "$LIMEN_EXTRA"` }, { env = { LIMEN_EXTRA = "extra-1" } })
 		local childOverride = runtime.run("sh", { "-c", `printf "%s" "${key}"` }, { env = { [key] = "per-call-override" } })
 
 		local spawnOk = true
@@ -487,20 +487,20 @@ return function(report: Report)
 		)
 	end
 
-	-- 8. Home worktrees guard: passes when temp home's .jig/worktrees is absent
+	-- 8. Home worktrees guard: passes when temp home's .limen/worktrees is absent
 	--    or empty (even if another home folder gains a worktree), and fails when
 	--    a worktree is written under the default temp home.
 	do
 		local tempHome = `{base}/isolated-home`
 		local otherHome = `{base}/other-home`
 		workspace.makeDirs(runtime :: any, tempHome)
-		workspace.makeDirs(runtime :: any, `{otherHome}/.jig/worktrees/other-target/run-concurrent`)
+		workspace.makeDirs(runtime :: any, `{otherHome}/.limen/worktrees/other-target/run-concurrent`)
 
 		local quiet = function(_text: string) end
 		local absentSuite = runner.new({ print = quiet })
 		local absentOk = runner.checkHomeWorktrees(absentSuite, tempHome)
 
-		workspace.makeDirs(runtime :: any, `{tempHome}/.jig/worktrees`)
+		workspace.makeDirs(runtime :: any, `{tempHome}/.limen/worktrees`)
 		local emptySuite = runner.new({ print = quiet })
 		local emptyOk = runner.checkHomeWorktrees(emptySuite, tempHome)
 
@@ -509,7 +509,7 @@ return function(report: Report)
 				and absentSuite.failures() == 0
 				and emptyOk
 				and emptySuite.failures() == 0,
-			"home worktrees guard passes when temp home .jig/worktrees is absent or empty, regardless of folders elsewhere",
+			"home worktrees guard passes when temp home .limen/worktrees is absent or empty, regardless of folders elsewhere",
 			`absent={tostring(absentOk)}; empty={tostring(emptyOk)}`
 		)
 

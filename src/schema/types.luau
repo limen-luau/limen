@@ -9,7 +9,7 @@ export type Glob = string
 -- Globs per target, keyed by target id.
 export type TargetGlobs = { [string]: { Glob } }
 
--- "<id>@1.2.3", "@<library>/<pack>@1.2.3", or "./..." (resolved from .jig/).
+-- "<id>@1.2.3", "@<library>/<pack>@1.2.3", or "./..." (resolved from .limen/).
 export type PackRef = string
 
 export type Role = {
@@ -74,7 +74,7 @@ export type Pack = {
 export type LauncherArg = string | { string }
 
 -- How to start one agent client in a node's workspace: a command template
--- and what of the client's reports jig reads. Placeholders: {prompt},
+-- and what of the client's reports limen reads. Placeholders: {prompt},
 -- {workspace}, {run} (the run's directory), {model}, {usd} and {turns} (the
 -- node's budget), and {allow}, a word by itself that becomes one word per
 -- command the packet allows in each form `allow` gives.
@@ -83,7 +83,7 @@ export type LauncherProtocol = "stream" | "acp"
 export type Launcher = {
 	id: string,
 	description: string?,
-	-- How jig speaks to the client: "stream" (the default) reads output lines,
+	-- How limen speaks to the client: "stream" (the default) reads output lines,
 	-- while "acp" drives the client over JSON-RPC 2.0 on stdio.
 	protocol: LauncherProtocol?,
 	command: { LauncherArg },
@@ -113,7 +113,7 @@ export type Launcher = {
 	-- Whether the client reports what it spent, in US dollars.
 	spend: boolean,
 	-- Program and arguments that read the client's output line by line, when
-	-- jig reads it; `{pack}` is the client pack's directory.
+	-- limen reads it; `{pack}` is the client pack's directory.
 	reader: { string }?,
 	-- Program and arguments run once after a session ends, given reader events
 	-- as JSON lines on stdin; `{pack}` is the client pack's directory and
@@ -158,7 +158,7 @@ export type PackRemoval = {
 }
 
 export type PackRequires = {
-	jig: string?,
+	limen: string?,
 }
 
 -- One guide declared by a pack, embedded in agent packets when a target seats
@@ -241,12 +241,12 @@ export type Integration = "branch" | "fast-forward" | "pull-request"
 export type Target = {
 	id: string,
 	-- The target's checkout, relative to this repository's root; optional in
-	-- .jig/jig.json, where load.target fills in the directory holding .jig/.
+	-- .limen/limen.json, where load.target fills in the directory holding .limen/.
 	path: string,
 	pack: PackRef,
 	-- What a checkout of the target needs before its commands run, such as
 	-- installing dependencies: run in order wherever work happens, in a run's
-	-- worktree before its first agent node and before `jig checks`.
+	-- worktree before its first agent node and before `limen checks`.
 	setup: { Command }?,
 	-- Files a workspace needs for its commands to run, apart from what a
 	-- role may read, such as a toolchain file: every workspace gets them, no
@@ -255,9 +255,9 @@ export type Target = {
 	-- Standing commands that must pass on any change to the target.
 	checks: { Check }?,
 	-- Pack and library repositories keyed by flat pack id or `@<library>`: a
-	-- git URL, or a path to a repository (absolute, or relative to `.jig/`).
+	-- git URL, or a path to a repository (absolute, or relative to `.limen/`).
 	sources: { [string]: string }?,
-	-- Seated packs keyed by `jig/<name>` (bundled), `<id>` (flat sourced), or
+	-- Seated packs keyed by `limen/<name>` (bundled), `<id>` (flat sourced), or
 	-- `@<library>/<pack>` (library sourced), whose checks run after the target's.
 	seats: { [string]: PackSeat }?,
 	-- Where a run's worktrees of the target go, relative to its checkout;
@@ -631,7 +631,7 @@ export type CatalogTarget = {
 	seats: { CatalogSeat },
 }
 
--- Output of `jig catalog --format json`.
+-- Output of `limen catalog --format json`.
 export type Catalog = {
 	version: number,
 	sockets: { CatalogSocket },
@@ -688,7 +688,7 @@ export type DocumentRecord = {
 	problems: { string }?,
 }
 
--- JSON output of `jig docs list | show | check --format json` (`schemas/documents.json`).
+-- JSON output of `limen docs list | show | check --format json` (`schemas/documents.json`).
 export type DocumentsOutput = {
 	version: number,
 	target: string,
@@ -786,7 +786,7 @@ export type CoordinateFailedTarget = {
 
 export type CoordinateTarget = CoordinateLoadedTarget | CoordinateFailedTarget
 
--- JSON output of `jig coordinate --format json` (`schemas/coordinate.json`).
+-- JSON output of `limen coordinate --format json` (`schemas/coordinate.json`).
 export type CoordinateReport = {
 	version: number,
 	workspace: string?,

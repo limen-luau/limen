@@ -38,7 +38,7 @@
 		}
 	},
 	"brief": "/tmp/example/.artifacts/briefs/active/say-hello.md",
-	"plan": "/tmp/example-runs/20261219T141052Z-208dc6/.jig/local/run/commits.json",
+	"plan": "/tmp/example-runs/20261219T141052Z-208dc6/.limen/local/run/commits.json",
 	"flags": [
 		"Each field added to the snapshot."
 	],

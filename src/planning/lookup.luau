@@ -1,7 +1,7 @@
 --!strict
--- What a run's brief leads to, from a jig root: the brief itself
+-- What a run's brief leads to, from a limen root: the brief itself
 -- wherever its lifecycle has it now, the workflow its target's pack overrides,
--- and a launcher from the layers of that pack. `jig` asks these for a run it
+-- and a launcher from the layers of that pack. `limen` asks these for a run it
 -- starts or resumes.
 
 local brief = require("@brief")
@@ -93,7 +93,7 @@ function lookup.launcher(root: string, id: string, inputs: { [string]: any }, pi
 		end
 	end
 
-	local own = schema.locate.jigPacks()
+	local own = schema.locate.limenPacks()
 	local rootPacks = schema.locate.absolute(`{string.gsub(string.gsub(root, "\\", "/"), "/+$", "")}/packs`)
 	local dirs = { rootPacks }
 	if string.lower(rootPacks) ~= string.lower(own) then

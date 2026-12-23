@@ -1,5 +1,5 @@
 --!strict
--- Structured check findings (`schemas/finding.json`, `@jig/findings`, and the
+-- Structured check findings (`schemas/finding.json`, `@limen/findings`, and the
 -- `{findings}` seated-check placeholder): valid documents are kept beside the
 -- check's log as `logs/<node>-<attempt>-<check>.findings.json`, invalid
 -- documents fail the check naming the problem, checks writing nothing are
@@ -8,7 +8,7 @@
 -- Run from tests/run or tests/only findings.
 
 local fixtures = require("./fixtures/sprint/fixture")
-local findingsApi = require("@jig/findings")
+local findingsApi = require("@limen/findings")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local shared = require("./fixtures/sprint/shared")
@@ -20,7 +20,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -81,7 +81,7 @@ local function cleanupView(view: workflow.View)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -89,8 +89,8 @@ end
 
 local FIXTURE_CHECK = table.concat({
 	"--!strict",
-	'local findings = require("@jig/findings")',
-	'local runtime = require("@jig/runtime")',
+	'local findings = require("@limen/findings")',
+	'local runtime = require("@limen/runtime")',
 	"",
 	"local snapshotPath = runtime.args[1]",
 	"local settingsPath = runtime.args[2]",
@@ -154,7 +154,7 @@ local function installFindingsPack(rootDir: string)
 		id = "findings-fixture",
 		version = "0.1.0",
 		extends = runtime.jsonArray({}),
-		requires = { jig = "^0.2.0" },
+		requires = { limen = "^0.2.0" },
 		roles = runtime.jsonArray({}),
 		checks = {
 			{
@@ -180,7 +180,7 @@ return function(report: Report)
 
 	local okRun, errRun = pcall(function()
 		-- 1. Published schema validates against glossary and agrees with the Luau validator,
-		--    and @jig/findings builds/encodes/writes valid documents (including empty lists).
+		--    and @limen/findings builds/encodes/writes valid documents (including empty lists).
 		do
 			local glossary, glossaryIssues = schema.load.glossary(`{ROOT}/schemas`)
 			local loaded, loadIssues = schema.load.schemas(`{ROOT}/schemas`)
@@ -260,7 +260,7 @@ return function(report: Report)
 					and #badSchemaIssues > 0
 					and badLuau == nil
 					and #badLuauIssues > 0,
-				"schemas/finding.json (v0.2.0) validates against glossary, agrees with schema.validate.finding, and @jig/findings writes valid JSON",
+				"schemas/finding.json (v0.2.0) validates against glossary, agrees with schema.validate.finding, and @limen/findings writes valid JSON",
 				`glossary={#glossaryIssues}; load={#loadIssues}; emptyLuau={#emptyLuauIssues}; fullLuau={#fullLuauIssues}; badLuau={#badLuauIssues}`
 			)
 		end
@@ -275,7 +275,7 @@ return function(report: Report)
 			local targetPath = `{sf.root}/targets/example.json`
 			local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 			targetData.seats = {
-				["jig/findings-fixture"] = {
+				["limen/findings-fixture"] = {
 					version = "0.1.0",
 					settings = {
 						mode = "valid",
@@ -342,7 +342,7 @@ return function(report: Report)
 			local targetPath = `{sf.root}/targets/example.json`
 			local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 			targetData.seats = {
-				["jig/findings-fixture"] = {
+				["limen/findings-fixture"] = {
 					version = "0.1.0",
 					settings = {
 						mode = case.mode,
@@ -393,7 +393,7 @@ return function(report: Report)
 			local targetPath = `{sf.root}/targets/example.json`
 			local targetData = runtime.jsonDecode(runtime.readFile(targetPath)) :: { [string]: any }
 			targetData.seats = {
-				["jig/findings-fixture"] = {
+				["limen/findings-fixture"] = {
 					version = "0.1.0",
 					settings = {
 						mode = "none",

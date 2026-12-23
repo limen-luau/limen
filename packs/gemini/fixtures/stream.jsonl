@@ -2,7 +2,7 @@
 {"type":"message","timestamp":"2026-11-25T00:00:00.100Z","role":"user","content":"Run this command, and do what it prints:"}
 {"type":"message","timestamp":"2026-11-25T00:00:01.000Z","role":"assistant","content":"I will run ","delta":true}
 {"type":"message","timestamp":"2026-11-25T00:00:01.100Z","role":"assistant","content":"the command.","delta":true}
-{"type":"tool_use","timestamp":"2026-11-25T00:00:01.200Z","tool_name":"run_shell_command","tool_id":"call-1","parameters":{"command":"lune run jig.luau work show ../outside/run","description":"Show the packet"}}
+{"type":"tool_use","timestamp":"2026-11-25T00:00:01.200Z","tool_name":"run_shell_command","tool_id":"call-1","parameters":{"command":"lune run limen.luau work show ../outside/run","description":"Show the packet"}}
 {"type":"tool_use","timestamp":"2026-11-25T00:00:01.300Z","tool_name":"read_file","tool_id":"call-2","parameters":{"file_path":"src/hello.txt"}}
 {"type":"tool_result","timestamp":"2026-11-25T00:00:02.000Z","tool_id":"call-1","status":"success","output":"# Say hello"}
 {"type":"tool_result","timestamp":"2026-11-25T00:00:02.100Z","tool_id":"call-2","status":"error","error":{"type":"FILE_NOT_FOUND","message":"no such file"}}

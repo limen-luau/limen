@@ -64,7 +64,7 @@ inspect captured output without spawning external processes.
 | `Runner.failures` | Takes no arguments and returns the current failure count | Starts at `0` |
 | `Runner.failedChecks` | Takes no arguments and returns a list of failure summary strings | Starts empty |
 | `Runner.timings` | Takes no arguments and returns a list of timing objects with `name` and `seconds` fields | Starts empty |
-| `runner.leakedWorktrees` | `(homeDir: string) -> list of strings`; inspects the `.jig/worktrees` location under `homeDir` (treating a regular file there as a leak and checking up to one nested directory level beneath it) and returns every leaked entry | Returns an empty list when the worktrees location under `homeDir` is absent or contains no entries |
+| `runner.leakedWorktrees` | `(homeDir: string) -> list of strings`; inspects the `.limen/worktrees` location under `homeDir` (treating a regular file there as a leak and checking up to one nested directory level beneath it) and returns every leaked entry | Returns an empty list when the worktrees location under `homeDir` is absent or contains no entries |
 | `runner.checkHomeWorktrees` | `(suite: Runner, homeDir: string) -> boolean`; checks `homeDir` with `runner.leakedWorktrees`, records a `home-worktrees-guard` result on `suite` (reporting any leaked entries on failure), and returns whether the guard passed | Records a passing `home-worktrees-guard` check and returns `true` when no leaked entries exist |
 
 ## Sharded execution and timing cache
@@ -83,15 +83,15 @@ than `1` directly to `tests/run` under Lute is unsupported and exits with
 status `2` because Lute lacks child process spawning; sharded Lute runs go
 through the Lune-hosted Lute suite wrapper, which always captures child output
 through pipes rather than redirecting to files because Lute hangs when printing
-directly to a file. Jig's own target configuration runs both test suite checks
+directly to a file. Limen's own target configuration runs both test suite checks
 concurrently with four workers apiece.
 
 To minimize worker tail latency, sharded runs schedule modules slowest-first
 using a per-runtime timing cache updated atomically after every full run.
 Missing, empty, or malformed timing caches never abort a run and fall back
-cleanly to registration order. Setting `JIG_TEST_MODULES` to a comma-separated
+cleanly to registration order. Setting `LIMEN_TEST_MODULES` to a comma-separated
 list of module names restricts which registered modules the test runners
-execute; partial runs filtered by `JIG_TEST_MODULES` do not overwrite saved
+execute; partial runs filtered by `LIMEN_TEST_MODULES` do not overwrite saved
 timings.
 
 Sharded workers enforce a 240-second timeout by default, terminating stalled
@@ -107,7 +107,7 @@ The suite runs entirely on neutral fixtures so it passes in any isolated clone
 or worktree without depending on external project targets, packs, or sibling
 checkouts. Full verification of pack layering, person-layer composition, commit
 and comment policies, scope boundaries, target checks, and repository-local
-`jig init` (drafting `.jig/jig.json` and a local pack, updating the local git
+`limen init` (drafting `.limen/limen.json` and a local pack, updating the local git
 exclude list without touching tracked ignore files, and refusing overwrites or
 invalid git trees) uses neutral fixtures. Shared framework tests use neutral
 fixture client packs, passthrough readers, and dynamically loaded neutrality
@@ -134,7 +134,7 @@ root fall inside the allocated temporary home folder, refusing to execute any
 module if that preflight check fails. Verifying home isolation upfront ensures
 an accidental removal of the home redirect cannot let suites pass while
 mutating the user's real home directory. Setting
-`JIG_TEST_SKIP_HOME_REDIRECT=1` suppresses temporary home redirection
+`LIMEN_TEST_SKIP_HOME_REDIRECT=1` suppresses temporary home redirection
 specifically when testing enforcement of that preflight guard. Redirecting
 those two home variables keeps external runs writing worktrees in your real
 user home from interfering with the suite while catching any test that leaks a
@@ -188,7 +188,7 @@ likewise skip when the host runtime cannot spawn subprocesses.
 The `guards` suite runs automatically inside `tests/run` and standalone via
 `lune run tests/only guards`. It tests all four guardrail plugs on fixtures,
 default no-settings behavior, worktree settings resolution, this repository,
-the `check-imports` and `check-neutrality` wrappers, the `jig` sprint workflow
+the `check-imports` and `check-neutrality` wrappers, the `limen` sprint workflow
 override, and whole-tree published schema and glossary checks. The
 `analyze-warnings` suite runs in `tests/run` and standalone via
 `lune run tests/only analyze-warnings`, testing the shared static analysis
@@ -211,11 +211,11 @@ model, or binary location.
 | Runner / Interface | Signature or flags | Default |
 | :--- | :--- | :--- |
 | `--jobs` | `--jobs <n>` or `--jobs=<n>` on `tests/run` and the Lute suite wrapper accepting a positive integer worker limit; invalid values or `--jobs` greater than `1` directly under Lute exit with status `2`. Sharded workers time out after 240 seconds by default | `1` (serial in-process execution) |
-| `JIG_TEST_MODULES` | Environment variable holding a comma-separated list of test module names to restrict which modules the test runners execute; filtered partial runs do not overwrite saved timings | Unset (all registered core and pack test modules run) |
-| `JIG_TEST_SKIP_HOME_REDIRECT` | Environment variable set to `1` to suppress temporary home redirection when testing enforcement of the home isolation preflight check | Unset (temporary home redirection is active) |
+| `LIMEN_TEST_MODULES` | Environment variable holding a comma-separated list of test module names to restrict which modules the test runners execute; filtered partial runs do not overwrite saved timings | Unset (all registered core and pack test modules run) |
+| `LIMEN_TEST_SKIP_HOME_REDIRECT` | Environment variable set to `1` to suppress temporary home redirection when testing enforcement of the home isolation preflight check | Unset (temporary home redirection is active) |
 | `tests/only` | `only <name>` accepting a core test module name, an installed pack identifier, or explicit `pack:<name>` | None |
 | `pack:<name>` | Module selector argument accepted by `tests/only` alongside core module names to invoke a discovered pack's test suite explicitly | None |
-| `home-worktrees-guard` | Automated post-suite verification step in `tests/run` (via `runner.checkHomeWorktrees` and `runner.leakedWorktrees`) inspecting the `.jig/worktrees` location inside the suite's isolated temporary home directory, treating a regular file there as a leak and checking up to one nested directory level beneath it | Runs automatically on every full suite run, passing only when the worktrees location is absent or empty and failing with every leaked entry reported otherwise |
+| `home-worktrees-guard` | Automated post-suite verification step in `tests/run` (via `runner.checkHomeWorktrees` and `runner.leakedWorktrees`) inspecting the `.limen/worktrees` location inside the suite's isolated temporary home directory, treating a regular file there as a leak and checking up to one nested directory level beneath it | Runs automatically on every full suite run, passing only when the worktrees location is absent or empty and failing with every leaked entry reported otherwise |
 | `analyze-warnings` | Registered test suite entry point invoking a reporter callback with assertion status, description, and diagnostic detail | None |
 | `tests/canary` (`confinement.run`) | `(report: Report, options?: { launcher?, model?, bare? }) -> number`; CLI accepts optional `--launcher <id>`, `--model <model>`, and `--bare` | First installed client pack alphabetically, client default model (`model` omitted), and hardening enabled (`bare = false`) |
 | `tests/canary --handoff` (`delivery.handoff`) | `(report: Report, options?: { launcher?, model? }) -> number`; CLI accepts optional `--launcher <id>` and `--model <model>` | First installed client pack alphabetically and client default model (`options` omitted) |

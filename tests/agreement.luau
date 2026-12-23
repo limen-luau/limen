@@ -251,7 +251,7 @@ local EVERY_TARGET: schema.Target = {
 		["example-pack"] = "https://example.invalid/example-pack.git",
 	},
 	seats = {
-		["jig/example-pack"] = {
+		["limen/example-pack"] = {
 			version = "0.1.0",
 			settings = { enabled = true },
 			off = { "example-check" },
@@ -291,7 +291,7 @@ local EVERY_PACK: schema.Pack = {
 		{ id = "example-check", claim = "Every example invariant holds", run = { "lune", "run", "{pack}/check.luau", "{snapshot}", "{settings}" } },
 	},
 	requires = {
-		jig = "^0.1.0",
+		limen = "^0.1.0",
 	},
 	review = { "Confirm role ownership covers every tracked path." },
 	remove = {
@@ -361,7 +361,7 @@ local EVERY_DOCUMENTS: schema.DocumentsOutput = {
 		},
 	},
 	problems = { "reports/r1.md: example problem" },
-	notices = { 'seat "example" declares kinds but has no seat folder (.jig/seats/example)' },
+	notices = { 'seat "example" declares kinds but has no seat folder (.limen/seats/example)' },
 }
 
 local EVERY_CHANGE_FACTS: schema.ChangeFacts = {
@@ -392,7 +392,7 @@ local EVERY_WORKSPACE: schema.WorkspaceConfig = {
 
 local EVERY_COORDINATE: schema.CoordinateReport = {
 	version = 1,
-	workspace = "/tmp/ws/jig-workspace.json",
+	workspace = "/tmp/ws/limen-workspace.json",
 	targets = {
 		{
 			ok = true,
@@ -414,7 +414,7 @@ local EVERY_COORDINATE: schema.CoordinateReport = {
 					id = "20261222T110000Z-bbbb22",
 					node = "review",
 					question = "Accept the change and its docs?",
-					resume = "lune run jig run --resume 20261222T110000Z-bbbb22 --answer <answer>",
+					resume = "lune run limen run --resume 20261222T110000Z-bbbb22 --answer <answer>",
 					options = { "accept", "revise", "stop" },
 					brief = "fix-bug",
 					started = "2026-12-22T11:00:00Z",
@@ -424,10 +424,10 @@ local EVERY_COORDINATE: schema.CoordinateReport = {
 				{
 					id = "20261222T090000Z-cccc33",
 					brief = "clean-up",
-					branch = "jig/20261222T090000Z-cccc33",
+					branch = "limen/20261222T090000Z-cccc33",
 					base = "main",
 					head = "0123456789abcdef0123456789abcdef01234567",
-					merge = "git -C /tmp/example-alpha merge --ff-only jig/20261222T090000Z-cccc33",
+					merge = "git -C /tmp/example-alpha merge --ff-only limen/20261222T090000Z-cccc33",
 					note = "Branch left for manual merge.",
 				},
 			},
@@ -624,7 +624,7 @@ local EVERY_WORKFLOW: workflow.Workflow = {
 		{
 			id = "script-gate",
 			kind = "gate",
-			run = { "lune", "run", "{jig}/plugs/check.luau", "{snapshot}" },
+			run = { "lune", "run", "{limen}/plugs/check.luau", "{snapshot}" },
 			claim = "Every scripted check holds",
 			next = "polish",
 			onFail = "polish",
@@ -672,7 +672,7 @@ local EVERY_SNAPSHOT: schema.Snapshot = {
 		},
 	},
 	brief = "/tmp/example/.artifacts/briefs/active/say-hello.md",
-	plan = "/tmp/example-runs/20261219T141052Z-208dc6/.jig/local/run/commits.json",
+	plan = "/tmp/example-runs/20261219T141052Z-208dc6/.limen/local/run/commits.json",
 	allowNoChange = true,
 	flags = {
 		"Each field added to the snapshot.",
@@ -1046,7 +1046,7 @@ local EVERY_CATALOG: schema.Catalog = {
 			{ id = "example-pack", version = "0.1.0", location = "packs/example-pack", person = false },
 		},
 		seats = {
-			{ key = "jig/example-seat", version = "0.1.0", settings = { "mode", "strict" } },
+			{ key = "limen/example-seat", version = "0.1.0", settings = { "mode", "strict" } },
 		},
 	},
 }
@@ -1105,8 +1105,8 @@ local function findingEdgeCases(): { Case }
 			value = { version = 1, check = "@lib/pack-a/check-a", findings = {} },
 		},
 		{
-			label = "edge:library-jig-check-id-refused",
-			value = { version = 1, check = "@jig/pack-a/check-a", findings = {} },
+			label = "edge:library-limen-check-id-refused",
+			value = { version = 1, check = "@limen/pack-a/check-a", findings = {} },
 		},
 		{
 			label = "edge:library-check-id-missing-check-refused",
@@ -1576,7 +1576,7 @@ local function catalogEdgeCases(): { Case }
 					{
 						id = "shared",
 						version = "0.2.0",
-						location = "/proj/.jig/packs/shared",
+						location = "/proj/.limen/packs/shared",
 						origin = "target-installed",
 						extends = {},
 						contributions = {
@@ -1594,7 +1594,7 @@ local function catalogEdgeCases(): { Case }
 				kinds = {},
 				matrix = {
 					{ id = "shared", version = "0.1.0", location = "/repos/shared", sockets = { roles = false } },
-					{ id = "shared", version = "0.2.0", location = "/proj/.jig/packs/shared", sockets = { roles = false } },
+					{ id = "shared", version = "0.2.0", location = "/proj/.limen/packs/shared", sockets = { roles = false } },
 				},
 			},
 		},
@@ -1679,7 +1679,7 @@ local function catalogEdgeCases(): { Case }
 					{
 						id = "@lib/a",
 						version = "1.0.0",
-						location = ".jig/local/packs/@lib/a",
+						location = ".limen/local/packs/@lib/a",
 						origin = "target-installed",
 						extends = { "@lib/base@1.0.0" },
 						contributions = {
@@ -1704,20 +1704,20 @@ local function catalogEdgeCases(): { Case }
 					},
 				},
 				matrix = {
-					{ id = "@lib/a", version = "1.0.0", location = ".jig/local/packs/@lib/a", sockets = {} },
+					{ id = "@lib/a", version = "1.0.0", location = ".limen/local/packs/@lib/a", sockets = {} },
 				},
 			},
 		},
 		{
-			label = "edge:library-jig-pack-refused",
+			label = "edge:library-limen-pack-refused",
 			value = {
 				version = 1,
 				sockets = {},
 				packs = {
 					{
-						id = "@jig/a",
+						id = "@limen/a",
 						version = "1.0.0",
-						location = ".jig/local/packs/@jig/a",
+						location = ".limen/local/packs/@limen/a",
 						origin = "target-installed",
 						extends = {},
 						contributions = {
@@ -1799,7 +1799,7 @@ local EVERY_WORKFLOW_OVERRIDE: { [string]: any } = {
 		{
 			id = "extra-gate",
 			kind = "gate",
-			run = { "lune", "run", "{jig}/plugs/check.luau", "{snapshot}" },
+			run = { "lune", "run", "{limen}/plugs/check.luau", "{snapshot}" },
 			claim = "Every extra check holds",
 			handoff = { to = "extra-agent", schema = "change-facts" },
 			next = "extra-agent",
@@ -1949,7 +1949,7 @@ local function targetEdgeCases(): { Case }
 		},
 		{
 			label = "edge:seat-empty-settings-allowed",
-			value = { id = "ok", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = {} } } },
+			value = { id = "ok", pack = "base@0.1.0", seats = { ["limen/layers"] = { version = "0.1.0", settings = {} } } },
 		},
 		{
 			label = "edge:seat-bad-namespace",
@@ -1957,7 +1957,7 @@ local function targetEdgeCases(): { Case }
 		},
 		{
 			label = "edge:seat-bad-pack-id",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/Bad_Name"] = { version = "0.1.0", settings = {} } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/Bad_Name"] = { version = "0.1.0", settings = {} } } },
 		},
 		{
 			label = "edge:seat-sourced-id-allowed",
@@ -2005,31 +2005,31 @@ local function targetEdgeCases(): { Case }
 		},
 		{
 			label = "edge:seat-bad-version",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "1.0", settings = {} } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/layers"] = { version = "1.0", settings = {} } } },
 		},
 		{
 			label = "edge:seat-array-settings",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = { "a" } } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/layers"] = { version = "0.1.0", settings = { "a" } } } },
 		},
 		{
 			label = "edge:seat-empty-notes",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/layers"] = { version = "0.1.0", settings = {}, notes = "" } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/layers"] = { version = "0.1.0", settings = {}, notes = "" } } },
 		},
 		{
 			label = "edge:seat-off-valid",
-			value = { id = "ok", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = { "tone", "clarity" } } } },
+			value = { id = "ok", pack = "base@0.1.0", seats = { ["limen/style"] = { version = "0.1.0", settings = {}, off = { "tone", "clarity" } } } },
 		},
 		{
 			label = "edge:seat-off-empty",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = {} } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/style"] = { version = "0.1.0", settings = {}, off = {} } } },
 		},
 		{
 			label = "edge:seat-off-not-array",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = "tone" } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/style"] = { version = "0.1.0", settings = {}, off = "tone" } } },
 		},
 		{
 			label = "edge:seat-off-bad-id",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["jig/style"] = { version = "0.1.0", settings = {}, off = { "Bad_Id" } } } },
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["limen/style"] = { version = "0.1.0", settings = {}, off = { "Bad_Id" } } } },
 		},
 		{
 			label = "edge:bin-relative-and-absolute",
@@ -2097,20 +2097,20 @@ local function targetEdgeCases(): { Case }
 			},
 		},
 		{
-			label = "edge:sources-reserved-jig-library-refused",
-			value = { id = "bad", pack = "base@0.1.0", sources = { ["@jig"] = "../lib-repo" } },
+			label = "edge:sources-reserved-limen-library-refused",
+			value = { id = "bad", pack = "base@0.1.0", sources = { ["@limen"] = "../lib-repo" } },
 		},
 		{
 			label = "edge:sources-library-with-slash-refused",
 			value = { id = "bad", pack = "base@0.1.0", sources = { ["@lib/a"] = "../lib-repo" } },
 		},
 		{
-			label = "edge:pack-reserved-jig-library-refused",
-			value = { id = "bad", pack = "@jig/a@1.0.0" },
+			label = "edge:pack-reserved-limen-library-refused",
+			value = { id = "bad", pack = "@limen/a@1.0.0" },
 		},
 		{
-			label = "edge:seat-reserved-jig-library-refused",
-			value = { id = "bad", pack = "base@0.1.0", seats = { ["@jig/a"] = { version = "1.0.0", settings = {} } } },
+			label = "edge:seat-reserved-limen-library-refused",
+			value = { id = "bad", pack = "base@0.1.0", seats = { ["@limen/a"] = { version = "1.0.0", settings = {} } } },
 		},
 		{
 			label = "edge:seat-library-missing-pack-refused",
@@ -2232,19 +2232,19 @@ local function packEdgeCases(): { Case }
 		},
 		{
 			label = "edge:requires-valid-ranges",
-			value = { id = "ok", version = "0.1.0", extends = {}, roles = {}, requires = { jig = ">=0.1.0 <0.2.0 || ^1.0.0" } },
+			value = { id = "ok", version = "0.1.0", extends = {}, roles = {}, requires = { limen = ">=0.1.0 <0.2.0 || ^1.0.0" } },
 		},
 		{
 			label = "edge:requires-bad-range",
-			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { jig = "^0.1" } },
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { limen = "^0.1" } },
 		},
 		{
 			label = "edge:requires-empty-range",
-			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { jig = "" } },
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { limen = "" } },
 		},
 		{
 			label = "edge:requires-trailing-space",
-			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { jig = "^0.1.0 " } },
+			value = { id = "bad", version = "0.1.0", extends = {}, roles = {}, requires = { limen = "^0.1.0 " } },
 		},
 		{
 			label = "edge:requires-unknown-host",
@@ -2259,12 +2259,12 @@ local function packEdgeCases(): { Case }
 			value = { id = "@lib/a", version = "1.0.0", extends = { "@lib/base@1.0.0" }, roles = {} },
 		},
 		{
-			label = "edge:library-jig-pack-id-refused",
-			value = { id = "@jig/a", version = "1.0.0", extends = {}, roles = {} },
+			label = "edge:library-limen-pack-id-refused",
+			value = { id = "@limen/a", version = "1.0.0", extends = {}, roles = {} },
 		},
 		{
-			label = "edge:library-jig-pack-extends-refused",
-			value = { id = "ok", version = "1.0.0", extends = { "@jig/a@1.0.0" }, roles = {} },
+			label = "edge:library-limen-pack-extends-refused",
+			value = { id = "ok", version = "1.0.0", extends = { "@limen/a@1.0.0" }, roles = {} },
 		},
 		{
 			label = "edge:library-pack-id-missing-pack-refused",
@@ -2358,12 +2358,12 @@ local function kindEdgeCases(): { Case }
 			},
 		},
 		{
-			label = "edge:library-jig-kind-extends-refused",
-			value = { version = "0.1.0", extends = "@jig/a/note@1.0.0", schema = {}, sections = {} },
+			label = "edge:library-limen-kind-extends-refused",
+			value = { version = "0.1.0", extends = "@limen/a/note@1.0.0", schema = {}, sections = {} },
 		},
 		{
-			label = "edge:library-jig-kind-ref-refused",
-			value = { version = "0.1.0", references = { parent = { kind = "@jig/a/note" } }, schema = {}, sections = {} },
+			label = "edge:library-limen-kind-ref-refused",
+			value = { version = "0.1.0", references = { parent = { kind = "@limen/a/note" } }, schema = {}, sections = {} },
 		},
 		{
 			label = "edge:library-kind-ref-missing-kind-refused",
@@ -2692,8 +2692,8 @@ local function workflowEdgeCases(): { Case }
 		{ label = "edge:override-empty-extends", value = { extends = "" } },
 		{ label = "edge:override-remove-non-array", value = { extends = "base-workflow", remove = { a = 1 } } },
 		{ label = "edge:override-patch-array", value = { extends = "base-workflow", patch = { "work" } } },
-		{ label = "edge:gate-command-list", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{jig}/plugs/comments.luau", "{snapshot}" } } }) },
-		{ label = "edge:gate-with-claim", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{jig}/plugs/comments.luau", "{snapshot}" }, claim = "Every comment holds" } }) },
+		{ label = "edge:gate-command-list", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{limen}/plugs/comments.luau", "{snapshot}" } } }) },
+		{ label = "edge:gate-with-claim", value = baseWorkflow({ { id = "check", kind = "gate", run = { "lune", "run", "{limen}/plugs/comments.luau", "{snapshot}" }, claim = "Every comment holds" } }) },
 		{ label = "edge:gate-with-empty-claim", value = baseWorkflow({ { id = "check", kind = "gate", run = "check", claim = "" } }) },
 		{ label = "edge:deterministic-with-claim", value = baseWorkflow({ { id = "step", kind = "deterministic", run = "step", claim = "Only gates have claims" } }) },
 		{ label = "edge:agent-with-claim", value = baseWorkflow({ { id = "step", kind = "agent", run = "step", claim = "Only gates have claims" } }) },
@@ -3073,7 +3073,7 @@ local function coordinateEdgeCases(): { Case }
 					{
 						ok = true,
 						id = "example-beta",
-						path = "/tmp/beta/.jig/jig.json",
+						path = "/tmp/beta/.limen/limen.json",
 						checkout = "/tmp/beta",
 						running = {},
 						waiting = {},
@@ -3216,7 +3216,7 @@ local FORMATS: { Format } = {
 					bin = { "no-such-bin-directory-for-agreement" },
 				},
 				luauRefuses = function(): (boolean, string)
-					local file = `{runtime.tempDir()}/jig-agreement-missing-bin-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}.json`
+					local file = `{runtime.tempDir()}/limen-agreement-missing-bin-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}.json`
 					runtime.writeFile(
 						file,
 						runtime.jsonEncode({
@@ -3413,7 +3413,7 @@ local FORMATS: { Format } = {
 				file = "tests/fixtures/valid/layered-pack/policies/commits.json",
 				singleFileGap = false,
 				luauRefuses = function(): (boolean, string)
-					local dir = `{runtime.tempDir()}/jig-agreement-policy-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}`
+					local dir = `{runtime.tempDir()}/limen-agreement-policy-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}`
 					if runtime.isDir(dir) then
 						runtime.removeDir(dir)
 					end

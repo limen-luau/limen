@@ -1,6 +1,6 @@
 --!strict
--- Published pack helper API (`@jig`), runtime `.luaurc` provisioning under
--- Lune and Lute, private-module isolation, `requires.jig` version-range
+-- Published pack helper API (`@limen`), runtime `.luaurc` provisioning under
+-- Lune and Lute, private-module isolation, `requires.limen` version-range
 -- compatibility, and standalone import hygiene for `packs/versions` and
 -- `packs/pins`.
 --
@@ -8,7 +8,7 @@
 
 local fixtures = require("./fixtures/sprint/fixture")
 local imports = require("@imports")
-local jigApi = require("@jig")
+local limenApi = require("@limen")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local shared = require("./fixtures/sprint/shared")
@@ -21,7 +21,7 @@ local ROOT = fixtures.ROOT
 local git = fixtures.git
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -46,7 +46,7 @@ local function findRuntimeExe(base: string, targetName: "lune" | "lute"): string
 	local probeDir = `{base}/find-{targetName}`
 	schema.locate.provisionApi(probeDir)
 	local probeFile = `{probeDir}/probe.luau`
-	write(probeFile, 'local r = require("@jig/runtime")\nr.print(r.executable)\n')
+	write(probeFile, 'local r = require("@limen/runtime")\nr.print(r.executable)\n')
 	local res = runtime.run(targetName, { "run", probeFile }, { cwd = ROOT })
 	if res.ok then
 		local path = (string.gsub(trim(res.stdout), "\\", "/"))
@@ -61,10 +61,10 @@ local function contains(text: string, needle: string): boolean
 	return string.find(text, needle, 1, true) ~= nil
 end
 
-local function jig(args: { string }, cwd: string?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function limen(args: { string }, cwd: string?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 local function initRepo(dir: string)
@@ -111,7 +111,7 @@ local function cleanupView(view: workflow.View)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -138,13 +138,13 @@ end
 
 local CHECK_SCRIPT = table.concat({
 	"--!strict",
-	'local changes = require("@jig/changes")',
-	'local comments = require("@jig/comments")',
-	'local commits = require("@jig/commits")',
-	'local findings = require("@jig/findings")',
-	'local glob = require("@jig/glob")',
-	'local jig = require("@jig")',
-	'local runtime = require("@jig/runtime")',
+	'local changes = require("@limen/changes")',
+	'local comments = require("@limen/comments")',
+	'local commits = require("@limen/commits")',
+	'local findings = require("@limen/findings")',
+	'local glob = require("@limen/glob")',
+	'local limen = require("@limen")',
+	'local runtime = require("@limen/runtime")',
 	"",
 	"local snapshotPath = runtime.args[1]",
 	"local settingsPath = runtime.args[2]",
@@ -263,13 +263,13 @@ local CHECK_SCRIPT = table.concat({
 	"\tand (commits :: any).policyIn == nil",
 	"\tand (commits :: any).CHECKS == nil",
 	'\tand typeof(snapshot.worktree) == "string"',
-	'\tand typeof(jig.version) == "string"',
-	'\tand jig.version ~= ""',
+	'\tand typeof(limen.version) == "string"',
+	'\tand limen.version ~= ""',
 	"if not ok then",
 	'\truntime.print(`helper check failed: matched={matched} comments={commentsOk} changes={changesOk}`)',
 	"\truntime.exit(1)",
 	"end",
-	'runtime.print(`helper check passed on {runtime.name} with api {jig.version}`)',
+	'runtime.print(`helper check passed on {runtime.name} with api {limen.version}`)',
 	"runtime.exit(0)",
 }, "\n") .. "\n"
 
@@ -290,7 +290,7 @@ return function(report: Report)
 	local okRun, errRun = pcall(function()
 		-- 1. Published API version and compat range evaluation.
 		do
-			local apiVer = jigApi.version
+			local apiVer = limenApi.version
 			local okMatches = schema.compat.API_VERSION == apiVer
 				and apiVer == "0.2.0"
 				and schema.compat.parseVersion(apiVer) ~= nil
@@ -313,19 +313,19 @@ return function(report: Report)
 
 			report(
 				okMatches
-					and typeof(jigApi.runtime) == "table"
-					and typeof(jigApi.glob) == "table"
-					and typeof(jigApi.commits) == "table"
-					and typeof(jigApi.changes) == "table"
-					and typeof(jigApi.comments) == "table"
-					and typeof(jigApi.findings) == "table",
-				"published @jig API (0.2.0) exposes version, runtime, glob, commits, changes, comments, findings and SemVer range matching works",
+					and typeof(limenApi.runtime) == "table"
+					and typeof(limenApi.glob) == "table"
+					and typeof(limenApi.commits) == "table"
+					and typeof(limenApi.changes) == "table"
+					and typeof(limenApi.comments) == "table"
+					and typeof(limenApi.findings) == "table",
+				"published @limen API (0.2.0) exposes version, runtime, glob, commits, changes, comments, findings and SemVer range matching works",
 				`version={apiVer}`
 			)
 		end
 
-		-- 2. Fixture pack installed outside jig's tree whose check requires
-		--    @jig/runtime, @jig/glob, and @jig/commits runs and passes under
+		-- 2. Fixture pack installed outside limen's tree whose check requires
+		--    @limen/runtime, @limen/glob, and @limen/commits runs and passes under
 		--    both Lune and Lute, without modifying the pack or authored files.
 		do
 			local packRepo = `{base}/ext-api-pack-repo`
@@ -335,18 +335,18 @@ return function(report: Report)
 				version = "0.1.0",
 				extends = runtime.jsonArray({}),
 				requires = {
-					jig = "^0.2.0",
+					limen = "^0.2.0",
 				},
 				roles = runtime.jsonArray({}),
 				checks = {
 					{
 						id = "api-lune",
-						claim = "External pack check using @jig helpers passes on Lune",
+						claim = "External pack check using @limen helpers passes on Lune",
 						run = { LUNE_EXE, "run", "{pack}/check.luau", "{snapshot}", "{settings}" },
 					},
 					{
 						id = "api-lute",
-						claim = "External pack check using @jig helpers passes on Lute",
+						claim = "External pack check using @limen helpers passes on Lute",
 						run = { LUTE_EXE, "run", "{pack}/check.luau", "{snapshot}", "{settings}" },
 					},
 				},
@@ -355,7 +355,7 @@ return function(report: Report)
 			commitAll(packRepo, "feat: release ext-api-pack 0.1.0")
 			git(packRepo, { "tag", "v0.1.0" })
 
-			-- Fixture repository exercising @jig/changes across committed and
+			-- Fixture repository exercising @limen/changes across committed and
 			-- uncommitted added, edited, renamed-and-edited, deleted, untracked,
 			-- and binary files, plus commits since base with subjects and bodies.
 			local changesRepo = `{base}/changes-fixture-repo`
@@ -384,10 +384,10 @@ return function(report: Report)
 			write(`{changesRepo}/src/untracked.txt`, "untracked one\nuntracked two\n")
 			write(`{changesRepo}/src/untracked.bin`, "\0\255untracked\0bin")
 
-			local jigRoot = `{base}/jig-root`
-			workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
-			fixtures.copyTree(`{ROOT}/packs/base`, `{jigRoot}/packs/base`)
-			fixtures.copyTree(`{ROOT}/schemas`, `{jigRoot}/schemas`)
+			local limenRoot = `{base}/limen-root`
+			workspace.makeDirs(runtime :: any, `{limenRoot}/targets`)
+			fixtures.copyTree(`{ROOT}/packs/base`, `{limenRoot}/packs/base`)
+			fixtures.copyTree(`{ROOT}/schemas`, `{limenRoot}/schemas`)
 
 			local project = `{base}/sample-project`
 			initRepo(project)
@@ -396,9 +396,9 @@ return function(report: Report)
 			write(`{project}/build.luau`, 'print("BUILD-OK")\n')
 			write(`{project}/README.md`, "# Sample\n")
 			commitAll(project, "feat: add sample project")
-			write(`{project}/.git/info/exclude`, ".jig/\n.artifacts/\n")
+			write(`{project}/.git/info/exclude`, ".limen/\n.artifacts/\n")
 
-			local localPackDir = `{project}/.jig/packs/sample`
+			local localPackDir = `{project}/.limen/packs/sample`
 			write(`{localPackDir}/pack.json`, {
 				id = "sample",
 				version = "0.1.0",
@@ -418,7 +418,7 @@ return function(report: Report)
 				forbids = { paths = { sample = { "src/**" } }, vocabulary = { "internal" } },
 				exposes = { sample = { "docs/**", "README.md" } },
 			})
-			write(`{project}/.jig/jig.json`, {
+			write(`{project}/.limen/limen.json`, {
 				id = "sample",
 				pack = "./packs/sample",
 				worktrees = "../{id}-runs",
@@ -437,11 +437,11 @@ return function(report: Report)
 				},
 			})
 
-			local inst = jig({ "install", project })
-			local installedPack = `{project}/.jig/local/packs/ext-api-pack`
-			local localRc = `{project}/.jig/local/.luaurc`
-			local lockData = if runtime.isFile(`{project}/.jig/jig.lock`)
-				then runtime.jsonDecode(runtime.readFile(`{project}/.jig/jig.lock`)) :: any
+			local inst = limen({ "install", project })
+			local installedPack = `{project}/.limen/local/packs/ext-api-pack`
+			local localRc = `{project}/.limen/local/.luaurc`
+			local lockData = if runtime.isFile(`{project}/.limen/limen.lock`)
+				then runtime.jsonDecode(runtime.readFile(`{project}/.limen/limen.lock`)) :: any
 				else nil
 			local lockedSha = if lockData and lockData.packs and lockData.packs["ext-api-pack"]
 				then lockData.packs["ext-api-pack"].sha256
@@ -454,7 +454,7 @@ return function(report: Report)
 			local wfFile = sprintWorkflow(base)
 			local created = workflow.create({
 				file = wfFile,
-				root = jigRoot,
+				root = limenRoot,
 				runs = `{base}/runs`,
 				inputs = { brief = briefFile },
 				policy = "interactive",
@@ -482,9 +482,9 @@ return function(report: Report)
 				then runtime.jsonDecode(runtime.readFile(localRc)) :: any
 				else nil
 			local localApiAlias = if localRcData and typeof(localRcData.aliases) == "table"
-				then localRcData.aliases.jig
+				then localRcData.aliases.limen
 				else ""
-			local localApiDir = `{project}/.jig/local/api`
+			local localApiDir = `{project}/.limen/local/api`
 			local localApiIsolated = localApiAlias == "./api"
 				and runtime.isFile(`{localApiDir}/init.luau`)
 				and runtime.isFile(`{localApiDir}/version.luau`)
@@ -496,7 +496,7 @@ return function(report: Report)
 				and runtime.isFile(`{localApiDir}/findings.luau`)
 				and not schema.locate.isInside(localApiDir, ROOT)
 			local noAuthoredRc = not runtime.isFile(`{project}/.luaurc`)
-				and not runtime.isFile(`{project}/.jig/.luaurc`)
+				and not runtime.isFile(`{project}/.limen/.luaurc`)
 				and not runtime.isFile(`{installedPack}/.luaurc`)
 
 			local luteLogText = if luteEntry and luteEntry.log and runtime.isFile(`{driven.dir}/{luteEntry.log}`)
@@ -514,29 +514,29 @@ return function(report: Report)
 					and cmdCheck.ok
 					and luneEntry ~= nil
 					and luneEntry.ok == true
-					and contains(luneEntry.summary, `helper check passed on lune with api {jigApi.version}`)
+					and contains(luneEntry.summary, `helper check passed on lune with api {limenApi.version}`)
 					and luteEntry ~= nil
 					and luteEntry.ok == true
-					and contains(luteEntry.summary, `helper check passed on lute with api {jigApi.version}`),
-				"external pack installed outside jig runs @jig/runtime, @jig/glob, and @jig/commits under both Lune and Lute via isolated .jig/local/api/ without editing pack or authored files",
+					and contains(luteEntry.summary, `helper check passed on lute with api {limenApi.version}`),
+				"external pack installed outside limen runs @limen/runtime, @limen/glob, and @limen/commits under both Lune and Lute via isolated .limen/local/api/ without editing pack or authored files",
 				`inst={tostring(inst.ok)}; alias={tostring(localApiAlias)}; cmd={if cmdCheck then cmdCheck.summary else "missing"}; lune={tostring(luneEntry and luneEntry.summary)}; lute={tostring(luteEntry and luteEntry.summary)}; luteLog={trim(luteLogText)}`
 			)
 
-			-- Verify `.luaurc` under `.jig/local/` never lets an installed pack
-			-- reach private jig modules via `@jig/..` traversal, `@jig/<private>`,
+			-- Verify `.luaurc` under `.limen/local/` never lets an installed pack
+			-- reach private limen modules via `@limen/..` traversal, `@limen/<private>`,
 			-- or internal aliases under either Lune or Lute.
-			local probeDir = `{project}/.jig/local/packs/private-probe`
+			local probeDir = `{project}/.limen/local/packs/private-probe`
 			local blockedSpecs = {
-				"@jig/../gates",
-				"@jig/../schema",
-				"@jig/../../src/gates",
-				"@jig/../../../src/gates",
-				"@jig/harness",
-				"@jig/workflow",
-				"@jig/schema",
-				"@jig/gates",
-				"@jig/scope",
-				"@jig/work",
+				"@limen/../gates",
+				"@limen/../schema",
+				"@limen/../../src/gates",
+				"@limen/../../../src/gates",
+				"@limen/harness",
+				"@limen/workflow",
+				"@limen/schema",
+				"@limen/gates",
+				"@limen/scope",
+				"@limen/work",
 				"@runtime",
 				"@schema",
 				"@harness",
@@ -560,12 +560,12 @@ return function(report: Report)
 
 			report(
 				#luneLeaks == 0 and #luteLeaks == 0,
-				"requiring private jig modules (including @jig/../gates, @jig/../schema, @jig/../../src/gates) from an installed pack fails under both Lune and Lute",
+				"requiring private limen modules (including @limen/../gates, @limen/../schema, @limen/../../src/gates) from an installed pack fails under both Lune and Lute",
 				`blocked={#blockedSpecs}; luneLeaks={table.concat(luneLeaks, ",")}; luteLeaks={table.concat(luteLeaks, ",")}`
 			)
 
-			-- Verify a bundled pack inside jig's own tree (packs/versions) runs
-			-- isolated outside jig's tree so `@jig/..` traversal and private
+			-- Verify a bundled pack inside limen's own tree (packs/versions) runs
+			-- isolated outside limen's tree so `@limen/..` traversal and private
 			-- aliases fail under both Lune and Lute.
 			local bundledProject = `{base}/bundled-project`
 			initRepo(bundledProject)
@@ -575,8 +575,8 @@ return function(report: Report)
 			write(`{bundledProject}/README.md`, "# Bundled\n")
 			write(`{bundledProject}/package.json`, { name = "bundled-sample", version = "0.1.0" })
 			commitAll(bundledProject, "feat: add bundled sample project")
-			write(`{bundledProject}/.git/info/exclude`, ".jig/\n.artifacts/\n")
-			local bundledLocalPack = `{bundledProject}/.jig/packs/bundled-sample`
+			write(`{bundledProject}/.git/info/exclude`, ".limen/\n.artifacts/\n")
+			local bundledLocalPack = `{bundledProject}/.limen/packs/bundled-sample`
 			write(`{bundledLocalPack}/pack.json`, {
 				id = "bundled-sample",
 				version = "0.1.0",
@@ -596,12 +596,12 @@ return function(report: Report)
 				forbids = { paths = { ["bundled-sample"] = { "src/**" } }, vocabulary = { "internal" } },
 				exposes = { ["bundled-sample"] = { "docs/**", "README.md" } },
 			})
-			write(`{bundledProject}/.jig/jig.json`, {
+			write(`{bundledProject}/.limen/limen.json`, {
 				id = "bundled-sample",
 				pack = "./packs/bundled-sample",
 				worktrees = "../{id}-runs",
 				seats = {
-					["jig/versions"] = {
+					["limen/versions"] = {
 						version = "0.1.0",
 						settings = {
 							scheme = "semver",
@@ -630,7 +630,7 @@ return function(report: Report)
 			local bundledSeated: { any } = if bundledDetails and typeof(bundledDetails.seated) == "table"
 				then bundledDetails.seated
 				else {}
-			local bundledStageDir = `{bundledDriven.dir}/packs/jig-versions-versions`
+			local bundledStageDir = `{bundledDriven.dir}/packs/limen-versions-versions`
 			local bundledRcPath = `{bundledDriven.dir}/packs/.luaurc`
 			local bundledRcData = if runtime.isFile(bundledRcPath)
 				then runtime.jsonDecode(runtime.readFile(bundledRcPath)) :: any
@@ -643,7 +643,7 @@ return function(report: Report)
 			local bundledPosScript = `{bundledStageDir}/_api-ok-probe.luau`
 			write(
 				bundledPosScript,
-				'local r = require("@jig/runtime")\nlocal g = require("@jig/glob")\nlocal c = require("@jig/commits")\nif typeof(g.compile) ~= "function" or typeof(c.parse) ~= "function" then r.exit(1) end\nr.print("OK-" .. r.name)\n'
+				'local r = require("@limen/runtime")\nlocal g = require("@limen/glob")\nlocal c = require("@limen/commits")\nif typeof(g.compile) ~= "function" or typeof(c.parse) ~= "function" then r.exit(1) end\nr.print("OK-" .. r.name)\n'
 			)
 			local bundledPosLune = runtime.run(LUNE_EXE, { "run", bundledPosScript }, { cwd = bundledProject })
 			local bundledPosLute = runtime.run(LUTE_EXE, { "run", bundledPosScript }, { cwd = bundledProject })
@@ -667,7 +667,7 @@ return function(report: Report)
 					and not runtime.isFile(`{ROOT}/packs/versions/.luaurc`)
 					and bundledRcData ~= nil
 					and typeof(bundledRcData.aliases) == "table"
-					and bundledRcData.aliases.jig == "./api"
+					and bundledRcData.aliases.limen == "./api"
 					and runtime.isFile(`{bundledDriven.dir}/packs/api/version.luau`)
 					and bundledPosLune.ok
 					and contains(bundledPosLune.stdout, "OK-lune")
@@ -675,13 +675,13 @@ return function(report: Report)
 					and contains(bundledPosLute.stdout, "OK-lute")
 					and #bundledLuneLeaks == 0
 					and #bundledLuteLeaks == 0,
-				"bundled pack inside jig's tree runs isolated outside jig so @jig/../gates, @jig/../schema, and @jig/../../src/gates fail under both Lune and Lute",
+				"bundled pack inside limen's tree runs isolated outside limen so @limen/../gates, @limen/../schema, and @limen/../../src/gates fail under both Lune and Lute",
 				`cmd={if bundledCmd then bundledCmd.summary else "missing"}; luneLeaks={table.concat(bundledLuneLeaks, ",")}; luteLeaks={table.concat(bundledLuteLeaks, ",")}`
 			)
 			cleanupView(bundledDriven)
 
-			-- Verify staging outside `.jig/local/`: a pack under a separate
-			-- root outside jig's tree with no `.luaurc` runs under both Lune
+			-- Verify staging outside `.limen/local/`: a pack under a separate
+			-- root outside limen's tree with no `.luaurc` runs under both Lune
 			-- and Lute via the run folder without writing into the pack.
 			local externalRoot = `{base}/external-root`
 			fixtures.copyTree(`{ROOT}/packs/base`, `{externalRoot}/packs/base`)
@@ -691,7 +691,7 @@ return function(report: Report)
 				id = "ext-staged",
 				version = "0.1.0",
 				extends = runtime.jsonArray({}),
-				requires = { jig = `^{jigApi.version}` },
+				requires = { limen = `^{limenApi.version}` },
 				roles = runtime.jsonArray({}),
 				checks = {
 					{
@@ -712,7 +712,7 @@ return function(report: Report)
 			local sfTargetPath = `{sf.root}/targets/example.json`
 			local sfTarget = runtime.jsonDecode(runtime.readFile(sfTargetPath)) :: { [string]: any }
 			sfTarget.seats = {
-				["jig/ext-staged"] = {
+				["limen/ext-staged"] = {
 					version = "0.1.0",
 					settings = { glob = "src/**/*.txt" },
 				},
@@ -730,18 +730,18 @@ return function(report: Report)
 				and not runtime.isFile(`{sf.root}/packs/ext-staged/.luaurc`)
 				and stagedRcData ~= nil
 				and typeof(stagedRcData.aliases) == "table"
-				and stagedRcData.aliases.jig == "./api"
+				and stagedRcData.aliases.limen == "./api"
 				and runtime.isFile(`{stagedDriven.dir}/packs/api/version.luau`)
 			report(
 				stagedCmd ~= nil and stagedCmd.ok and stagedNoWrite,
-				"a pack outside jig and outside .jig/local/ resolves @jig through the run folder's isolated api copy without writing into the pack",
+				"a pack outside limen and outside .limen/local/ resolves @limen through the run folder's isolated api copy without writing into the pack",
 				if stagedCmd then stagedCmd.summary else "missing commands check"
 			)
 			cleanupView(stagedDriven)
 			workspace.remove(runtime, sf.base)
 
-			-- Deleting .jig/local/.luaurc or leaving a stale API version under
-			-- .jig/local/api/ is restored and refreshed by gates.commands.
+			-- Deleting .limen/local/.luaurc or leaving a stale API version under
+			-- .limen/local/api/ is restored and refreshed by gates.commands.
 			runtime.removeFile(localRc)
 			write(`{localApiDir}/.api-version`, "0.0.1\nstale\n")
 			write(`{localApiDir}/version.luau`, 'return "0.0.1"\n')
@@ -750,7 +750,7 @@ return function(report: Report)
 			write(briefFile2, (string.gsub(briefText, "id: say%-hello", "id: say-hello-2", 1)))
 			local created2 = workflow.create({
 				file = wfFile,
-				root = jigRoot,
+				root = limenRoot,
 				runs = `{base}/runs2`,
 				inputs = { brief = briefFile2 },
 				policy = "interactive",
@@ -766,9 +766,9 @@ return function(report: Report)
 				cmdCheck2 ~= nil
 					and cmdCheck2.ok
 					and runtime.isFile(localRc)
-					and contains(refreshedVersion, jigApi.version)
+					and contains(refreshedVersion, limenApi.version)
 					and not runtime.isFile(`{localApiDir}/obsolete.luau`),
-				"gates.commands restores .jig/local/.luaurc and refreshes .jig/local/api/ when the API version changes",
+				"gates.commands restores .limen/local/.luaurc and refreshes .limen/local/api/ when the API version changes",
 				if cmdCheck2 then cmdCheck2.summary else "missing commands check"
 			)
 
@@ -776,8 +776,8 @@ return function(report: Report)
 			cleanupView(driven2)
 		end
 
-		-- 3. A pack whose requires.jig excludes the running API version fails
-		--    to load (directly, via extends, via seats, and via jig validate)
+		-- 3. A pack whose requires.limen excludes the running API version fails
+		--    to load (directly, via extends, via seats, and via limen validate)
 		--    with a message naming both the required range and the running API version.
 		do
 			local incompatRange = ">=9.0.0"
@@ -787,7 +787,7 @@ return function(report: Report)
 				version = "0.1.0",
 				extends = runtime.jsonArray({}),
 				requires = {
-					jig = incompatRange,
+					limen = incompatRange,
 				},
 				roles = runtime.jsonArray({}),
 			})
@@ -797,8 +797,8 @@ return function(report: Report)
 			report(
 				loaded == nil
 					and contains(loadJoined, incompatRange)
-					and contains(loadJoined, jigApi.version),
-				"schema.load.pack refuses a pack whose requires.jig excludes the API version, naming both versions",
+					and contains(loadJoined, limenApi.version),
+				"schema.load.pack refuses a pack whose requires.limen excludes the API version, naming both versions",
 				loadJoined
 			)
 
@@ -819,18 +819,18 @@ return function(report: Report)
 			report(
 				childLoaded == nil
 					and contains(childJoined, incompatRange)
-					and contains(childJoined, jigApi.version),
-				"extending a pack whose requires.jig excludes the API version fails to load, naming both versions",
+					and contains(childJoined, limenApi.version),
+				"extending a pack whose requires.limen excludes the API version fails to load, naming both versions",
 				childJoined
 			)
 
-			-- A seated pack whose requires.jig excludes the API version fails schema.load.seats and jig validate.
+			-- A seated pack whose requires.limen excludes the API version fails schema.load.seats and limen validate.
 			local target: schema.Target = {
 				id = "example",
 				path = ".",
 				pack = "base@0.2.0",
 				seats = {
-					["jig/future-pack"] = {
+					["limen/future-pack"] = {
 						version = "0.1.0",
 						settings = {},
 					},
@@ -838,16 +838,16 @@ return function(report: Report)
 			}
 			local seats, seatIssues = schema.load.seats(target, { root = `{base}/incompat-tree` })
 			local seatJoined = table.concat(seatIssues, "; ")
-			local valRes = jig({ "validate", incompatDir })
+			local valRes = limen({ "validate", incompatDir })
 			local valOut = trim(valRes.stdout .. valRes.stderr)
 			report(
 				seats == nil
 					and contains(seatJoined, incompatRange)
-					and contains(seatJoined, jigApi.version)
+					and contains(seatJoined, limenApi.version)
 					and not valRes.ok
 					and contains(valOut, incompatRange)
-					and contains(valOut, jigApi.version),
-				"schema.load.seats and jig validate refuse an incompatible requires.jig, naming both versions",
+					and contains(valOut, limenApi.version),
+				"schema.load.seats and limen validate refuse an incompatible requires.limen, naming both versions",
 				`seats={seatJoined}; validate={valOut}`
 			)
 
@@ -858,35 +858,35 @@ return function(report: Report)
 				version = "0.1.0",
 				extends = runtime.jsonArray({}),
 				requires = {
-					jig = "^0.2.0",
+					limen = "^0.2.0",
 				},
 				roles = runtime.jsonArray({}),
 			})
 			local compatLoaded, compatIssues = schema.load.pack(compatDir, { person = false })
 			report(
 				compatLoaded ~= nil and #compatIssues == 0,
-				"a pack whose requires.jig is ^0.2.0 loads cleanly",
+				"a pack whose requires.limen is ^0.2.0 loads cleanly",
 				table.concat(compatIssues, "; ")
 			)
 		end
 
-		-- 4. packs/versions and packs/pins contain no import outside @jig/ and their own files.
+		-- 4. packs/versions and packs/pins contain no import outside @limen/ and their own files.
 		do
 			local badImports: { string } = {}
 			local checkedFiles = 0
 			for _, packName in { "versions", "pins" } do
 				local packDir = `{ROOT}/packs/{packName}`
 				local manifest = runtime.jsonDecode(runtime.readFile(`{packDir}/pack.json`)) :: { [string]: any }
-				if typeof(manifest.requires) ~= "table" or typeof((manifest.requires :: any).jig) ~= "string" then
-					table.insert(badImports, `packs/{packName}/pack.json: missing requires.jig`)
+				if typeof(manifest.requires) ~= "table" or typeof((manifest.requires :: any).limen) ~= "string" then
+					table.insert(badImports, `packs/{packName}/pack.json: missing requires.limen`)
 				end
 				for _, rel in collectLuauFiles(packDir) do
 					checkedFiles += 1
 					local source = runtime.readFile(`{packDir}/{rel}`)
 					for _, spec in imports.specs(source) do
-						local isJigApi = spec == "@jig" or string.sub(spec, 1, 5) == "@jig/"
+						local isLimenApi = spec == "@limen" or string.find(spec, "@limen/", 1, true) == 1
 						local isOwn = string.sub(spec, 1, 2) == "./" or string.sub(spec, 1, 6) == "@self/"
-						if isJigApi then
+						if isLimenApi then
 							if string.find(spec, "..", 1, true) ~= nil then
 								table.insert(badImports, `packs/{packName}/{rel}: {spec} (traversal)`)
 							end
@@ -898,7 +898,7 @@ return function(report: Report)
 			end
 			report(
 				checkedFiles > 0 and #badImports == 0,
-				"packs/versions and packs/pins contain no import outside @jig/ and their own files, and declare requires.jig",
+				"packs/versions and packs/pins contain no import outside @limen/ and their own files, and declare requires.limen",
 				if #badImports == 0 then `checked {checkedFiles} file(s)` else table.concat(badImports, "; ")
 			)
 		end

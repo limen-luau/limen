@@ -184,17 +184,17 @@ return function(report: Report)
 		if briefVisit then briefVisit.summary else "no brief visit"
 	)
 
-	-- jig brief check also refuses a brief whose id already has a record in an older subfolder.
+	-- limen brief check also refuses a brief whose id already has a record in an older subfolder.
 	local checked = runtime.run(
 		runtime.executable,
-		{ "run", `{ROOT}/jig.luau`, "brief", "check", old.brief, "--target", `{old.root}/targets/example.json` },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{ROOT}/limen.luau`, "brief", "check", old.brief, "--target", `{old.root}/targets/example.json` },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	report(
 		not checked.ok
 			and string.find(checked.stdout, "has a record already", 1, true) ~= nil
 			and string.find(checked.stdout, "3_greetings/say-hello.md", 1, true) ~= nil,
-		"jig brief check finds an older subfolder record and refuses a duplicate brief id",
+		"limen brief check finds an older subfolder record and refuses a duplicate brief id",
 		(string.gsub(checked.stdout .. checked.stderr, "%s+$", ""))
 	)
 	workspace.remove(runtime, old.base)

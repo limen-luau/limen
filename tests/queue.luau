@@ -1,5 +1,5 @@
 --!strict
--- `jig queue run` on fixture targets, worked by a scripted launcher, each
+-- `limen queue run` on fixture targets, worked by a scripted launcher, each
 -- runner a process of its own so a test can kill it:
 --
 -- - three queued briefs, two at a time: never three children at once, every
@@ -79,7 +79,7 @@ local function cleanup(s: Setup)
 			if tree then
 				pcall(workspace.removeWorktree, runtime :: any, tree, true)
 			end
-			local temp = `{runtime.tempDir()}/jig/{id}`
+			local temp = `{runtime.tempDir()}/limen/{id}`
 			if runtime.isDir(temp) then
 				pcall(workspace.remove, runtime, temp)
 			end
@@ -95,7 +95,7 @@ local function argsOf(s: Setup, extra: { string }): { string }
 end
 
 local ENV = function(s: Setup): { [string]: string }
-	return { JIG_PERSON = "", JIG_TEST_WORKFLOW = s.workflow }
+	return { LIMEN_PERSON = "", LIMEN_TEST_WORKFLOW = s.workflow }
 end
 
 -- A runner, its output gathered as it comes.
@@ -373,7 +373,7 @@ local function alive(report: Report)
 			and count(out, ": starting") == 0
 			and #ran == 1
 			and readLock(s) ~= nil,
-		"a run whose jig run process an earlier runner started, still alive, is left to it, and the lock keeps it for the next runner",
+		"a run whose limen run process an earlier runner started, still alive, is left to it, and the lock keeps it for the next runner",
 		`{#ran} run(s); left {count(out, "so it is left to it")}, resumed {count(out, "resuming run")}, started {count(out, ": starting")}; lock {if readLock(s) then "kept" else "gone"}`
 	)
 	report(
@@ -598,7 +598,7 @@ end
 return function(report: Report)
 	claimed(report)
 	if runtime.lacks.spawn then
-		runtime.print(`skip  jig queue run: {runtime.name} cannot start a process and watch it, so this runs on Lune`)
+		runtime.print(`skip  limen queue run: {runtime.name} cannot start a process and watch it, so this runs on Lune`)
 		return
 	end
 	parallel(report)

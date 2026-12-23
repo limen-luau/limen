@@ -21,7 +21,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return (string.gsub(dir, "\\", "/"))
 end
@@ -56,9 +56,9 @@ end
 return function(report: Report)
 	local base = scratch("escapes")
 	local work, outside = `{base}/workspace`, `{base}/outside`
-	workspace.makeDirs(runtime :: any, `{work}/.jig/local/run`)
+	workspace.makeDirs(runtime :: any, `{work}/.limen/local/run`)
 	workspace.makeDirs(runtime :: any, outside)
-	runtime.writeFile(`{work}/.jig/local/run/commits.json`, "{}\n")
+	runtime.writeFile(`{work}/.limen/local/run/commits.json`, "{}\n")
 	runtime.writeFile(`{outside}/secret.txt`, "not the workspace's\n")
 
 	-- The real session's calls, in a workspace of their own.

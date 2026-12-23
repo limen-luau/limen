@@ -322,7 +322,7 @@ function workspace.git(
 end
 
 -- Where a target's worktrees go: its `worktrees` relative to its checkout
--- (with `{id}` the target's id) when set, else `~/.jig/worktrees/<id>` under
+-- (with `{id}` the target's id) when set, else `~/.limen/worktrees/<id>` under
 -- the home folder (`USERPROFILE`, then `HOME`).
 function workspace.worktreesOf(
 	checkout: string,
@@ -337,7 +337,7 @@ function workspace.worktreesOf(
 	if not home then
 		return nil, `no home directory (neither USERPROFILE nor HOME is set); set one, or set worktrees on target {target.id}`
 	end
-	return normalize(`{home}/.jig/worktrees/{target.id}`), nil
+	return normalize(`{home}/.limen/worktrees/{target.id}`), nil
 end
 
 export type EnvOptions = {
@@ -505,10 +505,10 @@ function workspace.removeWorktree(tools: Tools, worktree: { checkout: string, di
 	return true, nil
 end
 
-local OWN = ".jig/"
+local OWN = ".limen/"
 
 local function isOwn(path: string): boolean
-	return path == ".jig" or string.sub(path, 1, #OWN) == OWN
+	return path == ".limen" or string.sub(path, 1, #OWN) == OWN
 end
 
 local function gitLong(tools: Tools, dir: string, args: { string }): (string?, string?)
@@ -598,7 +598,7 @@ export type SavedUncommitted = {
 }
 
 -- Saves uncommitted tracked edits (as a patch) and untracked non-ignored files
--- (excluding `.jig/`) from `worktreeDir` into `<runDir>/uncommitted/`. Returns
+-- (excluding `.limen/`) from `worktreeDir` into `<runDir>/uncommitted/`. Returns
 -- nil when there is nothing to save, or nil and an error if saving fails.
 function workspace.saveUncommitted(tools: Tools, worktreeDir: string, runDir: string): (SavedUncommitted?, string?)
 	local entries = gitStatus.read(function(program: string, argv: { string })
@@ -637,7 +637,7 @@ function workspace.saveUncommitted(tools: Tools, worktreeDir: string, runDir: st
 			"HEAD",
 			"--",
 			".",
-			":(exclude).jig",
+			":(exclude).limen",
 		})
 		if not diff.ok then
 			return nil, `git diff failed in {worktreeDir}: {(string.gsub(diff.stderr .. diff.stdout, "%s+$", ""))}`

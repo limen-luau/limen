@@ -1,8 +1,8 @@
 --!strict
 -- Cross-document keys, references (single and list, across specialization and
 -- seated packs), relative Markdown body links (skipping fenced code blocks),
--- status plugs with `{pack}`, `{document}`, and `{index}` (including `@jig`
--- provisioning and target run history from a temporary jig home), written
+-- status plugs with `{pack}`, `{document}`, and `{index}` (including `@limen`
+-- provisioning and target run history from a temporary limen home), written
 -- `status` refusal under a status plug, failing-plug `unknown` fallback, and
 -- `--format json` validation against `schemas/documents.json`.
 --
@@ -17,7 +17,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -30,10 +30,10 @@ local function write(path: string, value: unknown)
 	runtime.writeFile(path, if typeof(value) == "string" then value else runtime.jsonEncode(value) .. "\n")
 end
 
-local function runJig(args: { string }, env: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, env: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if env then
 		for k, v in env do
 			mergedEnv[k] = v
@@ -66,8 +66,8 @@ end
 
 local STATUS_PLUG_SCRIPT = table.concat({
 	"--!strict",
-	'local jig = require("@jig")',
-	'local runtime = require("@jig/runtime")',
+	'local limen = require("@limen")',
+	'local runtime = require("@limen/runtime")',
 	"",
 	"local docPath = runtime.args[1]",
 	"local indexPath = runtime.args[2]",
@@ -93,7 +93,7 @@ local STATUS_PLUG_SCRIPT = table.concat({
 	"\tlocal fm = run.brief",
 	'\tif typeof(fm) == "table" and fm.report == key then',
 	'\t\tif run.outcome == "accepted" then',
-	'\t\t\truntime.print(runtime.jsonEncode({ status = "done", detail = `run {run.id} accepted ({run.integration.strategy}, closed {run.closed}) via api {jig.version}` }))',
+	'\t\t\truntime.print(runtime.jsonEncode({ status = "done", detail = `run {run.id} accepted ({run.integration.strategy}, closed {run.closed}) via api {limen.version}` }))',
 	"\t\t\truntime.exit(0)",
 	'\t\telseif run.outcome == "waiting" then',
 	'\t\t\truntime.print(runtime.jsonEncode({ status = "waiting", detail = `run {run.id} waiting` }))',
@@ -123,14 +123,14 @@ local STATUS_PLUG_SCRIPT = table.concat({
 
 local FAILING_PLUG_SCRIPT = table.concat({
 	"--!strict",
-	'local runtime = require("@jig/runtime")',
+	'local runtime = require("@limen/runtime")',
 	'runtime.eprint("boom from failing plug")',
 	"runtime.exit(2)",
 }, "\n") .. "\n"
 
 local GARBAGE_PLUG_SCRIPT = table.concat({
 	"--!strict",
-	'local runtime = require("@jig/runtime")',
+	'local runtime = require("@limen/runtime")',
 	'runtime.print("not valid json at all")',
 }, "\n") .. "\n"
 
@@ -218,7 +218,7 @@ local function writeFixtureRun(
 		state = {
 			worktree = {
 				checkout = checkout,
-				branch = `jig/{runId}`,
+				branch = `limen/{runId}`,
 				base = "main",
 				commit = "0000000000000000000000000000000000000001",
 				dir = `{runsDir}/wt-{runId}`,
@@ -259,9 +259,9 @@ return function(report: Report)
 
 	local okRun, errRun = pcall(function()
 		local targetDir = `{base}/sample-target`
-		local packDir = `{targetDir}/.jig/packs/fixture`
-		local emptyJigHome = `{base}/jig-home-empty`
-		workspace.makeDirs(runtime :: any, emptyJigHome)
+		local packDir = `{targetDir}/.limen/packs/fixture`
+		local emptyLimenHome = `{base}/limen-home-empty`
+		workspace.makeDirs(runtime :: any, emptyLimenHome)
 
 		-- Primary local pack defining report, specialized incident-report,
 		-- incident (referencing report), and failing/invalid status plug kinds.
@@ -369,10 +369,10 @@ return function(report: Report)
 			},
 		})
 
-		-- Installed seated pack under `.jig/local/packs/ext-seat` referencing
-		-- `fixture/report` across packs and using `@jig/runtime` in its own
-		-- status plug to verify `.jig/local/api/` provisioning.
-		local seatInstalled = `{targetDir}/.jig/local/packs/ext-seat`
+		-- Installed seated pack under `.limen/local/packs/ext-seat` referencing
+		-- `fixture/report` across packs and using `@limen/runtime` in its own
+		-- status plug to verify `.limen/local/api/` provisioning.
+		local seatInstalled = `{targetDir}/.limen/local/packs/ext-seat`
 		write(`{seatInstalled}/pack.json`, {
 			id = "ext-seat",
 			version = "0.1.0",
@@ -404,7 +404,7 @@ return function(report: Report)
 			},
 		})
 		local seatSource = schema.install.normalizeSource(`{base}/ext-seat-src`)
-		write(`{targetDir}/.jig/jig.lock`, {
+		write(`{targetDir}/.limen/limen.lock`, {
 			version = 1,
 			packs = {
 				["ext-seat"] = {
@@ -416,7 +416,7 @@ return function(report: Report)
 				},
 			},
 		})
-		local targetFile = `{targetDir}/.jig/jig.json`
+		local targetFile = `{targetDir}/.limen/limen.json`
 		write(targetFile, {
 			id = "sample-target",
 			pack = "./packs/fixture",
@@ -472,7 +472,7 @@ return function(report: Report)
 		-- 1. Clean set passes check: reference to base kind accepts specialized
 		--    document (both within the same pack and across seated packs), and
 		--    links inside fenced code blocks / inline code are ignored.
-		local cleanCheck = runJig({ "docs", "check", targetDir }, { JIG_HOME = emptyJigHome })
+		local cleanCheck = runLimen({ "docs", "check", targetDir }, { LIMEN_HOME = emptyLimenHome })
 		report(
 			cleanCheck.ok and contains(cleanCheck.stdout, "4 document(s) checked"),
 			"reference to base kind accepts specialized document across packs and fenced links are ignored",
@@ -480,12 +480,12 @@ return function(report: Report)
 		)
 
 		-- 2. Status plug runs once per document per command with a single shared
-		--    index, provisions `.jig/local/api/` for installed packs, and shows
+		--    index, provisions `.limen/local/api/` for installed packs, and shows
 		--    derived status in list, show, and JSON (validating against schemas/documents.json).
 		local plugLog = `{base}/plug-calls.log`
-		local listNoRuns = runJig(
+		local listNoRuns = runLimen(
 			{ "docs", "list", targetDir },
-			{ JIG_HOME = emptyJigHome, FIXTURE_PLUG_LOG = plugLog }
+			{ LIMEN_HOME = emptyLimenHome, FIXTURE_PLUG_LOG = plugLog }
 		)
 		local plugCalls = if runtime.isFile(plugLog) then linesOf(runtime.readFile(plugLog)) else {}
 		local indexPathsSeen: { [string]: boolean } = {}
@@ -504,16 +504,16 @@ return function(report: Report)
 				and contains(listNoRuns.stdout, "reports/r1.md\tfixture/report\t1.0.0\treferenced\tFirst Report")
 				and contains(listNoRuns.stdout, "reports/r2-incident.md\tfixture/incident-report\t1.0.0\treferenced\tSpecialized Report")
 				and contains(listNoRuns.stdout, "reviews/rev1.md\text-seat/review\t1.0.0\topen")
-				and runtime.isFile(`{targetDir}/.jig/local/api/init.luau`)
-				and runtime.isFile(`{targetDir}/.jig/local/.luaurc`),
-			"status plug runs once per document with one shared index, provisions .jig/local/api/, and list shows derived status",
+				and runtime.isFile(`{targetDir}/.limen/local/api/init.luau`)
+				and runtime.isFile(`{targetDir}/.limen/local/.luaurc`),
+			"status plug runs once per document with one shared index, provisions .limen/local/api/, and list shows derived status",
 			`calls={#plugCalls}; uniqueIndex={uniqueIndexCount}; out={listNoRuns.stdout}`
 		)
 
-		-- 3. Fixture run in a temporary jig home feeds `{index}` so status plug
+		-- 3. Fixture run in a temporary limen home feeds `{index}` so status plug
 		--    derives status from run data (accepted & waiting) across list, show, and JSON.
-		local jigHomeWithRuns = `{base}/jig-home-runs`
-		local runsDir = `{jigHomeWithRuns}/runs`
+		local limenHomeWithRuns = `{base}/limen-home-runs`
+		local runsDir = `{limenHomeWithRuns}/runs`
 		writeFixtureRun(
 			runsDir,
 			"20261222T100000Z-aaaa11",
@@ -537,11 +537,11 @@ return function(report: Report)
 			false
 		)
 
-		local listRuns = runJig({ "docs", "list", targetDir }, { JIG_HOME = jigHomeWithRuns })
-		local showRun = runJig({ "docs", "show", targetDir, "reports/r1.md" }, { JIG_HOME = jigHomeWithRuns })
-		local listJson = runJig({ "docs", "list", targetDir, "--format", "json" }, { JIG_HOME = jigHomeWithRuns })
-		local showJson = runJig({ "docs", "show", targetDir, "incidents/i1.md", "--format", "json" }, { JIG_HOME = jigHomeWithRuns })
-		local checkJson = runJig({ "docs", "check", targetDir, "--format", "json" }, { JIG_HOME = jigHomeWithRuns })
+		local listRuns = runLimen({ "docs", "list", targetDir }, { LIMEN_HOME = limenHomeWithRuns })
+		local showRun = runLimen({ "docs", "show", targetDir, "reports/r1.md" }, { LIMEN_HOME = limenHomeWithRuns })
+		local listJson = runLimen({ "docs", "list", targetDir, "--format", "json" }, { LIMEN_HOME = limenHomeWithRuns })
+		local showJson = runLimen({ "docs", "show", targetDir, "incidents/i1.md", "--format", "json" }, { LIMEN_HOME = limenHomeWithRuns })
+		local checkJson = runLimen({ "docs", "check", targetDir, "--format", "json" }, { LIMEN_HOME = limenHomeWithRuns })
 
 		local listDoc, listErrs = validateDocumentsJson(listJson.stdout, schemasLoaded, glossary)
 		local showDoc, showErrs = validateDocumentsJson(showJson.stdout, schemasLoaded, glossary)
@@ -591,19 +591,19 @@ return function(report: Report)
 				and i1Json.references.report == "reports/r2-incident.md"
 				and typeof(i1Json.references.related) == "table"
 				and #(i1Json.references.related :: { string }) == 2,
-			"fixture runs in temporary jig home feed status plug in list, show, and JSON validated against schemas/documents.json",
+			"fixture runs in temporary limen home feed status plug in list, show, and JSON validated against schemas/documents.json",
 			`listErrs={joined(listErrs)}; showErrs={joined(showErrs)}; checkErrs={joined(checkErrs)}; show={showRun.stdout}`
 		)
 
 		-- 4. Renaming and renumbering a referenced document breaks its references,
-		--    and fixing them passes `jig docs check` again.
+		--    and fixing them passes `limen docs check` again.
 		local r1Original = runtime.readFile(`{targetDir}/docs-root/reports/r1.md`)
 		runtime.removeFile(`{targetDir}/docs-root/reports/r1.md`)
 		write(
 			`{targetDir}/docs-root/reports/r10.md`,
 			"---\nkind: fixture/report\nversion: 1.0.0\nnumber: 10\ntitle: Renumbered Report\n---\n\n## Summary\n\nMoved and renumbered.\n"
 		)
-		local brokenAfterRename = runJig({ "docs", "check", targetDir }, { JIG_HOME = emptyJigHome })
+		local brokenAfterRename = runLimen({ "docs", "check", targetDir }, { LIMEN_HOME = emptyLimenHome })
 		local renameLines = linesOf(brokenAfterRename.stdout)
 		local sawBrokenRef, sawBrokenLink = false, false
 		for _, line in renameLines do
@@ -625,10 +625,10 @@ return function(report: Report)
 		local i1Fixed = string.gsub(i1Original, "related: %[1, 2%]", "related: [10, 2]", 1)
 		i1Fixed = string.gsub(i1Fixed, "%.%./reports/r1%.md", "../reports/r10.md", 1) :: string
 		write(`{targetDir}/docs-root/incidents/i1.md`, i1Fixed)
-		local fixedCheck = runJig({ "docs", "check", targetDir }, { JIG_HOME = emptyJigHome })
+		local fixedCheck = runLimen({ "docs", "check", targetDir }, { LIMEN_HOME = emptyLimenHome })
 		report(
 			fixedCheck.ok,
-			"fixing the reference and body link after renaming and renumbering passes jig docs check",
+			"fixing the reference and body link after renaming and renumbering passes limen docs check",
 			fixedCheck.stdout .. fixedCheck.stderr
 		)
 
@@ -639,7 +639,7 @@ return function(report: Report)
 
 		-- 5. Missing key reference, duplicate key (across base & specialized kind),
 		--    broken body link, and written `status` under a status plug each fail
-		--    `jig docs check` naming the document (and naming the plug for status).
+		--    `limen docs check` naming the document (and naming the plug for status).
 		write(
 			`{targetDir}/docs-root/incidents/missing-ref.md`,
 			"---\nkind: fixture/incident\nversion: 1.0.0\ncode: inc-missing\nreport: 999\n---\n\n## Summary\n\nPoints to missing key.\n"
@@ -657,8 +657,8 @@ return function(report: Report)
 			"---\nkind: fixture/report\nversion: 1.0.0\nnumber: 50\ntitle: Hand Written Status\nstatus: done\n---\n\n## Summary\n\nMust be refused.\n"
 		)
 
-		local failCheck = runJig({ "docs", "check", targetDir }, { JIG_HOME = emptyJigHome })
-		local failCheckJson = runJig({ "docs", "check", targetDir, "--format", "json" }, { JIG_HOME = emptyJigHome })
+		local failCheck = runLimen({ "docs", "check", targetDir }, { LIMEN_HOME = emptyLimenHome })
+		local failCheckJson = runLimen({ "docs", "check", targetDir, "--format", "json" }, { LIMEN_HOME = emptyLimenHome })
 		local failDoc, failJsonErrs = validateDocumentsJson(failCheckJson.stdout, schemasLoaded, glossary)
 		local failLines = linesOf(failCheck.stdout)
 		local hasMissingRef, hasDupKey, hasBadLink, hasWrittenStatus = false, false, false, false
@@ -706,10 +706,10 @@ return function(report: Report)
 			`{targetDir}/docs-root/plugs/garbage-doc.md`,
 			"---\nkind: fixture/garbage-plug\nversion: 1.0.0\ntitle: Garbage Plug Doc\n---\n\n## Summary\n\nText.\n"
 		)
-		local listFailPlug = runJig({ "docs", "list", targetDir }, { JIG_HOME = emptyJigHome })
-		local showFailPlug = runJig({ "docs", "show", targetDir, "plugs/fail-doc.md" }, { JIG_HOME = emptyJigHome })
-		local listFailJson = runJig({ "docs", "list", targetDir, "--format", "json" }, { JIG_HOME = emptyJigHome })
-		local checkWithFailPlug = runJig({ "docs", "check", targetDir, "--format", "json" }, { JIG_HOME = emptyJigHome })
+		local listFailPlug = runLimen({ "docs", "list", targetDir }, { LIMEN_HOME = emptyLimenHome })
+		local showFailPlug = runLimen({ "docs", "show", targetDir, "plugs/fail-doc.md" }, { LIMEN_HOME = emptyLimenHome })
+		local listFailJson = runLimen({ "docs", "list", targetDir, "--format", "json" }, { LIMEN_HOME = emptyLimenHome })
+		local checkWithFailPlug = runLimen({ "docs", "check", targetDir, "--format", "json" }, { LIMEN_HOME = emptyLimenHome })
 		local failPlugDoc, failPlugErrs = validateDocumentsJson(listFailJson.stdout, schemasLoaded, glossary)
 		local failEntry: schema.DocumentRecord? = nil
 		local garbageEntry: schema.DocumentRecord? = nil

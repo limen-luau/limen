@@ -1,6 +1,6 @@
 --!strict
--- Published runtime helper for pack checks (`require("@jig/runtime")`).
--- Exposes jig's cross-runtime (Lune and Lute) adapter without exposing internal
+-- Published runtime helper for pack checks (`require("@limen/runtime")`).
+-- Exposes limen's cross-runtime (Lune and Lute) adapter without exposing internal
 -- modules.
 
 local runtime = require("../runtime")

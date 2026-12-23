@@ -3,7 +3,7 @@
 -- reads.pack is written whole under `## Guides` after the task and before what
 -- was handed over, each under a heading naming its pack path; non-Markdown
 -- entries such as the role's own JSON are excluded; layered packs and packs
--- seated in a project's `.jig/` resolve guides from the layer that provides
+-- seated in a project's `.limen/` resolve guides from the layer that provides
 -- them; a missing reads.pack file fails the node before any session starts,
 -- naming both the file and the role; and clearance still passes on a handoff
 -- that does not carry a guide's words.
@@ -24,7 +24,7 @@ local ROOT = fixtures.ROOT
 local git = fixtures.git
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -49,7 +49,7 @@ local function cleanupRuns(runsDir: string)
 			if tree then
 				pcall(workspace.removeWorktree, runtime :: any, tree, true)
 			end
-			local temp = `{runtime.tempDir()}/jig/{id}`
+			local temp = `{runtime.tempDir()}/limen/{id}`
 			if runtime.isDir(temp) then
 				pcall(workspace.remove, runtime, temp)
 			end
@@ -179,17 +179,17 @@ return function(report: Report)
 		workspace.remove(runtime, f.base)
 	end
 
-	-- 3. Project seated in `.jig/jig.json` with a local `./packs/sample` pack
-	--    holding its guide inside `.jig/`.
+	-- 3. Project seated in `.limen/limen.json` with a local `./packs/sample` pack
+	--    holding its guide inside `.limen/`.
 	do
 		local base = scratch("seat-guides")
-		local jigRoot = `{base}/jig-root`
+		local limenRoot = `{base}/limen-root`
 		local repo = `{base}/sample-project`
-		workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
-		fixtures.copyTree(`{ROOT}/packs/base`, `{jigRoot}/packs/base`)
-		fixtures.copyTree(`{ROOT}/schemas`, `{jigRoot}/schemas`)
+		workspace.makeDirs(runtime :: any, `{limenRoot}/targets`)
+		fixtures.copyTree(`{ROOT}/packs/base`, `{limenRoot}/packs/base`)
+		fixtures.copyTree(`{ROOT}/schemas`, `{limenRoot}/schemas`)
 
-		write(`{repo}/.gitignore`, ".jig/\n.artifacts/\n")
+		write(`{repo}/.gitignore`, ".limen/\n.artifacts/\n")
 		write(`{repo}/src/hello.txt`, "hello\n")
 		write(`{repo}/docs/guide.md`, "# Guide\n\nThe sample says hello.\n")
 		write(`{repo}/build.luau`, 'print("BUILD-OK")\n')
@@ -200,7 +200,7 @@ return function(report: Report)
 		git(repo, { "add", "." })
 		git(repo, { "commit", "-q", "-m", "feat: add the sample project" })
 
-		local packDir = `{repo}/.jig/packs/sample`
+		local packDir = `{repo}/.limen/packs/sample`
 		write(`{packDir}/pack.json`, {
 			id = "sample",
 			version = "0.1.0",
@@ -227,7 +227,7 @@ return function(report: Report)
 			exposes = { sample = { "docs/**", "README.md" } },
 		})
 		write(`{packDir}/guides/local-style.md`, "# Local Style\n\nSEAT-GUIDE-9c4: keep every greeting plain.\n")
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			worktrees = "../{id}-runs",
@@ -249,7 +249,7 @@ return function(report: Report)
 		local runsDir = `{base}/runs`
 		local created = workflow.create({
 			file = wfFile,
-			root = jigRoot,
+			root = limenRoot,
 			runs = runsDir,
 			inputs = { brief = briefFile },
 			policy = "interactive",
@@ -261,7 +261,7 @@ return function(report: Report)
 			string.find(seatPacket, "\n## Guides\n", 1, true) ~= nil
 				and string.find(seatPacket, "\n### guides/local-style.md\n", 1, true) ~= nil
 				and string.find(seatPacket, "SEAT-GUIDE-9c4: keep every greeting plain.", 1, true) ~= nil,
-			"a pack loaded from a fixture project's .jig/ reads its guides from there",
+			"a pack loaded from a fixture project's .limen/ reads its guides from there",
 			string.match(seatPacket, "SEAT%-GUIDE[^\n]*") or "guide text missing"
 		)
 
@@ -298,12 +298,12 @@ return function(report: Report)
 		workspace.remove(runtime, f.base)
 	end
 
-	-- 5. Jig's own pack and writer guide: verifies voice.md reaches jig's
+	-- 5. Limen's own pack and writer guide: verifies voice.md reaches limen's
 	--    technical-writer packet and reports its size before and after.
 	do
-		local base = scratch("jig-writer-size")
-		local repo = `{base}/jig-checkout`
-		write(`{repo}/README.md`, "# jig\n")
+		local base = scratch("limen-writer-size")
+		local repo = `{base}/limen-checkout`
+		write(`{repo}/README.md`, "# limen\n")
 		write(`{repo}/docs/runtimes.md`, "# Runtimes\n")
 		write(`{repo}/src/init.luau`, "return {}\n")
 		git(repo, { "init", "-q", "-b", "main" })
@@ -312,15 +312,15 @@ return function(report: Report)
 		git(repo, { "add", "." })
 		git(repo, { "commit", "-q", "-m", "feat: seed fixture checkout" })
 
-		local targetFile = `{repo}/.jig/jig.json`
-		write(targetFile, { id = "jig", pack = "jig@0.2.0" })
+		local targetFile = `{repo}/.limen/limen.json`
+		write(targetFile, { id = "limen", pack = "limen@0.2.0" })
 		local runDir = `{base}/run`
 		workspace.makeDirs(runtime :: any, runDir)
 		local wt = workspace.addWorktree(runtime :: any, {
 			checkout = repo,
 			base = "main",
 			dir = `{base}/wt`,
-			branch = "jig/writer-size",
+			branch = "limen/writer-size",
 		}) :: any
 		local wf = runtime.jsonDecode(runtime.readFile(`{ROOT}/workflows/sprint.json`)) :: any
 		local docNode: any = nil
@@ -365,17 +365,17 @@ return function(report: Report)
 		local withoutGuides = if opened.ok and opened.packet then table.clone(opened.packet) else {}
 		withoutGuides.guides = nil
 		local beforeText = if opened.ok and opened.packet then agent.render(withoutGuides) else ""
-		local voiceBody = string.gsub(string.gsub(runtime.readFile(`{ROOT}/packs/jig/guides/voice.md`), "\r\n", "\n"), "\n+$", "")
+		local voiceBody = string.gsub(string.gsub(runtime.readFile(`{ROOT}/packs/limen/guides/voice.md`), "\r\n", "\n"), "\n+$", "")
 		report(
 			opened.ok
 				and string.find(afterText, "\n## Guides\n\n### guides/voice.md\n\n", 1, true) ~= nil
 				and string.find(afterText, voiceBody, 1, true) ~= nil
 				and #afterText > #beforeText,
-			"jig's technical-writer packet includes packs/jig/guides/voice.md under ## Guides",
+			"limen's technical-writer packet includes packs/limen/guides/voice.md under ## Guides",
 			if opened.ok then `before={#beforeText} bytes, after={#afterText} bytes, delta=+{#afterText - #beforeText} bytes` else tostring(opened.summary)
 		)
 		workspace.removeWorktree(runtime :: any, wt, true)
-		local temp = `{runtime.tempDir()}/jig/{runId}`
+		local temp = `{runtime.tempDir()}/limen/{runId}`
 		if runtime.isDir(temp) then
 			pcall(workspace.remove, runtime, temp)
 		end

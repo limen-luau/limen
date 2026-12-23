@@ -33,7 +33,7 @@
 		"astro"
 	],
 	"scope": ["src", "workflows", "schemas", "packs/base", "plugs"],
-	"strip": ["jig"],
+	"strip": ["limen"],
 	"exampleMarks": ["for example", "such as", "e.g."],
 	"commentPrefixes": ["--"],
 	"against": "main",

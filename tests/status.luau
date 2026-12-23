@@ -18,7 +18,7 @@ local function git(dir: string, args: { string })
 end
 
 return function(report: Report)
-	local dir = `{runtime.tempDir()}/jig-tests-status-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-status-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	runtime.makeDir(dir)
 	git(dir, { "init", "--quiet" })
 	git(dir, { "config", "user.name", "Fixture" })

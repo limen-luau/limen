@@ -1,5 +1,5 @@
 --!strict
--- `jig queue summary` on fixture runs a queue file names, written by hand:
+-- `limen queue summary` on fixture runs a queue file names, written by hand:
 --
 -- - one run accepted, one stopped, one waiting at review, one waiting on a
 --   client: the counts are 1, 1, 1 and 1 otherwise, and the total is the sum
@@ -13,7 +13,7 @@
 -- - changing one run's record changes the summary.
 --
 -- Run from tests/run. The printed summary is read through a process of its
--- own, as jig prints it.
+-- own, as limen prints it.
 
 local runtime = require("@runtime")
 local summary = require("@queue/summary")
@@ -92,7 +92,7 @@ local function trim(text: string): string
 end
 
 return function(report: Report)
-	local base = `{runtime.tempDir()}/jig-summary-{os.time()}-{math.random(1, 1e6)}`
+	local base = `{runtime.tempDir()}/limen-summary-{os.time()}-{math.random(1, 1e6)}`
 	local runs = `{base}/runs`
 	run(runs, "r-accepted", {
 		status = "finished",
@@ -185,7 +185,7 @@ return function(report: Report)
 			and string.find(out, "  run r-stopped (example stopped): implement attempt 1", 1, true) ~= nil
 			and string.find(out, "  example stopped, flag 2: Anything in `docs/` that would need to change.", 1, true) ~= nil
 			and string.find(out, "1 accepted, 1 stopped, 1 waiting, 1 otherwise", 1, true) ~= nil,
-		"jig queue summary, given no queue, prints the latest queue's counts, cost, the run with no cost recorded, and the unanswered flag",
+		"limen queue summary, given no queue, prints the latest queue's counts, cost, the run with no cost recorded, and the unanswered flag",
 		trim(out .. printed.stderr)
 	)
 

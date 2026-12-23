@@ -14,10 +14,10 @@ local READ_RULE = "Rule: a role reads only what it owns plus what other roles ex
 local EXPOSE_RULE = "Rule: a role exposes only what it owns"
 
 -- Runs this command line on the runtime running the tests, in the scope fixture root.
-local function jig(args: { string }): (boolean, string)
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function limen(args: { string }): (boolean, string)
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local result = runtime.run(runtime.executable, argv, { cwd = FIXTURES, env = { JIG_PERSON = "" } })
+	local result = runtime.run(runtime.executable, argv, { cwd = FIXTURES, env = { LIMEN_PERSON = "" } })
 	return result.ok, result.stdout .. result.stderr
 end
 
@@ -44,24 +44,24 @@ end
 
 return function(report: Report)
 	-- The command line, on fixture file lists.
-	local ok, output = jig({ "scope", "check", "sample", "--files", "unmapped.txt" })
+	local ok, output = limen({ "scope", "check", "sample", "--files", "unmapped.txt" })
 	report(
 		not ok and contains(output, "unmapped: notes/stray.md", "1 unmapped"),
 		"scope check exits 1 on an unmapped file, naming it",
 		output
 	)
 
-	ok, output = jig({ "scope", "check", "sample", "--files", "sample-files.txt" })
+	ok, output = limen({ "scope", "check", "sample", "--files", "sample-files.txt" })
 	report(ok and contains(output, "11 tracked, 11 mapped, 0 unmapped, 0 owned by more than one role"), "the same list without it passes", output)
 
-	ok, output = jig({ "scope", "check", "sample", "--pack", "overlap", "--files", "overlap.txt" })
+	ok, output = limen({ "scope", "check", "sample", "--pack", "overlap", "--files", "overlap.txt" })
 	report(
 		not ok and contains(output, "owned by more than one role: docs/interface/classes.md: engine-engineer, technical-writer"),
 		"scope check exits 1 on a file owned by two roles, naming it and both roles",
 		output
 	)
 
-	ok, output = jig({ "validate", "writer-reads-host", "--files", "sample-files.txt" })
+	ok, output = limen({ "validate", "writer-reads-host", "--files", "sample-files.txt" })
 	report(
 		not ok and contains(output, 'role.reads.targets.sample[3]: "host/**" reaches host/manifest.toml', READ_RULE),
 		"validate exits 1 on a technical writer granted host/**, naming the path and the rule",

@@ -1,5 +1,5 @@
 --!strict
--- Legacy document importer (`jig docs import`): discovers Markdown files under
+-- Legacy document importer (`limen docs import`): discovers Markdown files under
 -- a source directory, runs each kind's optional import plug (or injects `kind`
 -- and `version` into front matter while keeping existing fields and body),
 -- validates converted documents against existing target documents plus the

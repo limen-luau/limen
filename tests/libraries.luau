@@ -1,11 +1,11 @@
 --!strict
 -- Pack libraries: `@<library>` sources holding one pack per top-level folder
 -- (`<pack>/pack.json`), released by subfolder tags `<pack>/vX.Y.Z`, installed
--- under `.jig/local/packs/@<library>/<pack>/` with commit and tag in
--- `.jig/jig.lock`, seated under `.jig/seats/@<library>/<pack>/`, cross-pack
+-- under `.limen/local/packs/@<library>/<pack>/` with commit and tag in
+-- `.limen/limen.lock`, seated under `.limen/seats/@<library>/<pack>/`, cross-pack
 -- kind specialization (`@<library>/<pack>/<kind>`), bare pack name resolution
 -- and ambiguity errors across CLI commands, refusal of flat ids in libraries
--- and of the reserved `@jig` library name, and byte-for-byte preservation of
+-- and of the reserved `@limen` library name, and byte-for-byte preservation of
 -- existing flat-source installs.
 --
 -- Run from tests/run or tests/only libraries.
@@ -21,7 +21,7 @@ local ROOT = fixtures.ROOT
 local git = fixtures.git
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -43,10 +43,10 @@ local function contains(text: string, needle: string): boolean
 	return string.find(text, needle, 1, true) ~= nil
 end
 
-local function jig(args: { string }, cwd: string?, extraEnv: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function limen(args: { string }, cwd: string?, extraEnv: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local env: { [string]: string } = { JIG_PERSON = "" }
+	local env: { [string]: string } = { LIMEN_PERSON = "" }
 	if extraEnv then
 		for k, v in extraEnv do
 			env[k] = v
@@ -198,11 +198,11 @@ local function writeProjectRepo(repo: string)
 	write(`{repo}/docs/guide.md`, "# Guide\n")
 	initRepo(repo)
 	commitAll(repo, "feat: add sample project")
-	write(`{repo}/.git/info/exclude`, ".jig/\n.artifacts/\nlegacy/\n")
+	write(`{repo}/.git/info/exclude`, ".limen/\n.artifacts/\nlegacy/\n")
 end
 
 local function writeLocalPack(repo: string, extendsNote: boolean)
-	local packDir = `{repo}/.jig/packs/sample`
+	local packDir = `{repo}/.limen/packs/sample`
 	local manifest: { [string]: any } = {
 		id = "sample",
 		version = "0.1.0",
@@ -250,8 +250,8 @@ end
 
 return function(report: Report)
 	local base = scratch("libraries")
-	local emptyJigHome = `{base}/jig-home`
-	workspace.makeDirs(runtime :: any, emptyJigHome)
+	local emptyLimenHome = `{base}/limen-home`
+	workspace.makeDirs(runtime :: any, emptyLimenHome)
 	local glossary = schema.load.glossary(`{ROOT}/schemas`) :: { [string]: any }
 	local schemasLoaded = schema.load.schemas(`{ROOT}/schemas`) :: { [string]: { [string]: any } }
 
@@ -263,12 +263,12 @@ return function(report: Report)
 
 		-- 1. Seat @lib/a@1.0.0 and @lib/b@2.0.0: install both from one library
 		--    at different commits, locked by commit with their subfolder tags,
-		--    landed under .jig/local/packs/@lib/a and .jig/local/packs/@lib/b.
+		--    landed under .limen/local/packs/@lib/a and .limen/local/packs/@lib/b.
 		local repo = `{base}/project-one`
 		writeProjectRepo(repo)
 		writeLocalPack(repo, true)
 		local libRelSource = "../../repos/lib"
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = {
@@ -280,14 +280,14 @@ return function(report: Report)
 			},
 		})
 
-		local inst1 = jig({ "install", repo })
-		local lockFile = `{repo}/.jig/jig.lock`
+		local inst1 = limen({ "install", repo })
+		local lockFile = `{repo}/.limen/limen.lock`
 		local lockRaw1 = if runtime.isFile(lockFile) then runtime.readFile(lockFile) else ""
 		local lockData1 = if lockRaw1 ~= "" then runtime.jsonDecode(lockRaw1) :: any else nil
 		local entryA = if lockData1 and typeof(lockData1.packs) == "table" then lockData1.packs["@lib/a"] else nil
 		local entryB = if lockData1 and typeof(lockData1.packs) == "table" then lockData1.packs["@lib/b"] else nil
-		local dirA = `{repo}/.jig/local/packs/@lib/a`
-		local dirB = `{repo}/.jig/local/packs/@lib/b`
+		local dirA = `{repo}/.limen/local/packs/@lib/a`
+		local dirB = `{repo}/.limen/local/packs/@lib/b`
 
 		report(
 			inst1.ok
@@ -312,15 +312,15 @@ return function(report: Report)
 				and entryB.commit == commits.b200
 				and entryB.sha256 == schema.install.hashTree(dirB)
 				and contains(runtime.readFile(`{dirA}/guides/a.md`), "Version 1.0.0."),
-			"seating @lib/a@1.0.0 and @lib/b@2.0.0 installs both under .jig/local/packs/@lib/<pack> locked by commit and tag",
+			"seating @lib/a@1.0.0 and @lib/b@2.0.0 installs both under .limen/local/packs/@lib/<pack> locked by commit and tag",
 			`ok={tostring(inst1.ok)}; a={tostring(entryA and entryA.commit)}:{tostring(entryA and entryA.tag)}; b={tostring(entryB and entryB.commit)}:{tostring(entryB and entryB.tag)}; out={trim(inst1.stdout .. inst1.stderr)}`
 		)
 
-		-- Determinism: reverse seat order produces identical jig.lock bytes.
+		-- Determinism: reverse seat order produces identical limen.lock bytes.
 		local repoRev = `{base}/project-rev`
 		writeProjectRepo(repoRev)
 		writeLocalPack(repoRev, true)
-		write(`{repoRev}/.jig/jig.json`, {
+		write(`{repoRev}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = {
@@ -331,33 +331,33 @@ return function(report: Report)
 				["@lib/b"] = { version = "2.0.0", settings = {} },
 			},
 		})
-		local instRev = jig({ "install", repoRev })
-		local lockRawRev = if runtime.isFile(`{repoRev}/.jig/jig.lock`) then runtime.readFile(`{repoRev}/.jig/jig.lock`) else ""
+		local instRev = limen({ "install", repoRev })
+		local lockRawRev = if runtime.isFile(`{repoRev}/.limen/limen.lock`) then runtime.readFile(`{repoRev}/.limen/limen.lock`) else ""
 		report(
 			instRev.ok and lockRaw1 ~= "" and lockRaw1 == lockRawRev,
-			"jig.lock bytes stay deterministic regardless of seat order",
+			"limen.lock bytes stay deterministic regardless of seat order",
 			`instRev={tostring(instRev.ok)}; same={tostring(lockRaw1 == lockRawRev)}`
 		)
 
 		-- 2. Kind @lib/a/note extended by local kind validates, and seat folder
-		--    .jig/seats/@lib/a/ holds documents validated by `jig docs check`.
-		local valTarget = jig({ "validate", repo })
+		--    .limen/seats/@lib/a/ holds documents validated by `limen docs check`.
+		local valTarget = limen({ "validate", repo })
 		write(
-			`{repo}/.jig/seats/@lib/a/notes/n1.md`,
+			`{repo}/.limen/seats/@lib/a/notes/n1.md`,
 			"---\nkind: @lib/a/note\nversion: 1.0.0\nid: note-1\ntitle: First Note\n---\n\n## Summary\n\nBody.\n"
 		)
 		write(
-			`{repo}/.jig/seats/@lib/a/notes/n2.md`,
+			`{repo}/.limen/seats/@lib/a/notes/n2.md`,
 			"---\nkind: sample/local-note\nversion: 0.1.0\nid: note-2\ntitle: Specialized Note\ntag: extra\n---\n\n## Summary\n\nSpecialized.\n"
 		)
 		write(
-			`{repo}/.jig/seats/@lib/b/cards/c1.md`,
+			`{repo}/.limen/seats/@lib/b/cards/c1.md`,
 			"---\nkind: @lib/b/card\nversion: 2.0.0\ncode: card-1\ntitle: Card referencing note\nnote: note-2\n---\n\n## Summary\n\nReferences specialized descendant.\n"
 		)
-		local checkDocs = jig({ "docs", "check", repo }, ROOT, { JIG_HOME = emptyJigHome })
-		local listBareKind = jig({ "docs", "list", repo, "--kind", "a/note" }, ROOT, { JIG_HOME = emptyJigHome })
-		local listQualKind = jig({ "docs", "list", repo, "--kind", "@lib/a/note" }, ROOT, { JIG_HOME = emptyJigHome })
-		local listJsonRes = jig({ "docs", "list", repo, "--format", "json" }, ROOT, { JIG_HOME = emptyJigHome })
+		local checkDocs = limen({ "docs", "check", repo }, ROOT, { LIMEN_HOME = emptyLimenHome })
+		local listBareKind = limen({ "docs", "list", repo, "--kind", "a/note" }, ROOT, { LIMEN_HOME = emptyLimenHome })
+		local listQualKind = limen({ "docs", "list", repo, "--kind", "@lib/a/note" }, ROOT, { LIMEN_HOME = emptyLimenHome })
+		local listJsonRes = limen({ "docs", "list", repo, "--format", "json" }, ROOT, { LIMEN_HOME = emptyLimenHome })
 		local okListDec, listJson = pcall(runtime.jsonDecode, listJsonRes.stdout)
 		local docsSchemaIssues = if okListDec and typeof(listJson) == "table"
 			then schema.checker.check(schemasLoaded["documents.json"], listJson, {
@@ -379,13 +379,13 @@ return function(report: Report)
 				and listJsonRes.ok
 				and docsSchemaIssues ~= nil
 				and #docsSchemaIssues == 0,
-			"local kind extending @lib/a/note validates and seat folder .jig/seats/@lib/a/ passes jig docs check and list",
+			"local kind extending @lib/a/note validates and seat folder .limen/seats/@lib/a/ passes limen docs check and list",
 			`val={tostring(valTarget.ok)}; check={trim(checkDocs.stdout .. checkDocs.stderr)}; list={trim(listBareKind.stdout)}`
 		)
 
 		-- Catalog with --target and --pack (bare name `a` and qualified `@lib/a`) validates against bumped catalog schema.
-		local catBare = jig({ "catalog", "--target", repo, "--pack", "a", "--format", "json" })
-		local catQual = jig({ "catalog", "--target", repo, "--pack", "@lib/a", "--format", "json" })
+		local catBare = limen({ "catalog", "--target", repo, "--pack", "a", "--format", "json" })
+		local catQual = limen({ "catalog", "--target", repo, "--pack", "@lib/a", "--format", "json" })
 		local okCatDec, catDoc = pcall(runtime.jsonDecode, catBare.stdout)
 		local catSchemaIssues = if okCatDec and typeof(catDoc) == "table"
 			then schema.checker.check(schemasLoaded["catalog.json"], catDoc, {
@@ -420,17 +420,17 @@ return function(report: Report)
 			`{repo}/legacy/imported-one.md`,
 			"---\nid: imp-1\ntitle: Legacy Note\n---\n\n## Summary\n\nImported from legacy.\n"
 		)
-		local impOne = jig({ "docs", "import", repo, "legacy", "--as", "a/note" }, ROOT, { JIG_HOME = emptyJigHome })
-		local impDest = `{repo}/.jig/seats/@lib/a/imported-one.md`
+		local impOne = limen({ "docs", "import", repo, "legacy", "--as", "a/note" }, ROOT, { LIMEN_HOME = emptyLimenHome })
+		local impDest = `{repo}/.limen/seats/@lib/a/imported-one.md`
 		local impContent = if runtime.isFile(impDest) then runtime.readFile(impDest) else ""
-		local checkAfterImp = jig({ "docs", "check", repo }, ROOT, { JIG_HOME = emptyJigHome })
+		local checkAfterImp = limen({ "docs", "check", repo }, ROOT, { LIMEN_HOME = emptyLimenHome })
 		report(
 			impOne.ok
 				and runtime.isFile(impDest)
 				and contains(impContent, "kind: @lib/a/note")
 				and contains(impOne.stdout, "import @lib/a/note into @lib/a: 1 written, 0 failed, 0 skipped")
 				and checkAfterImp.ok,
-			"docs import --as a/note resolves bare pack name to @lib/a/note and writes into .jig/seats/@lib/a/",
+			"docs import --as a/note resolves bare pack name to @lib/a/note and writes into .limen/seats/@lib/a/",
 			`ok={tostring(impOne.ok)}; out={trim(impOne.stdout .. impOne.stderr)}`
 		)
 
@@ -439,7 +439,7 @@ return function(report: Report)
 		local repoTwo = `{base}/project-two`
 		writeProjectRepo(repoTwo)
 		writeLocalPack(repoTwo, false)
-		write(`{repoTwo}/.jig/jig.json`, {
+		write(`{repoTwo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = {
@@ -455,15 +455,15 @@ return function(report: Report)
 			`{repoTwo}/legacy/ambig.md`,
 			"---\nid: amb-1\ntitle: Ambiguous\n---\n\n## Summary\n\nBody.\n"
 		)
-		local instTwo = jig({ "install", repoTwo })
-		local impAmbig = jig({ "docs", "import", repoTwo, "legacy", "--as", "a/note" }, ROOT, { JIG_HOME = emptyJigHome })
+		local instTwo = limen({ "install", repoTwo })
+		local impAmbig = limen({ "docs", "import", repoTwo, "legacy", "--as", "a/note" }, ROOT, { LIMEN_HOME = emptyLimenHome })
 		local impAmbigOut = trim(impAmbig.stdout .. impAmbig.stderr)
-		local listAmbig = jig({ "docs", "list", repoTwo, "--kind", "a/note" }, ROOT, { JIG_HOME = emptyJigHome })
+		local listAmbig = limen({ "docs", "list", repoTwo, "--kind", "a/note" }, ROOT, { LIMEN_HOME = emptyLimenHome })
 		local listAmbigOut = trim(listAmbig.stdout .. listAmbig.stderr)
-		local catAmbig = jig({ "catalog", "--target", repoTwo, "--pack", "a" })
+		local catAmbig = limen({ "catalog", "--target", repoTwo, "--pack", "a" })
 		local catAmbigOut = trim(catAmbig.stdout .. catAmbig.stderr)
 		-- Qualified form still succeeds when two `a` packs are active.
-		local impDisambig = jig({ "docs", "import", repoTwo, "legacy", "--as", "@other/a/note" }, ROOT, { JIG_HOME = emptyJigHome })
+		local impDisambig = limen({ "docs", "import", repoTwo, "legacy", "--as", "@other/a/note" }, ROOT, { LIMEN_HOME = emptyLimenHome })
 		report(
 			instTwo.ok
 				and not impAmbig.ok
@@ -476,13 +476,13 @@ return function(report: Report)
 				and contains(catAmbigOut, "@lib/a")
 				and contains(catAmbigOut, "@other/a")
 				and impDisambig.ok
-				and runtime.isFile(`{repoTwo}/.jig/seats/@other/a/ambig.md`),
+				and runtime.isFile(`{repoTwo}/.limen/seats/@other/a/ambig.md`),
 			"with two `a` packs active, bare `a/note` and `--pack a` fail listing both qualified candidates while qualified id succeeds",
 			`imp={impAmbigOut}; list={listAmbigOut}; cat={catAmbigOut}; disambig={tostring(impDisambig.ok)}`
 		)
 
 		-- 5. Pinning @lib/a@1.1.0 installs the other commit (and works with @lib/b@2.1.0 sharing that commit).
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = {
@@ -493,13 +493,13 @@ return function(report: Report)
 				["@lib/b"] = { version = "2.0.0", settings = {} },
 			},
 		})
-		local staleVal = jig({ "validate", repo })
-		local inst110 = jig({ "install", repo })
-		local val110 = jig({ "validate", repo })
+		local staleVal = limen({ "validate", repo })
+		local inst110 = limen({ "install", repo })
+		local val110 = limen({ "validate", repo })
 		local lock110 = runtime.jsonDecode(runtime.readFile(lockFile)) :: any
 		report(
 			not staleVal.ok
-				and contains(staleVal.stdout .. staleVal.stderr, "jig install")
+				and contains(staleVal.stdout .. staleVal.stderr, "limen install")
 				and inst110.ok
 				and val110.ok
 				and lock110.packs["@lib/a"].commit == commits.a110
@@ -512,7 +512,7 @@ return function(report: Report)
 		)
 
 		-- Same-commit pair (@lib/a@1.1.0 and @lib/b@2.1.0) also installs cleanly sharing one clone.
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = {
@@ -523,7 +523,7 @@ return function(report: Report)
 				["@lib/b"] = { version = "2.1.0", settings = {} },
 			},
 		})
-		local instShared = jig({ "install", repo })
+		local instShared = limen({ "install", repo })
 		local lockShared = runtime.jsonDecode(runtime.readFile(lockFile)) :: any
 		report(
 			instShared.ok
@@ -536,22 +536,22 @@ return function(report: Report)
 
 		-- 6. Plain `v3.0.0` tag and another folder's `b/v2.0.0` tag never satisfy `@lib/a`.
 		local lockBeforeNeg = runtime.readFile(lockFile)
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = { ["@lib"] = libRelSource },
 			seats = { ["@lib/a"] = { version = "3.0.0", settings = {} } },
 		})
-		local plainTagRes = jig({ "install", repo })
+		local plainTagRes = limen({ "install", repo })
 		local plainTagOut = trim(plainTagRes.stdout .. plainTagRes.stderr)
 
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = { ["@lib"] = libRelSource },
 			seats = { ["@lib/a"] = { version = "2.0.0", settings = {} } },
 		})
-		local otherFolderTagRes = jig({ "install", repo })
+		local otherFolderTagRes = limen({ "install", repo })
 		local otherFolderTagOut = trim(otherFolderTagRes.stdout .. otherFolderTagRes.stderr)
 		report(
 			not plainTagRes.ok
@@ -564,13 +564,13 @@ return function(report: Report)
 		)
 
 		-- 7. A manifest declaring flat id `a` inside a library folder is refused.
-		write(`{repo}/.jig/jig.json`, {
+		write(`{repo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = { ["@lib"] = libRelSource },
 			seats = { ["@lib/a"] = { version = "1.2.0", settings = {} } },
 		})
-		local flatIdRes = jig({ "install", repo })
+		local flatIdRes = limen({ "install", repo })
 		local flatIdOut = trim(flatIdRes.stdout .. flatIdRes.stderr)
 		report(
 			not flatIdRes.ok
@@ -581,14 +581,14 @@ return function(report: Report)
 			flatIdOut
 		)
 
-		-- 8. A library named `jig` is refused in target sources, target pack, seats, pack manifest, and kind refs.
-		local jigLibTarget = {
+		-- 8. A library named `limen` is refused in target sources, target pack, seats, pack manifest, and kind refs.
+		local limenLibTarget = {
 			id = "bad",
 			pack = "base@0.2.0",
-			sources = { ["@jig"] = libRelSource },
+			sources = { ["@limen"] = libRelSource },
 		}
-		local _, targetSrcIssues = schema.validate.target(jigLibTarget)
-		local targetSrcSchemaIssues = schema.checker.check(schemasLoaded["target.json"], jigLibTarget, {
+		local _, targetSrcIssues = schema.validate.target(limenLibTarget)
+		local targetSrcSchemaIssues = schema.checker.check(schemasLoaded["target.json"], limenLibTarget, {
 			root = "target",
 			glossary = glossary,
 			schemas = schemasLoaded,
@@ -596,17 +596,17 @@ return function(report: Report)
 		local _, targetSeatIssues = schema.validate.target({
 			id = "bad",
 			pack = "base@0.2.0",
-			seats = { ["@jig/a"] = { version = "1.0.0", settings = {} } },
+			seats = { ["@limen/a"] = { version = "1.0.0", settings = {} } },
 		})
 		local _, packIdIssues = schema.validate.pack({
-			id = "@jig/a",
+			id = "@limen/a",
 			version = "1.0.0",
 			extends = {},
 			roles = {},
 		})
 		local _, kindExtIssues = schema.validate.kind({
 			version = "1.0.0",
-			extends = "@jig/a/note@1.0.0",
+			extends = "@limen/a/note@1.0.0",
 			schema = {},
 			sections = {},
 		})
@@ -617,7 +617,7 @@ return function(report: Report)
 				and #targetSeatIssues > 0
 				and #packIdIssues > 0
 				and #kindExtIssues > 0,
-			"a library named `jig` is refused across sources, seats, pack manifests, kinds, and target schema",
+			"a library named `limen` is refused across sources, seats, pack manifests, kinds, and target schema",
 			`src={table.concat(targetSrcIssues, "; ")}; pack={table.concat(packIdIssues, "; ")}`
 		)
 
@@ -637,23 +637,23 @@ return function(report: Report)
 		local flatRepo = `{base}/flat-project`
 		writeProjectRepo(flatRepo)
 		writeLocalPack(flatRepo, false)
-		write(`{flatRepo}/.jig/packs/sample/pack.json`, {
+		write(`{flatRepo}/.limen/packs/sample/pack.json`, {
 			id = "sample",
 			version = "0.1.0",
 			extends = { "flat-pack@0.1.0" },
 			roles = { "roles/engineer.json", "roles/technical-writer.json" },
 		})
-		write(`{flatRepo}/.jig/jig.json`, {
+		write(`{flatRepo}/.limen/limen.json`, {
 			id = "sample",
 			pack = "./packs/sample",
 			sources = {
 				["flat-pack"] = "../../repos/flat-pack",
 			},
 		})
-		local flatInst = jig({ "install", flatRepo })
-		local flatVal = jig({ "validate", flatRepo })
-		local flatLockBytes = runtime.readFile(`{flatRepo}/.jig/jig.lock`)
-		local flatDir = `{flatRepo}/.jig/local/packs/flat-pack`
+		local flatInst = limen({ "install", flatRepo })
+		local flatVal = limen({ "validate", flatRepo })
+		local flatLockBytes = runtime.readFile(`{flatRepo}/.limen/limen.lock`)
+		local flatDir = `{flatRepo}/.limen/local/packs/flat-pack`
 		local flatSha = schema.install.hashTree(flatDir)
 		local expectedFlatLock = table.concat({
 			"{",

@@ -3,7 +3,7 @@
 -- socket contributions, declared document kinds, a pack-by-socket matrix, and
 -- optional target layer composition and seats. Writes nothing to disk.
 --
---   lune run jig catalog [--packs <dir>]... [--target <dir>] [--pack <id>] [--format markdown | json]
+--   lune run limen catalog [--packs <dir>]... [--target <dir>] [--pack <id>] [--format markdown | json]
 
 local glob = require("@scope/glob")
 local markdown = require("@markdown")
@@ -14,7 +14,7 @@ local workspace = require("@workspace")
 local catalog = {}
 
 catalog.USAGE = {
-	"lune run jig catalog [--packs <dir>]... [--target <dir>] [--pack <id>] [--format markdown | json]",
+	"lune run limen catalog [--packs <dir>]... [--target <dir>] [--pack <id>] [--format markdown | json]",
 }
 
 catalog.GUIDES_DESCRIPTION = "Markdown authoring guides referenced through roles' reads.pack."
@@ -256,7 +256,7 @@ local function findExtendedDir(
 	extId: string,
 	extVersion: string,
 	bundledDir: string?,
-	targetJigDir: string?,
+	targetLimenDir: string?,
 	byId: { [string]: { Discovered } }
 ): string?
 	local sibling = `{schema.locate.parentDir(packDir)}/{extId}`
@@ -272,8 +272,8 @@ local function findExtendedDir(
 			end
 		end
 	end
-	if targetJigDir then
-		local installed = `{schema.install.packsDir(targetJigDir)}/{extId}`
+	if targetLimenDir then
+		local installed = `{schema.install.packsDir(targetLimenDir)}/{extId}`
 		if runtime.isFile(`{installed}/pack.json`) then
 			return installed
 		end
@@ -321,7 +321,7 @@ local function resolveRoleLabel(
 	manifest: { [string]: any },
 	roleId: string,
 	bundledDir: string?,
-	targetJigDir: string?,
+	targetLimenDir: string?,
 	byId: { [string]: { Discovered } },
 	visited: { [string]: boolean }
 ): string?
@@ -342,7 +342,7 @@ local function resolveRoleLabel(
 			if typeof(ref) == "string" then
 				local extId, extVersion = schema.packid.parseRef(ref)
 				if extId and extVersion then
-					local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetJigDir, byId)
+					local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetLimenDir, byId)
 					if lowerDir then
 						local ok, lowerManifest = readJsonFile(`{lowerDir}/pack.json`)
 						if ok and typeof(lowerManifest) == "table" then
@@ -351,7 +351,7 @@ local function resolveRoleLabel(
 								lowerManifest :: { [string]: any },
 								roleId,
 								bundledDir,
-								targetJigDir,
+								targetLimenDir,
 								byId,
 								visited
 							)
@@ -372,7 +372,7 @@ local function lowerLayerHasFile(
 	manifest: { [string]: any },
 	relPath: string,
 	bundledDir: string?,
-	targetJigDir: string?,
+	targetLimenDir: string?,
 	byId: { [string]: { Discovered } },
 	visited: { [string]: boolean }
 ): boolean
@@ -384,7 +384,7 @@ local function lowerLayerHasFile(
 		if typeof(ref) == "string" then
 			local extId, extVersion = string.match(ref, "^([^@]+)@(.+)$")
 			if extId and extVersion then
-				local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetJigDir, byId)
+				local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetLimenDir, byId)
 				if lowerDir then
 					local key = workspace.pathKey(lowerDir)
 					if not visited[key] then
@@ -396,7 +396,7 @@ local function lowerLayerHasFile(
 						if
 							ok
 							and typeof(lowerManifest) == "table"
-							and lowerLayerHasFile(lowerDir, lowerManifest :: { [string]: any }, relPath, bundledDir, targetJigDir, byId, visited)
+							and lowerLayerHasFile(lowerDir, lowerManifest :: { [string]: any }, relPath, bundledDir, targetLimenDir, byId, visited)
 						then
 							return true
 						end
@@ -496,10 +496,10 @@ end
 -- Builds the full catalog structure in memory without writing any files.
 function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	local opts = options or ({} :: BuildOptions)
-	local jigRoot = schema.locate.absolute(opts.root or ".")
-	local cliRoot = schema.locate.absolute(opts.cliRoot or jigRoot)
+	local limenRoot = schema.locate.absolute(opts.root or ".")
+	local cliRoot = schema.locate.absolute(opts.cliRoot or limenRoot)
 	local displayBase = if opts.displayBase ~= nil then opts.displayBase else cliRoot
-	local packSchemaPath = opts.packSchema or `{jigRoot}/schemas/pack.json`
+	local packSchemaPath = opts.packSchema or `{limenRoot}/schemas/pack.json`
 
 	local sockets, socketIssues = catalog.sockets(packSchemaPath)
 	if not sockets then
@@ -510,7 +510,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	if opts.bundled ~= false then
 		bundledDir = if typeof(opts.bundled) == "string"
 			then schema.locate.absolute(opts.bundled)
-			else `{jigRoot}/packs`
+			else `{limenRoot}/packs`
 	end
 
 	local candidates: { { dir: string, origin: schema.CatalogOrigin } } = {}
@@ -540,7 +540,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	end
 
 	local targetView: schema.CatalogTarget? = nil
-	local targetJigDir: string? = nil
+	local targetLimenDir: string? = nil
 	local resolvedKindBasesByDir: { [string]: { [string]: string } } = {}
 	local resolvedKindsByDir: { [string]: { [string]: schema.LoadedKind } } = {}
 	local function recordResolvedPack(loadedPack: schema.LoadedPack, overwrite: boolean)
@@ -577,7 +577,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			return nil, targetIssues
 		end
 		local baseRoot = if schema.locate.isSeat(targetFile)
-			then jigRoot
+			then limenRoot
 			else (string.match(schema.locate.absolute(targetFile), "^(.*)/targets/[^/]+$") or cliRoot)
 		local packOpts: schema.PackForOptions = {
 			root = baseRoot,
@@ -594,10 +594,10 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			recordResolvedPack(activePack, true)
 		end
 
-		local jigDir = schema.locate.parentDir(schema.locate.absolute(targetFile))
-		targetJigDir = jigDir
+		local limenDir = schema.locate.parentDir(schema.locate.absolute(targetFile))
+		targetLimenDir = limenDir
 		if string.sub(target.pack, 1, 2) == "./" then
-			local localDir = schema.locate.join(jigDir, target.pack)
+			local localDir = schema.locate.join(limenDir, target.pack)
 			if runtime.isFile(`{localDir}/pack.json`) then
 				addCandidate(localDir, "target-local")
 			end
@@ -606,7 +606,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		if runtime.isFile(lockFile) then
 			local lock = schema.install.readLock(lockFile)
 			if lock then
-				local installedRoot = schema.install.packsDir(jigDir)
+				local installedRoot = schema.install.packsDir(limenDir)
 				for _, id in sortedKeys(lock.packs) do
 					local entry = lock.packs[id]
 					local instDir = `{installedRoot}/{id}`
@@ -625,8 +625,8 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 				end
 			end
 		end
-		if (schema.locate.isSeat(targetFile) or runtime.isFile(lockFile)) and runtime.isDir(`{jigDir}/packs`) then
-			for _, dir in findPackDirs(`{jigDir}/packs`) do
+		if (schema.locate.isSeat(targetFile) or runtime.isFile(lockFile)) and runtime.isDir(`{limenDir}/packs`) then
+			for _, dir in findPackDirs(`{limenDir}/packs`) do
 				addCandidate(dir, "target-local")
 			end
 		end
@@ -693,7 +693,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 
 	-- Load and resolve kinds for non-target packs so cross-pack inheritance works without --target.
 	local extraLoaded: { schema.LoadedPack } = {}
-	local fallbackPacksDir = bundledDir or `{jigRoot}/packs`
+	local fallbackPacksDir = bundledDir or `{limenRoot}/packs`
 	for _, item in discovered do
 		local dirKey = workspace.pathKey(item.dir)
 		if
@@ -834,7 +834,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 
 		for _, role in roleFiles do
 			if typeof(role.id) == "string" and role.id ~= "" then
-				local label = resolveRoleLabel(item.dir, manifest, role.id, bundledDir, targetJigDir, byId, {}) or role.id
+				local label = resolveRoleLabel(item.dir, manifest, role.id, bundledDir, targetLimenDir, byId, {}) or role.id
 				table.insert(roles, { id = role.id, label = label })
 			end
 			local reads = role.reads
@@ -856,7 +856,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 					elseif isMarkdown(entry) then
 						if
 							runtime.isFile(`{item.dir}/{entry}`)
-							or not lowerLayerHasFile(item.dir, manifest, entry, bundledDir, targetJigDir, byId, {})
+							or not lowerLayerHasFile(item.dir, manifest, entry, bundledDir, targetLimenDir, byId, {})
 						then
 							guideSet[entry] = true
 						end
@@ -1058,7 +1058,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			set[layer.id] = true
 		end
 		for _, seat in targetView.seats do
-			local seatPack = string.match(seat.key, "^jig/(.+)$") or seat.key
+			local seatPack = string.match(seat.key, "^limen/(.+)$") or seat.key
 			set[seatPack] = true
 		end
 		activeTargetPacks = set
@@ -1344,7 +1344,7 @@ function catalog.renderJson(doc: schema.Catalog): string
 	return runtime.jsonEncode(doc)
 end
 
--- Entry point for `lune run jig catalog`.
+-- Entry point for `lune run limen catalog`.
 function catalog.command(args: { string }, root: string, options: CommandOptions?): number
 	local opts = options or ({} :: CommandOptions)
 	local packsDirs: { string } = {}

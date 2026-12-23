@@ -14,7 +14,7 @@
 --   * a workflow override replaces one node and leaves every other as the
 --     base has it, and an unknown id is an error;
 --   * a record template renders sections, escapes, and standalone tags;
---   * `jig init` drafts a target and a pack into `.jig/` that validate, own
+--   * `limen init` drafts a target and a pack into `.limen/` that validate, own
 --     every tracked file once, and are marked for review.
 --
 -- Run from tests/run.
@@ -31,7 +31,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(name: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -447,7 +447,7 @@ return function(report: Report)
 	local ok, problem = pcall(template.render, "{{#open}}never closed", {})
 	report(not ok and string.find(tostring(problem), "never closed", 1, true) ~= nil, "a section never closed is an error", tostring(problem))
 
-	-- jig init on a fixture repository.
+	-- limen init on a fixture repository.
 	local initBase = scratch("init")
 	local repo = `{initBase}/sample-app`
 	local sample: { [string]: string } = {
@@ -471,14 +471,14 @@ return function(report: Report)
 	git({ "init", "-q", "-b", "main" })
 	git({ "add", "." })
 	git({ "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "feat: add the sample" })
-	local function jig(args: { string }): runtime.RunResult
-		local argv = { "run", `{ROOT}/jig.luau` }
+	local function limen(args: { string }): runtime.RunResult
+		local argv = { "run", `{ROOT}/limen.luau` }
 		table.move(args, 1, #args, #argv + 1, argv)
 		-- No person's layer, whatever this machine has: the draft is judged as drafted.
-		return runtime.run(runtime.executable, argv, { cwd = ROOT, env = { JIG_PERSON = "" } })
+		return runtime.run(runtime.executable, argv, { cwd = ROOT, env = { LIMEN_PERSON = "" } })
 	end
-	local drafted = jig({ "init", repo })
-	local seatFile = `{repo}/.jig/jig.json`
+	local drafted = limen({ "init", repo })
+	local seatFile = `{repo}/.limen/limen.json`
 	local target = if runtime.isFile(seatFile) then runtime.jsonDecode(runtime.readFile(seatFile)) :: any else {}
 	local checkIds = {}
 	for _, item in target.checks or {} do
@@ -490,7 +490,7 @@ return function(report: Report)
 	end
 	report(
 		drafted.ok and target.path == nil and target.pack == "./packs/sample-app" and target.integrate == "branch" and #(target.review or {}) > 0,
-		"jig init drafts .jig/jig.json into the checkout with its ./ pack path, the branch strategy and what to review",
+		"limen init drafts .limen/limen.json into the checkout with its ./ pack path, the branch strategy and what to review",
 		(string.gsub(drafted.stdout .. drafted.stderr, "%s+$", ""))
 	)
 	report(
@@ -500,9 +500,9 @@ return function(report: Report)
 		"its checks are detected from Cargo.toml, rokit.toml and a package.json's scripts, with the package manager its lockfile names, and its setup at the target's top level",
 		`checks {table.concat(checkIds, " ")}; setup {table.concat(setups, " ")}`
 	)
-	local packValid = jig({ "validate", `{repo}/.jig/packs/sample-app` })
-	local targetValid = jig({ "validate", repo })
-	local scoped = jig({ "scope", "check", repo })
+	local packValid = limen({ "validate", `{repo}/.limen/packs/sample-app` })
+	local targetValid = limen({ "validate", repo })
+	local scoped = limen({ "scope", "check", repo })
 	report(
 		packValid.ok and string.find(packValid.stdout, "composed from base@0.2.0, then sample-app@0.1.0", 1, true) ~= nil and string.find(packValid.stdout, "to review:", 1, true) ~= nil,
 		"the drafted pack extends base and validates, listing what to review",
@@ -514,7 +514,7 @@ return function(report: Report)
 		"every tracked file of the drafted target has exactly one owner",
 		(string.gsub(scoped.stdout .. scoped.stderr, "%s+$", ""))
 	)
-	local twiceInit = jig({ "init", repo })
-	report(not twiceInit.ok and string.find(twiceInit.stdout, "exists already", 1, true) ~= nil, "jig init refuses to draft over a target that exists", (string.gsub(twiceInit.stdout, "%s+$", "")))
+	local twiceInit = limen({ "init", repo })
+	report(not twiceInit.ok and string.find(twiceInit.stdout, "exists already", 1, true) ~= nil, "limen init refuses to draft over a target that exists", (string.gsub(twiceInit.stdout, "%s+$", "")))
 	workspace.remove(runtime, initBase)
 end

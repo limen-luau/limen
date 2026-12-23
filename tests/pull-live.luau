@@ -1,6 +1,6 @@
 --!strict
 -- The live witness that pulling is the interface: the sprint workflow on a
--- fixture target, worked once by the scripted client through jig work and
+-- fixture target, worked once by the scripted client through limen work and
 -- once by a real client through its launcher (hardened, or without hardening
 -- when `--bare` is given). The two records are set side by side: both runs
 -- must visit the same nodes in the same order with every gate and answer the
@@ -37,7 +37,7 @@ for index, arg in runtime.args do
 end
 if not LAUNCHER or LAUNCHER == "" then
 	local ids: { string } = {}
-	for id in schema.load.clientLaunchers(schema.locate.jigPacks()) do
+	for id in schema.load.clientLaunchers(schema.locate.limenPacks()) do
 		table.insert(ids, id)
 	end
 	table.sort(ids)
@@ -85,8 +85,8 @@ local function child(f: fixtures.Fixture, verb: string, args: { string }, file: 
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
 	local env = table.clone(ENV)
-	env.JIG_PERSON = ""
-	env.JIG_TEST_WORKFLOW = file
+	env.LIMEN_PERSON = ""
+	env.LIMEN_TEST_WORKFLOW = file
 	return runtime.run(runtime.executable, argv, { env = env })
 end
 
@@ -123,7 +123,7 @@ if runtime.lacks.spawn then
 	runtime.exit(2)
 end
 
--- The scripted client, through jig work alone.
+-- The scripted client, through limen work alone.
 local scripted = fixtures.new(nil)
 local scriptedFile = workflowFor(scripted)
 local modelInput: { string } = if MODEL then { "--input", `model={MODEL}` } else {}
@@ -142,10 +142,10 @@ for _ = 1, 3 do
 		break
 	end
 	local data = runtime.jsonDecode(runtime.readFile(`{scriptedDir}/{((view.checkpoint.working :: any).packet).data}`)) :: any
-	runtime.run(runtime.executable, { "run", `{ROOT}/tests/fixtures/pull/client.luau`, "good", launch.prompt(data.show) }, { cwd = data.workspace, env = { JIG_PERSON = "" } })
+	runtime.run(runtime.executable, { "run", `{ROOT}/tests/fixtures/pull/client.luau`, "good", launch.prompt(data.show) }, { cwd = data.workspace, env = { LIMEN_PERSON = "" } })
 end
 local scriptedView = workflow.read(scriptedDir)
-report(started.ok and scriptedView.checkpoint.status == "finished", "the scripted client works the sprint through jig work to its record", `{scriptedView.checkpoint.status}`)
+report(started.ok and scriptedView.checkpoint.status == "finished", "the scripted client works the sprint through limen work to its record", `{scriptedView.checkpoint.status}`)
 keep(scriptedDir, "scripted")
 if scriptedView.checkpoint.status ~= "finished" then
 	-- Nothing is spent on a workflow the free run could not finish.

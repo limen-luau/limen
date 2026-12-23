@@ -1,7 +1,7 @@
 --!strict
 -- Notes and the comments gate, without a session: a note parses and its
 -- anchors resolve, by path, glob and symbol in Rust and Luau; an anchor that
--- names nothing, a symbol renamed among them, fails `jig notes check`; a
+-- names nothing, a symbol renamed among them, fails `limen notes check`; a
 -- session's packet holds the notes on the files its role may read; and the
 -- comments gate fails on what a diff adds, never on what was there. Run from
 -- tests/run.
@@ -20,7 +20,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	runtime.makeDir(dir)
 	return dir
 end
@@ -228,27 +228,27 @@ return function(report: Report)
 	runtime.writeFile(`{notesDir}/host-state.md`, "---\nanchors:\n  - src/lib.rs#HostState\n---\n\nThe state is held here so every capability shares it. NOTE-CANARY-4b1\n")
 	runtime.writeFile(`{notesDir}/guide.md`, "---\nanchors:\n  - docs/guide.md\n---\n\nThe guide is for learners. NOTE-ELSEWHERE-9c2\n")
 
-	-- jig notes check: every anchor names something, until a symbol is renamed.
+	-- limen notes check: every anchor names something, until a symbol is renamed.
 	local function check(): runtime.RunResult
-		return runtime.run(runtime.executable, { "run", "jig.luau", "notes", "check", `{root}/targets/example.json` })
+		return runtime.run(runtime.executable, { "run", "limen.luau", "notes", "check", `{root}/targets/example.json` })
 	end
 	local fine = check()
-	report(fine.ok, "jig notes check passes when every anchor names something", (string.gsub(fine.stdout .. fine.stderr, "%s+$", "")))
+	report(fine.ok, "limen notes check passes when every anchor names something", (string.gsub(fine.stdout .. fine.stderr, "%s+$", "")))
 	runtime.writeFile(`{repo}/src/lib.rs`, (string.gsub(runtime.readFile(`{repo}/src/lib.rs`), "HostState", "AppState")))
 	local dangling = check()
-	report(not dangling.ok and string.find(dangling.stdout, "declares no HostState", 1, true) ~= nil, "jig notes check fails on an anchor whose symbol was renamed, naming it", (string.gsub(dangling.stdout, "%s+$", "")))
+	report(not dangling.ok and string.find(dangling.stdout, "declares no HostState", 1, true) ~= nil, "limen notes check fails on an anchor whose symbol was renamed, naming it", (string.gsub(dangling.stdout, "%s+$", "")))
 	git(repo, { "checkout", "--quiet", "--", "src/lib.rs" })
 	runtime.writeFile(`{notesDir}/gone.md`, "---\nanchors:\n  - src/gone.rs\n---\n\nAbout a file that is not there.\n")
 	local missing = check()
-	report(not missing.ok and string.find(missing.stdout, "src/gone.rs names no file", 1, true) ~= nil, "jig notes check fails on an anchor naming no file", (string.gsub(missing.stdout, "%s+$", "")))
+	report(not missing.ok and string.find(missing.stdout, "src/gone.rs names no file", 1, true) ~= nil, "limen notes check fails on an anchor naming no file", (string.gsub(missing.stdout, "%s+$", "")))
 	runtime.removeFile(`{notesDir}/gone.md`)
 
-	-- jig notes baseline: doc comments, module documentation and implementation comments reported apart.
-	local baseline = runtime.run(runtime.executable, { "run", "jig.luau", "notes", "baseline", `{root}/targets/example.json` }, { env = { JIG_PERSON = `{ROOT}/examples/person` } })
-	local unlimitedBaseline = runtime.run(runtime.executable, { "run", "jig.luau", "notes", "baseline", `{root}/targets/example.json` }, { env = { JIG_PERSON = "" } })
+	-- limen notes baseline: doc comments, module documentation and implementation comments reported apart.
+	local baseline = runtime.run(runtime.executable, { "run", "limen.luau", "notes", "baseline", `{root}/targets/example.json` }, { env = { LIMEN_PERSON = `{ROOT}/examples/person` } })
+	local unlimitedBaseline = runtime.run(runtime.executable, { "run", "limen.luau", "notes", "baseline", `{root}/targets/example.json` }, { env = { LIMEN_PERSON = "" } })
 	report(
 		unlimitedBaseline.ok and string.find(unlimitedBaseline.stdout, "implementation comments: %d+ block%(s%); no limit;") ~= nil,
-		"without a layer that sets one, jig notes baseline reports no limit on implementation comments",
+		"without a layer that sets one, limen notes baseline reports no limit on implementation comments",
 		(string.gsub(unlimitedBaseline.stdout .. unlimitedBaseline.stderr, "%s+$", ""))
 	)
 	local implementationLine = string.match(baseline.stdout, "implementation comments: [^\r\n]*") or ""
@@ -258,7 +258,7 @@ return function(report: Report)
 			and string.find(baseline.stdout, "doc comments: %d+ block%(s%); no limit") ~= nil
 			and string.find(baseline.stdout, "module documentation: 2 block(s); no limit", 1, true) ~= nil
 			and string.find(implementationLine, "longer than the limit of 6 line(s): 1;", 1, true) ~= nil,
-		"jig notes baseline reports doc comments, module documentation and implementation comments apart, the person's limit applying to implementation comments alone",
+		"limen notes baseline reports doc comments, module documentation and implementation comments apart, the person's limit applying to implementation comments alone",
 		(string.gsub(baseline.stdout .. baseline.stderr, "%s+$", ""))
 	)
 

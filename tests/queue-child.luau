@@ -1,9 +1,9 @@
 --!strict
--- `jig queue` against a fixture's root rather than this repository's, in a
--- process of its own, each run a `jig run` through tests/work-child.luau, so
+-- `limen queue` against a fixture's root rather than this repository's, in a
+-- process of its own, each run a `limen run` through tests/work-child.luau, so
 -- a test can kill the runner and start it again.
 --
---   lune run tests/queue-child.luau <root> <runs> <jig queue arguments>...
+--   lune run tests/queue-child.luau <root> <runs> <limen queue arguments>...
 
 local brief = require("@brief")
 local queue = require("@queue")

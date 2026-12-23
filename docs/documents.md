@@ -3,7 +3,7 @@
 Context packs can define typed Markdown document kinds so a repository can
 validate structured documents, cross-document references, relative body links,
 and derived statuses across its default document root and active seat folders
-without building any planning methodology into jig. Core tooling defines no
+without building any planning methodology into limen. Core tooling defines no
 built-in document kinds and no planning methodology terminology; every kind
 comes exclusively from packs.
 
@@ -67,23 +67,23 @@ schema `0.4.0`:
 | `version` | Yes | Three-part semantic version string (`major.minor.patch`) |
 | `schema` | Yes | JSON Schema Draft 2020-12 object whose root describes an object, validating kind-specific front matter fields |
 | `sections` | Yes | Ordered array of section objects, each requiring `heading` (level-2 heading text) and boolean `required` with optional `description`; duplicate headings are rejected |
-| `extends` | No | Pinned parent kind reference formatted as `<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` (forbidding `@jig`; omitted when the kind does not specialize another) |
+| `extends` | No | Pinned parent kind reference formatted as `<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` (forbidding `@limen`; omitted when the kind does not specialize another) |
 | `key` | No | Non-empty string naming the front matter field holding each document's scalar identity key (inherited from the parent kind when extending; omitted when the kind has no key) |
-| `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier (forbidding `@jig`) and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
+| `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier (forbidding `@limen`) and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
 | `status` | No | Non-empty array of non-empty command strings defining a status plug whose curly-brace tokens are validated against `{pack}`, `{document}`, and `{index}` at pack load time (inherited from the parent kind preserving the declaring pack folder when extending; omitted when no status plug applies) |
 | `import` | No | Non-empty array of non-empty command strings defining an import plug whose curly-brace tokens are validated against `{pack}`, `{source}`, and `{output}` at pack load time (inherited from the parent kind preserving the declaring pack folder when extending; omitted to use built-in front matter envelope injection) |
 | `description` | No | Optional summary of the kind (omitted when absent) |
 | `template` | No | Optional pack-relative path to a template asset (omitted when absent; checked for existence at pack load time) |
 | `guide` | No | Optional pack-relative path to a guide asset (omitted when absent; checked for existence at pack load time) |
 
-Jig audits every declared kind eagerly during pack loading and `jig validate`
+Limen audits every declared kind eagerly during pack loading and `limen validate`
 instead of waiting until documents are checked, surfacing broken or
 incompatible kinds before a target creates documents of those kinds. Loading
 fails immediately on malformed JSON, invalid front matter schemas, non-object
 root schemas, duplicate section headings, missing `template` or `guide` assets,
 unrecognized or cross-socket curly-brace placeholders in `status` or `import`
 commands, cyclic inheritance, or invalid specializations. Front matter schemas must pass
-jig's Draft 2020-12 checker (see [schemas.md](schemas.md)); keywords that
+limen's Draft 2020-12 checker (see [schemas.md](schemas.md)); keywords that
 checker does not support, such as `format`, are refused at pack load time, and
 a fuller validator supporting those keywords is not built yet.
 
@@ -91,7 +91,7 @@ a fuller validator supporting those keywords is not built yet.
 
 A kind can specialize a parent kind by setting `extends` to a pinned
 `<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` reference
-(forbidding the reserved `jig` library name). Specialization resolves across
+(forbidding the reserved `limen` library name). Specialization resolves across
 any pack participating in a target, spanning the primary pack's layer stack and
 all seated packs together with their layers. Cross-pack specialization works
 both from a target's primary or local pack into a seated pack and between
@@ -134,8 +134,8 @@ backwards-compatible specialization and deliberate version updates. Overriding
 via a version bump skips specialization narrowing checks regardless of whether
 the bump is major, minor, or patch.
 
-When a target loads (during `jig validate`, `jig docs`, `jig catalog --target`,
-the `commands` gate, and agent session or handoff opening), jig gathers the
+When a target loads (during `limen validate`, `limen docs`, `limen catalog --target`,
+the `commands` gate, and agent session or handoff opening), limen gathers the
 primary pack and all seated packs together before resolving kinds. Single-pack
 loading without seats cannot satisfy references to external seated packs unless
 kind resolution is deferred until all participating packs are loaded (see
@@ -152,7 +152,7 @@ differing versions or digests for the same qualified kind fail validation. Valid
 also rejects inactive base packs, version mismatches, missing base kinds,
 multi-pack inheritance cycles, and widened schema constraints, reporting both
 participating kinds or packs (and full cycle chains) in each diagnostic. When a
-specialization chain crosses multiple packs, jig identifies the nearest
+specialization chain crosses multiple packs, limen identifies the nearest
 ancestor declared outside the child kind's own pack as its foreign base in
 document listings, document details, catalog summaries, and JSON outputs,
 omitting base annotations and fields for root kinds and same-pack
@@ -200,7 +200,7 @@ document breaks key references and relative body links pointing to it until
 referencing documents are updated. When a multi-key reference field contains
 both valid and missing keys, only resolved paths appear in the document's
 `references` map while missing entries emit validation errors, so consumers
-reading failing `jig docs check --format json` output must handle partial
+reading failing `limen docs check --format json` output must handle partial
 lists.
 
 ### Relative Markdown body links
@@ -217,7 +217,7 @@ code spans.
 
 External URLs, fragment-only anchors (`#heading`), root-absolute targets
 (`/path`), and relative links traversing above the document's own root are
-ignored. Before checking file existence, jig strips query strings and fragments
+ignored. Before checking file existence, limen strips query strings and fragments
 from each target path and retries the percent-decoded path when the literal
 path is absent. Broken relative links in seat documents report the
 seat-prefixed target. Because relative Markdown links validate strictly within
@@ -231,7 +231,7 @@ A kind can declare a `status` plug so document status is derived dynamically
 from the document corpus and target run history rather than hand-edited in
 front matter. Whenever a document's kind directly or via inheritance declares a
 status plug, any `status` entry in front matter (including `null`) fails
-validation with an error naming the plug. Jig strips that forbidden `status`
+validation with an error naming the plug. Limen strips that forbidden `status`
 field before running front matter schema validation so the kind's schema does
 not emit redundant rejection messages.
 
@@ -249,17 +249,17 @@ curly-brace sequences are never re-expanded.
 | `{document}` | Logical identifier of the matched document being evaluated (unprefixed for default-root documents and prefixed with `<seat-key>/` for seat-folder documents) |
 | `{index}` | Path to the temporary per-command JSON index file |
 
-Jig executes a status plug once per matched document per command in the target
+Limen executes a status plug once per matched document per command in the target
 checkout with the target's environment variables, running synchronously without
-an execution timeout. Installed packs under `.jig/local/packs/` (both flat and nested
-`@<library>/<pack>`) use `@jig` helper API files provisioned in place inside
-the target's `.jig/local/` area, while local or bundled packs requiring the
-`@jig` helper API are staged in a temporary directory removed after the command
+an execution timeout. Installed packs under `.limen/local/packs/` (both flat and nested
+`@<library>/<pack>`) use `@limen` helper API files provisioned in place inside
+the target's `.limen/local/` area, while local or bundled packs requiring the
+`@limen` helper API are staged in a temporary directory removed after the command
 (replacing slashes with hyphens in temporary staging directory names formed
 from pack identifiers) so local pack source trees stay untouched (see
-[packs.md#provisioning-jig-across-pack-locations](packs.md#provisioning-jig-across-pack-locations)).
+[packs.md#provisioning-limen-across-pack-locations](packs.md#provisioning-limen-across-pack-locations)).
 
-Strictly read-only commands such as `jig coordinate` run status plugs in
+Strictly read-only commands such as `limen coordinate` run status plugs in
 read-only mode so no local runtime helpers are written inside a target
 directory, instantiating the status plug runner only when discovered documents
 actually use a status plug. In read-only mode, local status plugs whose target
@@ -282,7 +282,7 @@ an external script errors or misbehaves.
 ### Status plug index
 
 To avoid repeating document discovery and run-history collection for every
-document, jig builds and writes the `{index}` JSON file lazily at most once per
+document, limen builds and writes the `{index}` JSON file lazily at most once per
 command (only when at least one status plug executes) and deletes it when the
 command completes. Every discovered document across the default document root
 and all active seat folders appears in the index even when the command filters
@@ -297,8 +297,8 @@ output with `--kind`.
 | `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, flattened brief front matter (core fields alongside top-level `Brief.extra` entries, with the `extra` container key omitted and core fields taking precedence on collisions), `started`, `outcome`, `integration`, and `closed` |
 
 Target runs included in `runs` come from the shared target run query
-implementation: jig resolves an explicit runs directory if supplied, otherwise
-the `runs` subdirectory under `JIG_HOME` when set, otherwise the user home jig
+implementation: limen resolves an explicit runs directory if supplied, otherwise
+the `runs` subdirectory under `LIMEN_HOME` when set, otherwise the user home limen
 `runs` directory combined with the workspace `runs` directory without
 duplicates. It inspects lightweight run views (manifest, checkpoint, and
 optional awaiting state) without loading full node records, deduplicates runs
@@ -321,16 +321,16 @@ event streams, or git commit history beyond recorded integration fields.
 
 Typed documents live in two places: beneath a target's default document root
 (`planning.root` in the target manifest, defaulting to `.artifacts` inside the
-target checkout), and inside active seat folders under `.jig/seats/`. Keeping
-project seat documents beside `.jig/jig.json` co-locates them with project
+target checkout), and inside active seat folders under `.limen/seats/`. Keeping
+project seat documents beside `.limen/limen.json` co-locates them with project
 configuration, while giving standalone target manifests stored outside the
-checkout a predictable `.jig/seats/` location inside the checkout. Existing
+checkout a predictable `.limen/seats/` location inside the checkout. Existing
 briefs, records, and notes live under the default document root.
 
 Each active seat stores its typed Markdown documents inside a subfolder of
-`.jig/seats/` matching its exact seat key with no version segment: one
+`.limen/seats/` matching its exact seat key with no version segment: one
 directory level for a bare flat sourced seat key, a nested child folder beneath
-`@<library>/` for a library seat key, or a child folder beneath `jig/` for a
+`@<library>/` for a library seat key, or a child folder beneath `limen/` for a
 bundled seat key. Prepending the seat key and a slash to every seat-folder
 document's logical identifier prevents collisions when multiple seats hold
 identically named relative files and keeps seat ownership explicit across
@@ -341,11 +341,11 @@ without a prefix.
 | Location or rule | Layout and behavior |
 | :--- | :--- |
 | Default document root | `planning.root` in the target manifest (default `.artifacts` inside the checkout); documents keep their slash-separated path relative to this root |
-| Seat folders root | `seats/` directly beside `.jig/jig.json` for project targets, or `<checkout>/.jig/seats/` for standalone target files stored outside the checkout |
-| Flat sourced seat folder | `.jig/seats/<pack-id>/` matching the bare seat key verbatim with no version segment; document identifiers take the form `<pack-id>/<relative-path>` |
-| Library sourced seat folder | `.jig/seats/@<library>/<pack>/` matching the library seat key verbatim with no version segment; document identifiers take the form `@<library>/<pack>/<relative-path>` |
-| Bundled seat folder | `.jig/seats/jig/<pack-id>/` matching the bundled `jig/<pack-id>` seat key verbatim with no version segment; document identifiers take the form `jig/<pack-id>/<relative-path>` |
-| Discovery and git | Scans Markdown files recursively across the default root and active seat folders while skipping Git metadata. Filesystem traversal finds seat folders even when `.jig/` is excluded from git, and run worktrees created from git never receive copies of seat folders |
+| Seat folders root | `seats/` directly beside `.limen/limen.json` for project targets, or `<checkout>/.limen/seats/` for standalone target files stored outside the checkout |
+| Flat sourced seat folder | `.limen/seats/<pack-id>/` matching the bare seat key verbatim with no version segment; document identifiers take the form `<pack-id>/<relative-path>` |
+| Library sourced seat folder | `.limen/seats/@<library>/<pack>/` matching the library seat key verbatim with no version segment; document identifiers take the form `@<library>/<pack>/<relative-path>` |
+| Bundled seat folder | `.limen/seats/limen/<pack-id>/` matching the bundled `limen/<pack-id>` seat key verbatim with no version segment; document identifiers take the form `limen/<pack-id>/<relative-path>` |
+| Discovery and git | Scans Markdown files recursively across the default root and active seat folders while skipping Git metadata. Filesystem traversal finds seat folders even when `.limen/` is excluded from git, and run worktrees created from git never receive copies of seat folders |
 | Ordering | Discovered documents across all roots sort lexicographically by logical identifier, breaking ties by full underlying location |
 | Seat `off` exclusions | Suppress only guides and checks; never disable a seat's document kinds or typed documents stored in its seat folder |
 
@@ -354,7 +354,7 @@ includes a `kind` entry act as typed documents. Markdown files without a `kind`
 key, such as informal notes or anchored notes (see [notes.md](notes.md)), are
 skipped during discovery and validation so existing repositories can adopt
 typed documents incrementally without disrupting legacy Markdown files, and fail
-inspection if passed explicitly to `jig docs show`.
+inspection if passed explicitly to `limen docs show`.
 
 Every document placed inside a seat folder must use a kind defined by that
 seat's pack or extending one via inheritance from any active pack. Allowing
@@ -369,7 +369,7 @@ blocking teams that seat a pack before creating its documents:
 
 - **Unmatched seat folders fail validation.** Any directory inside `seats/`
   (ignoring Git metadata and regular files) that matches no active seat key
-  fails `jig docs check`. The built-in `jig` scope folder and scope prefixes
+  fails `limen docs check`. The built-in `limen` scope folder and scope prefixes
   present among active seats (such as `@<library>`) are checked one level
   deeper and fail if empty or holding unknown subfolders; an abandoned custom scope folder with no active
   seats under that prefix is reported once at the scope directory level rather
@@ -381,10 +381,10 @@ blocking teams that seat a pack before creating its documents:
   validation exit `0` when no problems exist. Seated packs that define no
   document kinds emit no notice.
 
-Running `jig docs check` with `--kind` still audits every seat folder and
+Running `limen docs check` with `--kind` still audits every seat folder and
 reports unmatched-folder problems and missing-folder notices across all active
 seats regardless of the kind filter. Seat audit problems and notices format
-folder references using the conventional hidden `.jig` directory name.
+folder references using the conventional hidden `.limen` directory name.
 
 ```markdown
 ---
@@ -411,13 +411,13 @@ precision.
 
 | Front matter field | Required | Rules |
 | :--- | :--- | :--- |
-| `kind` | Yes | Qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier active on the target (forbidding `@jig`); stored documents require the qualified form to stay resilient to multi-pack collisions |
+| `kind` | Yes | Qualified `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifier active on the target (forbidding `@limen`); stored documents require the qualified form to stay resilient to multi-pack collisions |
 | `version` | Yes | Exact semantic version string matching the active kind's `version` |
 | `title` | No | Display title; when absent from front matter, the first level-1 Markdown heading supplies the display title if present |
 | `status` | Forbidden with status plug | Rejected (including `null`) whenever the kind directly or via inheritance declares a status plug; allowed as a regular field only on kinds without a status plug |
 | Kind-specific fields | Per kind `schema` | Validated against the active kind's front matter JSON Schema, including any field named by `key` or `references` |
 
-Jig verifies the envelope keys (`kind` and `version`) separately and strips
+Limen verifies the envelope keys (`kind` and `version`) separately and strips
 them before front matter schema checking unless the kind's schema explicitly
 references them under `properties` or `required`. Separating envelope metadata
 from payload validation lets kind authors set `"additionalProperties": false`
@@ -443,23 +443,23 @@ Disallowing undeclared level-2 headings in a kind definition is not built yet.
 Three CLI subcommands list, inspect, and validate typed documents for a target,
 each accepting `--format text` (the default) or `--format json` (see
 [Importing legacy documents](#importing-legacy-documents) for
-`jig docs import`):
+`limen docs import`):
 
 ```sh
-lune run jig docs list <target> [--kind <id>] [--format text | json]
-lune run jig docs show <target> <document> [--format text | json]
-lune run jig docs check <target> [--kind <id>] [--format text | json]
+lune run limen docs list <target> [--kind <id>] [--format text | json]
+lune run limen docs show <target> <document> [--format text | json]
+lune run limen docs check <target> [--kind <id>] [--format text | json]
 ```
 
 | Command | Arguments | Default and behavior |
 | :--- | :--- | :--- |
-| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Scans both the default document root and active seat folders (including nested `.jig/seats/@<library>/<pack>/`), sorting results lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents). Text mode lists matched typed documents as tab-separated logical identifier, kind (annotated inline with its nearest foreign ancestor when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
-| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference. Matches explicit arguments against exact active seat key prefixes from longest to shortest (including `@<library>/<pack>/`) and accepts bare pack name shorthand `<pack>/<doc>` when unambiguous among active packs (failing with all sorted matching qualified candidates on collision) before checking default-root, checkout-relative, configuration-relative, and direct paths, preventing shorter seat keys from shadowing longer or scoped keys while allowing inspection by logical prefixed identifier, bare pack shorthand, or checkout-relative path. Untyped Markdown files lacking a `kind` front matter field fail inspection. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
-| `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, cross-root references, per-root relative body links, forbidden written `status` fields, seat kind ownership, and seat folder matching. Emits `notice: ...` lines for kind-bearing active seats lacking a seat folder; exits `0` when no problems exist (even with notices) or `1` when any problem exists. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema (version `0.3.0`) with top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
+| `limen docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Scans both the default document root and active seat folders (including nested `.limen/seats/@<library>/<pack>/`), sorting results lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents). Text mode lists matched typed documents as tab-separated logical identifier, kind (annotated inline with its nearest foreign ancestor when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
+| `limen docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference. Matches explicit arguments against exact active seat key prefixes from longest to shortest (including `@<library>/<pack>/`) and accepts bare pack name shorthand `<pack>/<doc>` when unambiguous among active packs (failing with all sorted matching qualified candidates on collision) before checking default-root, checkout-relative, configuration-relative, and direct paths, preventing shorter seat keys from shadowing longer or scoped keys while allowing inspection by logical prefixed identifier, bare pack shorthand, or checkout-relative path. Untyped Markdown files lacking a `kind` front matter field fail inspection. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
+| `limen docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, cross-root references, per-root relative body links, forbidden written `status` fields, seat kind ownership, and seat folder matching. Emits `notice: ...` lines for kind-bearing active seats lacking a seat folder; exits `0` when no problems exist (even with notices) or `1` when any problem exists. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema (version `0.3.0`) with top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
 
-Because default text-mode `jig docs check` skips status plugs, broken status
-plugs surface through `jig docs list`, `jig docs show`, or
-`jig docs check --format json`.
+Because default text-mode `limen docs check` skips status plugs, broken status
+plugs surface through `limen docs list`, `limen docs show`, or
+`limen docs check --format json`.
 
 Kind filtering via `--kind <id>` is polymorphic: listing or checking a base
 kind automatically includes documents of any descendant kind specializing it
@@ -490,18 +490,18 @@ when empty or outside validation.
 
 Suppose `recipe-box` holds one proposal under its default planning root
 (`.artifacts/proposals/quarter-cup.md`), one review inside a sourced seat
-folder (`.jig/seats/audit-checks/reviews/q1.md`), and one guide inside a
-bundled seat folder (`.jig/seats/jig/handbook/guides/safety.md`). In
-`jig docs list` text output, columns are separated by tabs and sorted
+folder (`.limen/seats/audit-checks/reviews/q1.md`), and one guide inside a
+bundled seat folder (`.limen/seats/limen/handbook/guides/safety.md`). In
+`limen docs list` text output, columns are separated by tabs and sorted
 lexicographically by logical identifier:
 
 ```text
 audit-checks/reviews/q1.md	audit-checks/review	0.1.0	Quarterly kitchen audit
-jig/handbook/guides/safety.md	handbook/guide	0.1.0	Oven safety checklist
+limen/handbook/guides/safety.md	handbook/guide	0.1.0	Oven safety checklist
 proposals/quarter-cup.md	recipe-box/proposal	0.1.0	Quarter-cup rounding rule
 ```
 
-Passing `--format json` to `jig docs list` emits the same logical identifiers
+Passing `--format json` to `limen docs list` emits the same logical identifiers
 in each document record's `path` field, with `problems` and `notices` omitted:
 
 ```json
@@ -519,7 +519,7 @@ in each document record's `path` field, with `problems` and `notices` omitted:
       "sections": []
     },
     {
-      "path": "jig/handbook/guides/safety.md",
+      "path": "limen/handbook/guides/safety.md",
       "kind": "handbook/guide",
       "version": "0.1.0",
       "title": "Oven safety checklist",
@@ -540,7 +540,7 @@ in each document record's `path` field, with `problems` and `notices` omitted:
 ```
 
 When an active seated pack declares at least one document kind without a folder
-under `.jig/seats/`, `jig docs check` prints a non-failing line prefixed with
+under `.limen/seats/`, `limen docs check` prints a non-failing line prefixed with
 `notice: ` in text mode (or populates the top-level `notices` array in JSON
 mode) and still exits `0` when no problems exist.
 
@@ -554,39 +554,39 @@ mode) and still exits `0` when no problems exist.
 
 ## Importing legacy documents
 
-`jig docs import` converts legacy Markdown files under a source directory into
+`limen docs import` converts legacy Markdown files under a source directory into
 validated typed documents inside a target's seat folder while leaving every
 source file untouched:
 
 ```sh
-lune run jig docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]
+lune run limen docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]
 ```
 
 | Argument or option | Default | Rules |
 | :--- | :--- | :--- |
-| `<target>` | Required | Target identifier, standalone target file, or project directory containing `.jig/jig.json` |
+| `<target>` | Required | Target identifier, standalone target file, or project directory containing `.limen/limen.json` |
 | `<folder>` | Required | Existing source directory, resolved directly or relative to the target checkout; missing paths or regular files fail cleanly |
 | `--as <kind>` | Required | Single kind identifier resolved through the target's active kind registry, accepting `@<library>/<pack>/<kind>`, `<pack>/<kind>` (including bare pack shorthand when unambiguous among active packs, failing with sorted qualified candidates on collision even if only one colliding active pack defines that kind), or unambiguous bare `<kind>`; omitting `--as` or passing it more than once prints command usage and exits `1` |
-| `--to <seat>` | Sole matching active seat | Optional destination seat overriding the seat folder, accepting an exact active seat key (`@<library>/<pack>`, `jig/<pack>`, or `<pack>`) or an unambiguous bare pack name `<pack>` (failing with sorted qualified candidates on collision); fails on unknown seat keys |
+| `--to <seat>` | Sole matching active seat | Optional destination seat overriding the seat folder, accepting an exact active seat key (`@<library>/<pack>`, `limen/<pack>`, or `<pack>`) or an unambiguous bare pack name `<pack>` (failing with sorted qualified candidates on collision); fails on unknown seat keys |
 | `--dry-run` | `false` | Runs conversion and full validation without creating folders or writing files in the destination seat folder, emitting the identical report and exit status |
 
 One invocation imports a single kind via `--as`, so cross-kind imports are
-performed in separate runs rather than combined in one command. `jig docs import`
+performed in separate runs rather than combined in one command. `limen docs import`
 writes plain text to standard output and rejects `--format` and `--kind`.
 
-When `--to` is omitted, jig picks the sole active seat declaring the requested
+When `--to` is omitted, limen picks the sole active seat declaring the requested
 kind, falling back to the sole active seat declaring an ancestor kind it
 specializes. Automatically selecting a unique match keeps single-seat commands
 concise and supports local specialized kinds seated through their base pack,
 while requiring `--to` whenever zero or multiple active seats match prevents
 silent misrouting.
 
-Jig scans `<folder>` recursively in sorted order, processing only files with a
+Limen scans `<folder>` recursively in sorted order, processing only files with a
 Markdown extension (matched case-insensitively) and skipping Git metadata
 directories. Source files are strictly read-only and are never modified or
 deleted. Valid converted documents keep their relative directory layout inside
 the destination seat folder. Whenever a destination file or directory already
-exists in the seat folder, jig skips it before conversion and never overwrites
+exists in the seat folder, limen skips it before conversion and never overwrites
 it, making migrations safely retryable without clobbering manual edits.
 
 ### Import plugs and built-in injection
@@ -597,7 +597,7 @@ kinds inherit their parent kind's `import` plug when they omit `import`, with
 `{pack}` remaining bound to the originating pack layer that declared the plug
 so base converters keep access to base pack assets.
 
-When a direct or inherited `import` plug is configured, jig runs it once per
+When a direct or inherited `import` plug is configured, limen runs it once per
 non-colliding source file, expanding three placeholders anywhere inside its
 command arguments in a single pass per argument so substituted values
 containing curly-brace sequences are never re-expanded. Pack loading validates
@@ -614,8 +614,8 @@ for literal brace pairs:
 
 Import plugs share the status plug runtime contract: each invocation runs in
 the target checkout directory with the target's configured environment
-variables, receives the provisioned `@jig` helper API in place inside
-`.jig/local/` for installed packs or in a temporary isolated staging directory
+variables, receives the provisioned `@limen` helper API in place inside
+`.limen/local/` for installed packs or in a temporary isolated staging directory
 (replacing slashes with hyphens in directory names formed from pack
 identifiers) for local and bundled packs, and cleans up all temporary staging
 and scratch directories when the command finishes. A plug succeeds by writing the converted
@@ -624,7 +624,7 @@ Markdown document to `{output}` and exiting `0`; exiting `0` without creating
 standard error lines as the failure reason (falling back to standard output
 lines or the exit code when standard error is empty).
 
-When a kind has neither a direct nor an inherited `import` plug, jig applies
+When a kind has neither a direct nor an inherited `import` plug, limen applies
 built-in front matter envelope injection instead. Built-in injection sets
 `kind` and `version` in YAML front matter (replacing the first occurrence and
 dropping duplicate `kind` or `version` entries when present) while preserving
@@ -635,7 +635,7 @@ custom scripts or formatting churn.
 ### Validation, dry runs, and report output
 
 Every converted output must declare a front matter `kind` matching or
-specializing the requested `--as` kind and pass full `jig docs check`
+specializing the requested `--as` kind and pass full `limen docs check`
 validation before anything is written: front matter schema, required and
 ordered level-2 sections, scalar keys, key uniqueness, cross-document
 references, and relative Markdown body links.
@@ -645,11 +645,11 @@ surviving candidates in the current import batch. Pending batch destinations
 are exposed as virtual files during body-link validation so relative links
 between sibling files in one batch validate cleanly without writing to the seat
 folder prematurely. Because dropping one invalid candidate can break keys,
-references, or body links relied on by sibling candidates, jig drops failing
+references, or body links relied on by sibling candidates, limen drops failing
 files and re-runs cross-document analysis iteratively until the valid set
 stabilizes. Only after validation stabilizes does a live run write surviving
 valid files to the seat folder, leaving every failing candidate unwritten so
-committed files never immediately fail `jig docs check`.
+committed files never immediately fail `limen docs check`.
 
 Passing `--dry-run` still runs any configured `import` plug in temporary
 scratch storage (cleaned up afterward) and executes the full iterative
@@ -657,38 +657,38 @@ validation pass, but creates no folders or files in the target seat folder and
 emits the exact same report and exit status as a live run so migrations can be
 previewed safely before writing.
 
-`jig docs import` exits `0` when zero files fail and `1` when any file or
+`limen docs import` exits `0` when zero files fail and `1` when any file or
 argument fails. Standard output lists sorted plain-text sections in order:
 written entries, skipped entries with reasons, failed entries with indented
 reasons, and a final summary reporting kind, seat, written, failed, and skipped
 counts. Whenever every error on a failed document is an unresolved front matter
-reference, jig tags that entry as `only missing reference`; combining a missing
+reference, limen tags that entry as `only missing reference`; combining a missing
 reference with any structural, schema, section, key, or body-link error omits
 that tag.
 
 ### Ordering interdependent kinds
 
-Because each `jig docs import` invocation handles one kind, import independent
+Because each `limen docs import` invocation handles one kind, import independent
 or referenced target kinds before kinds that reference them. For example, in
 `recipe-box`, import `recipe-box/recipe` documents before importing
 `recipe-box/proposal` documents that reference them:
 
 ```sh
-lune run jig docs import ../recipe-box legacy/recipes --as recipe-box/recipe --dry-run
-lune run jig docs import ../recipe-box legacy/recipes --as recipe-box/recipe
-lune run jig docs import ../recipe-box legacy/proposals --as recipe-box/proposal
+lune run limen docs import ../recipe-box legacy/recipes --as recipe-box/recipe --dry-run
+lune run limen docs import ../recipe-box legacy/recipes --as recipe-box/recipe
+lune run limen docs import ../recipe-box legacy/proposals --as recipe-box/proposal
 ```
 
 If you import a dependent kind before its target kind exists, the
 `only missing reference` label separates ordering gaps from malformed content.
-Once you import the missing referenced kind, re-running `jig docs import` on
+Once you import the missing referenced kind, re-running `limen docs import` on
 the dependent folder skips every previously written file and imports the
 remaining documents cleanly. Mutually referencing kinds that form a cross-kind
 reference cycle cannot bootstrap in a single command because each run imports
 one kind and leaves failing files unwritten, so cyclic pairs require manual
 staging.
 
-Concrete planning kinds, structured JSON output for `jig docs import`,
+Concrete planning kinds, structured JSON output for `limen docs import`,
 single-command bootstrapping for cross-kind reference cycles, upgrading typed
 documents between versions of the same kind, and relocating briefs, records,
 and notes from the default document root into seat folders are not built yet.

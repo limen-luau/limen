@@ -2,7 +2,7 @@
 -- Comment length limits for module headers, doc comments and implementation
 -- comments: validation, gate enforcement on Rust and Luau fixture repositories
 -- (added lines only, full length on partly added blocks, public vs private
--- declarations, `public: true`, and `--!strict` exclusion), and `jig notes
+-- declarations, `public: true`, and `--!strict` exclusion), and `limen notes
 -- baseline` counts per kind. Run from tests/run or tests/only comment-limits.
 
 local comments = require("@notes/comments")
@@ -17,7 +17,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -134,13 +134,13 @@ return function(report: Report)
 			`badMax={table.concat(badMax, "; ")} | badPublic={table.concat(badPublic, "; ")}`
 		)
 
-		-- End-to-end `jig validate` on a pack with an unknown comments check fails.
+		-- End-to-end `limen validate` on a pack with an unknown comments check fails.
 		local badPack = `{base}/bad-comments-pack`
 		writePerson(badPack, { { id = "mystery", check = "not-a-check", max = 4 } })
-		local valRes = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "validate", badPack }, { cwd = ROOT, env = { JIG_PERSON = "" } })
+		local valRes = runtime.run(runtime.executable, { "run", `{ROOT}/limen.luau`, "validate", badPack }, { cwd = ROOT, env = { LIMEN_PERSON = "" } })
 		report(
 			not valRes.ok and has(valRes.stdout .. valRes.stderr, "not-a-check"),
-			"jig validate refuses a pack whose comments policy names an unknown check",
+			"limen validate refuses a pack whose comments policy names an unknown check",
 			(string.gsub(valRes.stdout .. valRes.stderr, "%s+$", ""))
 		)
 	end
@@ -299,7 +299,7 @@ return function(report: Report)
 		checkout = repo,
 		base = "main",
 		dir = `{base}/example-runs/limits`,
-		branch = "jig/comment-limits-test",
+		branch = "limen/comment-limits-test",
 	}) :: any
 
 	local plugRuns = 0
@@ -600,19 +600,19 @@ return function(report: Report)
 	)
 	reset()
 
-	-- 4. `jig notes baseline` counts over-limit blocks per kind for each configured limit.
+	-- 4. `limen notes baseline` counts over-limit blocks per kind for each configured limit.
 	do
 		-- Fixture repo holds 4 module headers (2 over 3), 4 doc blocks (2 private
 		-- and 2 public, all 5 lines), and 2 implementation blocks (both 5 lines).
 		local basePriv = runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "notes", "baseline", `{root}/targets/example.json` },
-			{ cwd = ROOT, env = { JIG_PERSON = personPrivate } }
+			{ "run", `{ROOT}/limen.luau`, "notes", "baseline", `{root}/targets/example.json` },
+			{ cwd = ROOT, env = { LIMEN_PERSON = personPrivate } }
 		)
 		local basePub = runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "notes", "baseline", `{root}/targets/example.json` },
-			{ cwd = ROOT, env = { JIG_PERSON = personPublic } }
+			{ "run", `{ROOT}/limen.luau`, "notes", "baseline", `{root}/targets/example.json` },
+			{ cwd = ROOT, env = { LIMEN_PERSON = personPublic } }
 		)
 		local privDocLine = string.match(basePriv.stdout, "doc comments: [^\r\n]*") or ""
 		local privModLine = string.match(basePriv.stdout, "module documentation: [^\r\n]*") or ""
@@ -623,12 +623,12 @@ return function(report: Report)
 				and has(privDocLine, "doc comments: 4 block(s); longer than the limit of 3 line(s): 2;")
 				and has(privModLine, "module documentation: 4 block(s); longer than the limit of 3 line(s): 2;")
 				and has(privImplLine, "implementation comments: 2 block(s); longer than the limit of 3 line(s): 2;"),
-			"jig notes baseline reports over-limit block counts per kind, excluding public doc comments by default",
+			"limen notes baseline reports over-limit block counts per kind, excluding public doc comments by default",
 			(string.gsub(basePriv.stdout .. basePriv.stderr, "%s+$", ""))
 		)
 		report(
 			basePub.ok and has(pubDocLine, "doc comments: 4 block(s); longer than the limit of 3 line(s): 4;"),
-			"jig notes baseline includes public doc comments when doc-lines sets public: true",
+			"limen notes baseline includes public doc comments when doc-lines sets public: true",
 			pubDocLine
 		)
 	end

@@ -24,6 +24,6 @@
 		"workspace": "./src/workspace",
 		"imports": "./src/imports",
 		"template": "./src/template",
-		"jig": "./src/api"
+		"limen": "./src/api"
 	}
 }

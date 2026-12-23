@@ -1,5 +1,5 @@
 --!strict
--- A fixture client that reads its packet from .jig/local/run/packet.md in
+-- A fixture client that reads its packet from .limen/local/run/packet.md in
 -- its workspace, reports Read tool calls on that file (relative and absolute)
 -- for the passthrough reader, completes the node through act.act, and records
 -- done.json for its launcher to close the node.
@@ -15,7 +15,7 @@ local prompt = runtime.args[2] or ""
 
 local cwd = (string.gsub(runtime.cwd(), "\\", "/"))
 cwd = (string.gsub(cwd, "/+$", ""))
-local rel = ".jig/local/run/packet.md"
+local rel = ".limen/local/run/packet.md"
 local abs = `{cwd}/{rel}`
 local exists = runtime.isFile(rel)
 local text = if exists then runtime.readFile(rel) else ""
@@ -69,7 +69,7 @@ if exists and string.find(text, "\nWorkspace: ", 1, true) ~= nil then
 	local acted = act.act(text, behaviour)
 	if acted.done then
 		local attempt = tonumber(string.match(text, "attempt (%d+), of the run")) or 1
-		local doneDir = `{cwd}/.jig/local/run`
+		local doneDir = `{cwd}/.limen/local/run`
 		workspace.makeDirs(runtime :: any, doneDir)
 		runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = attempt, note = acted.note }) .. "\n")
 	end

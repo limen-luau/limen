@@ -3,7 +3,7 @@
 -- Reads settings only from `{settings}` and declared files only from the
 -- worktree named by the snapshot (or directory argument).
 
-local runtime = require("@jig/runtime")
+local runtime = require("@limen/runtime")
 local schemes = require("./schemes")
 
 export type BuildSource = "commits" | "release-count"
@@ -187,7 +187,7 @@ local function walkMatchingDirs(
 	local sorted = table.clone(entries :: { string })
 	table.sort(sorted)
 	for _, entry in sorted do
-		if entry == ".git" or entry == ".jig" then
+		if entry == ".git" or entry == ".limen" then
 			continue
 		end
 		local childRel = if relDir == "" then entry else `{relDir}/{entry}`

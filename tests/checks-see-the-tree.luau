@@ -43,7 +43,7 @@ end
 
 return function(report: Report)
 	local runId = runner.uniqueId("checks-see-the-tree")
-	local siloDir = `{string.gsub(runtime.tempDir(), "\\", "/")}/jig/{runId}/commands/commands`
+	local siloDir = `{string.gsub(runtime.tempDir(), "\\", "/")}/limen/{runId}/commands/commands`
 
 	local f = fixtures.new(nil, {
 		checks = {
@@ -96,7 +96,7 @@ return function(report: Report)
 		checkout = f.repo,
 		base = "main",
 		dir = wtDir,
-		branch = "jig/checks-see-the-tree",
+		branch = "limen/checks-see-the-tree",
 		env = { EXAMPLE_MARK = "{worktree}/mark" },
 	}) :: any
 

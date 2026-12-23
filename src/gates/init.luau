@@ -42,7 +42,7 @@ type SeatedResult = {
 }
 
 -- What the commit node leaves in the worktree, and no commit or gate counts.
-local OWN = ".jig/"
+local OWN = ".limen/"
 
 local gates = {}
 
@@ -233,7 +233,7 @@ local function ignoredOf(ctx: Ctx, dir: string): { string }
 end
 
 -- Non-ignored changes git shows in `dir`, keyed by path with status code and
--- content hash ("gone" when absent), excluding jig's own folder.
+-- content hash ("gone" when absent), excluding limen's own folder.
 local function worktreeState(ctx: Ctx, dir: string): { [string]: { code: string, hash: string } }
 	local state: { [string]: { code: string, hash: string } } = {}
 	for _, entry in planCheck.status(ctx, dir, { "--untracked-files=all" }) or {} do
@@ -420,7 +420,7 @@ local function workspaceOf(ctx: Ctx, worktree: any, target: schema.Target, targe
 	if not plan then
 		return nil, false, problem
 	end
-	local at = `{ctx.tools.tempDir()}/jig/{ctx.run.id}/commands/{ctx.node.id}`
+	local at = `{ctx.tools.tempDir()}/limen/{ctx.run.id}/commands/{ctx.node.id}`
 	if ctx.tools.isDir(at) then
 		ctx.tools.removeDir(at)
 	end
@@ -450,7 +450,7 @@ function gates.commands(ctx: Ctx): Result
 	if target.seats and next(target.seats) ~= nil then
 		local active, activeIssues = schema.load.activePacks(target, {
 			root = ctx.run.root,
-			packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.jigPacks(),
+			packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.limenPacks(),
 			targetFile = targetFile,
 		})
 		if not active then
@@ -661,8 +661,8 @@ function gates.commands(ctx: Ctx): Result
 			then schema.locate.absolute(ctx.run.dir)
 			else schema.locate.parentDir(snapDir)
 		local runPacksDir = `{schema.locate.parentDir(snapDir)}/packs`
-		local stageRoot = if schema.locate.isInside(runPacksDir, schema.locate.jigRoot())
-			then `{ctx.tools.tempDir()}/jig/{ctx.run.id}/packs`
+		local stageRoot = if schema.locate.isInside(runPacksDir, schema.locate.limenRoot())
+			then `{ctx.tools.tempDir()}/limen/{ctx.run.id}/packs`
 			else runPacksDir
 		local stagePack = schema.plugs.packStager({
 			targetFile = targetFile,
@@ -1004,7 +1004,7 @@ function gates.paths(ctx: Ctx): Result
 		end
 		calls += #own
 		-- The paths the system named in the commands it gave the client, such
-		-- as this repository's jig and the run's directory, and nothing below them.
+		-- as this repository's limen and the run's directory, and nothing below them.
 		local named: { string } = {}
 		for _, command in session.commands or {} do
 			for _, path in pathAudit.named(command) do

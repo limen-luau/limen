@@ -1,12 +1,12 @@
 --!strict
 -- Starting a client for each agent node a run waits on, from a launcher: a
 -- command template a pack or the person's layer declares as data. The client
--- is given one prompt, the same for every client: read `.jig/local/run/packet.md`
--- in its workspace (or run `jig work show` if it cannot) and follow it. It
+-- is given one prompt, the same for every client: read `.limen/local/run/packet.md`
+-- in its workspace (or run `limen work show` if it cannot) and follow it. It
 -- works in the node's workspace, and the runner waits for it.
 --
 -- Whatever the client does, the runner closes the node once it exits, so the
--- node's checks judge what it left either way: a client that ran `jig work
+-- node's checks judge what it left either way: a client that ran `limen work
 -- done` said so, and one that did not is closed by the runner. A client still
 -- running at its wall-time limit is stopped, recorded as timed out, and the
 -- node stays open, so the run resumes from it. So does one whose client ends
@@ -895,7 +895,7 @@ function launch.drive(options: Options): (Outcome?, string?)
 	local say = options.log or function(_line: string) end
 	if runtime.lacks.spawn then
 		-- A client that cannot be stopped at its wall time is never started.
-		return nil, `{runtime.name} cannot stop a client it starts ({runtime.lacks.spawn}), so it launches none: run jig run --launcher on Lune, or work the run through jig work`
+		return nil, `{runtime.name} cannot stop a client it starts ({runtime.lacks.spawn}), so it launches none: run limen run --launcher on Lune, or work the run through limen work`
 	end
 	local function writeReport(current: workflow.View)
 		local render = options.implementations.report[current.run.workflow.report or ""] or workflow.render
@@ -934,7 +934,7 @@ function launch.drive(options: Options): (Outcome?, string?)
 		if session.interrupted then
 			-- Nothing an interrupted session left is judged, and no attempt is spent.
 			if session.workspace then
-				local stale = `{session.workspace}/.jig/local/run/done.json`
+				local stale = `{session.workspace}/.limen/local/run/done.json`
 				if runtime.isFile(stale) then
 					runtime.removeFile(stale)
 				end
@@ -954,7 +954,7 @@ function launch.drive(options: Options): (Outcome?, string?)
 		end
 		-- The client's word that it is done, when it gave it.
 		local closing: workflow.Closing = { by = "runner" }
-		local word = `{session.workspace}/.jig/local/run/done.json`
+		local word = `{session.workspace}/.limen/local/run/done.json`
 		if session.workspace and runtime.isFile(word) then
 			local ok, given = pcall(runtime.jsonDecode, runtime.readFile(word))
 			closing = { by = "client", note = if ok and typeof(given) == "table" and typeof((given :: any).note) == "string" then (given :: any).note else nil }

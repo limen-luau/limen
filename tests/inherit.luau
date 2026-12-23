@@ -53,7 +53,7 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`
 	if runtime.isDir(temp) then
 		workspace.remove(runtime, temp)
 	end

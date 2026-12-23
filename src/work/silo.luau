@@ -50,7 +50,7 @@ local BRANCH = "work"
 local MESSAGE = "The files this workspace was given"
 
 -- Who makes a silo's one commit, given to that command alone.
-local IDENTITY = { "-c", "user.name=jig", "-c", "user.email=jig@localhost" }
+local IDENTITY = { "-c", "user.name=limen", "-c", "user.email=limen@localhost" }
 
 -- The line ending settings of the worktree a silo's commit is made with, so
 -- what the worktree shows as unchanged the silo does too.
@@ -69,8 +69,8 @@ export type Plan = {
 	forbids: { string }?,
 }
 
--- jig's own folder in a workspace, which git never shows.
-local OWN = ".jig/"
+-- limen's own folder in a workspace, which git never shows.
+local OWN = ".limen/"
 
 local silo = {}
 
@@ -92,7 +92,7 @@ end
 
 -- Every file of the worktree at `dir` as it stands, sorted: what git tracks
 -- and has not been removed, and each new file git does not ignore, but none
--- of jig's own folder. What a commit of the work so far would hold.
+-- of limen's own folder. What a commit of the work so far would hold.
 function silo.current(tools: Tools, dir: string): { string }
 	local listed = tools.run("git", { "-C", dir, "ls-files", "--cached", "--others", "--exclude-standard" })
 	local out, seen = {}, {}
@@ -219,7 +219,7 @@ end
 
 -- The silo at `to` made a repository of its own, whose one commit holds the
 -- role's reads and nothing else; the environment files, the setup outputs
--- `given` and jig's own folder are excluded, so its status starts
+-- `given` and limen's own folder are excluded, so its status starts
 -- clean. Line endings follow the worktree at `from`. Nil, or why not.
 local function repository(tools: Tools, plan: Plan, from: string, to: string, given: { string }): string?
 	local _, initProblem = git(tools, to, { "init", "--quiet", `--initial-branch={BRANCH}` })
@@ -247,7 +247,7 @@ local function repository(tools: Tools, plan: Plan, from: string, to: string, gi
 	if #plan.readable > 0 then
 		-- Exactly the role's reads, by name, even one the silo's own ignore
 		-- rules would match, as the worktree tracks it.
-		local list = `{to}/{REPOSITORY}/jig-paths`
+		local list = `{to}/{REPOSITORY}/limen-paths`
 		tools.writeFile(list, table.concat(plan.readable, "\0") .. "\0")
 		local _, problem = git(tools, to, { "--literal-pathspecs", "add", "--force", `--pathspec-from-file={list}`, "--pathspec-file-nul" })
 		tools.removeFile(list)

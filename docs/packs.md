@@ -1,9 +1,9 @@
 # Packs and layers
 
-A project refines what jig provides without copying it. Each pack declares the
+A project refines what limen provides without copying it. Each pack declares the
 packs it extends, lowest first and pinned to an exact version, such as
 `"extends": ["base@0.2.0"]` or `"extends": ["@company/web@1.0.0"]` (splitting
-pinned references on the final `@`). Extended packs resolve against jig's
+pinned references on the final `@`). Extended packs resolve against limen's
 bundled `packs/` folder or against installed external packs declared in the
 target's `sources` map, composing recursively through direct and transitive
 `extends` chains. Every pack composes in this order:
@@ -61,7 +61,7 @@ rule.
 ## Role scope rules
 
 `src/scope/` enforces four boundary rules across every pack and target.
-`jig scope check` checks the first; `jig validate` checks the rest for a pack
+`limen scope check` checks the first; `limen validate` checks the rest for a pack
 and every target pinned to it:
 
 1. **Every tracked file has exactly one owning role.** A file with no owner is
@@ -81,16 +81,16 @@ and every target pinned to it:
 Forbidden paths apply last: `scope.reads` returns the files matched by `reads`
 inside the boundary minus `forbids.paths`, and direct boundary validation and
 unsiloed worktree listings strictly require every file to have an owning role.
-Scope resolution, `jig work files`, environment matching, and silo
+Scope resolution, `limen work files`, environment matching, and silo
 setup-output filtering all share the precompiled multi-glob helpers in
 `src/scope/` (`glob.compileAll` and `glob.matchesAny`), ensuring identical
 `forbids.paths` semantics everywhere. Tracked files always come from
 `git ls-files` rather than a directory walk, so git-ignored directories are
-excluded. When populating siloed workspaces, jig enforces `forbids.paths` on
+excluded. When populating siloed workspaces, limen enforces `forbids.paths` on
 candidate git-ignored setup outputs (leaving target `environment` files
 governed by their own inclusion rules), skipping forbidden single-file outputs
 and forbidden regular files inside directory outputs without creating empty
-folders. In siloed workspaces, `jig work files` enforces ownership strictly on
+folders. In siloed workspaces, `limen work files` enforces ownership strictly on
 non-output files first, then uses a role's target read patterns
 (`reads.targets`) to include files from provided setup outputs without
 requiring an owning role when a pattern names the output by literal leading
@@ -101,48 +101,48 @@ globs and not excluded by `forbids.paths` (see
 ## A person's layer
 
 Personal rules, such as commit body length or summary voice, belong in a pack
-outside every repository. Jig lays it over `base` and below the product pack in
+outside every repository. Limen lays it over `base` and below the product pack in
 every pack it composes, located the way git finds global configuration.
 
 | Source | Used when |
 | :--- | :--- |
-| `JIG_PERSON` | Set to a pack directory path, or set to empty to disable any person layer |
-| `$XDG_CONFIG_HOME/jig/person`, else `~/.config/jig/person` | Contains a `pack.json` |
+| `LIMEN_PERSON` | Set to a pack directory path, or set to empty to disable any person layer |
+| `$XDG_CONFIG_HOME/limen/person`, else `~/.config/limen/person` | Contains a `pack.json` |
 
 A person's layer extends nothing because it sits in the same slot under every
 project. It can add, patch, or remove rules like any layer. Working without a
 person layer is normal; every pack composes and validates without one.
-`jig validate` applies it when present, and a sprint run pins it as `person` or
+`limen validate` applies it when present, and a sprint run pins it as `person` or
 `none`. `examples/person/` provides a starter layer:
 
 ```sh
-JIG_PERSON=examples/person lune run jig validate packs/jig
+LIMEN_PERSON=examples/person lune run limen validate packs/limen
 ```
 
 ## A target's layer
 
 A target manifest names one pack, either a pinned reference (`<id>@<version>`
-or `@<library>/<pack>@<version>`) or, inside a project-local `.jig/jig.json`,
-a `./`-prefixed relative path to a local pack under `.jig` outside
-`.jig/local/` (see
+or `@<library>/<pack>@<version>`) or, inside a project-local `.limen/limen.json`,
+a `./`-prefixed relative path to a local pack under `.limen` outside
+`.limen/local/` (see
 [targets.md#project-local-targets](targets.md#project-local-targets)). Relative
 `./` pack paths are rejected case-insensitively on normalized paths whenever
-they point inside `.jig/local/`, during both installation and pack loading and
+they point inside `.limen/local/`, during both installation and pack loading and
 even when no external `sources` are declared. A flat `<id>@<version>` reference
-resolves from `.jig/local/packs/<id>/` via `.jig/jig.lock` when that pack id is
-declared in `target.sources`, and from jig's bundled `packs/` folder otherwise.
+resolves from `.limen/local/packs/<id>/` via `.limen/limen.lock` when that pack id is
+declared in `target.sources`, and from limen's bundled `packs/` folder otherwise.
 A library-qualified `@<library>/<pack>@<version>` reference resolves from
-`.jig/local/packs/@<library>/<pack>/` via `.jig/jig.lock`, requires a matching
+`.limen/local/packs/@<library>/<pack>/` via `.limen/limen.lock`, requires a matching
 `@<library>` entry in `target.sources` even when `target.sources` is otherwise
-absent, forbids the reserved `jig` library name, and never resolves as a
+absent, forbids the reserved `limen` library name, and never resolves as a
 bundled pack.
 When one target needs roles, policies, or workflow overrides of its own, give
 it a pack that extends the product pack (or `base`) and point the target
 manifest at it. Target manifests never hold inline overrides; like Kustomize
 overlays, every layer is a pack composed by the same rules and validated by
-`jig validate`. Project-local `./` packs do not pin a version on
+`limen validate`. Project-local `./` packs do not pin a version on
 the target itself, though their `extends` entries resolve and version-check
-recursively against installed packs declared in `target.sources` and jig's
+recursively against installed packs declared in `target.sources` and limen's
 bundled `packs/` folder, while also permitting direct extensions to resolve an
 unlocked sibling pack directory. Inside a local library repository checkout on
 disk, extending a sibling library pack probes a sibling folder matching the
@@ -150,11 +150,11 @@ bare pack name and verifies both its declared `@<library>/<pack>` identifier
 and pinned version. Direct sourced target packs likewise compose any transitive
 sourced or bundled extensions.
 
-`jig validate` on a pack verifies its schema, composed layers, policies, roles,
+`limen validate` on a pack verifies its schema, composed layers, policies, roles,
 boundaries, and declared document kinds (including front matter schemas,
 referenced assets, and specialization chains), printing its identity, version,
 and role count. It resolves
-central targets from jig's installation root rather than the caller's working
+central targets from limen's installation root rather than the caller's working
 directory and tolerates a missing central `targets/` folder so standalone packs
 validate cleanly.
 
@@ -184,14 +184,14 @@ Library names and pack names must each be lowercase ASCII words joined by
 single hyphens. Library source keys accept only `@<library>` without a pack
 segment, while library pack identifiers, seat keys, and pinned references
 require `@<library>/<pack>` (and `@<library>/<pack>@<major>.<minor>.<patch>`
-for pins, split on the final `@`). The library name `jig` is reserved across
-source keys (`@jig`), pack identifiers (`@jig/<pack>`), pack references, seat
+for pins, split on the final `@`). The library name `limen` is reserved across
+source keys (`@limen`), pack identifiers (`@limen/<pack>`), pack references, seat
 keys, kind identifiers, kind references, and check identifiers so it never
-collides with the built-in `@jig` pack helper require alias. Bundled packs use
-flat identifiers and `jig/<pack-id>` seat keys.
+collides with the built-in `@limen` pack helper require alias. Bundled packs use
+flat identifiers and `limen/<pack-id>` seat keys.
 
 To pull external packs into a target, declare an optional `sources` map in
-`.jig/jig.json` (target schema `0.10.0`) mapping each single-pack `<id>` or
+`.limen/limen.json` (target schema `0.10.0`) mapping each single-pack `<id>` or
 multi-pack `@<library>` key to its git URL or repository path, and reference
 the topmost packs from the target's `pack` pin, its local pack's `extends`
 list, or its `seats` map. Every unbundled pack reachable directly or
@@ -224,13 +224,13 @@ the topmost pack while listing every unbundled upstream source in
 Then fetch and lock every direct and transitive sourced pack with:
 
 ```sh
-lune run jig install ../recipe-box
+lune run limen install ../recipe-box
 ```
 
-`jig install` traverses the dependency graph depth-first from the target's
+`limen install` traverses the dependency graph depth-first from the target's
 `pack` pin, local pack `extends` list, and `seats`, recursively following parent
 `extends` entries across local packs, direct sourced target packs, and sourced
-seat packs. For each sourced pack, jig looks up the exact release tag remotely
+seat packs. For each sourced pack, limen looks up the exact release tag remotely
 (`v<X.Y.Z>` for a single-pack source or `<pack>/v<X.Y.Z>` for a library pack)
 before shallow cloning rather than reading the repository's working branch,
 keeping installs deterministic even when upstream repositories hold newer
@@ -246,36 +246,36 @@ a valid commit and that its manifest passes validation with the exact expected
 and `version`, then hashed across every installed file path and content
 (excluding git metadata). Shared diamond dependencies pinned to matching
 versions are fetched once, and staged entries are sorted alphabetically by pack
-identifier before updating disk state so `jig.lock` bytes stay identical
+identifier before updating disk state so `limen.lock` bytes stay identical
 regardless of parent extension or seat declaration order.
 
-Only after every direct and transitive pack succeeds does `jig install` unpack
-each pack without git metadata into `.jig/local/packs/<id>/` for single-pack
-sources or nested `.jig/local/packs/@<library>/<pack>/` (extracting only that
+Only after every direct and transitive pack succeeds does `limen install` unpack
+each pack without git metadata into `.limen/local/packs/<id>/` for single-pack
+sources or nested `.limen/local/packs/@<library>/<pack>/` (extracting only that
 pack's top-level directory) for library packs, materialize an isolated copy of
-the published `@jig` helper modules beside a host-managed Luau alias
-configuration inside `.jig/local/` (without modifying pack or project-authored
-files), and write `.jig/jig.lock` atomically directly inside `.jig/`. Recursive
+the published `@limen` helper modules beside a host-managed Luau alias
+configuration inside `.limen/local/` (without modifying pack or project-authored
+files), and write `.limen/limen.lock` atomically directly inside `.limen/`. Recursive
 fetching halts on
 the first graph, validation, or git error encountered rather than collecting
 every error across the tree in one pass, and any failure leaves earlier
-installed files and the existing `jig.lock` untouched. A project's `.jig/`
+installed files and the existing `limen.lock` untouched. A project's `.limen/`
 folder can be versioned as its own repository, so placing rebuildable downloads
-inside `.jig/local/packs/` lets teams ignore only `.jig/local/` while keeping
-`.jig/jig.json`, authored project packs (including `.jig/packs/`), and
-`.jig/jig.lock` versioned outside it. `.jig/local/` is wholly disposable and
-rebuildable: wiping it breaks offline resolution until `jig install` runs
+inside `.limen/local/packs/` lets teams ignore only `.limen/local/` while keeping
+`.limen/limen.json`, authored project packs (including `.limen/packs/`), and
+`.limen/limen.lock` versioned outside it. `.limen/local/` is wholly disposable and
+rebuildable: wiping it breaks offline resolution until `limen install` runs
 again, reproducing identical lockfile contents and composed layers. Downloaded
-packs are never written into `.jig/packs/`. After updating `.jig/local/packs/`
-and `.jig/jig.lock`, `jig install` prunes any matching folder at
-`.jig/packs/<id>/` (or `.jig/packs/@<library>/<pack>/`) for a locked identifier
+packs are never written into `.limen/packs/`. After updating `.limen/local/packs/`
+and `.limen/limen.lock`, `limen install` prunes any matching folder at
+`.limen/packs/<id>/` (or `.limen/packs/@<library>/<pack>/`) for a locked identifier
 only when that folder holds a `pack.json` declaring that exact identifier and
 does not overlap the target's own pack directory. It never deletes the target's
 own local pack directory even when its identifier matches a locked external
-pack, never removes folders in `.jig/packs/` that lack a `pack.json` or declare
+pack, never removes folders in `.limen/packs/` that lack a `pack.json` or declare
 a different identifier, and preserves all other authored packs. Packs installed
 earlier that are no longer reachable from the dependency graph remain in
-`.jig/local/packs/` rather than being removed automatically.
+`.limen/local/packs/` rather than being removed automatically.
 
 Depth-first traversal tracks an active ancestry stack, a completed-pack set,
 and a first-seen version registry to catch graph errors with full provenance:
@@ -299,111 +299,111 @@ and a first-seen version registry to catch graph errors with full provenance:
   transitive chains returning to the target's local pack, are detected and
   refused with the loop path rather than looping.
 - **Local pack boundaries and install overlaps:** Relative `./` target pack
-  paths must stay outside `.jig/local/` (checked case-insensitively on
+  paths must stay outside `.limen/local/` (checked case-insensitively on
   normalized paths during both installation and pack loading, even when no
   external `sources` are declared) so authored packs are never lost when
-  `.jig/local/` is wiped. In addition, if any direct or transitive sourced pack
-  destination under `.jig/local/packs/` overlaps the target's own relative
+  `.limen/local/` is wiped. In addition, if any direct or transitive sourced pack
+  destination under `.limen/local/packs/` overlaps the target's own relative
   pack directory (identical, ancestor, or descendant, compared
-  case-insensitively), `jig install` aborts without modifying disk state.
+  case-insensitively), `limen install` aborts without modifying disk state.
 - **Empty sourced graphs:** When a target references no sourced packs,
-  `jig install` leaves a missing `jig.lock` absent or clears an existing
-  `jig.lock` to an empty `packs` object. Targets without `sources` produce no
-  `jig.lock` and no `source` or `commit` provenance.
+  `limen install` leaves a missing `limen.lock` absent or clears an existing
+  `limen.lock` to an empty `packs` object. Targets without `sources` produce no
+  `limen.lock` and no `source` or `commit` provenance.
 
-Once installed, `jig validate`, seats, checks, and workflow runs compose every
-direct and transitive sourced layer strictly offline through `.jig/jig.lock`
+Once installed, `limen validate`, seats, checks, and workflow runs compose every
+direct and transitive sourced layer strictly offline through `.limen/limen.lock`
 across local packs, direct sourced target packs, and sourced seat packs,
 recording `source` and `commit` provenance for every nested sourced layer
 without ever invoking git or contacting external repositories. During offline
 loading, non-sourced flat `extends` entries declared by a sourced pack resolve
-against jig's bundled `packs/` folder rather than sibling directories in
-`.jig/local/packs/`, preventing installed packs from accidentally loading
-unrelated cached packs. A copy inside `.jig/local/packs/<id>/` or
-`.jig/local/packs/@<library>/<pack>/` counts as installed only when
-`.jig/jig.lock` lists it, its `pack.json` matches the expected `id` and
+against limen's bundled `packs/` folder rather than sibling directories in
+`.limen/local/packs/`, preventing installed packs from accidentally loading
+unrelated cached packs. A copy inside `.limen/local/packs/<id>/` or
+`.limen/local/packs/@<library>/<pack>/` counts as installed only when
+`.limen/limen.lock` lists it, its `pack.json` matches the expected `id` and
 `version`, its full file-tree SHA-256 (excluding git metadata) matches the
 lockfile alongside the locked normalized source, and for library packs its
 recorded lockfile `tag` matches `<pack>/v<major>.<minor>.<patch>`. Offline
-resolution never falls back to `.jig/packs/`; if `jig.lock` is missing or
-malformed, `.jig/local/` has been wiped, a copy exists only under
-`.jig/packs/`, a library pack's recorded `tag` does not match its pinned
+resolution never falls back to `.limen/packs/`; if `limen.lock` is missing or
+malformed, `.limen/local/` has been wiped, a copy exists only under
+`.limen/packs/`, a library pack's recorded `tag` does not match its pinned
 version, or any direct or nested sourced pack is missing, mismatched, partial,
 or altered on disk, offline loading aborts immediately with a single actionable
-error prompting you to run `jig install` for that target directory rather than
+error prompting you to run `limen install` for that target directory rather than
 cascading errors through upper layers. Once loaded, every role ownership,
 policy, guide, check, and seat rule applies identically to installed and
 bundled packs.
 
 | Interface / File | Default | Shape and rules |
 | :--- | :--- | :--- |
-| `jig install` | None (`<target dir>` required); uses jig's built-in bundled packs directory | `lune run jig install <target dir>`; recursively fetches direct and transitive unbundled extensions from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources`, looks up exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, deduplicates matching diamonds, sorts entries by pack id, verifies manifest `id` and `version` and hashes files, unpacks into `.jig/local/packs/<id>/` or `.jig/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@jig` helper API copy beside a host-managed Luau alias configuration inside `.jig/local/`, writes `.jig/jig.lock` atomically, and removes matching copies in `.jig/packs/` whose `pack.json` declares a locked identifier and does not overlap the target's own pack |
-| Programmatic install bundled packs option | Jig's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
-| `jig validate` | None (`<target dir>` required) | `lune run jig validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/` against `.jig/jig.lock` digests, recorded commits, and library `tag` entries without falling back to `.jig/packs/`, checks `requires.jig` host API compatibility across all loaded layers and seats, and reports any missing, partial, tampered, or mismatched install with one error advising `jig install` |
-| `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.jig` outside `.jig/local/` (checked case-insensitively on normalized paths during installation and loading even without `sources`) or a pinned `<id>@<version>` or `@<library>/<pack>@<version>` pack (forbidding `@jig`); both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
-| `target.sources` | Empty when omitted (flat referenced packs resolve as bundled or local packs; library packs always require an `@<library>` entry) | Optional map in `jig.json` (schema `0.10.0`) from flat pack `<id>` or library key `@<library>` (without a pack segment; `@jig` is forbidden) to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
-| `target.seats` | Empty when omitted | Optional map of seat entries (`jig/<pack-id>`, flat `<id>`, or library `@<library>/<pack>`, forbidding `@jig/<pack>`) pinned to pack versions; sourced seat packs resolve transitive sourced extensions during install and offline loading |
-| `pack.extends` | Empty list when a pack extends no parent pack | Pack manifest list of parent references formatted as `<id>@<version>` or `@<library>/<pack>@<version>` (forbidding `@jig`) with exact semantic versions, listed lowest first |
+| `limen install` | None (`<target dir>` required); uses limen's built-in bundled packs directory | `lune run limen install <target dir>`; recursively fetches direct and transitive unbundled extensions from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources`, looks up exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, deduplicates matching diamonds, sorts entries by pack id, verifies manifest `id` and `version` and hashes files, unpacks into `.limen/local/packs/<id>/` or `.limen/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@limen` helper API copy beside a host-managed Luau alias configuration inside `.limen/local/`, writes `.limen/limen.lock` atomically, and removes matching copies in `.limen/packs/` whose `pack.json` declares a locked identifier and does not overlap the target's own pack |
+| Programmatic install bundled packs option | Limen's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
+| `limen validate` | None (`<target dir>` required) | `lune run limen validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.limen/local/packs/` against `.limen/limen.lock` digests, recorded commits, and library `tag` entries without falling back to `.limen/packs/`, checks `requires.limen` host API compatibility across all loaded layers and seats, and reports any missing, partial, tampered, or mismatched install with one error advising `limen install` |
+| `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.limen` outside `.limen/local/` (checked case-insensitively on normalized paths during installation and loading even without `sources`) or a pinned `<id>@<version>` or `@<library>/<pack>@<version>` pack (forbidding `@limen`); both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
+| `target.sources` | Empty when omitted (flat referenced packs resolve as bundled or local packs; library packs always require an `@<library>` entry) | Optional map in `limen.json` (schema `0.10.0`) from flat pack `<id>` or library key `@<library>` (without a pack segment; `@limen` is forbidden) to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.limen` directory |
+| `target.seats` | Empty when omitted | Optional map of seat entries (`limen/<pack-id>`, flat `<id>`, or library `@<library>/<pack>`, forbidding `@limen/<pack>`) pinned to pack versions; sourced seat packs resolve transitive sourced extensions during install and offline loading |
+| `pack.extends` | Empty list when a pack extends no parent pack | Pack manifest list of parent references formatted as `<id>@<version>` or `@<library>/<pack>@<version>` (forbidding `@limen`) with exact semantic versions, listed lowest first |
 | Release tag | None (exact tag required per pinned version) | Genuine git tag `v<X.Y.Z>` on a single-pack repository pointing to a valid commit whose root `pack.json` passes validation and declares matching `id` and `version`, or `<pack>/v<X.Y.Z>` on a library repository whose `<pack>/pack.json` declares `@<library>/<pack>` and `version` `X.Y.Z` (plain `v<X.Y.Z>` tags and tags for other folders are rejected) |
-| `.jig/local/packs/<id>/` and `.jig/local/packs/@<library>/<pack>/` | Created and replaced by `jig install` | Installed external pack directory layout (flat for single-pack sources, nested under `@<library>/` for library packs); wholly disposable, rebuildable, and meant to be git-ignored via `.jig/local/`; install destinations must not overlap (identical, ancestor, or descendant, case-insensitively) the target's own relative pack directory |
-| `.jig/packs/` | Authored with the project | Project-authored pack directory layout; versioned outside `.jig/local/` and never populated with downloaded packs |
-| `.jig/jig.lock` | Absent until `jig install` runs for a target referencing sourced packs | Versioned JSON file directly inside `.jig/` holding `version` (`1`) and a `packs` map keyed alphabetically by pack `id` (deterministic regardless of seat declaration order) for all direct and transitive sourced packs, where each entry stores `id`, `version`, normalized `source`, full git `commit` SHA, content `sha256`, and optional string `tag` (`<pack>/v<major>.<minor>.<patch>`, emitted and checked only for library packs and omitted for flat-source entries) |
+| `.limen/local/packs/<id>/` and `.limen/local/packs/@<library>/<pack>/` | Created and replaced by `limen install` | Installed external pack directory layout (flat for single-pack sources, nested under `@<library>/` for library packs); wholly disposable, rebuildable, and meant to be git-ignored via `.limen/local/`; install destinations must not overlap (identical, ancestor, or descendant, case-insensitively) the target's own relative pack directory |
+| `.limen/packs/` | Authored with the project | Project-authored pack directory layout; versioned outside `.limen/local/` and never populated with downloaded packs |
+| `.limen/limen.lock` | Absent until `limen install` runs for a target referencing sourced packs | Versioned JSON file directly inside `.limen/` holding `version` (`1`) and a `packs` map keyed alphabetically by pack `id` (deterministic regardless of seat declaration order) for all direct and transitive sourced packs, where each entry stores `id`, `version`, normalized `source`, full git `commit` SHA, content `sha256`, and optional string `tag` (`<pack>/v<major>.<minor>.<patch>`, emitted and checked only for library packs and omitted for flat-source entries) |
 
 Version ranges and automatic version negotiation, upstream packs declaring
 repository sources for their own dependencies, editable working-copy pack links
 without tagging each revision, a shared pack registry, aggregating multiple
 graph errors in a single install pass, automatic cleanup of obsolete
-directories under `.jig/local/packs/` after a pack id is no longer reachable,
+directories under `.limen/local/packs/` after a pack id is no longer reachable,
 a published JSON schema for the version-1 lockfile, assigning a library name to
-jig's bundled packs, deprecation warnings for flat identifiers, and placing
+limen's bundled packs, deprecation warnings for flat identifiers, and placing
 other rebuildable artifacts (such as cached data and run exchange artifacts)
-inside `.jig/local/` are not built yet.
+inside `.limen/local/` are not built yet.
 
 ## Pack helper API and compatibility
 
-Pack checks can use a narrow, versioned host helper API through the `@jig`
-Luau alias on both Lune and Lute without bundling a copy of jig or reaching
+Pack checks can use a narrow, versioned host helper API through the `@limen`
+Luau alias on both Lune and Lute without bundling a copy of limen or reaching
 internal framework modules. The published helper API carries its own semantic
-version (`0.2.0`) independent of jig's version, so jig can evolve internal
+version (`0.2.0`) independent of limen's version, so limen can evolve internal
 commands and orchestration without invalidating compatible external packs.
 
-The `@jig` alias resolves strictly to the eight published modules (`@jig`,
-`@jig/version`, `@jig/runtime`, `@jig/glob`, `@jig/commits`, `@jig/changes`,
-`@jig/comments`, and `@jig/findings`). Private host aliases, internal jig
-modules, and upward traversal from `@jig` fail on both Lune and Lute for
+The `@limen` alias resolves strictly to the eight published modules (`@limen`,
+`@limen/version`, `@limen/runtime`, `@limen/glob`, `@limen/commits`, `@limen/changes`,
+`@limen/comments`, and `@limen/findings`). Private host aliases, internal limen
+modules, and upward traversal from `@limen` fail on both Lune and Lute for
 installed and bundled packs alike, and repository import-layer rules keep the
-published helper API isolated from jig's orchestration engine, gate runner,
+published helper API isolated from limen's orchestration engine, gate runner,
 workspace tooling, harness adapters, and schema loading internals.
-`@jig/commits` works strictly over plain policy tables and intentionally omits
+`@limen/commits` works strictly over plain policy tables and intentionally omits
 loaded-pack policy lookup and internal check tables so pack scripts stay
-decoupled from jig's pack loader, and `@jig/comments` is provisioned as a
+decoupled from limen's pack loader, and `@limen/comments` is provisioned as a
 standalone copy exposing only its public frozen export table while omitting
 private internal helpers.
 
 | Module | Default | Exports and types |
 | :--- | :--- | :--- |
-| `@jig` | `version` is `0.2.0` | Frozen module table exposing `version` (string), `runtime`, `glob`, `commits`, `changes`, `comments`, and `findings`, plus exported types `Runtime`, `Glob`, `CommitMessage`, `CommitEntry`, `CommitPolicy`, `AddedLine`, `FileStatus`, `ChangedFile`, `ChangeCommit`, `ChangeSet`, `CommentKind`, `CommentLine`, `FindingSeverity`, `Finding`, and `FindingsDocument` |
-| `@jig/version` | `0.2.0` | Returns the semantic version string of the published pack helper API |
-| `@jig/runtime` | Provisioned automatically to pack checks on both Lune and Lute | Cross-runtime adapter for Lune and Lute offering filesystem, subprocess, HTTP, JSON, hashing, argument, and input-output operations, plus exported types `ExitStatus`, `RunResult`, `Child`, `SpawnOptions`, `Request`, `Response`, `Server`, `RequestOptions`, `Capability`, and `Runtime` |
-| `@jig/glob` | Provisioned automatically to pack checks on both Lune and Lute | Path-glob matcher for forward-slash relative paths supporting single-segment `*`, single-character `?`, and whole-segment `**` wildcards, plus exported type `Glob` |
-| `@jig/commits` | Provisioned automatically to pack checks on both Lune and Lute | Frozen Conventional Commits module offering `parse`, `logArgs`, `entries`, `validate`, `findings`, `check`, `log`, `describe`, and `example` on plain policy tables, plus exported types `Policy`, `Rule`, `Finding`, `Message`, `Entry`, and `Broken` |
-| `@jig/changes` | Provisioned automatically to pack checks on both Lune and Lute | Inspects non-binary changed files (with 1-based added lines across committed, staged, unstaged, and untracked edits) and non-merge commits since a base revision, offering `files`, `commits`, and `read` |
-| `@jig/comments` | Provisioned automatically to pack checks on both Lune and Lute | Standalone Rust and Luau comment reader offering `language`, `lines`, `kind`, and `blocks`, returning `nil` from `language` and `lines` for unsupported file types |
-| `@jig/findings` | Provisioned automatically to pack checks on both Lune and Lute | Structured findings document builder and writer offering `VERSION`, `document`, `add`, `encode`, and `write` |
+| `@limen` | `version` is `0.2.0` | Frozen module table exposing `version` (string), `runtime`, `glob`, `commits`, `changes`, `comments`, and `findings`, plus exported types `Runtime`, `Glob`, `CommitMessage`, `CommitEntry`, `CommitPolicy`, `AddedLine`, `FileStatus`, `ChangedFile`, `ChangeCommit`, `ChangeSet`, `CommentKind`, `CommentLine`, `FindingSeverity`, `Finding`, and `FindingsDocument` |
+| `@limen/version` | `0.2.0` | Returns the semantic version string of the published pack helper API |
+| `@limen/runtime` | Provisioned automatically to pack checks on both Lune and Lute | Cross-runtime adapter for Lune and Lute offering filesystem, subprocess, HTTP, JSON, hashing, argument, and input-output operations, plus exported types `ExitStatus`, `RunResult`, `Child`, `SpawnOptions`, `Request`, `Response`, `Server`, `RequestOptions`, `Capability`, and `Runtime` |
+| `@limen/glob` | Provisioned automatically to pack checks on both Lune and Lute | Path-glob matcher for forward-slash relative paths supporting single-segment `*`, single-character `?`, and whole-segment `**` wildcards, plus exported type `Glob` |
+| `@limen/commits` | Provisioned automatically to pack checks on both Lune and Lute | Frozen Conventional Commits module offering `parse`, `logArgs`, `entries`, `validate`, `findings`, `check`, `log`, `describe`, and `example` on plain policy tables, plus exported types `Policy`, `Rule`, `Finding`, `Message`, `Entry`, and `Broken` |
+| `@limen/changes` | Provisioned automatically to pack checks on both Lune and Lute | Inspects non-binary changed files (with 1-based added lines across committed, staged, unstaged, and untracked edits) and non-merge commits since a base revision, offering `files`, `commits`, and `read` |
+| `@limen/comments` | Provisioned automatically to pack checks on both Lune and Lute | Standalone Rust and Luau comment reader offering `language`, `lines`, `kind`, and `blocks`, returning `nil` from `language` and `lines` for unsupported file types |
+| `@limen/findings` | Provisioned automatically to pack checks on both Lune and Lute | Structured findings document builder and writer offering `VERSION`, `document`, `add`, `encode`, and `write` |
 
 ### Changes, comments, and findings helpers
 
 Pack checks that inspect edits, source comments, or structured findings use
-`@jig/changes`, `@jig/comments`, and `@jig/findings` instead of invoking git
+`@limen/changes`, `@limen/comments`, and `@limen/findings` instead of invoking git
 directly or hand-formatting JSON reports.
 
-`@jig/changes` diffs the base revision directly against the working tree and
+`@limen/changes` diffs the base revision directly against the working tree and
 merges untracked non-ignored files so checks inspect the exact same committed,
 staged, unstaged, and untracked edits that the `commands` gate judges. It
 requires the `git` executable and a valid base revision, skips tracked binaries
 (via `numstat` or binary patch markers) and untracked files containing a null
 byte within their leading 8000 bytes, and excludes the worktree's internal
-`.jig/` metadata directory. File results sort lexicographically by path, report
+`.limen/` metadata directory. File results sort lexicographically by path, report
 1-based line numbers in the current working-tree file with CRLF normalized to
 LF, populate `oldPath` solely for renames (treating copies as `added`), and
 supply an empty `added` array for deleted files and empty untracked files.
@@ -411,12 +411,12 @@ Commit inspection skips merge commits, covers only committed history between
 `base` and `head` without including uncommitted edits, normalizes CRLF to LF,
 and strips trailing whitespace from commit bodies.
 
-`@jig/comments` extracts comment lines from Rust and Luau files with `doc`,
+`@limen/comments` extracts comment lines from Rust and Luau files with `doc`,
 `module`, or `implementation` kinds and block grouping. Unsupported file types
 return `nil` from `language` and `lines` rather than throwing an error so
 multi-language checks can skip unrecognized files cleanly.
 
-`@jig/findings` builds, appends to, encodes, and writes version-1 findings
+`@limen/findings` builds, appends to, encodes, and writes version-1 findings
 documents without performing schema validation itself; validation runs when the
 seated check gate collects `{findings}` output or when a document is validated
 explicitly against the published findings schema (see
@@ -424,107 +424,107 @@ explicitly against the published findings schema (see
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `@jig/changes.files` | `(worktree: string, base: string, globs?: string[]) -> (ChangedFile[]?, string?)` | Omitting `globs` or passing an empty list includes every non-binary changed file outside `.jig/`. Each `ChangedFile` holds `path`, optional `oldPath` (renames only), `status` (`"added"`, `"modified"`, `"renamed"`, `"deleted"`, or `"untracked"`), and `added` list of `{ line, text }` entries |
-| `@jig/changes.commits` | `(worktree: string, base: string, head?: string) -> (ChangeCommit[]?, string?)` | `head` defaults to `HEAD` when omitted or empty. Returns non-merge commits between `base` and `head`, each holding `sha`, `subject`, trimmed `body`, and combined `message` |
-| `@jig/changes.read` | `(worktree: string, base: string, globs?: string[], head?: string) -> (ChangeSet?, string?)` | `globs` defaults to all non-binary changed files; `head` defaults to `HEAD`. Returns a `ChangeSet` holding `files` and `commits` |
-| `@jig/comments.language` | `(path: string) -> string?` | No default (`path` required). Returns the recognized language identifier for Rust or Luau paths, or `nil` for unsupported paths |
-| `@jig/comments.lines` | `(path: string, text: string) -> CommentLine[]?` | No default (`path` and `text` required). Returns `CommentLine` entries with `kind` (`"doc"`, `"module"`, or `"implementation"`) and block numbers, or `nil` for unsupported languages |
-| `@jig/comments.kind` | Re-exported comment-kind classifier | Classifies comment lines as `"doc"`, `"module"`, or `"implementation"` |
-| `@jig/comments.blocks` | Re-exported comment block grouper | Groups comment lines into consecutive blocks |
-| `@jig/findings.VERSION` | Integer constant | `1`, identifying the findings document format version |
-| `@jig/findings.document` | `(checkId: string, items?: Finding[]) -> FindingsDocument` | `items` defaults to an empty JSON array; returns a `FindingsDocument` with `version` `1`, `check` set to `checkId`, and a shallow-cloned `findings` list |
-| `@jig/findings.add` | `(doc: FindingsDocument, item: Finding) -> Finding` | Appends a shallow copy of `item` (requiring `path`, `rule`, `message`, `severity`, `added`, and optional `line`) to `doc.findings` and returns the appended `Finding` |
-| `@jig/findings.encode` | `(doc: FindingsDocument) -> string` | Returns canonical single-line JSON with empty `findings` encoded as an empty JSON array (`[]`) |
-| `@jig/findings.write` | `(path: string, doc: FindingsDocument) -> ()` | Creates missing parent folders and writes the encoded JSON followed by a newline |
+| `@limen/changes.files` | `(worktree: string, base: string, globs?: string[]) -> (ChangedFile[]?, string?)` | Omitting `globs` or passing an empty list includes every non-binary changed file outside `.limen/`. Each `ChangedFile` holds `path`, optional `oldPath` (renames only), `status` (`"added"`, `"modified"`, `"renamed"`, `"deleted"`, or `"untracked"`), and `added` list of `{ line, text }` entries |
+| `@limen/changes.commits` | `(worktree: string, base: string, head?: string) -> (ChangeCommit[]?, string?)` | `head` defaults to `HEAD` when omitted or empty. Returns non-merge commits between `base` and `head`, each holding `sha`, `subject`, trimmed `body`, and combined `message` |
+| `@limen/changes.read` | `(worktree: string, base: string, globs?: string[], head?: string) -> (ChangeSet?, string?)` | `globs` defaults to all non-binary changed files; `head` defaults to `HEAD`. Returns a `ChangeSet` holding `files` and `commits` |
+| `@limen/comments.language` | `(path: string) -> string?` | No default (`path` required). Returns the recognized language identifier for Rust or Luau paths, or `nil` for unsupported paths |
+| `@limen/comments.lines` | `(path: string, text: string) -> CommentLine[]?` | No default (`path` and `text` required). Returns `CommentLine` entries with `kind` (`"doc"`, `"module"`, or `"implementation"`) and block numbers, or `nil` for unsupported languages |
+| `@limen/comments.kind` | Re-exported comment-kind classifier | Classifies comment lines as `"doc"`, `"module"`, or `"implementation"` |
+| `@limen/comments.blocks` | Re-exported comment block grouper | Groups comment lines into consecutive blocks |
+| `@limen/findings.VERSION` | Integer constant | `1`, identifying the findings document format version |
+| `@limen/findings.document` | `(checkId: string, items?: Finding[]) -> FindingsDocument` | `items` defaults to an empty JSON array; returns a `FindingsDocument` with `version` `1`, `check` set to `checkId`, and a shallow-cloned `findings` list |
+| `@limen/findings.add` | `(doc: FindingsDocument, item: Finding) -> Finding` | Appends a shallow copy of `item` (requiring `path`, `rule`, `message`, `severity`, `added`, and optional `line`) to `doc.findings` and returns the appended `Finding` |
+| `@limen/findings.encode` | `(doc: FindingsDocument) -> string` | Returns canonical single-line JSON with empty `findings` encoded as an empty JSON array (`[]`) |
+| `@limen/findings.write` | `(path: string, doc: FindingsDocument) -> ()` | Creates missing parent folders and writes the encoded JSON followed by a newline |
 
 Comment extraction for languages beyond Rust and Luau and reporting metrics or
 measurements for tracking budgets and trends are not built yet.
 
-### Provisioning `@jig` across pack locations
+### Provisioning `@limen` across pack locations
 
 Both Lune and Lute resolve ancestor Luau alias configurations consistently, so
-jig provisions `@jig` automatically without editing installed pack files,
+limen provisions `@limen` automatically without editing installed pack files,
 external pack directories, or project-authored files. Keeping generated alias
 configurations and copied helper modules outside pack trees preserves verified
 SHA-256 lockfile digests and leaves project checkouts untouched.
 
-Every provisioned `@jig` target is a self-contained directory containing only
-the published helper modules placed outside jig's repository tree beside a
-generated Luau alias configuration. Keeping the helper copy outside jig's tree
-ensures upward traversal from `@jig` reaches no private framework code on
+Every provisioned `@limen` target is a self-contained directory containing only
+the published helper modules placed outside limen's repository tree beside a
+generated Luau alias configuration. Keeping the helper copy outside limen's tree
+ensures upward traversal from `@limen` reaches no private framework code on
 either runtime. Each provisioned helper copy stores a version and
 content-digest stamp; whenever that stamp is absent, the helper API version or
-any helper file content differs, or a helper file is missing, jig replaces the
+any helper file content differs, or a helper file is missing, limen replaces the
 entire helper directory and removes obsolete files.
 
-- **Installed packs** under `.jig/local/packs/` (both flat `<id>/` and nested
-  `@<library>/<pack>/`) resolve `@jig` from a host-maintained local helper copy
-  and Luau alias configuration inside the target's `.jig/local/` directory.
-  `jig install` writes both before writing `.jig/jig.lock`, and the `commands`
+- **Installed packs** under `.limen/local/packs/` (both flat `<id>/` and nested
+  `@<library>/<pack>/`) resolve `@limen` from a host-maintained local helper copy
+  and Luau alias configuration inside the target's `.limen/local/` directory.
+  `limen install` writes both before writing `.limen/limen.lock`, and the `commands`
   gate repairs or refreshes them before running installed pack checks.
-- **Bundled packs and external packs needing `@jig`** execute from an isolated
+- **Bundled packs and external packs needing `@limen`** execute from an isolated
   run-scoped staged copy placed beside a self-contained helper copy and
-  generated alias configuration outside jig's tree, omitting nested git
+  generated alias configuration outside limen's tree, omitting nested git
   metadata during staging and replacing slashes with hyphens when forming
   temporary staging directory names from pack identifiers so library-qualified
   pack identifiers never create unintended nested directories. Whenever the run
-  directory itself sits inside jig's repository tree, jig places that staging
+  directory itself sits inside limen's repository tree, limen places that staging
   folder inside a run-keyed OS temporary folder instead so upward traversal
   still reaches no private files. Multiple checks belonging to one seat and
   pack layer share a single staged copy within one gate execution, and `{pack}`
   expands to that staged directory. Document kind status and import plugs
   follow the same model: installed packs use the helper copy provisioned in
-  place inside `.jig/local/`, while local or bundled packs requiring `@jig` are
+  place inside `.limen/local/`, while local or bundled packs requiring `@limen` are
   staged in a temporary directory removed when the command finishes.
-- **Exempt non-`@jig` external packs** residing outside both jig's tree and
-  `.jig/local/` execute directly in place without staging whenever an
-  enclosing Luau alias configuration already exists without a `jig` mapping
-  and none of the pack's scripts mention `@jig`, preserving the pack's own
+- **Exempt non-`@limen` external packs** residing outside both limen's tree and
+  `.limen/local/` execute directly in place without staging whenever an
+  enclosing Luau alias configuration already exists without a `limen` mapping
+  and none of the pack's scripts mention `@limen`, preserving the pack's own
   alias table.
 
-### Declaring compatibility with `requires.jig`
+### Declaring compatibility with `requires.limen`
 
 A pack manifest (schema `0.3.0` and later) may include an optional `requires` object
-declaring the `@jig` helper API versions the pack supports. Validating version
+declaring the `@limen` helper API versions the pack supports. Validating version
 ranges in pure Luau during every pack load path catches incompatibilities early
 with actionable diagnostics before any check script runs. Compatibility is
 enforced on direct pack loads, inherited layers via `extends`, personal layers,
-seated packs, and `jig validate`; every rejection reports the pack identifier
+seated packs, and `limen validate`; every rejection reports the pack identifier
 and version, the declared range, and the active helper API version. Packs
-depending on `@jig/changes`, `@jig/comments`, or `@jig/findings` must declare
+depending on `@limen/changes`, `@limen/comments`, or `@limen/findings` must declare
 compatibility with API version `0.2.0` (such as `^0.2.0`).
 
 | Field | Default | Rules |
 | :--- | :--- | :--- |
-| `requires` | Omitted (no host API compatibility requirement) | Optional pack manifest object allowing only the optional `jig` property; an empty `requires` object is valid, while any unknown host key fails validation. Treated by `jig catalog` as non-socket metadata |
-| `requires.jig` | Omitted (accepts any active helper API version) | Optional semantic version range string requiring complete three-part numeric versions (`major.minor.patch`) with no leading or trailing spaces, no tabs or line breaks, and no shorthand forms. Combines exact versions or `=`, `>`, `>=`, `<`, `<=`, `^`, and `~` comparators by space AND and `||` OR with no blank branches. Caret prefixes cap upgrades at the next leftmost non-zero increment (nonzero major allows minor or patch, zero major with nonzero minor allows patch, and double-zero locks patch), while tilde prefixes allow only patch bumps |
+| `requires` | Omitted (no host API compatibility requirement) | Optional pack manifest object allowing only the optional `limen` property; an empty `requires` object is valid, while any unknown host key fails validation. Treated by `limen catalog` as non-socket metadata |
+| `requires.limen` | Omitted (accepts any active helper API version) | Optional semantic version range string requiring complete three-part numeric versions (`major.minor.patch`) with no leading or trailing spaces, no tabs or line breaks, and no shorthand forms. Combines exact versions or `=`, `>`, `>=`, `<`, `<=`, `^`, and `~` comparators by space AND and `||` OR with no blank branches. Caret prefixes cap upgrades at the next leftmost non-zero increment (nonzero major allows minor or patch, zero major with nonzero minor allows patch, and double-zero locks patch), while tilde prefixes allow only patch bumps |
 
 Managing external third-party packages required by an individual pack beyond
-host-supplied `@jig` utilities and declaring host compatibility keys in
-`requires` beyond `jig` are not built yet.
+host-supplied `@limen` utilities and declaring host compatibility keys in
+`requires` beyond `limen` are not built yet.
 
 ## Seated packs
 
-A target manifest or `.jig/jig.json` (target schema `0.10.0`) can seat reusable
+A target manifest or `.limen/limen.json` (target schema `0.10.0`) can seat reusable
 packs declaring checks, Markdown guides, or both through an optional `seats`
 map without copying pack files into the repository. Bundled seats use keys
-prefixed with `jig/` followed by a lowercase hyphenated pack identifier and
-resolve from jig's bundled `packs/` catalog; external flat-source seats use a
+prefixed with `limen/` followed by a lowercase hyphenated pack identifier and
+resolve from limen's bundled `packs/` catalog; external flat-source seats use a
 bare pack identifier declared in `target.sources` and resolve offline from
-`.jig/local/packs/<id>/` via `.jig/jig.lock`; external library seats use a
+`.limen/local/packs/<id>/` via `.limen/limen.lock`; external library seats use a
 library-qualified `@<library>/<pack>` key whose `@<library>` is declared in
-`target.sources` and resolve offline from `.jig/local/packs/@<library>/<pack>/`
-via `.jig/jig.lock` (forbidding `@jig/<pack>`). Using a bare pack identifier
+`target.sources` and resolve offline from `.limen/local/packs/@<library>/<pack>/`
+via `.limen/limen.lock` (forbidding `@limen/<pack>`). Using a bare pack identifier
 not declared in `target.sources` is refused during loading, directing you to
-the bundled `jig/`-prefixed key form, and referencing a library seat without a
+the bundled `limen/`-prefixed key form, and referencing a library seat without a
 matching `@<library>` entry in `target.sources` is refused. Other
-slash-prefixed seat namespaces beyond `jig/` and local seat paths are not built
+slash-prefixed seat namespaces beyond `limen/` and local seat paths are not built
 yet.
 
 ```json
 {
   "seats": {
-    "jig/example-pack": {
+    "limen/example-pack": {
       "version": "0.1.0",
       "settings": { "strict": true },
       "off": ["optional-part"],
@@ -536,7 +536,7 @@ yet.
 
 | Field | Required | Rules |
 | :--- | :--- | :--- |
-| Seat key | Yes | `jig/<pack-id>` for a bundled pack, bare `<pack-id>` when `<pack-id>` is declared in `target.sources`, or `@<library>/<pack>` when `@<library>` is declared in `target.sources` (where library and pack names are lowercase hyphenated identifiers and `@jig/<pack>` is forbidden); other namespaces, invalid identifiers, or undeclared keys fail validation or loading |
+| Seat key | Yes | `limen/<pack-id>` for a bundled pack, bare `<pack-id>` when `<pack-id>` is declared in `target.sources`, or `@<library>/<pack>` when `@<library>` is declared in `target.sources` (where library and pack names are lowercase hyphenated identifiers and `@limen/<pack>` is forbidden); other namespaces, invalid identifiers, or undeclared keys fail validation or loading |
 | `version` | Yes | Exact three-part semantic version matching the seated pack manifest |
 | `settings` | Yes | JSON object passed to the pack's checks; empty objects are allowed, while arrays and primitives are rejected |
 | `off` | No | Optional non-empty list of valid identifiers naming guides, checks, or paired guide-and-check parts of the composed seated pack to exclude (omitted keeps all guides and checks active); any identifier absent from the composed pack aborts seat loading while citing the target, seat key, and unknown identifier |
@@ -546,20 +546,20 @@ Omitting `seats` or supplying an empty object seats no packs. Exact version
 pinning keeps upgrades explicit and prevents silent drift. Seated packs always
 load without personal user layers so checks behave consistently across machines
 and individual user guides never leak into or override project-seated guidance.
-`jig validate`, `jig docs`, `jig catalog --target`, agent packet creation, and
+`limen validate`, `limen docs`, `limen catalog --target`, agent packet creation, and
 the `commands` gate gather the target's primary pack together with every
 declared seat and any transitive sourced or bundled layers they extend strictly
-offline from jig's bundled `packs/` catalog or from `.jig/local/packs/` via
-`.jig/jig.lock` (checking lockfile `tag` entries for library packs), rejecting
-missing packs, unsupported namespaces, `@jig` library references, undeclared
+offline from limen's bundled `packs/` catalog or from `.limen/local/packs/` via
+`.limen/limen.lock` (checking lockfile `tag` entries for library packs), rejecting
+missing packs, unsupported namespaces, `@limen` library references, undeclared
 bare or library seat keys, lockfile or tag mismatches, tampered nested packs,
 manifest identifier mismatches, missing guides, unknown `off` exclusions, and
 version mismatches while naming both expected and actual versions. Gathering
 primary and seated packs together lets document kinds specialize across the
 primary pack and any seated packs regardless of seat key order, and excluding
 guides or checks through `off` leaves that seat's document kinds and any typed
-documents stored in its `.jig/seats/<seat-key>/` folder (including nested
-`.jig/seats/@<library>/<pack>/` folders for seated library packs) active (see
+documents stored in its `.limen/seats/<seat-key>/` folder (including nested
+`.limen/seats/@<library>/<pack>/` folders for seated library packs) active (see
 [documents.md](documents.md)). Because opening
 an agent packet loads seated packs immediately, seat errors abort before the
 agent session begins; version drift occurring after packet creation is still
@@ -612,13 +612,13 @@ arguments against the four permitted check placeholders below, rejecting
 unrecognized or cross-socket placeholders immediately with an error naming the
 socket and its permitted placeholders. There is no escape syntax for literal
 curly-brace pairs inside plug command arguments. Before launching a seated
-check, jig expands recognized placeholders in a single pass per argument so
+check, limen expands recognized placeholders in a single pass per argument so
 substituted values containing curly-brace sequences are never re-expanded,
 leaving arguments without placeholders unchanged.
 
 | Placeholder | Expands to |
 | :--- | :--- |
-| `{pack}` | Execution directory of the pack layer that declared the check: the installed directory for local installed packs, the original directory for exempt non-`@jig` external packs, or an isolated staged copy outside jig's tree beside a self-contained `@jig` helper copy and generated alias configuration for bundled and other external packs |
+| `{pack}` | Execution directory of the pack layer that declared the check: the installed directory for local installed packs, the original directory for exempt non-`@limen` external packs, or an isolated staged copy outside limen's tree beside a self-contained `@limen` helper copy and generated alias configuration for bundled and other external packs |
 | `{snapshot}` | Absolute path to the version-1 run snapshot JSON file |
 | `{settings}` | Absolute path to the per-check JSON settings file written beside the run snapshot outside the worktree |
 | `{findings}` | Optional. Absolute staging path inside the run directory outside the worktree where the check may write a structured JSON findings report |
@@ -629,7 +629,7 @@ brief `Done when` commands and applicable target standing `checks`, ordered
 alphabetically by seat key for determinism. Seated checks share the full
 worktree directory and worktree environment variables with target standing
 checks and never run inside a read-restricted role silo. Because worktrees hold
-no project seat configuration, jig writes each check's `settings` object to a
+no project seat configuration, limen writes each check's `settings` object to a
 dedicated JSON file beside the run snapshot outside the worktree, keeping the
 worktree clean and preventing scripts from reading untracked project folders.
 Scoping seated guides to specific agent roles, parameterizing seated guide text
@@ -689,7 +689,7 @@ excluded).
 
 The bundled `versions` pack (`0.1.0`) is a standalone seatable pack with no
 inherited packs, no roles, and no embedded project names. Its manifest declares
-`requires.jig` (`^0.1.0 || ^0.2.0`), and its scripts depend strictly on `@jig` alongside
+`requires.limen` (`^0.1.0 || ^0.2.0`), and its scripts depend strictly on `@limen` alongside
 their own local modules, with no imports from private host aliases. It validates declared
 manifest versions across TOML and JSON documents under either `semver` or the
 four-part dotted `cargo-build` scheme through two checks, `versions-agree` and
@@ -702,13 +702,13 @@ without modifying manifests or creating git tags, and they require Lune
 whenever any configured manifest uses TOML because Lute lacks native TOML
 decoding and raises an unsupported error (see [runtimes.md](runtimes.md)). Each
 check reads configuration solely from its settings JSON document and inspects
-manifests solely inside the target worktree, never reading a project's `.jig/`
+manifests solely inside the target worktree, never reading a project's `.limen/`
 folder.
 
 ```json
 {
   "seats": {
-    "jig/versions": {
+    "limen/versions": {
       "version": "0.1.0",
       "settings": {
         "scheme": "semver",
@@ -728,7 +728,7 @@ folder.
 | `build` | Required for `cargo-build`; optional for `semver` | `"commits"` (total commits in `HEAD` ancestry in repository mode, or path-filtered commits touching each unit's directory in unit mode) or `"release-count"` (all git tags reachable from `HEAD` in repository mode, or reachable valid tags matching each unit's prefix in unit mode). Shared across all scopes; omitting `build` or supplying an unknown value under `cargo-build` exits with status `2` |
 | `declared` | Required when `units` is omitted; optional otherwise | Non-empty array of `{ "file", "key" }` entries resolved from the repository root. Can be combined with `units`; omitting both top-level `declared` and `units` exits with status `2`. Each `file` is a relative worktree path using forward slashes only, disallowing drive roots, leading slashes, backslashes, and `..` traversal, and ending in `.toml` or `.json` regardless of case. Each `key` is a non-empty dotted path with no empty segments descending strictly through nested key-value tables to a string value |
 | `units` | Required when `declared` is omitted; optional otherwise | Array of unit rule objects (`glob`, `declared`, `tag`) for multi-package repositories. Omitting `units` runs repository-wide mode using top-level `declared` entries only |
-| `units[].glob` | Required on each unit rule | Worktree-relative directory glob supporting single-segment wildcards (`*`, `?`) and recursive multi-segment wildcards (`**`). Forbids empty segments, `.` segments, and `..` traversal; trailing separators are stripped, non-directory entries and hidden `.git` and `.jig` folders are skipped, and matched folders run in sorted lexicographical order |
+| `units[].glob` | Required on each unit rule | Worktree-relative directory glob supporting single-segment wildcards (`*`, `?`) and recursive multi-segment wildcards (`**`). Forbids empty segments, `.` segments, and `..` traversal; trailing separators are stripped, non-directory entries and hidden `.git` and `.limen` folders are skipped, and matched folders run in sorted lexicographical order |
 | `units[].declared` | Required on each unit rule | Non-empty array of `{ "file", "key" }` entries following the same path, `.toml` or `.json`, and dotted-key rules as top-level `declared`, resolved relative to each matched unit directory |
 | `units[].tag` | Required on each unit rule | Non-empty, whitespace-free tag prefix template string; every `{name}` placeholder expands literally to the matched unit's leaf directory name |
 
@@ -746,7 +746,7 @@ alongside top-level `declared` entries for root artifacts:
 ```json
 {
   "seats": {
-    "jig/versions": {
+    "limen/versions": {
       "version": "0.1.0",
       "settings": {
         "scheme": "semver",
@@ -875,7 +875,7 @@ release-note authoring, and an automated release workflow are not built yet.
 
 The bundled `pins` pack (`0.1.0`) is a standalone seatable check pack with no
 parent extensions, no roles, and no project-specific identifiers. Its manifest
-declares `requires.jig` (`^0.1.0 || ^0.2.0`), and its scripts depend strictly on `@jig`
+declares `requires.limen` (`^0.1.0 || ^0.2.0`), and its scripts depend strictly on `@limen`
 alongside their own local modules, with no imports from private host aliases. It runs one
 check, `pins-agree`, to verify local commit-pin consistency across pesde TOML
 manifests, their adjacent lockfiles, and locally installed peers inside a
@@ -892,7 +892,7 @@ the target worktree.
 ```json
 {
   "seats": {
-    "jig/pins": {
+    "limen/pins": {
       "version": "0.1.0",
       "settings": {
         "manifests": ["pesde.toml", "packages/*/pesde.toml"],
@@ -913,7 +913,7 @@ the target worktree.
 Manifest parsing, lockfile reading, and installed-store resolution live in a
 dedicated reader module separate from agreement checking so additional package
 managers can plug in beside pesde without altering the core check. During
-recursive manifest discovery, `pins-agree` skips version-control, jig metadata,
+recursive manifest discovery, `pins-agree` skips version-control, limen metadata,
 Node dependency, and pesde package container or store directories so wide
 recursive globs can be configured safely without pulling installed dependency
 manifests into workspace agreement checks. Across every matched manifest, it
@@ -1020,7 +1020,7 @@ decoding exit `2` on standard error.
 | Interface | Arguments / Shape | Output and defaults |
 | :--- | :--- | :--- |
 | `pins` pack | Seatable check pack (`0.1.0`) with no roles, no parent extensions, and one check (`pins-agree`) | Not seated unless configured in `seats` on a target |
-| `pins-agree` check | `<snapshot \| dir> <settings-json>` | Runs whenever `jig/pins` is seated; both arguments required. Automatically verifies adjacent lockfiles alongside cross-manifest and installed peer rules, writing a passing summary (including checked and absent lockfile counts when manifests are evaluated), findings, and missing-lockfile or uninstalled-dependency notes to stdout (exits `0` or `1`), or operational errors to stderr (exits `2`) |
+| `pins-agree` check | `<snapshot \| dir> <settings-json>` | Runs whenever `limen/pins` is seated; both arguments required. Automatically verifies adjacent lockfiles alongside cross-manifest and installed peer rules, writing a passing summary (including checked and absent lockfile counts when manifests are evaluated), findings, and missing-lockfile or uninstalled-dependency notes to stdout (exits `0` or `1`), or operational errors to stderr (exits `2`) |
 | `manifests` setting | Non-empty array of safe relative glob patterns matching pesde TOML manifests | Required; no default |
 | `allow` setting | Optional array of `{ "repo", "revs" }` exemption objects | Defaults to an empty list; applies strictly to cross-manifest revision splits and never exempts a manifest from matching its own adjacent lockfile or installed peers |
 | Commit-pinned dependency entry | TOML table entry under `dependencies`, `dev_dependencies`, or `peer_dependencies` with non-empty string `repo` and `rev` fields and optional relative `path` | Entries lacking both `repo` and `rev` strings are ignored |
@@ -1051,21 +1051,21 @@ check that evaluates it.
 `base` enforces Conventional Commits with commitlint's types and a header
 length limit of 100, forbids trailers or footers naming a tool or model, and
 requires ASCII. A project's layer can narrow types, list valid scopes, and
-forbid references to private planning (for example, `jig`'s pack adds a rule
+forbid references to private planning (for example, `limen`'s pack adds a rule
 forbidding planning references). `examples/person/` adds a 6-line body limit,
 forbids dashes as punctuation, and enforces the imperative mood. Every finding
 names its rule:
 
 ```sh
-$ lune run jig commits check main~3..main --target ../project
+$ lune run limen commits check main~3..main --target ../project
 1a2b3c4 feat: add request retry handling
     header: a feat names its scope, as feat(<scope>): ...
 3 commit(s) in main~3..main, 1 breaking the commit policy of base and project
 ```
 
-`jig commits check` exits `1` when any commit breaks the policy, making it
+`limen commits check` exits `1` when any commit breaks the policy, making it
 usable in git hooks. Merge commits are skipped, matching commitlint. The
-`commit-rules` check script, `jig commits check`, and the deterministic
+`commit-rules` check script, `limen commits check`, and the deterministic
 `commit` step share one pure commit convention evaluator (with no dependency on
 runtime helpers or harnesses) so all three agree on every commit range. In that
 shared module, `commits.parse` parses a raw commit message string into a
@@ -1126,13 +1126,13 @@ every kind comes exclusively from packs.
 
 Each kind sets a semantic `version`, an optional `extends` parent reference
 (`<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>`, forbidding
-`@jig`), a Draft 2020-12 front matter JSON `schema` (whose root must be an
+`@limen`), a Draft 2020-12 front matter JSON `schema` (whose root must be an
 object), ordered level-2 Markdown `sections` (`heading`, boolean `required`,
 and optional `description`), optional scalar identity `key`, optional
 cross-document `references` (`kind` as `<pack>/<kind>` or
 `@<library>/<pack>/<kind>` and optional boolean `many`), optional `status` and
 `import` plug command arrays, and optional `description`, `template`, and
-`guide` assets. Pack loading and `jig validate` audit every kind eagerly
+`guide` assets. Pack loading and `limen validate` audit every kind eagerly
 rather than waiting for documents to be checked, rejecting malformed JSON,
 invalid front matter schemas (including keywords unsupported by the built-in
 checker, such as `format`), non-object root schemas, duplicate section
@@ -1147,12 +1147,12 @@ kind identifier only by specializing that exact lower-layer
 reference cardinalities, headings, and order, and retargeting inherited
 references only to subtypes of the base target) or by raising its semantic
 version, which skips specialization checks.
-When a target loads, jig gathers its primary pack and all seated packs together
+When a target loads, limen gathers its primary pack and all seated packs together
 before resolving kinds into one registry. A kind can specialize any base kind
 declared in the primary pack's layer stack or in any seated pack and its layers
 irrespective of seat key order, and disabling guides or checks through a seat's
 `off` exclusions leaves that seat's kinds and any typed documents in its seat
-folder under `.jig/seats/` active. All single-pack semantics
+folder under `.limen/seats/` active. All single-pack semantics
 carry over across pack boundaries: schema narrowing checks, inherited keys and
 references, `{pack}` directory binding on inherited status and import plugs to
 the originating base pack, shared key uniqueness across an inheritance
@@ -1164,16 +1164,16 @@ cycles, and widened schema constraints fail validation while naming both
 participating kinds or packs. See [documents.md](documents.md) for the kind
 definition format, specialization rules, identity keys, references, relative
 link checks, status and import plugs, typed Markdown document authoring,
-importing legacy Markdown files, and `jig docs` commands.
+importing legacy Markdown files, and `limen docs` commands.
 
 ## Pack catalog
 
-`jig catalog` prints an on-demand overview of pack sockets, discovered packs
+`limen catalog` prints an on-demand overview of pack sockets, discovered packs
 and their contributions, defined document kinds, a socket coverage matrix, and
 an optional target view to standard output:
 
 ```sh
-lune run jig catalog [--packs <directory>]... [--target <directory-or-id>] [--pack <pack-or-qualified-id>] [--format markdown | json]
+lune run limen catalog [--packs <directory>]... [--target <directory-or-id>] [--pack <pack-or-qualified-id>] [--format markdown | json]
 ```
 
 Generating the catalog on demand from live schemas, manifests, and readmes
@@ -1213,15 +1213,15 @@ Discovery recursively scans bundled packs, every extra directory passed with
 `--packs`, and a target's authored local and installed packs when `--target` is
 given. Origins are classified as `bundled`, `packs`, `target-local`, or
 `target-installed`. Separating authored pack folders from disposable downloads
-removes ambiguity when classifying target packs: entries inside `.jig/packs/`
+removes ambiguity when classifying target packs: entries inside `.limen/packs/`
 (alongside the target's own local pack) are always classified as
-`target-local`, whereas directories inside `.jig/local/packs/<id>/` and nested
-`.jig/local/packs/@<library>/<pack>/` are tagged `target-installed` only when
-`.jig/jig.lock` lists them, their `pack.json` matches the locked `id` and
+`target-local`, whereas directories inside `.limen/local/packs/<id>/` and nested
+`.limen/local/packs/@<library>/<pack>/` are tagged `target-installed` only when
+`.limen/limen.lock` lists them, their `pack.json` matches the locked `id` and
 `version`, their full file-tree SHA-256 matches the lockfile, and for library
 packs their recorded lockfile `tag` matches `<pack>/v<major>.<minor>.<patch>`.
 Partial, tampered, unlocked, tag-mismatched, or stray folders placed inside
-`.jig/local/packs/` are excluded from catalog results. Locations inside the
+`.limen/local/packs/` are excluded from catalog results. Locations inside the
 invocation working directory are displayed relative to it, while external
 locations appear as normalized absolute paths.
 
@@ -1252,13 +1252,13 @@ kind inline with its nearest foreign ancestor (`<pack>/<kind>` or
 output records that mapping in the pack entry's optional `kindBases` object;
 root kinds and same-pack specializations display no base annotation and are
 omitted from `kindBases` (with empty maps omitted). When `--target` is passed,
-`jig catalog` loads the target's primary pack and seated packs together to
+`limen catalog` loads the target's primary pack and seated packs together to
 resolve foreign bases across the active pack graph; when run without
 `--target`, it infers cross-pack bases by traversing local manifests along
 same-pack links only, without validating whether referenced external packs are
 active or following transitive links across multiple external packs. Because
 partial role overlays often customize ownership or reading rules without
-repeating a human-readable label, `jig catalog` reads each role definition and
+repeating a human-readable label, `limen catalog` reads each role definition and
 walks extended lower layers to inherit omitted role labels, falling back to the
 raw role identifier if an extended layer is unreachable. Guide contributions
 are indexed from declared manifest `guides` paths alongside guides inferred
@@ -1282,7 +1282,7 @@ JSON `kinds` array.
 
 To resolve inherited keys and plugs consistently both with and without
 `--target` while still surfacing kinds from packs that fail full loading,
-`jig catalog` resolves kinds in three stages: reusing already-resolved target
+`limen catalog` resolves kinds in three stages: reusing already-resolved target
 packs (including seated and locally installed target packs), batch-loading
 non-target packs with deferred kind resolution so cross-pack references across
 discovered pack directories resolve together, and falling back to reading
@@ -1316,9 +1316,9 @@ payloads.
 | :--- | :--- | :--- |
 | Root object | `target` omitted when `--target` is not provided; `kinds` is `[]` when no discovered pack defines any kinds | Requires `version` (integer `1`), `sockets`, `packs`, `kinds`, `matrix`, and optional `target`; agrees with the published catalog schema (`0.5.0`) and built-in validator |
 | Socket entry | `description` is `""` when the pack schema property has none | Object with non-empty string `id` and string `description` |
-| Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused; `kindBases` omitted when none of the pack's kinds inherit from an external pack | Object with `id` (flat `<id>` or library-qualified `@<library>/<pack>`, forbidding `@jig`), semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local` for authored packs including `.jig/packs/`, or `target-installed` for lock-verified entries inside `.jig/local/packs/`), optional non-empty `summary`, `extends` list, `contributions`, and optional `kindBases` map from declared kind identifier to `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifying the nearest foreign ancestor kind (empty maps omitted) |
+| Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused; `kindBases` omitted when none of the pack's kinds inherit from an external pack | Object with `id` (flat `<id>` or library-qualified `@<library>/<pack>`, forbidding `@limen`), semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local` for authored packs including `.limen/packs/`, or `target-installed` for lock-verified entries inside `.limen/local/packs/`), optional non-empty `summary`, `extends` list, `contributions`, and optional `kindBases` map from declared kind identifier to `<pack>/<kind>` or `@<library>/<pack>/<kind>` identifying the nearest foreign ancestor kind (empty maps omitted) |
 | Pack contributions | Built-in sockets default to `[]`; custom socket keys omitted when empty | Object requiring `roles` (`id` and `label`), `checks` (`id` and `claim`), `guides`, `kinds` (empty array for packs declaring no kinds), `launchers`, `policies`, `templates`, and `workflows`, plus optional string arrays for custom pack-schema sockets |
-| Kind entry (`CatalogKind`) | Optional `key`, `extends`, and `description` omitted when absent; `plugs` is `{}` when neither `status` nor `import` is active | Closed object with required pack-qualified `id` (`<pack>/<kind>` or `@<library>/<pack>/<kind>`, forbidding `@jig`), semantic `version` (`major.minor.patch`), and `plugs` (`CatalogKindPlugs`, allowing only optional `status` and `import` keys mapped to `"declared"` or `"inherited"`), plus optional `key` (`CatalogKindKey`, closed object with non-empty `field` string and `inherited` boolean), optional pinned `extends` (`<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>`), and optional non-empty `description` string; empty strings for `key.field` or `description` and extra properties fail validation; sorted by `id`, then `version`, then pack location without collapsing duplicates across locations |
+| Kind entry (`CatalogKind`) | Optional `key`, `extends`, and `description` omitted when absent; `plugs` is `{}` when neither `status` nor `import` is active | Closed object with required pack-qualified `id` (`<pack>/<kind>` or `@<library>/<pack>/<kind>`, forbidding `@limen`), semantic `version` (`major.minor.patch`), and `plugs` (`CatalogKindPlugs`, allowing only optional `status` and `import` keys mapped to `"declared"` or `"inherited"`), plus optional `key` (`CatalogKindKey`, closed object with non-empty `field` string and `inherited` boolean), optional pinned `extends` (`<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>`), and optional non-empty `description` string; empty strings for `key.field` or `description` and extra properties fail validation; sorted by `id`, then `version`, then pack location without collapsing duplicates across locations |
 | Matrix row | Every socket maps to `false` without a contribution | Object with `id`, `version`, `location`, and `sockets` mapping each catalog socket identifier to a boolean |
 | Target view | `seats` is `[]` when the target declares no seats | Object with `id`, `file`, `pack`, `layers` (each with `id`, `version`, `location`, and `person` boolean), and `seats` (each with `key`, `version`, and sorted `settings` key list) |
 

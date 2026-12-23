@@ -1,7 +1,7 @@
 {
 	"id": "commits",
 	"version": "0.2.0",
-	"source": "no numbered reference to private planning in jig's history. The sprint workflow and the .artifacts layout are jig's own words, so only a number makes a reference",
+	"source": "no numbered reference to private planning in limen's history. The sprint workflow and the .artifacts layout are limen's own words, so only a number makes a reference",
 	"rules": [
 		{
 			"id": "planning-references",

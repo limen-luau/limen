@@ -9,8 +9,8 @@
 -- It lives outside any repository the framework runs on, so its absence is
 -- normal. It is found, as git finds its global config:
 --
---   JIG_PERSON                   a pack directory; set and empty, no layer
---   $XDG_CONFIG_HOME/jig/person, else ~/.config/jig/person
+--   LIMEN_PERSON                   a pack directory; set and empty, no layer
+--   $XDG_CONFIG_HOME/limen/person, else ~/.config/limen/person
 --                                used when it holds a pack.json
 --
 -- A process chooses its layer once, at its entry point, with `use`; a pack
@@ -22,7 +22,7 @@ local runtime = require("@runtime")
 
 local person = {}
 
-person.VARIABLE = "JIG_PERSON"
+person.VARIABLE = "LIMEN_PERSON"
 
 -- The person's pack directory, or nil when there is none.
 function person.locate(): string?
@@ -38,7 +38,7 @@ function person.locate(): string?
 		end
 		config = `{home}/.config`
 	end
-	local dir = (string.gsub(`{config}/jig/person`, "\\", "/"))
+	local dir = (string.gsub(`{config}/limen/person`, "\\", "/"))
 	return if runtime.isFile(`{dir}/pack.json`) then dir else nil
 end
 

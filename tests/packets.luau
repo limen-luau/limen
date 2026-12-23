@@ -41,7 +41,7 @@ local function cleanupFixture(f: fixtures.Fixture, dir: string)
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+		local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 		if runtime.isDir(temp) then
 			pcall(workspace.remove, runtime, temp)
 		end
@@ -143,13 +143,13 @@ return function(report: Report)
 		role = "engineer",
 		workspace = "/tmp/ws",
 		inputs = { "- diff.patch: the diff" },
-		show = "jig work show run-1",
-		done = "jig work done run-1",
+		show = "limen work show run-1",
+		done = "limen work done run-1",
 		noteForbids = "[^;!\\n]*",
 		handoff = {
 			to = "document",
 			description = "what changed",
-			file = "/tmp/ws/.jig/local/run/handoff.json",
+			file = "/tmp/ws/.limen/local/run/handoff.json",
 			fields = { "- behavior: string, required" },
 			clearance = 5,
 		},
@@ -161,12 +161,12 @@ return function(report: Report)
 			and string.find(customRendered, "Copy no run of 5 words in a row", 1, true) ~= nil
 			and string.find(customRendered, "8 words", 1, true) == nil,
 		"nodes.render updates both rules directly when given a different character class and word run",
-		string.match(customRendered, "\n(%- `jig work done[^\n]*)") or "no done line"
+		string.match(customRendered, "\n(%- `limen work done[^\n]*)") or "no done line"
 	)
 
 	-- Mutating the source constants launch.ANYTHING and clearance.RUN in a
 	-- temporary copy of src/ changes what the renderer prints without overrides.
-	local copyDir = `{runtime.tempDir()}/jig-tests-packets-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local copyDir = `{runtime.tempDir()}/limen-tests-packets-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, copyDir)
 	runtime.writeFile(`{copyDir}/.luaurc`, runtime.readFile(`{fixtures.ROOT}/.luaurc`))
 	fixtures.copyTree(`{fixtures.ROOT}/src`, `{copyDir}/src`)
@@ -193,12 +193,12 @@ return function(report: Report)
 			"\tattempt = 1,",
 			'\tworkspace = "/tmp/ws",',
 			'\tinputs = { "- diff.patch: the diff" },',
-			'\tshow = "jig work show run-1",',
-			'\tdone = "jig work done run-1",',
+			'\tshow = "limen work show run-1",',
+			'\tdone = "limen work done run-1",',
 			"\thandoff = {",
 			'\t\tto = "document",',
 			'\t\tdescription = "what changed",',
-			'\t\tfile = "/tmp/ws/.jig/local/run/handoff.json",',
+			'\t\tfile = "/tmp/ws/.limen/local/run/handoff.json",',
 			'\t\tfields = { "- behavior: string, required" },',
 			"\t},",
 			"})",
@@ -216,7 +216,7 @@ return function(report: Report)
 			and string.find(out, "Copy no run of 5 words in a row", 1, true) ~= nil
 			and string.find(out, "8 words", 1, true) == nil,
 		"changing launch.ANYTHING and clearance.RUN in source changes the rendered packet text accordingly",
-		if probe.ok then (string.match(out, "\n(%- `jig work done[^\n]*)") or "rendered") .. " | " .. (string.match(out, "(Copy no run[^\n]*)") or "no copy rule") else probe.stderr
+		if probe.ok then (string.match(out, "\n(%- `limen work done[^\n]*)") or "rendered") .. " | " .. (string.match(out, "(Copy no run[^\n]*)") or "no copy rule") else probe.stderr
 	)
 	pcall(workspace.remove, runtime, copyDir)
 end

@@ -151,7 +151,7 @@ return function(report: Report)
 	for _, entry in {
 		{ name = "base", dir = `{ROOT}/packs/base` },
 		{ name = "layered", dir = `{ROOT}/tests/fixtures/valid/layered-pack` },
-		{ name = "jig", dir = `{ROOT}/packs/jig` },
+		{ name = "limen", dir = `{ROOT}/packs/limen` },
 	} do
 		for _, person in { false, PERSON } :: { string | false } do
 			local loaded = schema.load.pack(entry.dir, { person = person, packs = `{ROOT}/packs` }) :: schema.LoadedPack

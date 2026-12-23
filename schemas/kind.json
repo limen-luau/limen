@@ -68,7 +68,7 @@
 			"pattern": "^(?:@[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[0-9]+\\.[0-9]+\\.[0-9]+$",
 			"not": {
 				"type": "string",
-				"pattern": "^@jig/"
+				"pattern": "^@limen/"
 			}
 		},
 		"qualifiedKind": {
@@ -77,7 +77,7 @@
 			"pattern": "^(?:@[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
 			"not": {
 				"type": "string",
-				"pattern": "^@jig/"
+				"pattern": "^@limen/"
 			}
 		},
 		"reference": {

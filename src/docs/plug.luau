@@ -1,6 +1,6 @@
 --!strict
--- Status and import plug runners for typed documents: provision the `@jig`
--- helper API (`.jig/local/api/` for installed packs, or an isolated staging
+-- Status and import plug runners for typed documents: provision the `@limen`
+-- helper API (`.limen/local/api/` for installed packs, or an isolated staging
 -- folder beside `api/` and `.luaurc` for local and bundled packs), expand
 -- command placeholders, execute plugs in the target checkout, and clean up
 -- temporary files when the command finishes.
@@ -129,7 +129,7 @@ local function createProvisioner(target: schema.Target, targetFile: string, chec
 		end
 		nonce += 1
 		local tag = string.sub(runtime.sha256(`{tostring(os.clock())}|{tostring(math.random())}|{nonce}`), 1, 10)
-		local dir = workspace.normalize(`{runtime.tempDir()}/jig-docs-{tag}`)
+		local dir = workspace.normalize(`{runtime.tempDir()}/limen-docs-{tag}`)
 		workspace.makeDirs(runtime :: any, dir)
 		tempDir = dir
 		return dir
@@ -216,7 +216,7 @@ function plug.new(options: Options): Runner
 end
 
 -- Creates a command-scoped import plug runner sharing the status plug runtime
--- rules: `@jig` provisioning or staging, target env and checkout cwd, `{pack}`,
+-- rules: `@limen` provisioning or staging, target env and checkout cwd, `{pack}`,
 -- `{source}`, and temporary `{output}` expansion, and cleanup on completion.
 function plug.newImporter(options: ImportOptions): ImportRunner
 	local prov = createProvisioner(options.target, options.targetFile, options.checkout)

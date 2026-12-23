@@ -1,32 +1,32 @@
 # Targets
 
-A target describes one repository that jig runs workflows against: its checkout
+A target describes one repository that limen runs workflows against: its checkout
 path, pack, external pack sources, worktree location, per-launcher model
 defaults, tool directories, setup steps, standing checks, seated packs,
 planning layout, and integration strategy.
 
 ## Initializing a new target
 
-`jig init` drafts a target manifest and a project-local pack directly inside a
-repository's hidden `.jig/` folder from the files git tracks there:
+`limen init` drafts a target manifest and a project-local pack directly inside a
+repository's hidden `.limen/` folder from the files git tracks there:
 
 ```sh
-lune run jig init <repository> [--id <identifier>]
+lune run limen init <repository> [--id <identifier>]
 ```
 
-Drafted files always go inside `<repository>/.jig/`. `--id` defaults to a
+Drafted files always go inside `<repository>/.limen/`. `--id` defaults to a
 lowercase hyphenated slug derived from the repository directory name.
 
 Initialization requires both a valid git working tree (where git can list
 tracked files and resolve the repository's local git exclude path) and the
-shared `base` pack at jig's installation root; missing either fails
-initialization. Re-running `jig init` on an already initialized repository is
-refused without overwriting if either `.jig/jig.json` or the drafted local pack
+shared `base` pack at limen's installation root; missing either fails
+initialization. Re-running `limen init` on an already initialized repository is
+refused without overwriting if either `.limen/limen.json` or the drafted local pack
 directory already exists.
 
-What `jig init` writes inside `<repository>/.jig/`:
+What `limen init` writes inside `<repository>/.limen/`:
 
-- **Target manifest (`.jig/jig.json`):** Declares `id`, a relative local `pack`
+- **Target manifest (`.limen/limen.json`):** Declares `id`, a relative local `pack`
   reference pointing to the drafted local pack named after the target id,
   `integrate` defaulting to `branch`, detected `setup` steps and standing
   `checks` (omitting `checks` when none are detected), and `review` notes.
@@ -40,17 +40,17 @@ What `jig init` writes inside `<repository>/.jig/`:
   all tracked files so every tracked file has one owner, assigning `docs/` and
   top-level Markdown files to `technical-writer` and remaining tracked files to
   `engineer`. Each drafted file lists items for human review in `review`, which
-  `jig validate` prints.
-- **Local git exclude entry:** Appends a `.jig/` exclusion rule to the
+  `limen validate` prints.
+- **Local git exclude entry:** Appends a `.limen/` exclusion rule to the
   repository's local git exclude file when no matching rule (with or without
   leading or trailing slashes) is already present, inserting a leading newline
   first if the file lacks a trailing newline. Tracked ignore files such as
   `.gitignore` are never created or modified, keeping `git status` clean.
 
-Jig's own repository is the only target hosted centrally, at `targets/jig.json`
-(pinned to `jig@0.2.0`), with its pack in `packs/jig/` alongside `packs/base/`,
+Limen's own repository is the only target hosted centrally, at `targets/limen.json`
+(pinned to `limen@0.2.0`), with its pack in `packs/limen/` alongside `packs/base/`,
 bundled client packs, and seatable packs such as `versions` and `pins`. External projects
-keep their target and pack inside their own `.jig/` folder. Jig's standing `checks` run its analyzer, import check, and tests (running both
+keep their target and pack inside their own `.limen/` folder. Limen's standing `checks` run its analyzer, import check, and tests (running both
 test suite checks concurrently with four workers apiece); its pack overrides
 `sprint` to run the four guardrail plugs (`layers`, `neutrality`,
 `schema-conventions`, and `ownership-coverage`) on `implement` with failures
@@ -59,66 +59,66 @@ files; and its planning lives in its ignored `.artifacts/` directory.
 
 ## Project-local targets
 
-Projects declare themselves inside their own checkout at `.jig/jig.json` beside
-a project-local pack, storing nothing in jig itself. A project's `.jig/` folder
-can be versioned as its own repository with `.jig/local/` as the sole
+Projects declare themselves inside their own checkout at `.limen/limen.json` beside
+a project-local pack, storing nothing in limen itself. A project's `.limen/` folder
+can be versioned as its own repository with `.limen/local/` as the sole
 disposable, rebuildable directory to git-ignore; authored configuration
-(`.jig/jig.json`), project packs (including `.jig/packs/`), seat document
-folders (`.jig/seats/`), and `.jig/jig.lock`
-stay outside `.jig/local/` so teams version them together. Target schema version `0.10.0` supports optional `path`, `./`-prefixed local
+(`.limen/limen.json`), project packs (including `.limen/packs/`), seat document
+folders (`.limen/seats/`), and `.limen/limen.lock`
+stay outside `.limen/local/` so teams version them together. Target schema version `0.10.0` supports optional `path`, `./`-prefixed local
 pack paths, single-pack and multi-pack library `sources`, per-launcher
 `models`, bundled and sourced `seats` (with per-seat `off` exclusions), project
 tool directories in `bin`, and concurrent standing `checks`:
 
-- **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
-  directory enclosing `.jig`, and resolved relative to that directory when
+- **`target.path`:** Optional inside `.limen/limen.json` (defaulting to the
+  directory enclosing `.limen`, and resolved relative to that directory when
   set). Standalone target files stored elsewhere require an explicit `path`.
 - **`target.pack`:** Required with no default. Accepts a flat `<id>@<version>`
   reference, a library-qualified `@<library>/<pack>@<version>` reference
-  (splitting on the final `@` and forbidding `@jig`), or a `./`-prefixed
-  relative path under `.jig`. Flat references resolve offline from
-  `.jig/local/packs/<id>/` via `.jig/jig.lock` when that pack id is declared in
-  `target.sources`, or from jig's bundled `packs/` folder otherwise; library
-  references resolve offline from `.jig/local/packs/@<library>/<pack>/` via
-  `.jig/jig.lock`, require a matching `@<library>` entry in `target.sources`
+  (splitting on the final `@` and forbidding `@limen`), or a `./`-prefixed
+  relative path under `.limen`. Flat references resolve offline from
+  `.limen/local/packs/<id>/` via `.limen/limen.lock` when that pack id is declared in
+  `target.sources`, or from limen's bundled `packs/` folder otherwise; library
+  references resolve offline from `.limen/local/packs/@<library>/<pack>/` via
+  `.limen/limen.lock`, require a matching `@<library>` entry in `target.sources`
   even when `target.sources` is otherwise absent, and never resolve as bundled
   packs. A local pack path must start with `./`, use forward slashes only,
   contain non-empty segments with no `.`, `..`, backslash, trailing slash, or
-  Windows drive-letter prefix, and stay outside `.jig/local/` (enforced
+  Windows drive-letter prefix, and stay outside `.limen/local/` (enforced
   case-insensitively on normalized paths during both installation and pack
   loading, even when no external `sources` are declared) so authored packs are
-  never lost when `.jig/local/` is wiped. Local `./` packs do not pin a version
+  never lost when `.limen/local/` is wiped. Local `./` packs do not pin a version
   on the target manifest, though their `extends` entries resolve and
   version-check recursively against installed packs declared in
-  `target.sources` and jig's bundled `packs/` folder, while also allowing
+  `target.sources` and limen's bundled `packs/` folder, while also allowing
   direct extensions to resolve an unlocked sibling pack directory (and probing
   a sibling folder matching the bare pack name with matching `@<library>/<pack>`
   id and version inside local library checkouts). Direct sourced target packs
   likewise resolve transitive sourced and bundled extensions during
-  `jig install` and offline loading.
+  `limen install` and offline loading.
 - **`target.sources`:** Optional map (empty when omitted) linking flat pack
   `<id>` keys (single-pack repositories) or `@<library>` keys (multi-pack
-  library repositories, without a pack segment and forbidding `@jig`) to git
-  URLs or repository paths (absolute or relative to `.jig`). Every unbundled
+  library repositories, without a pack segment and forbidding `@limen`) to git
+  URLs or repository paths (absolute or relative to `.limen`). Every unbundled
   flat pack and every library pack reached directly or transitively from
   `pack`, local pack `extends`, or `seats` must have a matching `<id>` or
   `@<library>` entry here (even when `target.sources` is otherwise absent for a
   library pack); individual packs cannot declare sources for their
-  dependencies. Running `jig install <target dir>` resolves exact `v<version>`
+  dependencies. Running `limen install <target dir>` resolves exact `v<version>`
   tags (for flat sources) or `<pack>/v<version>` tags (for library packs)
   remotely before shallow cloning once per repository and resolved commit,
   verifies manifest ids (requiring `@<library>/<pack>` for library packs) and
-  versions, unpacks packs into `.jig/local/packs/<id>/` or nested
-  `.jig/local/packs/@<library>/<pack>/`, writes an isolated copy of the
-  published `@jig` helper modules beside a host-managed Luau alias
-  configuration inside `.jig/local/`, writes `.jig/jig.lock` directly inside
-  `.jig/` (including the optional `tag` field on library pack entries) for
-  strictly offline resolution, and prunes any matching folder in `.jig/packs/`
+  versions, unpacks packs into `.limen/local/packs/<id>/` or nested
+  `.limen/local/packs/@<library>/<pack>/`, writes an isolated copy of the
+  published `@limen` helper modules beside a host-managed Luau alias
+  configuration inside `.limen/local/`, writes `.limen/limen.lock` directly inside
+  `.limen/` (including the optional `tag` field on library pack entries) for
+  strictly offline resolution, and prunes any matching folder in `.limen/packs/`
   whose `pack.json` declares a locked identifier and does not overlap the
   target's own pack (see
   [packs.md#external-pack-sources](packs.md#external-pack-sources)). Wiping
-  `.jig/local/` breaks offline resolution until `jig install` runs again, and
-  offline resolution never falls back to `.jig/packs/`.
+  `.limen/local/` breaks offline resolution until `limen install` runs again, and
+  offline resolution never falls back to `.limen/packs/`.
 - **`target.models`:** Optional map (absent by default) associating valid
   launcher identifiers with non-empty model name strings. Because model
   identifiers are client-specific and cannot be inferred across clients, this
@@ -127,15 +127,15 @@ tool directories in `bin`, and concurrent standing `checks`:
   unlisted launchers on the client's own default (see
   [sprint.md#launchers](sprint.md#launchers)). Empty string values are
   rejected, while an empty `models` map is permitted.
-- **`target.seats`:** Optional map seating bundled packs (`jig/<pack-id>`),
+- **`target.seats`:** Optional map seating bundled packs (`limen/<pack-id>`),
   externally sourced flat packs (bare `<pack-id>` declared in
   `target.sources`), or externally sourced library packs (`@<library>/<pack>`
-  whose `@<library>` is declared in `target.sources`, forbidding `@jig/<pack>`)
+  whose `@<library>` is declared in `target.sources`, forbidding `@limen/<pack>`)
   without copying pack files into tracked repository directories; each seat may
   include an optional `off` list naming guides, checks, or paired
   guide-and-check parts to exclude after layer composition, and sourced seat
   packs also resolve transitive sourced and bundled extensions during
-  `jig install` and offline loading (see
+  `limen install` and offline loading (see
   [packs.md#seated-packs](packs.md#seated-packs)). Document kinds declared by
   the target's primary pack and all seated packs load and resolve together into
   one registry so kinds can specialize across the primary pack and any seated
@@ -144,9 +144,9 @@ tool directories in `bin`, and concurrent standing `checks`:
   by version and content digest while failing target loading on conflicting
   versions or digests, inactive base packs, multi-pack cycles, or invalid
   cross-pack specializations. Each active seat can also store typed Markdown
-  documents in a matching subfolder under `.jig/seats/` (including nested
-  `.jig/seats/@<library>/<pack>/` for seated library packs, or under
-  `<checkout>/.jig/seats/` for standalone target files stored elsewhere) with
+  documents in a matching subfolder under `.limen/seats/` (including nested
+  `.limen/seats/@<library>/<pack>/` for seated library packs, or under
+  `<checkout>/.limen/seats/` for standalone target files stored elsewhere) with
   no version segment, and seat `off` exclusions never suppress seat documents
   (see [documents.md](documents.md)).
 - **`target.bin`:** Optional non-empty list of project tool directories
@@ -155,18 +155,18 @@ tool directories in `bin`, and concurrent standing `checks`:
 
 ### Discovery and run persistence
 
-Starting from a brief or supplied project directory, jig walks upward through
-parent folders for the closest `.jig/jig.json`, falling back to jig's
+Starting from a brief or supplied project directory, limen walks upward through
+parent folders for the closest `.limen/limen.json`, falling back to limen's
 `targets/` folder by identifier when none exists above:
 
-- Upward traversal skips any `.jig` folder lacking `jig.json`, so per-run
+- Upward traversal skips any `.limen` folder lacking `limen.json`, so per-run
   metadata folders inside worktrees never mask an ancestor project manifest.
-- At brief intake, jig checks that the discovered `.jig/jig.json`'s `id`
+- At brief intake, limen checks that the discovered `.limen/limen.json`'s `id`
   matches the brief's `target`, refusing mismatches and reporting both ids
   during workflow intake and launcher lookup.
-- Jig records the resolved target location on the run at brief intake so later
+- Limen records the resolved target location on the run at brief intake so later
   nodes, checks, launcher lookups, and resumes reuse it without walking upward
-  from a worktree (where git-ignored `.jig` folders do not exist).
+  from a worktree (where git-ignored `.limen` folders do not exist).
 - If a run's stored target location moves or disappears before resume, resuming
   stops with an error naming that missing location rather than falling back to
   `targets/`. Runs whose state omits a stored target location fall back to
@@ -175,51 +175,51 @@ parent folders for the closest `.jig/jig.json`, falling back to jig's
 ### CLI target resolution
 
 CLI commands run without a brief accept a project directory containing
-`.jig/jig.json` alongside target identifiers and standalone target files.
+`.limen/limen.json` alongside target identifiers and standalone target files.
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (schema `0.10.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
-| `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
-| `target.pack` | Pinned `<id>@<version>` or `@<library>/<pack>@<version>` reference (forbidding `@jig`) or `./`-prefixed relative path under `.jig` outside `.jig/local/` | Required; no default. Relative `./` paths pointing inside `.jig/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; library packs require a matching `@<library>` entry in `target.sources` and never resolve as bundled packs; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
-| `target.sources` | Optional map from flat pack `<id>` or library key `@<library>` (without a pack segment; `@jig` forbidden) to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (flat packs resolve as bundled or local packs; library packs always require an `@<library>` entry); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.jig` |
+| `.limen/limen.json` | Project-local target JSON document (schema `0.10.0`) in a checkout's `.limen` folder | Optional; when absent upward, falls back to limen's `targets/` folder by id |
+| `target.path` | Relative path string; optional inside `.limen/limen.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.limen` when omitted inside `.limen/limen.json` |
+| `target.pack` | Pinned `<id>@<version>` or `@<library>/<pack>@<version>` reference (forbidding `@limen`) or `./`-prefixed relative path under `.limen` outside `.limen/local/` | Required; no default. Relative `./` paths pointing inside `.limen/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; library packs require a matching `@<library>` entry in `target.sources` and never resolve as bundled packs; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
+| `target.sources` | Optional map from flat pack `<id>` or library key `@<library>` (without a pack segment; `@limen` forbidden) to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (flat packs resolve as bundled or local packs; library packs always require an `@<library>` entry); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.limen` |
 | `target.models` | Optional map from valid launcher identifier keys to non-empty model name strings | Absent by default (falls back to client default unless overridden by a resume override or matching run `model` input); empty maps are permitted, while empty string values are rejected |
-| `target.seats` | Optional map keyed by `jig/<pack-id>` (bundled), bare `<pack-id>` (declared in `target.sources`), or `@<library>/<pack>` (`@<library>` declared in `target.sources`; `@jig/<pack>` forbidden) to `{ version, settings, off?, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers, optional non-empty `off` lists exclude named guides, checks, or paired parts after composition without suppressing document kinds or seat documents, and each active seat can store typed Markdown documents under `.jig/seats/<seat-key>/` (including nested `.jig/seats/@<library>/<pack>/`) |
-| `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.jig/jig.json` and a local pack extending `base` inside `.jig/`, appends `.jig/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
-| `jig install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources` and jig's built-in bundled packs, resolves exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, rejects plain or sibling tags on library repos, missing sources, flat manifest ids in library directories, version conflicts, relative `./` pack paths inside `.jig/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.jig/local/packs/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically, unpacks into `.jig/local/packs/<id>/` or nested `.jig/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@jig` helper API copy beside a host-managed Luau alias configuration inside `.jig/local/`, writes `.jig/jig.lock` directly inside `.jig/` sorted by pack id with optional `tag` on library entries (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.jig/packs/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
-| `jig catalog` | `catalog [--packs <directory>]... [--target <directory-or-id>] [--pack <pack-or-qualified-id>] [--format markdown \| json]` | Defaults to Markdown covering bundled packs and their document kinds with no target section; `--packs` is repeatable to scan extra directories, `--target` adds the target's authored local packs (including `.jig/packs/`, tagged `target-local`) and lock-verified installed packs inside `.jig/local/packs/` (tagged `target-installed`, omitting unlocked, tag-mismatched, partial, or tampered folders) plus its validation-order layers and seats, `--pack` filters by exact `@<library>/<pack>` or bare `<pack>` (prioritizing active target packs when `--target` is passed and falling back to all discovered packs only when none match in the target, failing with sorted qualified candidates on collision), and `--format` selects `markdown` or `json` (see [packs.md#pack-catalog](packs.md#pack-catalog)) |
-| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation gathers the primary pack and all seated packs together before resolving document kinds (checking cross-pack specialization, multi-pack cycles, inactive base packs, version mismatches, and conflicting definitions), composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/` against `.jig/jig.lock` digests, recorded commits, and library `tag` entries without falling back to `.jig/packs/`, refusing absent, wiped, partial, outdated, tag-mismatched, or altered direct or nested installs (including copies kept in `.jig/packs/`) with a single error prompting `jig install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.jig/local/`, unsupported namespaces, `@jig` library references, undeclared bare or library seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.jig` helper API ranges across direct, extended, personal, and seated packs |
-| `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in jig's `targets/` folder (`targets/jig.json`) and skips external project checkouts |
-| `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
-| `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
-| `jig checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; refuses running directly inside the project's primary checkout |
-| `jig docs list` | `docs list <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Lists typed Markdown documents across the default document root and active seat folders under `.jig/seats/` (including nested `.jig/seats/@<library>/<pack>/`), sorted lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents), as tab-separated identifier, kind (annotated inline with its nearest foreign ancestor when inherited from an external pack), version, optional derived status word (omitted for kinds without a status plug), and optional title, or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted). `--kind` filters polymorphically across descendant kinds (including cross-pack descendants) and accepts `@<library>/<pack>/<kind>`, `<pack>/<kind>` (including bare pack shorthand when unambiguous among active packs, failing with sorted qualified candidates on collision even if only one colliding active pack defines that kind), or unambiguous bare `<kind>` (see [documents.md](documents.md)) |
-| `jig docs show` | `docs show <target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference resolved against exact active seat key prefixes longest key first (including `@<library>/<pack>/`) and unambiguous bare pack shorthand `<pack>/<doc>` (failing with sorted qualified candidates on collision) before checking default-root, checkout-relative, configuration-relative, and direct paths (untyped Markdown files lacking `kind` fail inspection). Displays path, kind, optional `base` row (naming the nearest foreign ancestor when inherited from an external pack), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and level-2 headings (omitting base, key, status, and references when absent), or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted) |
-| `jig docs check` | `docs check <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter, skipping status plugs during text-mode checks. Validates schemas, sections, key uniqueness, cross-root references, per-root relative Markdown body links, forbidden written `status` fields, seat kind ownership, and seat folder matching across the full document corpus with polymorphic `--kind` filtering (accepting full library-qualified ids, `<pack>/<kind>` shorthands, or unambiguous bare kinds); prints `notice: ...` lines for kind-bearing seats lacking a seat folder and exits `0` when no problems exist (even with notices) or `1` when any problem exists. Passing `--format json` runs status plugs and emits version-1 JSON (schema version `0.3.0`) including top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
-| `jig docs import` | `docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]` | Required target, source folder (resolved directly or relative to the target checkout), and single `--as` kind (accepting `@<library>/<pack>/<kind>`, `<pack>/<kind>` including bare pack shorthand, or unambiguous bare `<kind>`); `--to` defaults to the sole active seat declaring that kind or a base kind it specializes and accepts an exact seat key or an unambiguous bare pack name `<pack>` (failing with sorted qualified candidates on collision), and `--dry-run` defaults to `false`. Converts legacy Markdown files through the kind's direct or inherited `import` plug (or built-in front matter envelope injection), validates candidates iteratively with full `docs check` rules against existing target documents and batch peers, preserves relative paths inside the seat folder without modifying sources or overwriting existing destinations, prints a sorted plain-text report (identical with `--dry-run`; rejects `--format` and `--kind`), and exits `0` when zero files fail or `1` on any failure (see [documents.md#importing-legacy-documents](documents.md#importing-legacy-documents)) |
-| `jig notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
-| `jig queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
-| `jig runs` | `runs [--target <id or directory>]` | `--target` omitted by default; infers the target from a seated `.jig/jig.json` above the working directory, a matching central target checkout, or the sole central target, exiting with status `2` when missing or ambiguous. Checks recorded directories, active git worktrees, and `~/.jig/worktrees/<target-id>/<run-id>` when home is available, tolerating missing `USERPROFILE` and `HOME` without error |
-| `jig runs prune` | `runs prune [--target <id or directory>]` | Uses the same target resolution as `jig runs`; retires worktrees of ended runs and removes merged local `jig/` branches lacking worktrees, printing a notice and exiting `0` when nothing needs pruning or `1` if any retirement or deletion fails |
-| `jig runs open` | `runs open <run-id> [--target <id or directory>]` | No default run id; `--target` is omitted and used only when resolving an orphan `jig/` branch with no matching run record. Reuses the run's recorded worktree directory when present or derives `~/.jig/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, exiting with status `2` if home resolution fails without a `target.worktrees` override, or if the branch is missing, already checked out elsewhere, the destination directory exists, or the run lacks target checkout and worktree details |
-| `jig workspace check` | `workspace check [<path>]` | Read-only validation defaulting to `jig-workspace.json` in the current working directory when `<path>` is omitted; `<path>` accepts a folder or direct manifest file. Exits `0` when valid, `1` on schema or target errors (including duplicate target ids, missing paths, id mismatches, missing checkouts, or pack and kind errors), and `2` on invalid usage (see [workspaces.md](workspaces.md)) |
-| `jig coordinate` | `coordinate [--format text \| json] [--workspace <path>]` | Strictly read-only inspection defaulting to `text` format and checking only the current working directory for `jig-workspace.json` without searching parent folders before falling back to single-target resolution (walking upward for a seated `.jig/jig.json` before checking central targets). Exits `0` on rendered output (reporting per-target load errors inline), `1` on an invalid workspace file, and `2` on invalid usage or missing workspace and target (see [workspaces.md](workspaces.md)) |
+| `target.seats` | Optional map keyed by `limen/<pack-id>` (bundled), bare `<pack-id>` (declared in `target.sources`), or `@<library>/<pack>` (`@<library>` declared in `target.sources`; `@limen/<pack>` forbidden) to `{ version, settings, off?, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers, optional non-empty `off` lists exclude named guides, checks, or paired parts after composition without suppressing document kinds or seat documents, and each active seat can store typed Markdown documents under `.limen/seats/<seat-key>/` (including nested `.limen/seats/@<library>/<pack>/`) |
+| `limen init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.limen/limen.json` and a local pack extending `base` inside `.limen/`, appends `.limen/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
+| `limen install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources` and limen's built-in bundled packs, resolves exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, rejects plain or sibling tags on library repos, missing sources, flat manifest ids in library directories, version conflicts, relative `./` pack paths inside `.limen/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.limen/local/packs/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically, unpacks into `.limen/local/packs/<id>/` or nested `.limen/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@limen` helper API copy beside a host-managed Luau alias configuration inside `.limen/local/`, writes `.limen/limen.lock` directly inside `.limen/` sorted by pack id with optional `tag` on library entries (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.limen/packs/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
+| `limen catalog` | `catalog [--packs <directory>]... [--target <directory-or-id>] [--pack <pack-or-qualified-id>] [--format markdown \| json]` | Defaults to Markdown covering bundled packs and their document kinds with no target section; `--packs` is repeatable to scan extra directories, `--target` adds the target's authored local packs (including `.limen/packs/`, tagged `target-local`) and lock-verified installed packs inside `.limen/local/packs/` (tagged `target-installed`, omitting unlocked, tag-mismatched, partial, or tampered folders) plus its validation-order layers and seats, `--pack` filters by exact `@<library>/<pack>` or bare `<pack>` (prioritizing active target packs when `--target` is passed and falling back to all discovered packs only when none match in the target, failing with sorted qualified candidates on collision), and `--format` selects `markdown` or `json` (see [packs.md#pack-catalog](packs.md#pack-catalog)) |
+| `limen validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.limen/limen.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from limen's installation root and tolerates a missing central `targets/`. Target validation gathers the primary pack and all seated packs together before resolving document kinds (checking cross-pack specialization, multi-pack cycles, inactive base packs, version mismatches, and conflicting definitions), composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.limen/local/packs/` against `.limen/limen.lock` digests, recorded commits, and library `tag` entries without falling back to `.limen/packs/`, refusing absent, wiped, partial, outdated, tag-mismatched, or altered direct or nested installs (including copies kept in `.limen/packs/`) with a single error prompting `limen install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.limen/local/`, unsupported namespaces, `@limen` library references, undeclared bare or library seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.limen` helper API ranges across direct, extended, personal, and seated packs |
+| `limen scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in limen's `targets/` folder (`targets/limen.json`) and skips external project checkouts |
+| `limen brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
+| `limen commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
+| `limen checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; refuses running directly inside the project's primary checkout |
+| `limen docs list` | `docs list <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Lists typed Markdown documents across the default document root and active seat folders under `.limen/seats/` (including nested `.limen/seats/@<library>/<pack>/`), sorted lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents), as tab-separated identifier, kind (annotated inline with its nearest foreign ancestor when inherited from an external pack), version, optional derived status word (omitted for kinds without a status plug), and optional title, or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted). `--kind` filters polymorphically across descendant kinds (including cross-pack descendants) and accepts `@<library>/<pack>/<kind>`, `<pack>/<kind>` (including bare pack shorthand when unambiguous among active packs, failing with sorted qualified candidates on collision even if only one colliding active pack defines that kind), or unambiguous bare `<kind>` (see [documents.md](documents.md)) |
+| `limen docs show` | `docs show <target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference resolved against exact active seat key prefixes longest key first (including `@<library>/<pack>/`) and unambiguous bare pack shorthand `<pack>/<doc>` (failing with sorted qualified candidates on collision) before checking default-root, checkout-relative, configuration-relative, and direct paths (untyped Markdown files lacking `kind` fail inspection). Displays path, kind, optional `base` row (naming the nearest foreign ancestor when inherited from an external pack), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and level-2 headings (omitting base, key, status, and references when absent), or prints version-1 JSON matching the published documents output schema (version `0.3.0`, with optional `baseKind`, and `problems` and `notices` omitted) |
+| `limen docs check` | `docs check <target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter, skipping status plugs during text-mode checks. Validates schemas, sections, key uniqueness, cross-root references, per-root relative Markdown body links, forbidden written `status` fields, seat kind ownership, and seat folder matching across the full document corpus with polymorphic `--kind` filtering (accepting full library-qualified ids, `<pack>/<kind>` shorthands, or unambiguous bare kinds); prints `notice: ...` lines for kind-bearing seats lacking a seat folder and exits `0` when no problems exist (even with notices) or `1` when any problem exists. Passing `--format json` runs status plugs and emits version-1 JSON (schema version `0.3.0`) including top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
+| `limen docs import` | `docs import <target> <folder> --as <kind> [--to <seat>] [--dry-run]` | Required target, source folder (resolved directly or relative to the target checkout), and single `--as` kind (accepting `@<library>/<pack>/<kind>`, `<pack>/<kind>` including bare pack shorthand, or unambiguous bare `<kind>`); `--to` defaults to the sole active seat declaring that kind or a base kind it specializes and accepts an exact seat key or an unambiguous bare pack name `<pack>` (failing with sorted qualified candidates on collision), and `--dry-run` defaults to `false`. Converts legacy Markdown files through the kind's direct or inherited `import` plug (or built-in front matter envelope injection), validates candidates iteratively with full `docs check` rules against existing target documents and batch peers, preserves relative paths inside the seat folder without modifying sources or overwriting existing destinations, prints a sorted plain-text report (identical with `--dry-run`; rejects `--format` and `--kind`), and exits `0` when zero files fail or `1` on any failure (see [documents.md#importing-legacy-documents](documents.md#importing-legacy-documents)) |
+| `limen notes` | `notes <for \| check \| baseline> <id, target file, or project directory> [path] [--notes <folder>]` | Uses the target's configured notes directory unless `--notes` overrides it |
+| `limen queue run` | `queue run --target <id, target file, or project directory>... --parallel <count> --launcher <launcher-id>` | No default; at least one `--target` is required |
+| `limen runs` | `runs [--target <id or directory>]` | `--target` omitted by default; infers the target from a seated `.limen/limen.json` above the working directory, a matching central target checkout, or the sole central target, exiting with status `2` when missing or ambiguous. Checks recorded directories, active git worktrees, and `~/.limen/worktrees/<target-id>/<run-id>` when home is available, tolerating missing `USERPROFILE` and `HOME` without error |
+| `limen runs prune` | `runs prune [--target <id or directory>]` | Uses the same target resolution as `limen runs`; retires worktrees of ended runs and removes merged local `limen/` branches lacking worktrees, printing a notice and exiting `0` when nothing needs pruning or `1` if any retirement or deletion fails |
+| `limen runs open` | `runs open <run-id> [--target <id or directory>]` | No default run id; `--target` is omitted and used only when resolving an orphan `limen/` branch with no matching run record. Reuses the run's recorded worktree directory when present or derives `~/.limen/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, exiting with status `2` if home resolution fails without a `target.worktrees` override, or if the branch is missing, already checked out elsewhere, the destination directory exists, or the run lacks target checkout and worktree details |
+| `limen workspace check` | `workspace check [<path>]` | Read-only validation defaulting to `limen-workspace.json` in the current working directory when `<path>` is omitted; `<path>` accepts a folder or direct manifest file. Exits `0` when valid, `1` on schema or target errors (including duplicate target ids, missing paths, id mismatches, missing checkouts, or pack and kind errors), and `2` on invalid usage (see [workspaces.md](workspaces.md)) |
+| `limen coordinate` | `coordinate [--format text \| json] [--workspace <path>]` | Strictly read-only inspection defaulting to `text` format and checking only the current working directory for `limen-workspace.json` without searching parent folders before falling back to single-target resolution (walking upward for a seated `.limen/limen.json` before checking central targets). Exits `0` on rendered output (reporting per-target load errors inline), `1` on an invalid workspace file, and `2` on invalid usage or missing workspace and target (see [workspaces.md](workspaces.md)) |
 
-Placing other rebuildable artifacts inside `.jig/local/` (such as cached data
+Placing other rebuildable artifacts inside `.limen/local/` (such as cached data
 and run exchange artifacts), nested git repositories under
-`.jig`, separate charter and scope files, automatic external project discovery
-in no-argument `jig scope check`, and upward `.jig/jig.json` lookup from
-subdirectories in `jig validate` are not built yet.
+`.limen`, separate charter and scope files, automatic external project discovery
+in no-argument `limen scope check`, and upward `.limen/limen.json` lookup from
+subdirectories in `limen validate` are not built yet.
 
 ## Worktrees
 
-By default, jig places each run's git worktree under
-`~/.jig/worktrees/<target-id>/<run-id>` and automatically creates any missing
+By default, limen places each run's git worktree under
+`~/.limen/worktrees/<target-id>/<run-id>` and automatically creates any missing
 parent folders. Keeping default worktrees inside a dedicated directory under
 the user's home folder avoids cluttering parent project directories and
 editors while keeping every target's runs grouped by target identifier.
 
-To locate the user's home directory, jig checks `USERPROFILE` first and falls
+To locate the user's home directory, limen checks `USERPROFILE` first and falls
 back to `HOME` only when `USERPROFILE` is unset or blank. `USERPROFILE` takes
 priority over `HOME` on every platform whenever both hold non-empty values.
 If both variables are unset or blank and the target declares no `worktrees`
@@ -227,7 +227,7 @@ override, worktree creation and unrecorded or orphan run opening fail without
 creating any directory, citing both variable names and advising you to set
 either variable or configure `target.worktrees`. Refusing missing home
 variables rather than guessing a fallback prevents runs from creating worktrees
-in an unintended location. Run listing (`jig runs`) tolerates missing home
+in an unintended location. Run listing (`limen runs`) tolerates missing home
 variables without error, inspecting active git worktrees and any worktree
 directory already stored in run state so you can still inspect active and
 recorded runs in minimal environments.
@@ -245,9 +245,9 @@ Runs whose persisted state already records a worktree directory continue
 operating in that directory untouched across steps (including handoff-only
 steps that start with empty shared state, which read persisted run state for
 a recorded worktree before deriving the default location) and when reopened
-with `jig runs open`. Runs lacking a recorded worktree directory and orphan
-`jig/` branches without a `target.worktrees` override resolve under
-`~/.jig/worktrees/<target-id>/<run-id>`.
+with `limen runs open`. Runs lacking a recorded worktree directory and orphan
+`limen/` branches without a `target.worktrees` override resolve under
+`~/.limen/worktrees/<target-id>/<run-id>`.
 
 Upward ancestor hazard checks normalize home-expanded client configuration
 folder paths and treat home-based worktrees and temporary workspaces
@@ -263,13 +263,13 @@ worktree.
 
 | Interface / Field | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `target.worktrees` | Optional checkout-relative path template string with `{id}` replaced by the target identifier | Omitted by default, resolving the target root to `~/.jig/worktrees/<target-id>` (each run at `~/.jig/worktrees/<target-id>/<run-id>`) via `USERPROFILE` then `HOME`. When set, takes precedence over the home default even without home variables, always joins against the checkout directory without tilde expansion or absolute-root handling, and treats an empty string as configured (resolving to the checkout directory itself) |
+| `target.worktrees` | Optional checkout-relative path template string with `{id}` replaced by the target identifier | Omitted by default, resolving the target root to `~/.limen/worktrees/<target-id>` (each run at `~/.limen/worktrees/<target-id>/<run-id>`) via `USERPROFILE` then `HOME`. When set, takes precedence over the home default even without home variables, always joins against the checkout directory without tilde expansion or absolute-root handling, and treats an empty string as configured (resolving to the checkout directory itself) |
 | `USERPROFILE` and `HOME` | Environment variables inspected in priority order (`USERPROFILE` before `HOME`) to locate the user home directory | No fallback directory when both are unset or blank; worktree creation and unrecorded or orphan run opening fail with an error citing both names unless `target.worktrees` is configured, while `USERPROFILE` wins whenever both are non-empty on any platform |
-| `workspace.worktreesOf` | Takes a checkout directory string, a target record containing `id` and optional `worktrees`, and an optional environment lookup callback | Resolves to `<home>/.jig/worktrees/<target-id>` when `target.worktrees` is omitted, returning the normalized worktrees root string or `nil` paired with an error message. Callers that omit the environment lookup callback cannot resolve the home default and receive `nil` paired with an error unless `target.worktrees` is set |
+| `workspace.worktreesOf` | Takes a checkout directory string, a target record containing `id` and optional `worktrees`, and an optional environment lookup callback | Resolves to `<home>/.limen/worktrees/<target-id>` when `target.worktrees` is omitted, returning the normalized worktrees root string or `nil` paired with an error message. Callers that omit the environment lookup callback cannot resolve the home default and receive `nil` paired with an error unless `target.worktrees` is set |
 | `workspace.upwardOf` | `(launchers: map of launcher definitions, env?: lookup function) -> (list of upward names, list of config directories)` | Aggregates upward instruction names and client configuration directories across `launchers`, expanding tilde-prefixed configuration entries against both the active home and the Windows OS profile (`HOMEDRIVE` plus `HOMEPATH`) when available, deduplicating case-insensitively, and preserving the unexpanded entry if neither is set |
-| `worktree` node | Deterministic workflow step resolving the target worktrees root via the tool environment lookup | Creates missing parent folders and opens the per-run worktree at `~/.jig/worktrees/<target-id>/<run-id>` when `target.worktrees` is omitted, or under the checkout-relative `target.worktrees` root when set; fails without creating anything when home resolution fails |
-| `runs.open` | Run operation attaching to or recreating a run's worktree | Uses the recorded worktree directory when present; otherwise derives `~/.jig/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, returning `nil` paired with an error if default home resolution fails |
-| `runs.list` | Run listing operation querying the runtime environment when checking default worktree locations | Checks recorded directories, active git worktrees, and `~/.jig/worktrees/<target-id>/<run-id>` when home is available; tolerates unset or blank `USERPROFILE` and `HOME` without error |
+| `worktree` node | Deterministic workflow step resolving the target worktrees root via the tool environment lookup | Creates missing parent folders and opens the per-run worktree at `~/.limen/worktrees/<target-id>/<run-id>` when `target.worktrees` is omitted, or under the checkout-relative `target.worktrees` root when set; fails without creating anything when home resolution fails |
+| `runs.open` | Run operation attaching to or recreating a run's worktree | Uses the recorded worktree directory when present; otherwise derives `~/.limen/worktrees/<target-id>/<run-id>` (or checkout-relative `target.worktrees`) via the runtime environment, returning `nil` paired with an error if default home resolution fails |
+| `runs.list` | Run listing operation querying the runtime environment when checking default worktree locations | Checks recorded directories, active git worktrees, and `~/.limen/worktrees/<target-id>/<run-id>` when home is available; tolerates unset or blank `USERPROFILE` and `HOME` without error |
 
 ## Setup, environment, fetch, and checks
 
@@ -280,7 +280,7 @@ and target validation rejects the `concurrent` property on setup entries
 because setup actions often modify shared workspace files or rely on earlier
 steps completing. Concurrent execution of target setup commands is not built
 yet. A shared workspace helper in `src/workspace/` executes both setup and
-standing checks across sprint worktrees and manual `jig checks`, forwarding
+standing checks across sprint worktrees and manual `limen checks`, forwarding
 `env` (with `{worktree}` expanded to the worktree directory) and applying glob
 `paths` filtering.
 
@@ -301,13 +301,13 @@ edited during the attempt (either uncommitted worktree edits or attempt
 commits) re-execute in the worktree using the worktree environment. Keeping
 pathless steps to initial setup avoids repeating one-off bootstrap work on
 unrelated edits while still refreshing installed dependencies whenever an
-attempt changes a manifest or lockfile. During manual `jig checks`, nothing is
+attempt changes a manifest or lockfile. During manual `limen checks`, nothing is
 skipped.
 
 Any setup step that leaves git-visible modifications fails the run or gate so
 setup side effects are never mistaken for agent work. Around `commands` gate
-reruns, jig compares git-visible non-ignored statuses and file content hashes
-before and after execution (excluding `.jig/`), failing immediately with the
+reruns, limen compares git-visible non-ignored statuses and file content hashes
+before and after execution (excluding `.limen/`), failing immediately with the
 modified paths and skipping verification if any tracked edit, untracked
 non-ignored file, or deletion appears. A failing rerun step also fails the gate
 immediately with its original positional identifier and captured output without
@@ -317,13 +317,13 @@ Git-ignored artifacts created by setup, such as installed packages, are
 recorded in the run's pinned setup `outputs` list (directory entries ending
 with a trailing slash and single-file entries without one) and copied into
 siloed workspaces rather than re-running setup in non-git workspaces. During
-silo creation, jig enforces the active role's target `forbids.paths` globs
+silo creation, limen enforces the active role's target `forbids.paths` globs
 against worktree-relative paths, skipping forbidden single-file outputs and
 forbidden regular files inside directory outputs without creating empty
 subdirectories, and adding only outputs that copied at least one file to the
 silo's local git exclude list. Setup outputs stay excluded from copy-back,
 ownership refusal, ignored-file reporting, and verification gates. In siloed
-workspaces, provided setup outputs appear in `jig work files` listings without
+workspaces, provided setup outputs appear in `limen work files` listings without
 requiring an owning role when a role's target read pattern identifies an output
 through literal leading segments before any wildcard, listing only files
 matched by those reaching globs and not excluded by `forbids.paths`; unreached
@@ -344,12 +344,12 @@ can run allowed commands in their own workspace during a session.
 
 `environment` lists files that commands need inside a read-restricted role's
 workspace even though the role may not read them, such as toolchain manifests.
-Jig resolves `environment` files from the worktree's live non-ignored files so
+Limen resolves `environment` files from the worktree's live non-ignored files so
 read-only tracking stays aligned with the live file set copied into the
 isolated workspace; they follow their own inclusion rules and are not filtered
 by role `forbids.paths`. They are copied into the workspace read-only: editing
 one fails the attempt (outside git-ignore filtering), and they never appear in
-packets, notes, or `jig work files`.
+packets, notes, or `limen work files`.
 
 `fetch` names a git remote (such as `origin`) that a sprint fetches before
 creating its worktree, branching from and pinning the remote's commit for
@@ -379,7 +379,7 @@ outcomes report by identifier in declared order.
   commands (mandatory even when target `checks` or `seats` exist). For a
   restricted role, `Done when` runs inside a temporary silo of readable files
   built with the refreshed pinned setup outputs, matching preflight and agent
-  work, and jig deletes that silo immediately afterward. Target standing
+  work, and limen deletes that silo immediately afterward. Target standing
   `checks` then run against the complete worktree with worktree environment
   variables, followed by every active check declared by seated packs (after
   applying any seat `off` exclusions) in alphabetical seat-key order (see
@@ -411,16 +411,16 @@ outcomes report by identifier in declared order.
   `commands`, blocks commits, and routes the sprint to `review` naming the
   failing step or check ids. Running target standing checks during `preflight`
   is not built yet.
-- **Manual execution with `jig checks`:** Runs a target's setup and standing
+- **Manual execution with `limen checks`:** Runs a target's setup and standing
   checks in a separate worktree:
 
   ```sh
-  lune run jig checks jig --checkout ~/.jig/worktrees/jig/<run-id>
+  lune run limen checks limen --checkout ~/.limen/worktrees/limen/<run-id>
   ```
 
-  Both target and `--checkout` are required, and `jig checks` refuses to run
+  Both target and `--checkout` are required, and `limen checks` refuses to run
   inside the target's primary checkout (including project directories holding
-  `.jig/jig.json`). The target must declare at least one setup step or standing
+  `.limen/limen.json`). The target must declare at least one setup step or standing
   check; setup runs first and halts before checks on failure. Because manual
   runs have no changed-file set, `paths` filters skip nothing and every check
   runs.
@@ -448,7 +448,7 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | Workspace step logging option | No callback supplied | Optional log writer callback accepted by setup, rerun, and standing check options in `src/workspace/`; omitted when running without a run directory |
 | `details.setupOutputs` | Omitted | Array of new git-ignored paths created during a setup rerun; omitted when re-execution introduces no new git-ignored paths |
 | `details.changed` | Omitted | Sorted array of non-ignored worktree paths modified, added, or deleted by a setup rerun when that rerun fails the cleanliness check; omitted otherwise |
-| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored directory entries (ending with a trailing slash) and single-file entries (without a trailing slash) copied into siloed workspaces with role `forbids.paths` filtering (skipping forbidden single files and forbidden regular files inside directories without creating empty folders, and recording only outputs that copied at least one file in the silo's local git exclude list). Excluded from copy-back, ownership refusal, ignored-file reporting, and verification gates; hidden from silo `jig work files` listings unless literally reached by a role's target read pattern, in which case matching files not excluded by `forbids.paths` appear without requiring an owning role; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
+| Pinned setup `outputs` | Ignored paths from initial setup (empty when none) | List named `outputs` within the run's setup pin recording git-ignored directory entries (ending with a trailing slash) and single-file entries (without a trailing slash) copied into siloed workspaces with role `forbids.paths` filtering (skipping forbidden single files and forbidden regular files inside directories without creating empty folders, and recording only outputs that copied at least one file in the silo's local git exclude list). Excluded from copy-back, ownership refusal, ignored-file reporting, and verification gates; hidden from silo `limen work files` listings unless literally reached by a role's target read pattern, in which case matching files not excluded by `forbids.paths` appear without requiring an owning role; expands automatically when a clean `commands` gate setup rerun creates new git-ignored paths |
 
 ### Tool directories
 
@@ -459,20 +459,20 @@ top-level `bin` lets briefs, standing checks, workflow commands, and agent
 sessions invoke project utilities by bare name without relaxing path-boundary
 enforcement.
 
-Whenever jig runs standing checks, workflow commands, or agent sessions in a
+Whenever limen runs standing checks, workflow commands, or agent sessions in a
 worktree or restricted silo, it prepends the resolved `bin` directories in
 their listed order ahead of any search path configured in `target.env`, while
 keeping the host search path active at startup at the end. Ranking `bin` first
 lets project tools take precedence over both target environment defaults and
 global installations while keeping essential host utilities reachable. When
-`bin` is omitted, jig does not synthesize a search path variable and keeps the
+`bin` is omitted, limen does not synthesize a search path variable and keeps the
 inherited startup search path unless `target.env` sets one.
 
 Platform formatting adapts automatically so shells and direct subprocesses read
-the search path properly across operating systems. On Windows, jig emits a
+the search path properly across operating systems. On Windows, limen emits a
 single `Path` variable with semicolon delimiters and backslash paths, folding
 any `target.env` search path keys that differ only in letter case in
-alphabetical key order. On Unix systems, jig emits `PATH` with colon delimiters
+alphabetical key order. On Unix systems, limen emits `PATH` with colon delimiters
 and forward-slash paths, merging only an uppercase `PATH` key from
 `target.env`. Both shell-wrapped workflow commands and direct non-shell
 executable runs (such as standing checks) resolve bare tool names through this
@@ -482,10 +482,10 @@ name passes the `paths` gate, whereas invoking the same binary through an
 explicit external absolute path still fails as a workspace escape.
 
 Relative `bin` entries resolve against the repository checkout root (including
-for project-local `.jig/jig.json` manifests) rather than against a worktree,
+for project-local `.limen/limen.json` manifests) rather than against a worktree,
 and entries do not expand worktree placeholders such as `{worktree}`. Target
 manifests always write `bin` entries with forward slashes for portability, and
-jig converts them to native separators at runtime. Standalone schema checks
+limen converts them to native separators at runtime. Standalone schema checks
 inspect only document structure and syntax; verifying that every listed entry
 exists on disk as a directory happens during target loading, where missing
 folders and regular files abort loading and report each failing item by its

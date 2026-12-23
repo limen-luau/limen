@@ -1,7 +1,7 @@
 --!strict
 -- The agent nodes that work in a run's target. Each pauses the run for a
 -- client: it opens a workspace and a packet, any client that can run a shell
--- command and edit files works it through `jig work`, and the node closes on
+-- command and edit files works it through `limen work`, and the node closes on
 -- what the client left, whether or not the client said it was done.
 --
 --   session   works in the run's target as the node's role: in the run's
@@ -41,11 +41,11 @@ type Packet = { [string]: any }
 
 local nodes = {}
 
--- The folder jig keeps in a worktree or workspace: the packet, commit plan,
--- handoffs, and a client's word that it is done, under .jig/local/run/. The
--- whole .jig/ ignores itself, so git never shows it.
-local OWN_ROOT = ".jig"
-local OWN = ".jig/local/run"
+-- The folder limen keeps in a worktree or workspace: the packet, commit plan,
+-- handoffs, and a client's word that it is done, under .limen/local/run/. The
+-- whole .limen/ ignores itself, so git never shows it.
+local OWN_ROOT = ".limen"
+local OWN = ".limen/local/run"
 local PLAN = planCheck.PLAN
 local HANDOFF = `{OWN}/handoff.json`
 
@@ -73,12 +73,12 @@ nodes.COMMIT_PLAN = table.freeze({
 -- What a session that receives handoffs and has no brief is asked to do.
 nodes.RECEIVED = "Update the files you own so they say what the handoffs say the change does. They are all you are given of it: read what you need of what you own, and nothing more."
 
--- This repository's jig, for the commands a packet names: the one running
+-- This repository's limen, for the commands a packet names: the one running
 -- the node, wherever the run's targets are.
-local JIG = (function(): string
+local LIMEN = (function(): string
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
 	local here = string.match(source, "^(.*)/src/work/agent") or "."
-	return `{here}/jig.luau`
+	return `{here}/limen.luau`
 end)()
 
 local function fail(summary: string, feedback: { string }?): Result
@@ -101,7 +101,7 @@ local function word(text: string): string
 end
 
 local function command(ctx: Ctx, args: { string }): string
-	local words = { word(ctx.tools.executable), "run", word(JIG) }
+	local words = { word(ctx.tools.executable), "run", word(LIMEN) }
 	for _, arg in args do
 		table.insert(words, word(arg))
 	end
@@ -142,7 +142,7 @@ end
 local function activePacksOf(ctx: Ctx, target: schema.Target, targetFile: string): (schema.ActivePacks?, string?)
 	local active, issues = schema.load.activePacks(target, {
 		root = ctx.run.root,
-		packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.jigPacks(),
+		packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.limenPacks(),
 		targetFile = targetFile,
 	})
 	if not active then
@@ -303,7 +303,7 @@ local function seatsOf(ctx: Ctx, target: schema.Target?, targetFile: string?): (
 	end
 	local loadedSeats, seatIssues = schema.load.seats(target, {
 		root = ctx.run.root,
-		packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.jigPacks(),
+		packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.limenPacks(),
 		targetFile = targetFile,
 	})
 	if not loadedSeats then
@@ -476,7 +476,7 @@ end
 -- A fresh directory for one attempt, outside any repository, or nil and why
 -- when one by its name is there already.
 local function freshDir(ctx: Ctx, kind: string): (string?, string?)
-	local dir = `{ctx.tools.tempDir()}/jig/{ctx.run.id}/{kind}/{ctx.node.id}-{ctx.attempt}`
+	local dir = `{ctx.tools.tempDir()}/limen/{ctx.run.id}/{kind}/{ctx.node.id}-{ctx.attempt}`
 	local why = taken(ctx, dir)
 	if why then
 		return nil, why
@@ -549,9 +549,9 @@ local function notesOn(ctx: Ctx, target: schema.Target, checkout: string, files:
 	return out
 end
 
-local function jigRootFor(ctx: Ctx): string
+local function limenRootFor(ctx: Ctx): string
 	local norm = string.gsub(string.gsub(ctx.run.root, "\\", "/"), "/+$", "")
-	if norm ~= "" and ctx.tools.isFile(`{norm}/jig.luau`) then
+	if norm ~= "" and ctx.tools.isFile(`{norm}/limen.luau`) then
 		return schema.locate.absolute(norm)
 	end
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
@@ -649,7 +649,7 @@ local function launcherSource(ctx: Ctx, loaded: schema.LoadedPack?): { [string]:
 	end
 	local origin: schema.FileOrigin? = if loaded then loaded.launcherOrigins[harness.id] else nil
 	if not origin then
-		local own = schema.locate.jigPacks()
+		local own = schema.locate.limenPacks()
 		local rootPacks = schema.locate.absolute(`{string.gsub(string.gsub(ctx.run.root, "\\", "/"), "/+$", "")}/packs`)
 		local dirs = { rootPacks }
 		if string.lower(rootPacks) ~= string.lower(own) then
@@ -697,7 +697,7 @@ end
 
 local function checksSource(ctx: Ctx, target: schema.Target?, loadedSeats: { schema.LoadedSeat }?): ({ any }, { any }?)
 	local tools = ctx.tools
-	local jigDir = jigRootFor(ctx)
+	local limenDir = limenRootFor(ctx)
 	local out = {}
 	for _, id in ctx.node.checks or {} do
 		local found: workflow.Node? = nil
@@ -714,9 +714,9 @@ local function checksSource(ctx: Ctx, target: schema.Target?, loadedSeats: { sch
 			local scriptSha: string? = nil
 			for _, part in found.run :: { string } do
 				local norm = string.gsub(part, "\\", "/")
-				local rel = string.match(norm, "^{jig}/(.+)$")
+				local rel = string.match(norm, "^{limen}/(.+)$")
 				if rel then
-					local full = `{jigDir}/{rel}`
+					local full = `{limenDir}/{rel}`
 					if tools.isFile(full) then
 						scriptFile = rel
 						scriptSha = tools.sha256(tools.readFile(full))
@@ -1013,7 +1013,7 @@ local function outputFiles(
 	return out
 end
 
--- Every file under `dir`, by its path below it, but the folder jig keeps, a
+-- Every file under `dir`, by its path below it, but the folder limen keeps, a
 -- silo's own repository, and any setup `outputs` a silo was given.
 local function present(tools: workflow.Tools, dir: string, given: { string }?): { string }
 	local out = {}

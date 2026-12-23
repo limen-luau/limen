@@ -32,7 +32,7 @@ local ROOT = fixtures.ROOT
 local SEAT_FIXTURE = `{ROOT}/tests/fixtures/seats/packs/settings-gate`
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -72,7 +72,7 @@ local function cleanupView(view: workflow.View)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -206,7 +206,7 @@ local function buildFixture()
 		pack = "child@0.2.0",
 		worktrees = "../{id}-runs",
 		seats = {
-			["jig/settings-gate"] = {
+			["limen/settings-gate"] = {
 				version = "0.1.0",
 				settings = { fail = false, summary = "seated check ok" },
 			},
@@ -413,7 +413,7 @@ return function(report: Report)
 		report(
 			srcSeated ~= nil
 				and srcSeated.kind == "seated"
-				and srcSeated.seat == "jig/settings-gate"
+				and srcSeated.seat == "limen/settings-gate"
 				and srcSeated.pack == "settings-gate"
 				and srcSeated.version == "0.1.0"
 				and srcSeated.file == "check.luau"
@@ -426,7 +426,7 @@ return function(report: Report)
 				and srcCommentsGate.sha256 == shaOf(`{ROOT}/plugs/comments.luau`)
 				and sources.seats ~= nil
 				and #sources.seats == 1
-				and sources.seats[1].seat == "jig/settings-gate"
+				and sources.seats[1].seat == "limen/settings-gate"
 				and sources.seats[1].pack == "settings-gate",
 			"sources.checks names the seated check's pack, version, relative file and hash alongside workflow checks",
 			`seated={srcSeated and srcSeated.pack or "none"}@{srcSeated and srcSeated.version or "?"}:{srcSeated and srcSeated.file or "none"}`
@@ -510,7 +510,7 @@ return function(report: Report)
 		return
 	end
 
-	-- 6. End-to-end CLI launch through work-child with --launcher and JIG_PERSON.
+	-- 6. End-to-end CLI launch through work-child with --launcher and LIMEN_PERSON.
 	if runtime.lacks.spawn then
 		runtime.print(`skip  launched CLI provenance test: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
 		return
@@ -543,7 +543,7 @@ return function(report: Report)
 			"--launcher",
 			"sample-client",
 		},
-		{ env = { JIG_PERSON = g.personDir, JIG_TEST_WORKFLOW = cliWf } }
+		{ env = { LIMEN_PERSON = g.personDir, LIMEN_TEST_WORKFLOW = cliWf } }
 	)
 	local runDir = runs.only(g :: any)
 	local packetData = if runtime.isFile(`{runDir}/packets/implement-1.json`)
@@ -569,7 +569,7 @@ return function(report: Report)
 			and cliPersonMarked
 			and cliSeated ~= nil
 			and cliSeated.pack == "settings-gate",
-		"jig run --launcher pins client launcher pack id and version and person layer into packets/implement-1.json",
+		"limen run --launcher pins client launcher pack id and version and person layer into packets/implement-1.json",
 		`ok={tostring(ran.ok)}; launcher={cliLauncher and cliLauncher.pack or "none"}@{cliLauncher and cliLauncher.version or "?"}`
 	)
 	if runtime.isFile(`{runDir}/run.json`) then

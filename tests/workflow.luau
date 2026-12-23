@@ -55,7 +55,7 @@ local function names(issues: { string }, field: string): boolean
 end
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	runtime.makeDir(dir)
 	return dir
 end
@@ -97,11 +97,11 @@ local function run(wf: { [string]: any } | string, registry: workflow.Implementa
 	return view
 end
 
--- `jig run` in a process of its own.
+-- `limen run` in a process of its own.
 local function child(runs: string, args: { string }): runtime.RunResult
 	local argv = { "run", "tests/workflow-child.luau", runs }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function onlyRun(runs: string): string
@@ -466,7 +466,7 @@ return function(report: Report)
 	local _, differ = workflow.diff(workflow.read(`{reviews}/{interactive}`), chainedView)
 	report(
 		diff.code == 0 and table.concat(differ, " ") == "review" and string.find(diff.stdout, "1 visit(s) differ: review", 1, true) ~= nil,
-		"jig run diff shows an interactive and a chained run differing only at the human node",
+		"limen run diff shows an interactive and a chained run differing only at the human node",
 		(string.gsub(diff.stdout, "%s+$", ""))
 	)
 

@@ -1,12 +1,12 @@
 --!strict
--- Seat folders for seated packs: documents under `.jig/seats/<seat-key>/` for
--- bare sourced keys and `jig/` bundled keys, seat-prefixed paths keeping
+-- Seat folders for seated packs: documents under `.limen/seats/<seat-key>/` for
+-- bare sourced keys and `limen/` bundled keys, seat-prefixed paths keeping
 -- identical relative paths distinct across seats, seat kind ownership checks
 -- (allowing specializations from any active pack), unmatched seat folder
 -- failures, missing seat folder notices (passing) for packs declaring kinds,
 -- two-way references between seat folders and the document root, `off` leaving
 -- seat folder documents active, standalone target seat folder resolution, and
--- git-excluded `.jig/seats/` staying out of worktrees.
+-- git-excluded `.limen/seats/` staying out of worktrees.
 --
 -- Run from tests/run or tests/only seat-folders.
 
@@ -20,7 +20,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -39,10 +39,10 @@ local function git(dir: string, args: { string }): runtime.RunResult
 	return runtime.run("git", full)
 end
 
-local function runJig(args: { string }, env: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, env: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if env then
 		for k, v in env do
 			mergedEnv[k] = v
@@ -53,12 +53,12 @@ end
 
 local function runDocsCmd(
 	args: { string },
-	jigRoot: string,
+	limenRoot: string,
 	runsDir: string
 ): (number, { string }, string)
 	local lines: { string } = {}
-	local code = docs.command(args, jigRoot, {
-		cliRoot = jigRoot,
+	local code = docs.command(args, limenRoot, {
+		cliRoot = limenRoot,
 		person = false,
 		runs = runsDir,
 		write = function(line: string)
@@ -112,7 +112,7 @@ end
 
 local STATUS_PLUG = table.concat({
 	"--!strict",
-	'local runtime = require("@jig/runtime")',
+	'local runtime = require("@limen/runtime")',
 	"local docPath = runtime.args[1]",
 	"local indexPath = runtime.args[2]",
 	"local index = runtime.jsonDecode(runtime.readFile(indexPath)) :: { [string]: any }",
@@ -149,7 +149,7 @@ local function installSourcedPacks(
 			sha256 = schema.install.hashTree(entry.dir),
 		}
 	end
-	write(`{targetDir}/.jig/jig.lock`, {
+	write(`{targetDir}/.limen/limen.lock`, {
 		version = 1,
 		packs = lockPacks,
 	})
@@ -164,10 +164,10 @@ return function(report: Report)
 	workspace.makeDirs(runtime :: any, emptyRuns)
 
 	local okRun, errRun = pcall(function()
-		-- Temporary jig root holding bundled packs `beta` (with kinds) and
-		-- `quiet` (checks-only, no kinds) so `jig/beta` and `jig/quiet` resolve.
-		local fakeJigRoot = `{base}/jig-root`
-		local betaPack = `{fakeJigRoot}/packs/beta`
+		-- Temporary limen root holding bundled packs `beta` (with kinds) and
+		-- `quiet` (checks-only, no kinds) so `limen/beta` and `limen/quiet` resolve.
+		local fakeLimenRoot = `{base}/limen-root`
+		local betaPack = `{fakeLimenRoot}/packs/beta`
 		write(`{betaPack}/pack.json`, {
 			id = "beta",
 			version = "0.1.0",
@@ -198,7 +198,7 @@ return function(report: Report)
 			},
 		})
 
-		local quietPack = `{fakeJigRoot}/packs/quiet`
+		local quietPack = `{fakeLimenRoot}/packs/quiet`
 		write(`{quietPack}/pack.json`, {
 			id = "quiet",
 			version = "0.1.0",
@@ -209,7 +209,7 @@ return function(report: Report)
 			},
 		})
 
-		-- Temporary git project with `.jig/` excluded in `.git/info/exclude`.
+		-- Temporary git project with `.limen/` excluded in `.git/info/exclude`.
 		local projectDir = `{base}/sample-project`
 		write(`{projectDir}/src/app.txt`, "hello\n")
 		git(projectDir, { "init", "-q", "-b", "main" })
@@ -217,11 +217,11 @@ return function(report: Report)
 		git(projectDir, { "config", "user.email", "fixture@example.invalid" })
 		git(projectDir, { "add", "." })
 		git(projectDir, { "commit", "-q", "-m", "chore: initial project" })
-		write(`{projectDir}/.git/info/exclude`, ".jig/\ndocs-root/\n")
+		write(`{projectDir}/.git/info/exclude`, ".limen/\ndocs-root/\n")
 
 		-- Local pack `workshop` declaring `workshop/ledger` (referencing `alpha/item`)
 		-- and `workshop/custom-item` (specializing `alpha/item@1.0.0`).
-		local localPack = `{projectDir}/.jig/packs/workshop`
+		local localPack = `{projectDir}/.limen/packs/workshop`
 		write(`{localPack}/pack.json`, {
 			id = "workshop",
 			version = "0.1.0",
@@ -276,7 +276,7 @@ return function(report: Report)
 
 		-- Bare sourced seat `alpha` declaring `alpha/item` + a guide and check
 		-- switched off via `off` (verifying `off` never switches off seat documents).
-		local alphaPack = `{projectDir}/.jig/local/packs/alpha`
+		local alphaPack = `{projectDir}/.limen/local/packs/alpha`
 		write(`{alphaPack}/pack.json`, {
 			id = "alpha",
 			version = "0.1.0",
@@ -317,7 +317,7 @@ return function(report: Report)
 		})
 
 		-- Bare sourced seat `gamma` declaring kinds, intentionally without a seat folder.
-		local gammaPack = `{projectDir}/.jig/local/packs/gamma`
+		local gammaPack = `{projectDir}/.limen/local/packs/gamma`
 		write(`{gammaPack}/pack.json`, {
 			id = "gamma",
 			version = "0.1.0",
@@ -347,15 +347,15 @@ return function(report: Report)
 			{ id = "gamma", version = "0.1.0", dir = gammaPack },
 		})
 
-		write(`{projectDir}/.jig/jig.json`, {
+		write(`{projectDir}/.limen/limen.json`, {
 			id = "sample-project",
 			pack = "./packs/workshop",
 			sources = sources,
 			seats = {
 				alpha = { version = "0.1.0", settings = {}, off = { "alpha-guide", "alpha-check" } },
 				gamma = { version = "0.1.0", settings = {} },
-				["jig/beta"] = { version = "0.1.0", settings = {} },
-				["jig/quiet"] = { version = "0.1.0", settings = {} },
+				["limen/beta"] = { version = "0.1.0", settings = {} },
+				["limen/quiet"] = { version = "0.1.0", settings = {} },
 			},
 			planning = { root = "docs-root" },
 		})
@@ -370,39 +370,39 @@ return function(report: Report)
 		-- relative body link to sibling) and `items/custom.md` (local specialization
 		-- of `alpha/item`, allowed inside `alpha`'s seat folder).
 		write(
-			`{projectDir}/.jig/seats/alpha/items/one.md`,
+			`{projectDir}/.limen/seats/alpha/items/one.md`,
 			"---\nkind: alpha/item\nversion: 1.0.0\ncode: a-1\ntitle: Alpha Item One\nledger: led-1\n---\n\n## Summary\n\nSee [custom](custom.md).\n"
 		)
 		write(
-			`{projectDir}/.jig/seats/alpha/items/custom.md`,
+			`{projectDir}/.limen/seats/alpha/items/custom.md`,
 			"---\nkind: workshop/custom-item\nversion: 1.0.0\ncode: a-2\ntitle: Custom Alpha Item\nledger: led-1\ntier: priority\n---\n\n## Summary\n\nSpecialized item.\n\n## Detail\n\nAllowed in alpha seat.\n"
 		)
 
-		-- Bundled seat `jig/beta` document using the SAME relative path `items/one.md`.
+		-- Bundled seat `limen/beta` document using the SAME relative path `items/one.md`.
 		write(
-			`{projectDir}/.jig/seats/jig/beta/items/one.md`,
+			`{projectDir}/.limen/seats/limen/beta/items/one.md`,
 			"---\nkind: beta/card\nversion: 1.0.0\ncode: b-1\ntitle: Beta Card One\nledger: led-1\n---\n\n## Summary\n\nCard referencing root ledger.\n"
 		)
 
-		-- 1. List (text & JSON): bare seat, `jig/` seat, specialization in seat,
+		-- 1. List (text & JSON): bare seat, `limen/` seat, specialization in seat,
 		--    root document, same relative path distinct across seats, and `off`
 		--    leaving seat documents active.
-		local listCode, listLines, listOut = runDocsCmd({ "list", projectDir }, fakeJigRoot, emptyRuns)
-		local listJsonCode, _, listJsonOut = runDocsCmd({ "list", projectDir, "--format", "json" }, fakeJigRoot, emptyRuns)
+		local listCode, listLines, listOut = runDocsCmd({ "list", projectDir }, fakeLimenRoot, emptyRuns)
+		local listJsonCode, _, listJsonOut = runDocsCmd({ "list", projectDir, "--format", "json" }, fakeLimenRoot, emptyRuns)
 		local listDoc, listErrs = validateDocumentsJson(listJsonOut, schemasLoaded, glossary)
 		local byPath: { [string]: schema.DocumentRecord } = {}
 		for _, rec in if listDoc then listDoc.documents else {} do
 			byPath[rec.path] = rec
 		end
 		local alphaRec = byPath["alpha/items/one.md"]
-		local betaRec = byPath["jig/beta/items/one.md"]
+		local betaRec = byPath["limen/beta/items/one.md"]
 		local ledgerRec = byPath["ledgers/l1.md"]
 		report(
 			listCode == 0
 				and #listLines == 4
 				and contains(listOut, "alpha/items/one.md\talpha/item\t1.0.0\tlinked\tAlpha Item One")
 				and contains(listOut, "alpha/items/custom.md\tworkshop/custom-item (extends alpha/item)\t1.0.0\tlinked\tCustom Alpha Item")
-				and contains(listOut, "jig/beta/items/one.md\tbeta/card\t1.0.0\tBeta Card One")
+				and contains(listOut, "limen/beta/items/one.md\tbeta/card\t1.0.0\tBeta Card One")
 				and contains(listOut, "ledgers/l1.md\tworkshop/ledger\t1.0.0\tMain Ledger")
 				and listJsonCode == 0
 				and listDoc ~= nil
@@ -415,17 +415,17 @@ return function(report: Report)
 				and alphaRec.references.ledger == "ledgers/l1.md"
 				and betaRec.references.ledger == "ledgers/l1.md"
 				and ledgerRec.references.item == "alpha/items/one.md"
-				and ledgerRec.references.card == "jig/beta/items/one.md",
-			"list discovers bare and jig/ seat folders alongside root docs, keeps same relative paths distinct, and resolves references both ways",
+				and ledgerRec.references.card == "limen/beta/items/one.md",
+			"list discovers bare and limen/ seat folders alongside root docs, keeps same relative paths distinct, and resolves references both ways",
 			`code={listCode}; errs={joined(listErrs)}; out={listOut}`
 		)
 
 		-- 2. Show (text & JSON): both seats with same relative path resolve distinctly
-		--    by seat-prefixed path and by checkout-relative `.jig/seats/...` path.
-		local showAlphaCode, _, showAlphaOut = runDocsCmd({ "show", projectDir, "alpha/items/one.md" }, fakeJigRoot, emptyRuns)
-		local showBetaCode, _, showBetaOut = runDocsCmd({ "show", projectDir, "jig/beta/items/one.md" }, fakeJigRoot, emptyRuns)
-		local showRelCode, _, showRelOut = runDocsCmd({ "show", projectDir, ".jig/seats/alpha/items/one.md" }, fakeJigRoot, emptyRuns)
-		local showRootCode, _, showRootOut = runDocsCmd({ "show", projectDir, "ledgers/l1.md" }, fakeJigRoot, emptyRuns)
+		--    by seat-prefixed path and by checkout-relative `.limen/seats/...` path.
+		local showAlphaCode, _, showAlphaOut = runDocsCmd({ "show", projectDir, "alpha/items/one.md" }, fakeLimenRoot, emptyRuns)
+		local showBetaCode, _, showBetaOut = runDocsCmd({ "show", projectDir, "limen/beta/items/one.md" }, fakeLimenRoot, emptyRuns)
+		local showRelCode, _, showRelOut = runDocsCmd({ "show", projectDir, ".limen/seats/alpha/items/one.md" }, fakeLimenRoot, emptyRuns)
+		local showRootCode, _, showRootOut = runDocsCmd({ "show", projectDir, "ledgers/l1.md" }, fakeLimenRoot, emptyRuns)
 		report(
 			showAlphaCode == 0
 				and contains(showAlphaOut, "path: alpha/items/one.md")
@@ -433,22 +433,22 @@ return function(report: Report)
 				and contains(showAlphaOut, "ledger: ledgers/l1.md")
 				and contains(showAlphaOut, "status: linked (indexed alpha/items/one.md)")
 				and showBetaCode == 0
-				and contains(showBetaOut, "path: jig/beta/items/one.md")
+				and contains(showBetaOut, "path: limen/beta/items/one.md")
 				and contains(showBetaOut, "kind: beta/card")
 				and contains(showBetaOut, "ledger: ledgers/l1.md")
 				and showRelCode == 0
 				and contains(showRelOut, "path: alpha/items/one.md")
 				and showRootCode == 0
 				and contains(showRootOut, "item: alpha/items/one.md")
-				and contains(showRootOut, "card: jig/beta/items/one.md"),
+				and contains(showRootOut, "card: limen/beta/items/one.md"),
 			"show resolves seat documents distinctly by seat-prefixed or checkout-relative path and shows cross-root references",
 			`alpha={showAlphaOut}; beta={showBetaOut}`
 		)
 
 		-- 3. Check passes with a notice for `gamma` (declares kinds, no folder)
-		--    and no notice for `jig/quiet` (declares no kinds).
-		local checkCode, _, checkOut = runDocsCmd({ "check", projectDir }, fakeJigRoot, emptyRuns)
-		local checkJsonCode, _, checkJsonOut = runDocsCmd({ "check", projectDir, "--format", "json" }, fakeJigRoot, emptyRuns)
+		--    and no notice for `limen/quiet` (declares no kinds).
+		local checkCode, _, checkOut = runDocsCmd({ "check", projectDir }, fakeLimenRoot, emptyRuns)
+		local checkJsonCode, _, checkJsonOut = runDocsCmd({ "check", projectDir, "--format", "json" }, fakeLimenRoot, emptyRuns)
 		local checkDoc, checkErrs = validateDocumentsJson(checkJsonOut, schemasLoaded, glossary)
 		local gammaNoticed = false
 		for _, notice in if checkDoc and checkDoc.notices then checkDoc.notices else {} do
@@ -475,20 +475,20 @@ return function(report: Report)
 		-- 4. A document in a seat folder whose kind is not declared by that seat's
 		--    pack (nor a specialization of one) fails check naming document, kind, and seat.
 		write(
-			`{projectDir}/.jig/seats/alpha/items/wrong.md`,
+			`{projectDir}/.limen/seats/alpha/items/wrong.md`,
 			"---\nkind: beta/card\nversion: 1.0.0\ncode: b-wrong\ntitle: Misplaced Card\n---\n\n## Summary\n\nWrong seat.\n"
 		)
 		write(
-			`{projectDir}/.jig/seats/jig/beta/items/wrong.md`,
+			`{projectDir}/.limen/seats/limen/beta/items/wrong.md`,
 			"---\nkind: workshop/ledger\nversion: 1.0.0\nid: led-wrong\ntitle: Misplaced Ledger\n---\n\n## Summary\n\nWrong seat.\n"
 		)
-		local wrongCode, wrongLines, wrongOut = runDocsCmd({ "check", projectDir }, fakeJigRoot, emptyRuns)
+		local wrongCode, wrongLines, wrongOut = runDocsCmd({ "check", projectDir }, fakeLimenRoot, emptyRuns)
 		local alphaWrongSeen, betaWrongSeen = false, false
 		for _, line in wrongLines do
 			if contains(line, "alpha/items/wrong.md") and contains(line, "beta/card") and contains(line, 'seat "alpha"') then
 				alphaWrongSeen = true
 			end
-			if contains(line, "jig/beta/items/wrong.md") and contains(line, "workshop/ledger") and contains(line, 'seat "jig/beta"') then
+			if contains(line, "limen/beta/items/wrong.md") and contains(line, "workshop/ledger") and contains(line, 'seat "limen/beta"') then
 				betaWrongSeen = true
 			end
 		end
@@ -497,30 +497,30 @@ return function(report: Report)
 			"check fails when a seat folder holds a document of a kind not declared by that seat's pack, naming document, kind, and seat",
 			`code={wrongCode}; out={wrongOut}`
 		)
-		runtime.removeFile(`{projectDir}/.jig/seats/alpha/items/wrong.md`)
-		runtime.removeFile(`{projectDir}/.jig/seats/jig/beta/items/wrong.md`)
+		runtime.removeFile(`{projectDir}/.limen/seats/alpha/items/wrong.md`)
+		runtime.removeFile(`{projectDir}/.limen/seats/limen/beta/items/wrong.md`)
 
-		-- 5. Unmatched seat folders (both bare and under `jig/`) fail check.
-		write(`{projectDir}/.jig/seats/orphan/note.md`, "# Stray\n")
-		write(`{projectDir}/.jig/seats/jig/ghost/note.md`, "# Stray\n")
-		local orphanCode, _, orphanOut = runDocsCmd({ "check", projectDir }, fakeJigRoot, emptyRuns)
+		-- 5. Unmatched seat folders (both bare and under `limen/`) fail check.
+		write(`{projectDir}/.limen/seats/orphan/note.md`, "# Stray\n")
+		write(`{projectDir}/.limen/seats/limen/ghost/note.md`, "# Stray\n")
+		local orphanCode, _, orphanOut = runDocsCmd({ "check", projectDir }, fakeLimenRoot, emptyRuns)
 		report(
 			orphanCode == 1
 				and contains(orphanOut, "orphan")
-				and contains(orphanOut, "jig/ghost")
+				and contains(orphanOut, "limen/ghost")
 				and contains(orphanOut, "matches no seat key"),
 			"check fails when a seat folder path matches no active seat key",
 			`code={orphanCode}; out={orphanOut}`
 		)
-		workspace.remove(runtime, `{projectDir}/.jig/seats/orphan`)
-		workspace.remove(runtime, `{projectDir}/.jig/seats/jig/ghost`)
+		workspace.remove(runtime, `{projectDir}/.limen/seats/orphan`)
+		workspace.remove(runtime, `{projectDir}/.limen/seats/limen/ghost`)
 
 		-- 6. Broken relative body link inside a seat folder fails check.
 		write(
-			`{projectDir}/.jig/seats/alpha/items/broken-link.md`,
+			`{projectDir}/.limen/seats/alpha/items/broken-link.md`,
 			"---\nkind: alpha/item\nversion: 1.0.0\ncode: a-broken\ntitle: Broken Link\n---\n\n## Summary\n\nSee [gone](nope.md).\n"
 		)
-		local linkCode, _, linkOut = runDocsCmd({ "check", projectDir }, fakeJigRoot, emptyRuns)
+		local linkCode, _, linkOut = runDocsCmd({ "check", projectDir }, fakeLimenRoot, emptyRuns)
 		report(
 			linkCode == 1
 				and contains(linkOut, "alpha/items/broken-link.md")
@@ -529,41 +529,41 @@ return function(report: Report)
 			"broken relative body link inside a seat folder fails check naming the seat document and missing target",
 			`code={linkCode}; out={linkOut}`
 		)
-		runtime.removeFile(`{projectDir}/.jig/seats/alpha/items/broken-link.md`)
+		runtime.removeFile(`{projectDir}/.limen/seats/alpha/items/broken-link.md`)
 
 		-- 7. Standalone target file elsewhere resolves seat folders relative to
-		--    the checkout's `.jig/` (verified through the real CLI subprocess).
+		--    the checkout's `.limen/` (verified through the real CLI subprocess).
 		local standaloneCheckout = `{base}/standalone-checkout`
 		write(`{standaloneCheckout}/src/main.txt`, "ok\n")
 		write(
-			`{standaloneCheckout}/.jig/seats/jig/beta/cards/c1.md`,
-			"---\nkind: beta/card\nversion: 1.0.0\ncode: s-1\ntitle: Standalone Card\n---\n\n## Summary\n\nUnder checkout .jig/seats.\n"
+			`{standaloneCheckout}/.limen/seats/limen/beta/cards/c1.md`,
+			"---\nkind: beta/card\nversion: 1.0.0\ncode: s-1\ntitle: Standalone Card\n---\n\n## Summary\n\nUnder checkout .limen/seats.\n"
 		)
-		local standaloneTarget = `{fakeJigRoot}/targets/standalone.json`
+		local standaloneTarget = `{fakeLimenRoot}/targets/standalone.json`
 		write(standaloneTarget, {
 			id = "standalone",
 			path = "../standalone-checkout",
 			pack = "base@0.2.0",
 			seats = {
-				["jig/beta"] = { version = "0.1.0", settings = {} },
+				["limen/beta"] = { version = "0.1.0", settings = {} },
 			},
 		})
-		local cliList = runJig({ "docs", "list", standaloneTarget }, { JIG_HOME = emptyRuns })
-		local cliShow = runJig({ "docs", "show", standaloneTarget, "jig/beta/cards/c1.md" }, { JIG_HOME = emptyRuns })
-		local cliCheck = runJig({ "docs", "check", standaloneTarget }, { JIG_HOME = emptyRuns })
+		local cliList = runLimen({ "docs", "list", standaloneTarget }, { LIMEN_HOME = emptyRuns })
+		local cliShow = runLimen({ "docs", "show", standaloneTarget, "limen/beta/cards/c1.md" }, { LIMEN_HOME = emptyRuns })
+		local cliCheck = runLimen({ "docs", "check", standaloneTarget }, { LIMEN_HOME = emptyRuns })
 		report(
 			cliList.ok
-				and contains(cliList.stdout, "jig/beta/cards/c1.md\tbeta/card\t1.0.0\tStandalone Card")
+				and contains(cliList.stdout, "limen/beta/cards/c1.md\tbeta/card\t1.0.0\tStandalone Card")
 				and cliShow.ok
-				and contains(cliShow.stdout, "path: jig/beta/cards/c1.md")
+				and contains(cliShow.stdout, "path: limen/beta/cards/c1.md")
 				and cliCheck.ok
 				and contains(cliCheck.stdout, "1 document(s) checked"),
-			"a target file outside .jig/ resolves seat folders under the checkout's .jig/ via the CLI",
+			"a target file outside .limen/ resolves seat folders under the checkout's .limen/ via the CLI",
 			`list=({cliList.code}) {cliList.stdout}; check=({cliCheck.code}) {cliCheck.stdout}`
 		)
 
-		-- 8. Real CLI discovers git-excluded `.jig/seats/` on a project target,
-		--    and creating a git worktree never copies `.jig/seats/` into it.
+		-- 8. Real CLI discovers git-excluded `.limen/seats/` on a project target,
+		--    and creating a git worktree never copies `.limen/seats/` into it.
 		local cliProjDir = `{base}/git-excluded-project`
 		write(`{cliProjDir}/src/index.txt`, "ok\n")
 		git(cliProjDir, { "init", "-q", "-b", "main" })
@@ -571,16 +571,16 @@ return function(report: Report)
 		git(cliProjDir, { "config", "user.email", "fixture@example.invalid" })
 		git(cliProjDir, { "add", "." })
 		git(cliProjDir, { "commit", "-q", "-m", "chore: initial repo" })
-		write(`{cliProjDir}/.git/info/exclude`, ".jig/\n")
+		write(`{cliProjDir}/.git/info/exclude`, ".limen/\n")
 
-		local cliLocalPack = `{cliProjDir}/.jig/packs/local-only`
+		local cliLocalPack = `{cliProjDir}/.limen/packs/local-only`
 		write(`{cliLocalPack}/pack.json`, {
 			id = "local-only",
 			version = "0.1.0",
 			extends = runtime.jsonArray({}),
 			roles = runtime.jsonArray({}),
 		})
-		local cliAlphaPack = `{cliProjDir}/.jig/local/packs/alpha`
+		local cliAlphaPack = `{cliProjDir}/.limen/local/packs/alpha`
 		write(`{cliAlphaPack}/pack.json`, {
 			id = "alpha",
 			version = "0.1.0",
@@ -605,7 +605,7 @@ return function(report: Report)
 		local cliSources = installSourcedPacks(cliProjDir, base, {
 			{ id = "alpha", version = "0.1.0", dir = cliAlphaPack },
 		})
-		write(`{cliProjDir}/.jig/jig.json`, {
+		write(`{cliProjDir}/.limen/limen.json`, {
 			id = "git-excluded-project",
 			pack = "./packs/local-only",
 			sources = cliSources,
@@ -614,19 +614,19 @@ return function(report: Report)
 			},
 		})
 		write(
-			`{cliProjDir}/.jig/seats/alpha/notes/n1.md`,
+			`{cliProjDir}/.limen/seats/alpha/notes/n1.md`,
 			"---\nkind: alpha/item\nversion: 1.0.0\ncode: n-1\ntitle: Excluded Seat Doc\n---\n\n## Summary\n\nFound despite git exclude.\n"
 		)
-		local cliExcludedList = runJig({ "docs", "list", cliProjDir }, { JIG_HOME = emptyRuns })
-		local cliExcludedCheck = runJig({ "docs", "check", cliProjDir }, { JIG_HOME = emptyRuns })
+		local cliExcludedList = runLimen({ "docs", "list", cliProjDir }, { LIMEN_HOME = emptyRuns })
+		local cliExcludedCheck = runLimen({ "docs", "check", cliProjDir }, { LIMEN_HOME = emptyRuns })
 		local wtDir = `{base}/wt-check`
 		local wt, wtErr = workspace.addWorktree(runtime :: any, {
 			checkout = cliProjDir,
 			base = "main",
 			dir = wtDir,
-			branch = "jig/test-seat-wt",
+			branch = "limen/test-seat-wt",
 		})
-		local wtHasSeats = wt ~= nil and runtime.isDir(`{wt.dir}/.jig/seats`)
+		local wtHasSeats = wt ~= nil and runtime.isDir(`{wt.dir}/.limen/seats`)
 		if wt then
 			pcall(workspace.removeWorktree, runtime :: any, wt, true)
 		end
@@ -636,7 +636,7 @@ return function(report: Report)
 				and cliExcludedCheck.ok
 				and wt ~= nil
 				and not wtHasSeats,
-			"git-excluded .jig/seats/ documents are discovered by jig docs and never copied into run worktrees",
+			"git-excluded .limen/seats/ documents are discovered by limen docs and never copied into run worktrees",
 			`list=({cliExcludedList.code}) {cliExcludedList.stdout}; wtErr={tostring(wtErr)}; wtHasSeats={tostring(wtHasSeats)}`
 		)
 	end)

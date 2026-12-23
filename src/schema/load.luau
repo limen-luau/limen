@@ -217,7 +217,7 @@ type SourcedResolver = (id: string, version: string) -> (install.Resolved?, stri
 -- Every layer of the pack at `dir`, lowest first, each once. `chain` holds
 -- the packs being read, so a pack that extends itself is caught. When
 -- `packsDir` is given, an `extends` entry not beside the pack itself is looked
--- up there (such as jig's own `packs/` for a project-local pack).
+-- up there (such as limen's own `packs/` for a project-local pack).
 local function layersOf(
 	dir: string,
 	prefix: string,
@@ -240,11 +240,11 @@ local function layersOf(
 	if not pack then
 		return false, false
 	end
-	if pack.requires and pack.requires.jig then
-		if not compat.satisfies(compat.API_VERSION, pack.requires.jig) then
+	if pack.requires and pack.requires.limen then
+		if not compat.satisfies(compat.API_VERSION, pack.requires.limen) then
 			table.insert(
 				issues,
-				`{prefix}pack.json: pack.requires.jig: pack {pack.id}@{pack.version} requires jig API {pack.requires.jig}, but the running API version is {compat.API_VERSION}`
+				`{prefix}pack.json: pack.requires.limen: pack {pack.id}@{pack.version} requires limen API {pack.requires.limen}, but the running API version is {compat.API_VERSION}`
 			)
 			return false, false
 		end
@@ -473,11 +473,11 @@ local function layPerson(dir: string, reads: { Read }, issues: Issues): Layer?
 	if not pack then
 		return nil
 	end
-	if pack.requires and pack.requires.jig then
-		if not compat.satisfies(compat.API_VERSION, pack.requires.jig) then
+	if pack.requires and pack.requires.limen then
+		if not compat.satisfies(compat.API_VERSION, pack.requires.limen) then
 			table.insert(
 				issues,
-				`{prefix}pack.json: pack.requires.jig: pack {pack.id}@{pack.version} requires jig API {pack.requires.jig}, but the running API version is {compat.API_VERSION}`
+				`{prefix}pack.json: pack.requires.limen: pack {pack.id}@{pack.version} requires limen API {pack.requires.limen}, but the running API version is {compat.API_VERSION}`
 			)
 			return nil
 		end
@@ -523,7 +523,7 @@ export type PackForOptions = {
 	root: string?,
 	-- The target file `target` was loaded from, for resolving a `./` pack path.
 	targetFile: string?,
-	-- Fallback packs directory (such as jig's own `packs/`) when `root` differs.
+	-- Fallback packs directory (such as limen's own `packs/`) when `root` differs.
 	packs: string?,
 	-- Forwarded to `load.pack`.
 	person: (string | false)?,
@@ -1105,8 +1105,8 @@ local function loadPackFor(target: types.Target, options: PackForOptions?, defer
 			packDir = opts.dir
 		elseif opts.targetFile then
 			packDir = locate.join(locate.parentDir(opts.targetFile), target.pack)
-			if install.isInsideLocal(packDir, install.jigDirFor(opts.targetFile)) then
-				return nil, { `target {target.id}: target.pack: {target.pack} must not be inside .jig/local/` }
+			if install.isInsideLocal(packDir, install.limenDirFor(opts.targetFile)) then
+				return nil, { `target {target.id}: target.pack: {target.pack} must not be inside .limen/local/` }
 			end
 		else
 			return nil, { `target {target.id}: target.pack: {target.pack} requires the target file to resolve from` }
@@ -1170,7 +1170,7 @@ local function loadPackFor(target: types.Target, options: PackForOptions?, defer
 	if loaded and (loaded.pack.id ~= id or loaded.pack.version ~= version) then
 		if origin and opts.targetFile then
 			return nil, {
-				`pack {id}@{version} at {packDir} is {loaded.pack.id}@{loaded.pack.version}; run jig install {install.targetDirFor(opts.targetFile)}`,
+				`pack {id}@{version} at {packDir} is {loaded.pack.id}@{loaded.pack.version}; run limen install {install.targetDirFor(opts.targetFile)}`,
 			}
 		end
 		table.insert(
@@ -1205,7 +1205,7 @@ export type LocatedTarget = {
 }
 
 -- Resolves the single target for `cwd`: walks up to the nearest seated
--- `.jig/jig.json`, else matches `cliRoot/targets/*.json` (sorted by name) by
+-- `.limen/limen.json`, else matches `cliRoot/targets/*.json` (sorted by name) by
 -- checkout containing `cwd`. Returns `(matched, candidates)` where `candidates`
 -- lists every valid central target under `cliRoot/targets/` when no seated
 -- target was found.
@@ -1257,10 +1257,10 @@ function load.targetForDir(
 	return matched, candidates
 end
 
--- Loads the pack a target names: either a `./` path resolved from the `.jig/`
--- directory (never inside `.jig/local/`, its `extends` resolving sourced packs
--- from `.jig/local/packs/<id>` and bundled packs from `packsDir`), or
--- `id@version` from `.jig/local/packs/<id>` when sourced, else `packs/<id>`.
+-- Loads the pack a target names: either a `./` path resolved from the `.limen/`
+-- directory (never inside `.limen/local/`, its `extends` resolving sourced packs
+-- from `.limen/local/packs/<id>` and bundled packs from `packsDir`), or
+-- `id@version` from `.limen/local/packs/<id>` when sourced, else `packs/<id>`.
 -- When the target seats packs and `deferKinds` is not set, loads every active
 -- pack before resolving kind specializations so cross-pack `extends` resolves.
 function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPack?, Issues)
@@ -1343,10 +1343,10 @@ function load.clientLaunchers(packsDir: string): { [string]: types.Launcher }
 	return out
 end
 
--- Every client pack launcher visible from `root` (jig's own `packs/` overlaid
+-- Every client pack launcher visible from `root` (limen's own `packs/` overlaid
 -- with `<root>/packs` when `root` differs).
 function load.allClientLaunchers(root: string?): { [string]: types.Launcher }
-	local own = locate.jigPacks()
+	local own = locate.limenPacks()
 	local out = load.clientLaunchers(own)
 	if root and root ~= "" then
 		local rootPacks = locate.absolute(`{string.gsub(string.gsub(root, "\\", "/"), "/+$", "")}/packs`)
@@ -1414,8 +1414,9 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 
 	for _, key in keys do
 		local seat = (target.seats :: { [string]: types.PackSeat })[key]
-		local isJig = string.sub(key, 1, 4) == "jig/"
-		local expectedId = if isJig then string.sub(key, 5) else key
+		local builtinName = string.match(key, "^limen/(.+)$")
+		local isLimen = builtinName ~= nil
+		local expectedId = builtinName or key
 		local sourced, resolveErr = install.resolve(target, opts.targetFile, expectedId, seat.version)
 		if resolveErr then
 			table.insert(issues, resolveErr)
@@ -1433,10 +1434,10 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 				`target {target.id}: target.seats[{string.format("%q", key)}]: library {packid.sourceKeyFor(expectedId)} has no source in target.sources`
 			)
 			continue
-		elseif not isJig then
+		elseif not isLimen then
 			table.insert(
 				issues,
-				`target {target.id}: target.seats[{string.format("%q", key)}]: {expectedId} has no source in target.sources (use jig/{expectedId} for a bundled pack)`
+				`target {target.id}: target.seats[{string.format("%q", key)}]: {expectedId} has no source in target.sources (use limen/{expectedId} for a bundled pack)`
 			)
 			continue
 		else
@@ -1561,7 +1562,7 @@ function load.activePacks(target: types.Target, options: PackForOptions?): (Acti
 	local seatPacks = if opts.packs ~= nil
 		then opts.packs
 		elseif rootPacks and runtime.isDir(rootPacks) then nil
-		else locate.jigPacks()
+		else locate.limenPacks()
 	local seats, seatIssues = load.seats(target, {
 		root = opts.root,
 		packs = seatPacks,

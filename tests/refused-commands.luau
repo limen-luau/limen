@@ -45,7 +45,7 @@ local function feedbackSection(text: string): string
 end
 
 local function findRegexReader(): { string }?
-	for _, launcher in schema.load.clientLaunchers(schema.locate.jigPacks()) do
+	for _, launcher in schema.load.clientLaunchers(schema.locate.limenPacks()) do
 		if launcher.matches == "regex" and launcher.reader then
 			return launcher.reader
 		end
@@ -77,7 +77,7 @@ end
 
 local function clientNames(): { string }
 	local out: { string } = {}
-	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: any
+	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/limen/settings/neutrality.json`)) :: any
 	for _, group in settings.groups or {} do
 		if group.id == "clients" then
 			for _, name in group.names or {} do
@@ -134,10 +134,10 @@ return function(report: Report)
 			attempt = 1,
 			role = "engineer",
 			workspace = "/tmp/ws",
-			branch = "jig/run-1",
+			branch = "limen/run-1",
 			commands = { "lune run tests/only refused-commands", "lune run scripts/analyze" },
-			show = "lune run jig.luau work show /runs/run-1",
-			done = "lune run jig.luau work done /runs/run-1",
+			show = "lune run limen.luau work show /runs/run-1",
+			done = "lune run limen.luau work done /runs/run-1",
 		}
 		local rendered = agent.render(sample)
 		local section = commandsSection(rendered)
@@ -166,8 +166,8 @@ return function(report: Report)
 			workspace = "/tmp/ws",
 			siloed = true,
 			commands = {},
-			show = "lune run jig.luau work show /runs/run-1",
-			done = "lune run jig.luau work done /runs/run-1",
+			show = "lune run limen.luau work show /runs/run-1",
+			done = "lune run limen.luau work done /runs/run-1",
 		})
 		local legacy = agent.render({
 			packet = 9,
@@ -176,10 +176,10 @@ return function(report: Report)
 			attempt = 1,
 			role = "engineer",
 			workspace = "/tmp/ws",
-			branch = "jig/run-1",
+			branch = "limen/run-1",
 			commands = { "lune run build.luau" },
-			show = "lune run jig.luau work show /runs/run-1",
-			done = "lune run jig.luau work done /runs/run-1",
+			show = "lune run limen.luau work show /runs/run-1",
+			done = "lune run limen.luau work done /runs/run-1",
 		})
 		report(
 			contains(commandsSection(noBrief), EXACT_SENTENCE)
@@ -194,17 +194,17 @@ return function(report: Report)
 	do
 		local packet = {
 			commands = { "lune run tests/only refused-commands", "lune run scripts/analyze" },
-			show = "C:/bin/lune.exe run C:/jig/jig.luau work show C:/runs/r1",
-			done = "C:/bin/lune.exe run C:/jig/jig.luau work done C:/runs/r1",
-			files = "C:/bin/lune.exe run C:/jig/jig.luau work files C:/runs/r1",
-			remove = "C:/bin/lune.exe run C:/jig/jig.luau work remove C:/runs/r1",
-			notesFor = 'C:/bin/lune.exe run C:/jig/jig.luau notes for C:/jig/targets/jig.json "<path>" --checkout C:/ws',
+			show = "C:/bin/lune.exe run C:/limen/limen.luau work show C:/runs/r1",
+			done = "C:/bin/lune.exe run C:/limen/limen.luau work done C:/runs/r1",
+			files = "C:/bin/lune.exe run C:/limen/limen.luau work files C:/runs/r1",
+			remove = "C:/bin/lune.exe run C:/limen/limen.luau work remove C:/runs/r1",
+			notesFor = 'C:/bin/lune.exe run C:/limen/limen.luau notes for C:/limen/targets/limen.json "<path>" --checkout C:/ws',
 		}
 		local mSlashes = refused.matchPacket("lune run tests\\only refused-commands", packet)
 		local mCall = refused.matchPacket("& lune run scripts/analyze", packet)
 		local mQuoted = refused.matchPacket('& "lune" run \'tests\\only\' "refused-commands"', packet)
-		local mShow = refused.matchPacket('& "C:\\bin\\lune.exe" run "C:\\jig\\jig.luau" work show "C:\\runs\\r1"', packet)
-		local mDone = refused.matchPacket('& "C:\\bin\\lune.exe" run "C:\\jig\\jig.luau" work done "C:\\runs\\r1" --note "ok"', packet)
+		local mShow = refused.matchPacket('& "C:\\bin\\lune.exe" run "C:\\limen\\limen.luau" work show "C:\\runs\\r1"', packet)
+		local mDone = refused.matchPacket('& "C:\\bin\\lune.exe" run "C:\\limen\\limen.luau" work done "C:\\runs\\r1" --note "ok"', packet)
 		local mCd = refused.matchPacket("Set-Location C:\\ws; lune run scripts\\analyze", packet)
 		local mOther = refused.matchPacket("Get-ChildItem -Path notes", packet)
 		report(

@@ -1,4 +1,4 @@
-# Toolchain for jig, managed by Rokit.
+# Toolchain for limen, managed by Rokit.
 #
 # Lute and Lune are both pinned because both are measured: docs/runtimes.md
 # records which capabilities each passes, and src/runtime/ hides the difference.

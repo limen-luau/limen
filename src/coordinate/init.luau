@@ -1,11 +1,11 @@
 --!strict
--- `jig coordinate`: read-only live state across every target in a workspace
+-- `limen coordinate`: read-only live state across every target in a workspace
 -- (or the single target containing the working directory), read directly from
 -- the machine: running runs, waiting human nodes with resume commands,
 -- accepted runs not yet reachable from their base branch with merge commands,
 -- queued briefs, and typed document counts by kind and derived status.
 --
---   lune run jig coordinate [--workspace <dir>] [--format text | json]
+--   lune run limen coordinate [--workspace <dir>] [--format text | json]
 
 local docs = require("@docs")
 local docsIndex = require("@docs/index")
@@ -21,7 +21,7 @@ local ws = require("@self/workspace")
 local coordinate = {}
 
 coordinate.USAGE = {
-	"lune run jig coordinate [--workspace <dir>] [--format text | json]",
+	"lune run limen coordinate [--workspace <dir>] [--format text | json]",
 }
 
 coordinate.WORKSPACE_USAGE = ws.USAGE
@@ -109,7 +109,7 @@ local function inspectRuns(
 				id = id,
 				node = node,
 				question = question,
-				resume = `lune run jig run --resume {id} --answer <answer>`,
+				resume = `lune run limen run --resume {id} --answer <answer>`,
 				options = optionsList,
 				brief = briefId,
 				started = started,
@@ -531,7 +531,7 @@ local function printUsage(): number
 	return 2
 end
 
--- Entry point for `lune run jig coordinate [--workspace <dir>] [--format text | json]`.
+-- Entry point for `lune run limen coordinate [--workspace <dir>] [--format text | json]`.
 function coordinate.command(args: { string }, root: string, options: CommandOptions?): number
 	local opts = options or ({} :: CommandOptions)
 	local writeLine = opts.write or runtime.print
@@ -563,7 +563,7 @@ function coordinate.command(args: { string }, root: string, options: CommandOpti
 
 	local report, err, code = coordinate.build(workspaceArg, root, opts)
 	if not report then
-		runtime.eprint(`jig coordinate: {err}`)
+		runtime.eprint(`limen coordinate: {err}`)
 		return code or 2
 	end
 

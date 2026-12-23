@@ -27,7 +27,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -375,7 +375,7 @@ return function(report: Report)
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		pcall(workspace.remove, runtime, `{runtime.tempDir()}/jig/{runId}`)
+		pcall(workspace.remove, runtime, `{runtime.tempDir()}/limen/{runId}`)
 		pcall(workspace.remove, runtime, f.base)
 	end
 

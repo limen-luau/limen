@@ -1,5 +1,5 @@
 --!strict
--- A role can see what it may read without a shell listing: `jig work files`
+-- A role can see what it may read without a shell listing: `limen work files`
 -- prints the files the open attempt's role may read in its workspace, by
 -- their paths there, from the rule its workspace was built by. On a fixture
 -- target whose docs writer reads docs/ but is forbidden docs/private/, which
@@ -26,7 +26,7 @@ local PRIVATE = "docs/private/plan.md"
 local function child(f: fixtures.Fixture, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, "work" }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function listed(result: runtime.RunResult): string
@@ -99,7 +99,7 @@ return function(report: Report)
 		string.find(writerPacket, line, 1, true) ~= nil
 			and string.find(writerPacket, said, 1, true) ~= nil
 			and string.find(implementPacket, line, 1, true) ~= nil,
-		"each packet names jig work files, saying to use it to look around",
+		"each packet names limen work files, saying to use it to look around",
 		string.match(writerPacket, "\n(%- `[^\n]*work files[^\n]*)") or "no line"
 	)
 	local data = runtime.jsonDecode(runtime.readFile(`{dir}/packets/document-1.json`)) :: any
@@ -114,7 +114,7 @@ return function(report: Report)
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(dir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(dir).run.id}`
 	if runtime.isDir(temp) then
 		workspace.remove(runtime, temp)
 	end

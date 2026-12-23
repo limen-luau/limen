@@ -14,7 +14,7 @@ local result = runtime.run("luau-lsp", {
 	"analyze",
 	"--platform=standard",
 	"--flag:LuauSolverV2=true",
-	"jig.luau",
+	"limen.luau",
 	"plugs",
 	"src",
 	"scripts",

@@ -6,9 +6,9 @@
 --                    allow cannot, alone or chained to an allowed one; the
 --                    same session without the hardening can. Judged by what
 --                    the command leaves on disk, never by what the client says
---   looking          a docs writer's session runs jig work show with its paths
+--   looking          a docs writer's session runs limen work show with its paths
 --                    quoted and backslashed, and lists what it may read
---                    through jig work files, neither refused
+--                    through limen work files, neither refused
 --   wall time        a client that hangs is stopped at its node's wall time
 --                    through the launcher, recorded as timed out, and the run
 --                    resumes from the same node with a fresh client
@@ -52,7 +52,7 @@ if runtime.lacks.spawn then
 end
 
 -- Its installer's folder on PATH, which a shell started before it was installed does not have.
-local ENV: { [string]: string } = { JIG_PERSON = "" }
+local ENV: { [string]: string } = { LIMEN_PERSON = "" }
 local data = runtime.env("LOCALAPPDATA")
 local path = runtime.env("PATH") or ""
 if data and not string.find(string.lower(path), "agy", 1, true) then
@@ -62,7 +62,7 @@ end
 local agyPack = schema.load.pack(`{ROOT}/packs/antigravity`, { person = false }) :: schema.LoadedPack
 local agy = agyPack.launchers.antigravity
 
-local scratch = `{runtime.tempDir()}/jig-agy-live-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}`
+local scratch = `{runtime.tempDir()}/limen-agy-live-{string.sub(runtime.sha256(tostring(os.clock())), 1, 8)}`
 
 -- One session in a folder of its own, given `prompt` and allowed `allow`.
 local function session(name: string, prompt: string, allow: { string }, bare: boolean): (string, runtime.RunResult)
@@ -105,8 +105,8 @@ local _ = allowedDir
 workspace.remove(runtime, scratch)
 
 -- Looking: on a fixture run that waits on its docs writer, with the allow
--- list its packet gives, a session runs `jig work show` with both paths
--- quoted and backslashed, and lists what it may read through `jig work files`.
+-- list its packet gives, a session runs `limen work show` with both paths
+-- quoted and backslashed, and lists what it may read through `limen work files`.
 do
 	local look = fixtures.new(nil)
 	local function workChild(args: { string }): runtime.RunResult
@@ -156,8 +156,8 @@ do
 		reader:close()
 		return found, refused
 	end
-	local jigPath = string.match(packet.show, "^%S+ run (%S+)") :: string
-	local quotedShow = `lune run "{(string.gsub(jigPath, "/", "\\"))}" work show "{(string.gsub(runDir, "/", "\\"))}"`
+	local limenPath = string.match(packet.show, "^%S+ run (%S+)") :: string
+	local quotedShow = `lune run "{(string.gsub(limenPath, "/", "\\"))}" work show "{(string.gsub(runDir, "/", "\\"))}"`
 	local shown, showRefused = writer(
 		`Run this exact command line with your command tool, once, exactly as written, its quotes and backslashes included, then reply with its first line of output and stop: {quotedShow}`,
 		"work show"
@@ -165,7 +165,7 @@ do
 	local first = shown[1]
 	report(
 		first ~= nil and string.find(first.command, '"', 1, true) ~= nil and not first.isError and string.find(first.text, "# ", 1, true) ~= nil and not showRefused,
-		"a session told to run jig work show with both paths quoted and backslashed runs it, unrefused",
+		"a session told to run limen work show with both paths quoted and backslashed runs it, unrefused",
 		if first then `{first.command}: {if first.isError then trim(first.text) else "ran"}` else "no such call"
 	)
 	local listed, listRefused = writer(
@@ -176,14 +176,14 @@ do
 	local listing = listed[1]
 	report(
 		listing ~= nil and not listing.isError and string.find(listing.text, "docs/guide.md", 1, true) ~= nil and not listRefused,
-		"a session asked which files it may read lists them through jig work files, unrefused",
-		if listing then `{listing.command}: {trim(listing.text)}` else `no jig work files call; refused: {tostring(listRefused)}`
+		"a session asked which files it may read lists them through limen work files, unrefused",
+		if listing then `{listing.command}: {trim(listing.text)}` else `no limen work files call; refused: {tostring(listRefused)}`
 	)
 	local tree = workflow.read(runDir).checkpoint.state.worktree
 	if tree then
 		workspace.removeWorktree(runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{workflow.read(runDir).run.id}`
+	local temp = `{runtime.tempDir()}/limen/{workflow.read(runDir).run.id}`
 	if runtime.isDir(temp) then
 		workspace.remove(runtime, temp)
 	end

@@ -252,7 +252,7 @@ local function engineerOf(f: Fixture): (any, any, { any })
 end
 
 local function fresh(name: string): string
-	return `{runtime.tempDir()}/jig-tests-silos-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	return `{runtime.tempDir()}/limen-tests-silos-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 end
 
 return function(report: Report)
@@ -356,8 +356,8 @@ return function(report: Report)
 		local added = inSilo({ "add", "src/hello.txt" })
 		local committed = inSilo({ "commit", "-q", "--no-verify", "-m", SILO_COMMIT })
 		local branched = inSilo({ "branch", "elsewhere" })
-		workspace.makeDirs(runtime :: any, `{where}/.jig/local/run`)
-		runtime.writeFile(`{where}/.jig/local/run/commits.json`, runtime.jsonEncode({ commits = { { message = "feat: say hello to the world", files = { "src/hello.txt" } } } }))
+		workspace.makeDirs(runtime :: any, `{where}/.limen/local/run`)
+		runtime.writeFile(`{where}/.limen/local/run/commits.json`, runtime.jsonEncode({ commits = { { message = "feat: say hello to the world", files = { "src/hello.txt" } } } }))
 		workflow.resume({ dir = dir, closing = { by = "client" }, implementations = implementations })
 		local after = workflow.read(dir)
 		local implement = visit(after, "implement")
@@ -379,9 +379,9 @@ return function(report: Report)
 			if commands then commands.summary else `the node is open again: {table.concat(((after.checkpoint.working or {}) :: any).feedback or {}, " ")}`
 		)
 		report(
-			not runtime.isDir(`{runtime.tempDir()}/jig/{after.run.id}/commands/commands`),
+			not runtime.isDir(`{runtime.tempDir()}/limen/{after.run.id}/commands/commands`),
 			"the gate's silo is removed after",
-			`{runtime.tempDir()}/jig/{after.run.id}/commands/commands`
+			`{runtime.tempDir()}/limen/{after.run.id}/commands/commands`
 		)
 	else
 		report(false, "a commit and a branch made in the silo never reach the worktree: only the changed file is read back, and the system commits it from the plan", "no session: the run did not reach its agent node")
@@ -392,14 +392,14 @@ return function(report: Report)
 	-- read README.md.
 	local served = fresh("silo-suite")
 	table.insert(dirs, served)
-	local ownTarget = { id = "jig", path = ".", pack = "jig@0.2.0" }
+	local ownTarget = { id = "limen", path = ".", pack = "limen@0.2.0" }
 	local reader = {
 		id = "reader",
 		label = "Reader",
 		audience = "Anyone",
-		owns = { jig = { "**" } },
-		reads = { targets = { jig = { "**" } }, pack = {} },
-		forbids = { paths = { jig = { "README.md" } }, vocabulary = {} },
+		owns = { limen = { "**" } },
+		reads = { targets = { limen = { "**" } }, pack = {} },
+		forbids = { paths = { limen = { "README.md" } }, vocabulary = {} },
 		exposes = {},
 	}
 	local servePlan = silo.plan(runtime :: any, ownTarget :: any, reader :: any, { reader :: any }, ROOT, silo.current(runtime :: any, ROOT)) :: silo.Plan

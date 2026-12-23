@@ -1,7 +1,7 @@
 --!strict
 -- Sourced packs: packs living in their own git repositories, released by tags
--- `vX.Y.Z`, declared under `sources` in `.jig/jig.json`, installed by
--- `jig install <target dir>` into `.jig/local/packs/<id>/` with `.jig/jig.lock`,
+-- `vX.Y.Z`, declared under `sources` in `.limen/limen.json`, installed by
+-- `limen install <target dir>` into `.limen/local/packs/<id>/` with `.limen/limen.lock`,
 -- resolved offline against that lock, and carried in packet provenance.
 --
 -- Run from tests/run or tests/only pack-install.
@@ -19,7 +19,7 @@ local ROOT = fixtures.ROOT
 local git = fixtures.git
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -41,10 +41,10 @@ local function contains(text: string, needle: string): boolean
 	return string.find(text, needle, 1, true) ~= nil
 end
 
-local function jig(args: { string }, cwd: string?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function limen(args: { string }, cwd: string?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = cwd or ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 local function commitAll(repo: string, message: string): string
@@ -125,7 +125,7 @@ local function buildPackRepo(dir: string): { commit010: string, commit020: strin
 end
 
 local function writeLocalPack(repo: string, sharedVersion: string)
-	local packDir = `{repo}/.jig/packs/sample`
+	local packDir = `{repo}/.limen/packs/sample`
 	write(`{packDir}/pack.json`, {
 		id = "sample",
 		version = "0.1.0",
@@ -154,7 +154,7 @@ local function writeLocalPack(repo: string, sharedVersion: string)
 end
 
 local function writeTarget(repo: string, sourceRef: string, seatVersion: string)
-	write(`{repo}/.jig/jig.json`, {
+	write(`{repo}/.limen/limen.json`, {
 		id = "sample",
 		pack = "./packs/sample",
 		worktrees = "../{id}-runs",
@@ -202,7 +202,7 @@ local function cleanupView(view: workflow.View)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -211,19 +211,19 @@ end
 return function(report: Report)
 	local impl = shared.registry()
 	local base = scratch("pack-install")
-	local jigRoot = `{base}/jig-root`
+	local limenRoot = `{base}/limen-root`
 	local packRepo = `{base}/shared-pack-repo`
 	local repo = `{base}/sample-project`
 	local relativeSource = "../../shared-pack-repo"
 
 	local okRun, errRun = pcall(function()
-		workspace.makeDirs(runtime :: any, `{jigRoot}/targets`)
-		fixtures.copyTree(`{ROOT}/packs/base`, `{jigRoot}/packs/base`)
-		fixtures.copyTree(`{ROOT}/schemas`, `{jigRoot}/schemas`)
+		workspace.makeDirs(runtime :: any, `{limenRoot}/targets`)
+		fixtures.copyTree(`{ROOT}/packs/base`, `{limenRoot}/packs/base`)
+		fixtures.copyTree(`{ROOT}/schemas`, `{limenRoot}/schemas`)
 
 		local commits = buildPackRepo(packRepo)
 
-		-- Build the target repository; exclude `.jig/` and `.artifacts/` locally
+		-- Build the target repository; exclude `.limen/` and `.artifacts/` locally
 		-- in `.git/info/exclude`, never in tracked `.gitignore`.
 		write(`{repo}/src/hello.txt`, "hello\n")
 		write(`{repo}/docs/guide.md`, "# Guide\n")
@@ -233,28 +233,28 @@ return function(report: Report)
 		git(repo, { "config", "user.name", "Fixture" })
 		git(repo, { "config", "user.email", "fixture@example.invalid" })
 		commitAll(repo, "feat: add sample project")
-		write(`{repo}/.git/info/exclude`, ".jig/\n.artifacts/\n")
+		write(`{repo}/.git/info/exclude`, ".limen/\n.artifacts/\n")
 
 		writeLocalPack(repo, "0.1.0")
 		writeTarget(repo, relativeSource, "0.1.0")
 
-		-- 1. Before install: jig validate refuses naming the pack and saying to run jig install.
-		local beforeVal = jig({ "validate", repo })
+		-- 1. Before install: limen validate refuses naming the pack and saying to run limen install.
+		local beforeVal = limen({ "validate", repo })
 		local beforeOut = trim(beforeVal.stdout .. beforeVal.stderr)
 		report(
 			not beforeVal.ok
 				and contains(beforeOut, "shared-pack@0.1.0")
-				and contains(beforeOut, "jig install"),
-			"before install, jig validate refuses naming the sourced pack and saying to run jig install",
+				and contains(beforeOut, "limen install"),
+			"before install, limen validate refuses naming the sourced pack and saying to run limen install",
 			beforeOut
 		)
 
-		-- 2. jig install fetches v0.1.0 into .jig/local/packs/shared-pack/ (no .git),
-		--    writes .jig/jig.lock, keeps git status clean, and prints what it installed.
-		local inst010 = jig({ "install", repo })
+		-- 2. limen install fetches v0.1.0 into .limen/local/packs/shared-pack/ (no .git),
+		--    writes .limen/limen.lock, keeps git status clean, and prints what it installed.
+		local inst010 = limen({ "install", repo })
 		local inst010Out = trim(inst010.stdout .. inst010.stderr)
-		local installedDir = `{repo}/.jig/local/packs/shared-pack`
-		local lockFile = `{repo}/.jig/jig.lock`
+		local installedDir = `{repo}/.limen/local/packs/shared-pack`
+		local lockFile = `{repo}/.limen/limen.lock`
 		local lockData = if runtime.isFile(lockFile) then runtime.jsonDecode(runtime.readFile(lockFile)) :: any else nil
 		local lockEntry = if lockData and typeof(lockData.packs) == "table" then lockData.packs["shared-pack"] else nil
 		local expectedSha010 = schema.install.hashTree(installedDir)
@@ -275,14 +275,14 @@ return function(report: Report)
 				and lockEntry.sha256 == expectedSha010
 				and repoStatus == ""
 				and not runtime.isFile(`{repo}/.gitignore`),
-			"jig install writes installed pack files (no .git) and .jig/jig.lock with commit and hash without dirtying git",
+			"limen install writes installed pack files (no .git) and .limen/limen.lock with commit and hash without dirtying git",
 			`ok={tostring(inst010.ok)}; commit={tostring(lockEntry and lockEntry.commit)}; status={string.format("%q", repoStatus)}; out={inst010Out}`
 		)
 
-		local afterVal = jig({ "validate", repo })
+		local afterVal = limen({ "validate", repo })
 		report(
 			afterVal.ok and contains(afterVal.stdout, "target sample is valid"),
-			"after install, jig validate passes for the target with sourced extends and seat",
+			"after install, limen validate passes for the target with sourced extends and seat",
 			trim(afterVal.stdout .. afterVal.stderr)
 		)
 
@@ -294,7 +294,7 @@ return function(report: Report)
 		local wfFile = sprintWorkflow(base)
 		local created = workflow.create({
 			file = wfFile,
-			root = jigRoot,
+			root = limenRoot,
 			runs = `{base}/runs`,
 			inputs = { brief = briefFile },
 			policy = "interactive",
@@ -364,27 +364,27 @@ return function(report: Report)
 		writeLocalPack(repo, "0.2.0")
 		writeTarget(repo, relativeSource, "0.2.0")
 
-		local staleVal = jig({ "validate", repo })
+		local staleVal = limen({ "validate", repo })
 		local staleOut = trim(staleVal.stdout .. staleVal.stderr)
-		local targetObj = schema.load.target(`{repo}/.jig/jig.json`) :: schema.Target
-		local _, stalePackIssues = schema.load.packFor(targetObj, { root = jigRoot, targetFile = `{repo}/.jig/jig.json` })
-		local _, staleSeatIssues = schema.load.seats(targetObj, { root = jigRoot, targetFile = `{repo}/.jig/jig.json` })
+		local targetObj = schema.load.target(`{repo}/.limen/limen.json`) :: schema.Target
+		local _, stalePackIssues = schema.load.packFor(targetObj, { root = limenRoot, targetFile = `{repo}/.limen/limen.json` })
+		local _, staleSeatIssues = schema.load.seats(targetObj, { root = limenRoot, targetFile = `{repo}/.limen/limen.json` })
 		report(
 			not staleVal.ok
 				and contains(staleOut, "shared-pack@0.2.0")
-				and contains(staleOut, "jig install")
+				and contains(staleOut, "limen install")
 				and #stalePackIssues == 1
 				and contains(stalePackIssues[1], "shared-pack@0.2.0")
-				and contains(stalePackIssues[1], "jig install")
+				and contains(stalePackIssues[1], "limen install")
 				and #staleSeatIssues == 1
 				and contains(staleSeatIssues[1], "shared-pack@0.2.0")
-				and contains(staleSeatIssues[1], "jig install"),
+				and contains(staleSeatIssues[1], "limen install"),
 			"changing the pin to 0.2.0 without installing refuses in validate, packFor and seats with one line naming the pack",
 			staleOut
 		)
 
-		local inst020 = jig({ "install", repo })
-		local val020 = jig({ "validate", repo })
+		local inst020 = limen({ "install", repo })
+		local val020 = limen({ "validate", repo })
 		local lock020 = runtime.jsonDecode(runtime.readFile(lockFile)) :: any
 		local entry020 = lock020.packs["shared-pack"]
 		report(
@@ -394,22 +394,22 @@ return function(report: Report)
 				and entry020.commit == commits.commit020
 				and contains(runtime.readFile(`{installedDir}/guides/shared.md`), "Version 0.2.0 guidance.")
 				and not runtime.isDir(`{installedDir}/.git`),
-			"jig install updates the installed pack to 0.2.0 and its lock, and jig validate passes again",
+			"limen install updates the installed pack to 0.2.0 and its lock, and limen validate passes again",
 			`inst={tostring(inst020.ok)}; val={tostring(val020.ok)}; commit={tostring(entry020.commit)}`
 		)
 
 		-- 5. Editing an installed file refuses until reinstalled.
 		write(`{installedDir}/guides/shared.md`, "# Shared Guide\n\nTampered locally.\n")
-		local tamperVal = jig({ "validate", repo })
+		local tamperVal = limen({ "validate", repo })
 		local tamperOut = trim(tamperVal.stdout .. tamperVal.stderr)
-		local _, tamperPackIssues = schema.load.packFor(targetObj, { root = jigRoot, targetFile = `{repo}/.jig/jig.json` })
-		local _, tamperSeatIssues = schema.load.seats(targetObj, { root = jigRoot, targetFile = `{repo}/.jig/jig.json` })
-		local reinstall = jig({ "install", repo })
-		local afterReinstallVal = jig({ "validate", repo })
+		local _, tamperPackIssues = schema.load.packFor(targetObj, { root = limenRoot, targetFile = `{repo}/.limen/limen.json` })
+		local _, tamperSeatIssues = schema.load.seats(targetObj, { root = limenRoot, targetFile = `{repo}/.limen/limen.json` })
+		local reinstall = limen({ "install", repo })
+		local afterReinstallVal = limen({ "validate", repo })
 		report(
 			not tamperVal.ok
 				and contains(tamperOut, "shared-pack@0.2.0")
-				and contains(tamperOut, "jig install")
+				and contains(tamperOut, "limen install")
 				and #tamperPackIssues == 1
 				and #tamperSeatIssues == 1
 				and reinstall.ok
@@ -425,7 +425,7 @@ return function(report: Report)
 
 		writeLocalPack(repo, "0.9.9")
 		writeTarget(repo, relativeSource, "0.9.9")
-		local missingTag = jig({ "install", repo })
+		local missingTag = limen({ "install", repo })
 		local missingOut = trim(missingTag.stdout .. missingTag.stderr)
 		report(
 			not missingTag.ok
@@ -439,7 +439,7 @@ return function(report: Report)
 
 		writeLocalPack(repo, "0.3.0")
 		writeTarget(repo, relativeSource, "0.3.0")
-		local wrongManifest = jig({ "install", repo })
+		local wrongManifest = limen({ "install", repo })
 		local wrongOut = trim(wrongManifest.stdout .. wrongManifest.stderr)
 		report(
 			not wrongManifest.ok
@@ -454,7 +454,7 @@ return function(report: Report)
 
 		writeLocalPack(repo, "0.4.0")
 		writeTarget(repo, relativeSource, "0.4.0")
-		local branchOnly = jig({ "install", repo })
+		local branchOnly = limen({ "install", repo })
 		local branchOut = trim(branchOnly.stdout .. branchOnly.stderr)
 		report(
 			not branchOnly.ok
@@ -475,24 +475,24 @@ return function(report: Report)
 		git(directRepo, { "config", "user.name", "Fixture" })
 		git(directRepo, { "config", "user.email", "fixture@example.invalid" })
 		commitAll(directRepo, "feat: add direct project")
-		write(`{directRepo}/.git/info/exclude`, ".jig/\n")
-		write(`{directRepo}/.jig/jig.json`, {
+		write(`{directRepo}/.git/info/exclude`, ".limen/\n")
+		write(`{directRepo}/.limen/limen.json`, {
 			id = "direct",
 			pack = "shared-pack@0.1.0",
 			sources = {
 				["shared-pack"] = windowsSource,
 			},
 		})
-		local directInst = jig({ "install", directRepo })
-		local directLock = if runtime.isFile(`{directRepo}/.jig/jig.lock`)
-			then runtime.jsonDecode(runtime.readFile(`{directRepo}/.jig/jig.lock`)) :: any
+		local directInst = limen({ "install", directRepo })
+		local directLock = if runtime.isFile(`{directRepo}/.limen/limen.lock`)
+			then runtime.jsonDecode(runtime.readFile(`{directRepo}/.limen/limen.lock`)) :: any
 			else nil
 		-- Remove the source repository to prove resolution is strictly offline.
 		pcall(workspace.remove, runtime, packRepo)
-		local directTarget = schema.load.target(`{directRepo}/.jig/jig.json`) :: schema.Target
+		local directTarget = schema.load.target(`{directRepo}/.limen/limen.json`) :: schema.Target
 		local directLoaded, directIssues = schema.load.packFor(directTarget, {
-			root = jigRoot,
-			targetFile = `{directRepo}/.jig/jig.json`,
+			root = limenRoot,
+			targetFile = `{directRepo}/.limen/limen.json`,
 		})
 		report(
 			directInst.ok
@@ -514,35 +514,35 @@ return function(report: Report)
 		git(plainRepo, { "config", "user.name", "Fixture" })
 		git(plainRepo, { "config", "user.email", "fixture@example.invalid" })
 		commitAll(plainRepo, "feat: add plain project")
-		write(`{plainRepo}/.git/info/exclude`, ".jig/\n")
-		write(`{plainRepo}/.jig/packs/plain/pack.json`, {
+		write(`{plainRepo}/.git/info/exclude`, ".limen/\n")
+		write(`{plainRepo}/.limen/packs/plain/pack.json`, {
 			id = "plain",
 			version = "0.1.0",
 			extends = { "base@0.2.0" },
 			roles = { "roles/engineer.json", "roles/technical-writer.json" },
 		})
-		write(`{plainRepo}/.jig/packs/plain/roles/engineer.json`, {
+		write(`{plainRepo}/.limen/packs/plain/roles/engineer.json`, {
 			id = "engineer",
 			owns = { plain = { "src/**" } },
 			reads = { targets = { plain = { "src/**", "docs/**" } } },
 		})
-		write(`{plainRepo}/.jig/packs/plain/roles/technical-writer.json`, {
+		write(`{plainRepo}/.limen/packs/plain/roles/technical-writer.json`, {
 			id = "technical-writer",
 			owns = { plain = { "docs/**" } },
 			reads = { targets = { plain = { "docs/**" } } },
 			forbids = { paths = { plain = { "src/**" } }, vocabulary = runtime.jsonArray({}) },
 			exposes = { plain = { "docs/**" } },
 		})
-		write(`{plainRepo}/.jig/jig.json`, {
+		write(`{plainRepo}/.limen/limen.json`, {
 			id = "plain",
 			pack = "./packs/plain",
 		})
-		local plainVal = jig({ "validate", plainRepo })
-		local plainInst = jig({ "install", plainRepo })
-		local plainTarget = schema.load.target(`{plainRepo}/.jig/jig.json`) :: schema.Target
+		local plainVal = limen({ "validate", plainRepo })
+		local plainInst = limen({ "install", plainRepo })
+		local plainTarget = schema.load.target(`{plainRepo}/.limen/limen.json`) :: schema.Target
 		local plainLoaded = schema.load.packFor(plainTarget, {
-			root = jigRoot,
-			targetFile = `{plainRepo}/.jig/jig.json`,
+			root = limenRoot,
+			targetFile = `{plainRepo}/.limen/limen.json`,
 		})
 		local anySourceField = false
 		for _, layer in if plainLoaded then plainLoaded.layers else {} do
@@ -553,7 +553,7 @@ return function(report: Report)
 		report(
 			plainVal.ok
 				and plainInst.ok
-				and not runtime.isFile(`{plainRepo}/.jig/jig.lock`)
+				and not runtime.isFile(`{plainRepo}/.limen/limen.lock`)
 				and plainLoaded ~= nil
 				and not anySourceField,
 			"a target with no sources behaves as before with no lock file and no source metadata",

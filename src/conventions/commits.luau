@@ -2,7 +2,7 @@
 -- A commit message against a commit policy: rules as data, composed from the
 -- layers of a target's pack, each naming one of the checks below and giving
 -- it its fields. Every finding names the rule it breaks. The commit-rules
--- script, the commit node, the agent's packet and `jig commits check` all
+-- script, the commit node, the agent's packet and `limen commits check` all
 -- judge or describe a policy here. Pure Luau.
 --
 --   header            <type>(<scope>)!: <summary>, Conventional Commits 1.0.0;

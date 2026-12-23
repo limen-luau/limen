@@ -3,8 +3,8 @@
 -- pack's kind, a seated pack specializing another seated pack's kind
 -- regardless of load order, inherited key/references/status plug (keeping
 -- `{pack}` bound to the declaring pack), seat `off` leaving kinds active,
--- polymorphic `--kind` filtering and base-kind references, `jig docs` and
--- `jig catalog` showing a differing base pack, and failures naming both sides
+-- polymorphic `--kind` filtering and base-kind references, `limen docs` and
+-- `limen catalog` showing a differing base pack, and failures naming both sides
 -- for widened fields, inactive packs, missing versions, and cross-pack cycles.
 --
 -- Run from tests/run or tests/only cross-pack-kinds.
@@ -18,7 +18,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -31,10 +31,10 @@ local function write(path: string, value: unknown)
 	runtime.writeFile(path, if typeof(value) == "string" then value else runtime.jsonEncode(value) .. "\n")
 end
 
-local function runJig(args: { string }, env: { [string]: string }?): runtime.RunResult
-	local argv = { "run", `{ROOT}/jig.luau` }
+local function runLimen(args: { string }, env: { [string]: string }?): runtime.RunResult
+	local argv = { "run", `{ROOT}/limen.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local mergedEnv: { [string]: string } = { JIG_PERSON = "" }
+	local mergedEnv: { [string]: string } = { LIMEN_PERSON = "" }
 	if env then
 		for k, v in env do
 			mergedEnv[k] = v
@@ -70,7 +70,7 @@ end
 -- inherited by a specializing kind in another pack.
 local LIB_STATUS_PLUG = table.concat({
 	"--!strict",
-	'local runtime = require("@jig/runtime")',
+	'local runtime = require("@limen/runtime")',
 	"local packDir = runtime.args[1]",
 	"local docPath = runtime.args[2]",
 	'local marker = string.gsub(runtime.readFile(`{packDir}/marker.txt`), "%s+$", "")',
@@ -95,7 +95,7 @@ local function installSourcedPacks(
 			sha256 = schema.install.hashTree(entry.dir),
 		}
 	end
-	write(`{targetDir}/.jig/jig.lock`, {
+	write(`{targetDir}/.limen/limen.lock`, {
 		version = 1,
 		packs = lockPacks,
 	})
@@ -156,8 +156,8 @@ end
 
 return function(report: Report)
 	local base = scratch("cross-pack-kinds")
-	local emptyJigHome = `{base}/jig-home`
-	workspace.makeDirs(runtime :: any, emptyJigHome)
+	local emptyLimenHome = `{base}/limen-home`
+	workspace.makeDirs(runtime :: any, emptyLimenHome)
 	local glossary = schema.load.glossary(`{ROOT}/schemas`) :: { [string]: any }
 	local schemasLoaded = schema.load.schemas(`{ROOT}/schemas`) :: { [string]: { [string]: any } }
 
@@ -166,7 +166,7 @@ return function(report: Report)
 		--    (sorted before `fixture-lib`, extending `fixture-lib/report`), and
 		--    local `local-pack` (extending and referencing `fixture-lib/report`).
 		local targetDir = `{base}/main-target`
-		local libDir = `{targetDir}/.jig/local/packs/fixture-lib`
+		local libDir = `{targetDir}/.limen/local/packs/fixture-lib`
 		write(`{libDir}/pack.json`, {
 			id = "fixture-lib",
 			version = "0.1.0",
@@ -184,7 +184,7 @@ return function(report: Report)
 		write(`{libDir}/status.luau`, LIB_STATUS_PLUG)
 		write(`{libDir}/kinds/report.json`, baseReportKind("0.1.0"))
 
-		local alphaDir = `{targetDir}/.jig/local/packs/alpha-ext`
+		local alphaDir = `{targetDir}/.limen/local/packs/alpha-ext`
 		write(`{alphaDir}/pack.json`, {
 			id = "alpha-ext",
 			version = "0.1.0",
@@ -216,7 +216,7 @@ return function(report: Report)
 			},
 		})
 
-		local localPackDir = `{targetDir}/.jig/packs/local-pack`
+		local localPackDir = `{targetDir}/.limen/packs/local-pack`
 		write(`{localPackDir}/pack.json`, {
 			id = "local-pack",
 			version = "0.1.0",
@@ -255,7 +255,7 @@ return function(report: Report)
 			{ id = "alpha-ext", version = "0.1.0", dir = alphaDir },
 			{ id = "fixture-lib", version = "0.1.0", dir = libDir },
 		})
-		write(`{targetDir}/.jig/jig.json`, {
+		write(`{targetDir}/.limen/limen.json`, {
 			id = "main-target",
 			pack = "./packs/local-pack",
 			sources = sources,
@@ -286,30 +286,30 @@ return function(report: Report)
 		write(filesList, "docs-root/reports/r1.md\n")
 
 		-- Validate target: local pack specializing seated pack + seated pack specializing another seated pack + seat `off`.
-		local valTarget = runJig({ "validate", targetDir, "--files", filesList })
+		local valTarget = runLimen({ "validate", targetDir, "--files", filesList })
 		report(
 			valTarget.ok,
 			"target with local->seated and seated->seated kind specializations (and seat off) validates",
 			valTarget.stdout .. valTarget.stderr
 		)
 
-		-- `jig docs check` passes: inherited key, inherited reference (`parent`),
+		-- `limen docs check` passes: inherited key, inherited reference (`parent`),
 		-- and references to base kind accepting both local and seated specializations.
-		local checkDocs = runJig({ "docs", "check", targetDir }, { JIG_HOME = emptyJigHome })
+		local checkDocs = runLimen({ "docs", "check", targetDir }, { LIMEN_HOME = emptyLimenHome })
 		report(
 			checkDocs.ok and contains(checkDocs.stdout, "4 document(s) checked"),
-			"jig docs check passes with cross-pack specializations and base-kind references",
+			"limen docs check passes with cross-pack specializations and base-kind references",
 			checkDocs.stdout .. checkDocs.stderr
 		)
 
-		-- `jig docs list --kind` on base kind includes base + local specialized + seated specialized documents,
+		-- `limen docs list --kind` on base kind includes base + local specialized + seated specialized documents,
 		-- inherited status plug keeps `{pack}` bound to `fixture-lib` ("libbound"),
 		-- and differing base pack is shown in list, show, and JSON output.
-		local listBase = runJig({ "docs", "list", targetDir, "--kind", "fixture-lib/report" }, { JIG_HOME = emptyJigHome })
+		local listBase = runLimen({ "docs", "list", targetDir, "--kind", "fixture-lib/report" }, { LIMEN_HOME = emptyLimenHome })
 		local listLines = linesOf(listBase.stdout)
-		local showInc = runJig({ "docs", "show", targetDir, "incidents/inc1.md" }, { JIG_HOME = emptyJigHome })
-		local showBase = runJig({ "docs", "show", targetDir, "reports/r1.md" }, { JIG_HOME = emptyJigHome })
-		local listJsonRes = runJig({ "docs", "list", targetDir, "--format", "json" }, { JIG_HOME = emptyJigHome })
+		local showInc = runLimen({ "docs", "show", targetDir, "incidents/inc1.md" }, { LIMEN_HOME = emptyLimenHome })
+		local showBase = runLimen({ "docs", "show", targetDir, "reports/r1.md" }, { LIMEN_HOME = emptyLimenHome })
+		local listJsonRes = runLimen({ "docs", "list", targetDir, "--format", "json" }, { LIMEN_HOME = emptyLimenHome })
 		local okListDec, listJson = pcall(runtime.jsonDecode, listJsonRes.stdout)
 		local docsSchemaIssues = if okListDec and typeof(listJson) == "table"
 			then schema.checker.check(schemasLoaded["documents.json"], listJson, {
@@ -365,7 +365,7 @@ return function(report: Report)
 				and baseRecord.baseKind == nil
 				and trackerRecord ~= nil
 				and trackerRecord.references.primary == "incidents/inc1.md",
-			"jig docs list --kind includes cross-pack descendants, keeps {pack} bound to base pack, resolves references, and shows base pack when differing",
+			"limen docs list --kind includes cross-pack descendants, keeps {pack} bound to base pack, resolves references, and shows base pack when differing",
 			`list={listBase.stdout}; show={showInc.stdout}; schema={joined(docsSchemaIssues)}`
 		)
 
@@ -374,7 +374,7 @@ return function(report: Report)
 			`{targetDir}/docs-root/incidents/dup-key.md`,
 			"---\nkind: local-pack/incident-report\nversion: 0.1.0\nnumber: 1\ntitle: Colliding Key\npriority: 2\nseverity: low\n---\n\n## Summary\n\nDup.\n\n## Impact\n\nNone.\n\n## Follow-up\n\nNone.\n"
 		)
-		local dupCheck = runJig({ "docs", "check", targetDir }, { JIG_HOME = emptyJigHome })
+		local dupCheck = runLimen({ "docs", "check", targetDir }, { LIMEN_HOME = emptyLimenHome })
 		report(
 			dupCheck.code == 1
 				and contains(dupCheck.stdout, "incidents/dup-key.md")
@@ -385,9 +385,9 @@ return function(report: Report)
 		)
 		runtime.removeFile(`{targetDir}/docs-root/incidents/dup-key.md`)
 
-		-- `jig catalog --target` shows each cross-pack kind's base pack in Markdown and valid JSON.
-		local catMd = runJig({ "catalog", "--target", targetDir, "--format", "markdown" })
-		local catJsonRes = runJig({ "catalog", "--target", targetDir, "--format", "json" })
+		-- `limen catalog --target` shows each cross-pack kind's base pack in Markdown and valid JSON.
+		local catMd = runLimen({ "catalog", "--target", targetDir, "--format", "markdown" })
+		local catJsonRes = runLimen({ "catalog", "--target", targetDir, "--format", "json" })
 		local okCatDec, catDoc = pcall(runtime.jsonDecode, catJsonRes.stdout)
 		local catSchemaIssues = if okCatDec and typeof(catDoc) == "table"
 			then schema.checker.check(schemasLoaded["catalog.json"], catDoc, {
@@ -426,14 +426,14 @@ return function(report: Report)
 				and alphaCatPack.kindBases["audit-report"] == "fixture-lib/report"
 				and libCatPack ~= nil
 				and libCatPack.kindBases == nil,
-			"jig catalog shows a kind's base pack in Markdown and JSON when it differs from its own",
+			"limen catalog shows a kind's base pack in Markdown and JSON when it differs from its own",
 			`mdOk={tostring(catMd.ok)}; jsonOk={tostring(catJsonRes.ok)}; schema={joined(catSchemaIssues)}`
 		)
 
 		-- 2. Widened field across packs fails naming both kinds.
 		do
 			local widenedDir = `{base}/widened-target`
-			local wLib = `{widenedDir}/.jig/local/packs/fixture-lib`
+			local wLib = `{widenedDir}/.limen/local/packs/fixture-lib`
 			write(`{wLib}/pack.json`, {
 				id = "fixture-lib",
 				version = "0.1.0",
@@ -442,7 +442,7 @@ return function(report: Report)
 				kinds = { report = "kinds/report.json" },
 			})
 			write(`{wLib}/kinds/report.json`, baseReportKind("0.1.0"))
-			local wLocal = `{widenedDir}/.jig/packs/local-pack`
+			local wLocal = `{widenedDir}/.limen/packs/local-pack`
 			write(`{wLocal}/pack.json`, {
 				id = "local-pack",
 				version = "0.1.0",
@@ -456,13 +456,13 @@ return function(report: Report)
 			local wSources = installSourcedPacks(widenedDir, base, {
 				{ id = "fixture-lib", version = "0.1.0", dir = wLib },
 			})
-			write(`{widenedDir}/.jig/jig.json`, {
+			write(`{widenedDir}/.limen/limen.json`, {
 				id = "widened-target",
 				pack = "./packs/local-pack",
 				sources = wSources,
 				seats = { ["fixture-lib"] = { version = "0.1.0", settings = {} } },
 			})
-			local res = runJig({ "validate", widenedDir, "--files", filesList })
+			local res = runLimen({ "validate", widenedDir, "--files", filesList })
 			local out = res.stdout .. res.stderr
 			report(
 				res.code == 1
@@ -477,7 +477,7 @@ return function(report: Report)
 		-- 3. Extending an inactive pack fails naming both packs.
 		do
 			local inactiveDir = `{base}/inactive-target`
-			local iLocal = `{inactiveDir}/.jig/packs/local-pack`
+			local iLocal = `{inactiveDir}/.limen/packs/local-pack`
 			write(`{iLocal}/pack.json`, {
 				id = "local-pack",
 				version = "0.1.0",
@@ -486,11 +486,11 @@ return function(report: Report)
 				kinds = { ["incident-report"] = "kinds/incident-report.json" },
 			})
 			write(`{iLocal}/kinds/incident-report.json`, localIncidentKind("absent-lib/report@0.1.0"))
-			write(`{inactiveDir}/.jig/jig.json`, {
+			write(`{inactiveDir}/.limen/limen.json`, {
 				id = "inactive-target",
 				pack = "./packs/local-pack",
 			})
-			local res = runJig({ "docs", "check", inactiveDir }, { JIG_HOME = emptyJigHome })
+			local res = runLimen({ "docs", "check", inactiveDir }, { LIMEN_HOME = emptyLimenHome })
 			local out = res.stdout .. res.stderr
 			report(
 				res.code == 1
@@ -505,7 +505,7 @@ return function(report: Report)
 		-- 4. Extending a kind at a version the active pack does not have fails naming both packs.
 		do
 			local verDir = `{base}/missing-version-target`
-			local vLib = `{verDir}/.jig/local/packs/fixture-lib`
+			local vLib = `{verDir}/.limen/local/packs/fixture-lib`
 			write(`{vLib}/pack.json`, {
 				id = "fixture-lib",
 				version = "0.1.0",
@@ -514,7 +514,7 @@ return function(report: Report)
 				kinds = { report = "kinds/report.json" },
 			})
 			write(`{vLib}/kinds/report.json`, baseReportKind("0.2.0"))
-			local vLocal = `{verDir}/.jig/packs/local-pack`
+			local vLocal = `{verDir}/.limen/packs/local-pack`
 			write(`{vLocal}/pack.json`, {
 				id = "local-pack",
 				version = "0.1.0",
@@ -526,13 +526,13 @@ return function(report: Report)
 			local vSources = installSourcedPacks(verDir, base, {
 				{ id = "fixture-lib", version = "0.1.0", dir = vLib },
 			})
-			write(`{verDir}/.jig/jig.json`, {
+			write(`{verDir}/.limen/limen.json`, {
 				id = "missing-version-target",
 				pack = "./packs/local-pack",
 				sources = vSources,
 				seats = { ["fixture-lib"] = { version = "0.1.0", settings = {} } },
 			})
-			local res = runJig({ "docs", "check", verDir }, { JIG_HOME = emptyJigHome })
+			local res = runLimen({ "docs", "check", verDir }, { LIMEN_HOME = emptyLimenHome })
 			local out = res.stdout .. res.stderr
 			report(
 				res.code == 1
@@ -548,7 +548,7 @@ return function(report: Report)
 		-- 5. An inheritance cycle running through two packs fails naming both packs.
 		do
 			local cycleDir = `{base}/cycle-target`
-			local cLib = `{cycleDir}/.jig/local/packs/pack-beta`
+			local cLib = `{cycleDir}/.limen/local/packs/pack-beta`
 			write(`{cLib}/pack.json`, {
 				id = "pack-beta",
 				version = "0.1.0",
@@ -562,7 +562,7 @@ return function(report: Report)
 				schema = { type = "object", properties = { title = { type = "string" } } },
 				sections = runtime.jsonArray({}),
 			})
-			local cLocal = `{cycleDir}/.jig/packs/pack-alpha`
+			local cLocal = `{cycleDir}/.limen/packs/pack-alpha`
 			write(`{cLocal}/pack.json`, {
 				id = "pack-alpha",
 				version = "0.1.0",
@@ -579,13 +579,13 @@ return function(report: Report)
 			local cSources = installSourcedPacks(cycleDir, base, {
 				{ id = "pack-beta", version = "0.1.0", dir = cLib },
 			})
-			write(`{cycleDir}/.jig/jig.json`, {
+			write(`{cycleDir}/.limen/limen.json`, {
 				id = "cycle-target",
 				pack = "./packs/pack-alpha",
 				sources = cSources,
 				seats = { ["pack-beta"] = { version = "0.1.0", settings = {} } },
 			})
-			local res = runJig({ "validate", cycleDir, "--files", filesList })
+			local res = runLimen({ "validate", cycleDir, "--files", filesList })
 			local out = res.stdout .. res.stderr
 			report(
 				res.code == 1

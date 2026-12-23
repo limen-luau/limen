@@ -21,7 +21,7 @@ if args[1] == "--show" and #args == 2 then
 	runtime.print((string.gsub(runtime.readFile(args[2]), "\n+$", "")))
 	runtime.exit(0)
 elseif args[1] == "--done" and #args == 2 then
-	local dir = `{args[2]}/.jig/local/run`
+	local dir = `{args[2]}/.limen/local/run`
 	workspace.makeDirs(runtime :: any, dir)
 	runtime.writeFile(`{dir}/done.json`, runtime.jsonEncode({ attempt = 1 }) .. "\n")
 	runtime.print("Done. Stop here.")

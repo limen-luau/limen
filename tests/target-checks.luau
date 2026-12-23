@@ -10,7 +10,7 @@
 --     lists each check in details, fails naming a failing check's id, skips
 --     checks whose paths the attempt did not touch, and still fails when the
 --     brief names no Done when command;
---   * jig checks runs setup then checks in a worktree and refuses the
+--   * limen checks runs setup then checks in a worktree and refuses the
 --     target's own checkout;
 --   * a sprint fixture whose target declares a failing check reaches review
 --     with that failure.
@@ -33,7 +33,7 @@ type Report = (ok: boolean, label: string, detail: string) -> ()
 local ROOT = fixtures.ROOT
 
 local function scratch(name: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{name}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -163,7 +163,7 @@ return function(report: Report)
 		checkout = f.repo,
 		base = "main",
 		dir = wtDir,
-		branch = "jig/commands-gate",
+		branch = "limen/commands-gate",
 		env = { EXAMPLE_MARK = "{worktree}/mark" },
 	}) :: any
 	local parsed = brief.parse(runtime.readFile(f.brief)) :: any
@@ -212,19 +212,19 @@ return function(report: Report)
 		noDone.summary
 	)
 
-	-- 3. jig checks CLI: runs setup then checks in a worktree and refuses the target's own checkout.
+	-- 3. limen checks CLI: runs setup then checks in a worktree and refuses the target's own checkout.
 	local ownRefused = runtime.run(
 		runtime.executable,
-		{ "run", `{ROOT}/jig.luau`, "checks", `{f.root}/targets/example.json`, "--checkout", f.repo },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{ROOT}/limen.luau`, "checks", `{f.root}/targets/example.json`, "--checkout", f.repo },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	report(
 		not ownRefused.ok and string.find(ownRefused.stdout .. ownRefused.stderr, "own checkout", 1, true) ~= nil,
-		"jig checks refuses to run in the target's own checkout",
+		"limen checks refuses to run in the target's own checkout",
 		(string.gsub(ownRefused.stdout .. ownRefused.stderr, "%s+$", ""))
 	)
 
-	-- Write a clean target without the always-failing docs-only check to test jig checks passing and failing.
+	-- Write a clean target without the always-failing docs-only check to test limen checks passing and failing.
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, world\n")
 	local cleanTarget = runtime.jsonDecode(runtime.readFile(`{f.root}/targets/example.json`)) :: any
 	cleanTarget.checks = {
@@ -234,15 +234,15 @@ return function(report: Report)
 	runtime.writeFile(`{f.root}/targets/example.json`, runtime.jsonEncode(cleanTarget))
 	local cliPass = runtime.run(
 		runtime.executable,
-		{ "run", `{ROOT}/jig.luau`, "checks", `{f.root}/targets/example.json`, "--checkout", wt.dir },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{ROOT}/limen.luau`, "checks", `{f.root}/targets/example.json`, "--checkout", wt.dir },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	report(
 		cliPass.ok
 			and string.find(cliPass.stdout, "setup passed:", 1, true) ~= nil
 			and string.find(cliPass.stdout, "check-setup passed:", 1, true) ~= nil
 			and string.find(cliPass.stdout, "every check that ran passed", 1, true) ~= nil,
-		"jig checks runs setup then checks in a worktree with the target's environment",
+		"limen checks runs setup then checks in a worktree with the target's environment",
 		(string.gsub(cliPass.stdout .. cliPass.stderr, "%s+$", ""))
 	)
 
@@ -252,12 +252,12 @@ return function(report: Report)
 	runtime.writeFile(`{f.root}/targets/example.json`, runtime.jsonEncode(cleanTarget))
 	local cliFail = runtime.run(
 		runtime.executable,
-		{ "run", `{ROOT}/jig.luau`, "checks", `{f.root}/targets/example.json`, "--checkout", wt.dir },
-		{ env = { JIG_PERSON = "" } }
+		{ "run", `{ROOT}/limen.luau`, "checks", `{f.root}/targets/example.json`, "--checkout", wt.dir },
+		{ env = { LIMEN_PERSON = "" } }
 	)
 	report(
 		not cliFail.ok and string.find(cliFail.stdout, "must-fail failed", 1, true) ~= nil,
-		"jig checks fails when a check exits non-zero, naming its id",
+		"limen checks fails when a check exits non-zero, naming its id",
 		(string.gsub(cliFail.stdout .. cliFail.stderr, "%s+$", ""))
 	)
 
@@ -351,7 +351,7 @@ echo "overlap ok: $my_flag"
 			checkout = cf.repo,
 			base = "main",
 			dir = `{cf.base}/example-runs/concurrent-gate`,
-			branch = "jig/concurrent-gate",
+			branch = "limen/concurrent-gate",
 			env = { EXAMPLE_MARK = "{worktree}/mark" },
 		}) :: any
 		runtime.writeFile(`{cwt.dir}/src/hello.txt`, "hello, world\n")
@@ -438,7 +438,7 @@ echo "tick ok: $1"
 			checkout = df.repo,
 			base = "main",
 			dir = `{df.base}/example-runs/dedup-gate`,
-			branch = "jig/dedup-gate",
+			branch = "limen/dedup-gate",
 			env = { EXAMPLE_MARK = "{worktree}/mark" },
 		}) :: any
 		runtime.writeFile(`{dwt.dir}/src/hello.txt`, "hello, world\n")

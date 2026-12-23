@@ -64,7 +64,7 @@ local function registry(): workflow.Implementations
 end
 
 -- Every agent node the run waits on worked by the scripted client in this
--- process, from the packet as the run renders it, and closed as `jig work
+-- process, from the packet as the run renders it, and closed as `limen work
 -- done` closes it, or as a launcher does when the client does not say it is
 -- done; until the run ends or waits on a person.
 local function drive(dir: string, behaviour: act.Behaviour, implementations: workflow.Implementations): workflow.View
@@ -190,20 +190,20 @@ return function(report: Report)
 		end
 		report(hit, `{case[1]} fails, naming {case[3]}`, table.concat(found, "; "))
 	end
-	local cli = runtime.run(runtime.executable, { "run", "jig.luau", "brief", "validate", `{FIXTURE}/brief.md` })
-	report(cli.ok and string.find(cli.stdout, "say-hello", 1, true) ~= nil, "jig brief validate accepts the fixture brief", (string.gsub(cli.stdout .. cli.stderr, "%s+$", "")))
+	local cli = runtime.run(runtime.executable, { "run", "limen.luau", "brief", "validate", `{FIXTURE}/brief.md` })
+	report(cli.ok and string.find(cli.stdout, "say-hello", 1, true) ~= nil, "limen brief validate accepts the fixture brief", (string.gsub(cli.stdout .. cli.stderr, "%s+$", "")))
 	local spendOnly = brief.parse((string.gsub(good, '{ "usd": 1, "turns": 20 }', '{ "usd": 1 }', 1)))
 	report(spendOnly ~= nil and spendOnly.budget.usd == 1 and spendOnly.budget.turns == nil, "a brief's budget may cap its spend alone, leaving its turns uncapped", if spendOnly then runtime.jsonEncode(spendOnly.budget) else "refused")
 	local _, unknownBudget = brief.parse((string.gsub(good, '{ "usd": 1, "turns": 20 }', '{ "usd": 1, "minutes": 5 }', 1)))
 	report(#unknownBudget > 0 and string.find(unknownBudget[1], "brief.budget", 1, true) ~= nil, "a budget naming anything but usd and turns is refused", table.concat(unknownBudget, "; "))
 
-	-- jig brief check: a brief against its target, without a run.
+	-- limen brief check: a brief against its target, without a run.
 	local checked = fixture(nil)
 	local function briefCheck(file: string, target: string?): runtime.RunResult
 		return runtime.run(
 			runtime.executable,
-			{ "run", `{ROOT}/jig.luau`, "brief", "check", file, "--target", target or `{checked.root}/targets/example.json` },
-			{ env = { JIG_PERSON = "" } }
+			{ "run", `{ROOT}/limen.luau`, "brief", "check", file, "--target", target or `{checked.root}/targets/example.json` },
+			{ env = { LIMEN_PERSON = "" } }
 		)
 	end
 	local fine = briefCheck(checked.brief)
@@ -213,7 +213,7 @@ return function(report: Report)
 			and string.find(fine.stdout, "base: main is", 1, true) ~= nil
 			and string.find(fine.stdout, "workflow: sprint@", 1, true) ~= nil
 			and string.find(fine.stdout, "done when 2, passes before and after the change:", 1, true) ~= nil,
-		"jig brief check accepts the fixture brief against its target: its role, base, workflow and each Done when block",
+		"limen brief check accepts the fixture brief against its target: its role, base, workflow and each Done when block",
 		(string.gsub(fine.stdout .. fine.stderr, "%s+$", ""))
 	)
 	runtime.writeFile(`{checked.root}/targets/other.json`, runtime.jsonEncode({ id = "other", path = "../example", pack = "example@0.1.0" }))
@@ -233,7 +233,7 @@ return function(report: Report)
 	do
 		-- An empty target means the fixture's own.
 		local result = briefCheck(case[2], if case[3] == "" then nil else case[3])
-		report(not result.ok and string.find(result.stdout, case[4], 1, true) ~= nil, `jig brief check fails {case[1]}, naming it`, (string.gsub(result.stdout, "%s+$", "")))
+		report(not result.ok and string.find(result.stdout, case[4], 1, true) ~= nil, `limen brief check fails {case[1]}, naming it`, (string.gsub(result.stdout, "%s+$", "")))
 	end
 	local moved = variant("say-hello", "\nrole: engineer", "\nrole: engineer")
 	local elsewhere = briefCheck(moved)
@@ -246,7 +246,7 @@ return function(report: Report)
 
 	-- The gates, each on a witness and on clean work, in a worktree of the fixture.
 	local f = fixture(nil)
-	local wt = workspace.addWorktree(runtime :: any, { checkout = f.repo, base = "main", dir = `{f.base}/example-runs/gates`, branch = "jig/gates", env = workspace.envFor({ EXAMPLE_MARK = "{worktree}/mark" }, `{f.base}/example-runs/gates`) }) :: any
+	local wt = workspace.addWorktree(runtime :: any, { checkout = f.repo, base = "main", dir = `{f.base}/example-runs/gates`, branch = "limen/gates", env = workspace.envFor({ EXAMPLE_MARK = "{worktree}/mark" }, `{f.base}/example-runs/gates`) }) :: any
 	local state: { [string]: any } = { worktree = wt, brief = parsed }
 
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, world\n")
@@ -303,7 +303,7 @@ return function(report: Report)
 			handoffs = plugHandoffs or {},
 			checkpointHandoffs = {},
 		})
-		local res = runtime.run(runtime.executable, { "run", `{ROOT}/plugs/{scriptName}.luau`, snapPath }, { cwd = wt.dir, env = { JIG_PERSON = "" } })
+		local res = runtime.run(runtime.executable, { "run", `{ROOT}/plugs/{scriptName}.luau`, snapPath }, { cwd = wt.dir, env = { LIMEN_PERSON = "" } })
 		local normalized = string.gsub(res.stdout, "\r\n", "\n")
 		local first = string.match(normalized, "^([^\n]*)") or ""
 		local rest = string.match(normalized, "^[^\n]*\n(.*)$") or ""
@@ -322,7 +322,7 @@ return function(report: Report)
 	end
 
 	local planFile = `{wt.dir}/{workNodes.PLAN}`
-	workspace.makeDirs(runtime :: any, `{wt.dir}/.jig/local/run`)
+	workspace.makeDirs(runtime :: any, `{wt.dir}/.limen/local/run`)
 	runtime.writeFile(`{wt.dir}/src/extra.txt`, "more\n")
 	local function planScript(commits: { any }, bodyExtra: { [string]: any }?): workflow.Result
 		local body: { [string]: any } = { commits = commits }
@@ -374,14 +374,14 @@ return function(report: Report)
 	})
 	local log = git(wt.dir, { "log", "--format=%s", "main..HEAD" }).stdout
 	report(
-		made.ok and log == "feat: add more words\nfeat: say hello to the world\n" and string.find(git(wt.dir, { "show", "--name-only", "HEAD~1", "HEAD" }).stdout, ".jig", 1, true) == nil,
-		"a clean commit plan is committed in order, each commit from its own files, and .jig/ is in none",
+		made.ok and log == "feat: add more words\nfeat: say hello to the world\n" and string.find(git(wt.dir, { "show", "--name-only", "HEAD~1", "HEAD" }).stdout, ".limen", 1, true) == nil,
+		"a clean commit plan is committed in order, each commit from its own files, and .limen/ is in none",
 		made.summary
 	)
 	local statusAfterCommit = git(wt.dir, { "status", "--short" }).stdout
 	report(
 		made.ok and statusAfterCommit == "",
-		"the commit step leaves a clean worktree with only .jig/ ignored",
+		"the commit step leaves a clean worktree with only .limen/ ignored",
 		if statusAfterCommit == "" then "clean" else statusAfterCommit
 	)
 	local owned = gates.ownership(gateCtx(f, state))
@@ -431,17 +431,17 @@ return function(report: Report)
 		end
 		report(hit, `commit-rules fails on {case[1]}, naming the rule`, table.concat(problems, "; "))
 	end
-	-- `jig commits check` judges a range with the same evaluator.
-	local rangeCheck = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "commits", "check", "main..jig/gates", "--target", "example" }, { cwd = f.root, env = { JIG_PERSON = "" } })
-	report(rangeCheck.ok and string.find(rangeCheck.stdout, "2 commit(s) in main..jig/gates, 0 breaking the commit policy of base and example", 1, true) ~= nil, "jig commits check passes a clean range, naming the layers of its policy", (string.gsub(rangeCheck.stdout .. rangeCheck.stderr, "%s+$", "")))
+	-- `limen commits check` judges a range with the same evaluator.
+	local rangeCheck = runtime.run(runtime.executable, { "run", `{ROOT}/limen.luau`, "commits", "check", "main..limen/gates", "--target", "example" }, { cwd = f.root, env = { LIMEN_PERSON = "" } })
+	report(rangeCheck.ok and string.find(rangeCheck.stdout, "2 commit(s) in main..limen/gates, 0 breaking the commit policy of base and example", 1, true) ~= nil, "limen commits check passes a clean range, naming the layers of its policy", (string.gsub(rangeCheck.stdout .. rangeCheck.stderr, "%s+$", "")))
 	runtime.writeFile(`{wt.dir}/src/hello.txt`, "hello, everyone\n")
 	git(wt.dir, { "commit", "-q", "-am", "feat: say hello\n\nCo-Authored-By: Assistant <noreply@anthropic.com>" })
 	local broken = runPlug("commit-rules", "commit-rules", state)
 	report(not broken.ok and string.find(broken.summary, "no-tool-attribution: it holds a trailer naming a tool", 1, true) ~= nil, "commit-rules fails on the run's branch holding a commit with a tool's trailer", broken.summary)
-	local brokenCli = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "commits", "check", "main..jig/gates", "--target", "example" }, { cwd = f.root, env = { JIG_PERSON = "" } })
+	local brokenCli = runtime.run(runtime.executable, { "run", `{ROOT}/limen.luau`, "commits", "check", "main..limen/gates", "--target", "example" }, { cwd = f.root, env = { LIMEN_PERSON = "" } })
 	report(
 		brokenCli.code == 1 and string.find(brokenCli.stdout, "no-tool-attribution: it holds a trailer naming a tool", 1, true) ~= nil,
-		"jig commits check fails on that range, naming the rule, exactly as the script does",
+		"limen commits check fails on that range, naming the rule, exactly as the script does",
 		(string.gsub(brokenCli.stdout .. brokenCli.stderr, "%s+$", ""))
 	)
 
@@ -471,7 +471,7 @@ return function(report: Report)
 	report(inside.ok, "paths passes when every path a session named is inside the worktree", inside.summary)
 	-- The commands a packet gives a client name paths outside its worktree:
 	-- those, and nothing below them.
-	local show = `lune run {ROOT}/jig.luau work show {f.base}/runs/gate-test`
+	local show = `lune run {ROOT}/limen.luau work show {f.base}/runs/gate-test`
 	local function packetCall(command: string): workflow.Result
 		local call = { kind = "call", tool = "PowerShell", input = { command = command }, paths = {} }
 		return gates.paths(gateCtx(f, { worktree = wt, sessions = { { events = { call }, commands = { show } } } }))
@@ -629,7 +629,7 @@ return function(report: Report)
 			and view.records[#view.records].id == "record"
 			and mainAfter == mainBefore
 			and integrated.strategy == "branch"
-			and string.find(integrated.how or "", "merge --ff-only jig/", 1, true) ~= nil,
+			and string.find(integrated.how or "", "merge --ff-only limen/", 1, true) ~= nil,
 		"an accepted sprint run commits, leaves its branch with the command that merges it, moves nothing, and ends at its record",
 		`{sequence(view)}; {(visit(view, "integrate") or {} :: any).summary or "no integrate"}`
 	)
@@ -646,7 +646,7 @@ return function(report: Report)
 		string.find(text, "# Say hello to the world\n", 1, true) == 1
 			and string.find(text, "| Every Done when command passes | `commands` | Passed", 1, true) ~= nil
 			and string.find(text, "**accept**, by the chained policy", 1, true) ~= nil
-			and string.find(text, "Left on `jig/", 1, true) ~= nil
+			and string.find(text, "Left on `limen/", 1, true) ~= nil
 			and string.find(text, "## The brief", 1, true) ~= nil
 			and string.find(text, (string.gsub(string.gsub(good, "\r\n", "\n"), "\n+$", "")), 1, true) ~= nil,
 		"the record, from the base pack's template, shows each check, the decision and who made it, how to merge, and the brief verbatim",
@@ -685,7 +685,7 @@ return function(report: Report)
 	local acceptedTree = view.checkpoint.state.worktree or {}
 	local engineerNote = ((visit(view, "implement") or {} :: any).details or {}).closed or {}
 	report(
-		string.find(writerText, act.FACTS.behavior, 1, true) ~= nil and string.find(writerText, ".jig/local/run/handoffs/condense.json", 1, true) ~= nil,
+		string.find(writerText, act.FACTS.behavior, 1, true) ~= nil and string.find(writerText, ".limen/local/run/handoffs/condense.json", 1, true) ~= nil,
 		"the writer's packet holds the handoff, and names it as a file in its workspace",
 		string.sub(writerText, 1, 200)
 	)
@@ -695,7 +695,7 @@ return function(report: Report)
 		`the engineer's canary is {if string.find(engineerNote.note or "", act.ENGINEER_CANARY, 1, true) then "kept" else "lost"}, and absent from the writer's packet`
 	)
 	report(
-		typeof(writerData.workspace) == "string" and writerData.siloed == true and runtime.isFile(`{writerData.workspace}/.jig/local/run/handoffs/condense.json`)
+		typeof(writerData.workspace) == "string" and writerData.siloed == true and runtime.isFile(`{writerData.workspace}/.limen/local/run/handoffs/condense.json`)
 			and acceptedTree.dir ~= nil and not runtime.isDir(acceptedTree.dir),
 		"the writer, who may not read src/, works in a workspace of its own holding the handoff file, and the run's worktree is removed on ending",
 		if acceptedTree.dir then `dirExists={tostring(runtime.isDir(acceptedTree.dir))}` else "no worktree"
@@ -725,7 +725,7 @@ return function(report: Report)
 	local function child(args: { string }): runtime.RunResult
 		local argv = { "run", "tests/sprint-child.luau", crashed.root, runs, marker }
 		table.move(args, 1, #args, #argv + 1, argv)
-		return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+		return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 	end
 	local first = child({ "start", crashedWf, crashed.brief })
 	local id = "none"

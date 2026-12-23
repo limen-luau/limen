@@ -52,7 +52,7 @@ function harness.programs(packsDir: string?): { [string]: boolean }
 		return table.clone(cachedPrograms)
 	end
 	local programs: { [string]: boolean } = {}
-	local dir = packsDir or schema.locate.jigPacks()
+	local dir = packsDir or schema.locate.limenPacks()
 	for _, launcher in schema.load.clientLaunchers(dir) do
 		local name = programName(launcher.command)
 		if name then

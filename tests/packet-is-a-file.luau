@@ -1,15 +1,15 @@
 --!strict
 -- A session reads its packet from a file in its workspace:
 --
--- - launch.prompt asks the client to read .jig/local/run/packet.md in its
---   workspace with its file reading tool, and still names jig work show as
+-- - launch.prompt asks the client to read .limen/local/run/packet.md in its
+--   workspace with its file reading tool, and still names limen work show as
 --   the fallback if the file cannot be read;
--- - when a node opens an attempt, .jig/local/run/packet.md is written in its
---   workspace with the exact text jig work show prints, in a worktree, in a
+-- - when a node opens an attempt, .limen/local/run/packet.md is written in its
+--   workspace with the exact text limen work show prints, in a worktree, in a
 --   handoff folder, and in a silo;
 -- - a retried attempt updates the file to that attempt's packet, carrying
 --   the earlier attempt's feedback;
--- - .jig/local/run/packet.md is outside git and every gate's view, and the
+-- - .limen/local/run/packet.md is outside git and every gate's view, and the
 --   ownership and paths gates pass a session that read it, both in-process
 --   and through a launched client.
 --
@@ -27,7 +27,7 @@ local workspace = require("@workspace")
 
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
-local PACKET_PATH = ".jig/local/run/packet.md"
+local PACKET_PATH = ".limen/local/run/packet.md"
 local PACKET_CLIENT = `{fixtures.ROOT}/tests/fixtures/pull/packet-client.luau`
 
 local function trim(text: string): string
@@ -41,9 +41,9 @@ end
 local function workChild(f: fixtures.Fixture, verb: string, args: { string }, wfFile: string?): runtime.RunResult
 	local argv = { "run", `{fixtures.ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	local env: { [string]: string } = { JIG_PERSON = "" }
+	local env: { [string]: string } = { LIMEN_PERSON = "" }
 	if wfFile then
-		env.JIG_TEST_WORKFLOW = wfFile
+		env.LIMEN_TEST_WORKFLOW = wfFile
 	end
 	return runtime.run(runtime.executable, argv, { env = env })
 end
@@ -55,7 +55,7 @@ local function cleanupFixture(f: fixtures.Fixture, dir: string)
 		if tree then
 			pcall(workspace.removeWorktree, runtime :: any, tree, true)
 		end
-		local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+		local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 		if runtime.isDir(temp) then
 			pcall(workspace.remove, runtime, temp)
 		end
@@ -109,9 +109,9 @@ end
 return function(report: Report)
 	local impl = shared.registry()
 
-	-- 1. The prompt names .jig/local/run/packet.md and keeps jig work show as fallback.
+	-- 1. The prompt names .limen/local/run/packet.md and keeps limen work show as fallback.
 	do
-		local sampleShow = "lune run /jig/jig.luau work show /runs/demo"
+		local sampleShow = "lune run /limen/limen.luau work show /runs/demo"
 		local prompt = launch.prompt(sampleShow)
 		local namesFile = string.find(prompt, PACKET_PATH, 1, true) ~= nil
 		local namesTool = string.find(string.lower(prompt), "file reading tool", 1, true) ~= nil
@@ -119,13 +119,13 @@ return function(report: Report)
 		local fileBeforeShow = (string.find(prompt, PACKET_PATH, 1, true) or 99999) < (string.find(prompt, sampleShow, 1, true) or 0)
 		report(
 			workflow.PACKET == PACKET_PATH and launch.PACKET == PACKET_PATH and namesFile and namesTool and namesFallback and fileBeforeShow,
-			"launch.prompt asks the client to read .jig/local/run/packet.md with its file reading tool and keeps jig work show as fallback",
+			"launch.prompt asks the client to read .limen/local/run/packet.md with its file reading tool and keeps limen work show as fallback",
 			trim(prompt)
 		)
 	end
 
-	-- 2. Worktree, handoff folder, and silo each hold .jig/local/run/packet.md
-	--    matching jig work show, ignored by git and outside every gate's view.
+	-- 2. Worktree, handoff folder, and silo each hold .limen/local/run/packet.md
+	--    matching limen work show, ignored by git and outside every gate's view.
 	do
 		local f = fixtures.new(nil)
 		local wf = shared.noPreflightWorkflow(f)
@@ -144,11 +144,11 @@ return function(report: Report)
 				and wtFileText == wtRecorded
 				and wtShown.ok
 				and trim(normalize(wtShown.stdout)) == trim(normalize(wtFileText)),
-			"a worktree session's workspace holds .jig/local/run/packet.md with the same text jig work show prints",
+			"a worktree session's workspace holds .limen/local/run/packet.md with the same text limen work show prints",
 			`exists={tostring(runtime.isFile(wtPacketFile))}; file={#wtFileText} bytes; show={#wtShown.stdout} bytes`
 		)
 
-		-- .jig/local/run/packet.md is ignored by git and outside ownership and paths gates.
+		-- .limen/local/run/packet.md is ignored by git and outside ownership and paths gates.
 		local gateCtx: workflow.DeterministicContext = {
 			state = {
 				worktree = started.checkpoint.state.worktree,
@@ -188,7 +188,7 @@ return function(report: Report)
 				and #changed == 0
 				and pathsResult.ok
 				and string.find(pathsResult.summary, "2 tool call(s), none reaching a path outside", 1, true) ~= nil,
-			"writing .jig/local/run/packet.md leaves git clean and passes ownership (0 changed) and paths on a session that read it",
+			"writing .limen/local/run/packet.md leaves git clean and passes ownership (0 changed) and paths on a session that read it",
 			`git="{wtGitStatus}"; ownership={ownershipResult.summary}; paths={pathsResult.summary}`
 		)
 
@@ -200,7 +200,7 @@ return function(report: Report)
 		local condenseRecorded = runtime.readFile(`{dir}/packets/condense-1.md`)
 		report(
 			runtime.isFile(condenseFile) and runtime.readFile(condenseFile) == condenseRecorded,
-			"a handoff session's workspace holds .jig/local/run/packet.md matching packets/condense-1.md",
+			"a handoff session's workspace holds .limen/local/run/packet.md matching packets/condense-1.md",
 			`exists={tostring(runtime.isFile(condenseFile))}`
 		)
 
@@ -220,14 +220,14 @@ return function(report: Report)
 				and siloShown.ok
 				and trim(normalize(siloShown.stdout)) == trim(normalize(siloFileText))
 				and siloGitStatus == "",
-			"a siloed session's workspace holds .jig/local/run/packet.md with the same text jig work show prints, ignored by the silo's git",
+			"a siloed session's workspace holds .limen/local/run/packet.md with the same text limen work show prints, ignored by the silo's git",
 			`siloed={tostring(docData.siloed)}; file={#siloFileText} bytes; git="{siloGitStatus}"`
 		)
 
 		cleanupFixture(f, dir)
 	end
 
-	-- 3. A retried attempt updates .jig/local/run/packet.md to that attempt's
+	-- 3. A retried attempt updates .limen/local/run/packet.md to that attempt's
 	--    packet, both in a worktree (same directory) and in a silo.
 	do
 		local f = fixtures.new(nil)
@@ -254,7 +254,7 @@ return function(report: Report)
 				and attempt2Text ~= attempt1Text
 				and string.find(attempt2Text, "attempt 2, of the run", 1, true) ~= nil
 				and string.find(attempt2Text, "## An earlier attempt was not accepted", 1, true) ~= nil,
-			"a retried worktree attempt overwrites .jig/local/run/packet.md with attempt 2's packet and feedback",
+			"a retried worktree attempt overwrites .limen/local/run/packet.md with attempt 2's packet and feedback",
 			`attempt={tostring(afterRetry.awaiting and afterRetry.awaiting.attempt)}; changed={tostring(attempt2Text ~= attempt1Text)}`
 		)
 
@@ -286,10 +286,10 @@ return function(report: Report)
 		cleanupFixture(f, dir)
 	end
 
-	-- 4. End-to-end launched run (worktree + silo) reading .jig/local/run/packet.md
+	-- 4. End-to-end launched run (worktree + silo) reading .limen/local/run/packet.md
 	--    through a launcher and reader, judged by ownership and paths gates.
 	if runtime.lacks.spawn then
-		runtime.print(`skip  launched client reading .jig/local/run/packet.md: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
+		runtime.print(`skip  launched client reading .limen/local/run/packet.md: {runtime.name} cannot stop a client it starts, so this runs on Lune`)
 		return
 	end
 
@@ -324,7 +324,7 @@ return function(report: Report)
 				and implOut.packet == implRecorded
 				and string.find(implOut.prompt or "", PACKET_PATH, 1, true) ~= nil
 				and string.find(implOut.prompt or "", implData.show, 1, true) ~= nil,
-			"a launched worktree client receives a prompt naming .jig/local/run/packet.md and reads the exact packet from that file",
+			"a launched worktree client receives a prompt naming .limen/local/run/packet.md and reads the exact packet from that file",
 			`status={view.checkpoint.status}; exists={tostring(implOut.exists)}; match={tostring(implOut.packet == implRecorded)}`
 		)
 		report(
@@ -333,7 +333,7 @@ return function(report: Report)
 				and docOut.packet == docRecorded
 				and string.find(docOut.prompt or "", PACKET_PATH, 1, true) ~= nil
 				and string.find(docOut.prompt or "", docData.show, 1, true) ~= nil,
-			"a launched siloed client receives a prompt naming .jig/local/run/packet.md and reads the exact packet from that file",
+			"a launched siloed client receives a prompt naming .limen/local/run/packet.md and reads the exact packet from that file",
 			`siloed={tostring(docData.siloed)}; exists={tostring(docOut.exists)}; match={tostring(docOut.packet == docRecorded)}`
 		)
 
@@ -349,7 +349,7 @@ return function(report: Report)
 				and docPathsCheck ~= nil
 				and docPathsCheck.ok
 				and string.find(docPathsCheck.summary, "2 tool call(s), none reaching a path outside", 1, true) ~= nil,
-			"ownership and paths gates pass both the worktree and siloed launched sessions that read .jig/local/run/packet.md",
+			"ownership and paths gates pass both the worktree and siloed launched sessions that read .limen/local/run/packet.md",
 			`ownership={if ownershipCheck then ownershipCheck.summary else "none"}; paths={if pathsCheck then pathsCheck.summary else "none"}; document-paths={if docPathsCheck then docPathsCheck.summary else "none"}`
 		)
 

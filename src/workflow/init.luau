@@ -11,7 +11,7 @@
 -- fails any deterministic or gate module whose requires reach src/harness/.
 --
 -- An agent node pauses the run for a client through a pulled implementation,
--- reached through a launcher or `jig work`. It may name gate or deterministic
+-- reached through a launcher or `limen work`. It may name gate or deterministic
 -- nodes as its checks: after each attempt they run in order, and the first to
 -- fail sends its findings back to the agent for another attempt, at most
 -- `retries` more times. Each check's last outcome is recorded in its own place
@@ -72,7 +72,7 @@ local workflow = {}
 workflow.MAX_RETRIES = validate.MAX_RETRIES
 workflow.MODES = validate.MODES
 -- Where an agent node's rendered packet is written inside its workspace.
-workflow.PACKET = ".jig/local/run/packet.md"
+workflow.PACKET = ".limen/local/run/packet.md"
 workflow.validate = validate.workflow
 workflow.outline = report.outline
 workflow.render = report.render
@@ -305,7 +305,7 @@ local function scope(d: Drive, node: Node): ({ [string]: any }, { [string]: unkn
 end
 
 -- This repository's root folder, normalized with `/` and absolute.
-local JIG_ROOT: string = (function(): string
+local LIMEN_ROOT: string = (function(): string
 	local source = string.gsub(debug.info(1, "s"), "\\", "/")
 	source = string.match(source, '^%[string "(.*)"%]$') or source
 	local matched = string.match(source, "^(.*)/src/workflow")
@@ -322,9 +322,9 @@ local JIG_ROOT: string = (function(): string
 	return here
 end)()
 
-local function jigRootFor(runRoot: string): string
+local function limenRootFor(runRoot: string): string
 	local normalized = string.gsub(string.gsub(runRoot, "\\", "/"), "/+$", "")
-	if normalized ~= "" and runtime.isFile(`{normalized}/jig.luau`) then
+	if normalized ~= "" and runtime.isFile(`{normalized}/limen.luau`) then
 		if not string.match(normalized, "^%a:") and not string.match(normalized, "^/") then
 			normalized = `{(string.gsub(runtime.cwd(), "\\", "/"))}/{normalized}`
 			normalized = string.gsub(normalized, "/%./", "/") :: string
@@ -332,7 +332,7 @@ local function jigRootFor(runRoot: string): string
 		end
 		return normalized
 	end
-	return JIG_ROOT
+	return LIMEN_ROOT
 end
 
 local function nonEmptyLines(text: string): { string }
@@ -353,15 +353,15 @@ local function parseStdout(stdout: string): (string, { string })
 	return first, nonEmptyLines(rest)
 end
 
--- Runs a gate whose `run` is a command list, expanding `{jig}` and
+-- Runs a gate whose `run` is a command list, expanding `{limen}` and
 -- `{snapshot}` in each argument, executing from the worktree, and judging by
 -- exit code: 0 passes, 1 fails with stdout line 1 as summary and remaining
 -- non-empty lines as findings, and any other exit fails as unable to run.
 local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state: { [string]: any }, attemptNumber: number): Result
 	local command = node.run :: { string }
-	local jigDir = jigRootFor(d.run.root)
+	local limenDir = limenRootFor(d.run.root)
 	local argv = schema.plugs.expand(command, {
-		jig = jigDir,
+		limen = limenDir,
 		snapshot = snapshotPath,
 	}, "workflow")
 	local program = argv[1]
@@ -760,7 +760,7 @@ end
 
 -- An agent node: on arrival it opens its first attempt, preparing a workspace
 -- and the packet's data, rendering the packet into packets/ and the
--- workspace's .jig/local/run/packet.md, and pausing for a client. Closed, the
+-- workspace's .limen/local/run/packet.md, and pausing for a client. Closed, the
 -- attempt is judged by its checks; a failed one opens the next attempt with
 -- the feedback while retries remain. Returns nothing while the run waits on a
 -- client.
@@ -903,14 +903,14 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?, cl
 		local text = implementation.render(runtime.jsonDecode(runtime.readFile(`{dir}/{base}.json`)) :: any)
 		runtime.writeFile(`{dir}/{base}.md`, text)
 		if given.workspace and runtime.isDir(given.workspace) then
-			for _, part in { ".jig", ".jig/local", ".jig/local/run" } do
+			for _, part in { ".limen", ".limen/local", ".limen/local/run" } do
 				local folder = `{given.workspace}/{part}`
 				if not runtime.isDir(folder) then
 					runtime.makeDir(folder)
 				end
 			end
-			if not runtime.isFile(`{given.workspace}/.jig/.gitignore`) then
-				runtime.writeFile(`{given.workspace}/.jig/.gitignore`, "*\n")
+			if not runtime.isFile(`{given.workspace}/.limen/.gitignore`) then
+				runtime.writeFile(`{given.workspace}/.limen/.gitignore`, "*\n")
 			end
 			runtime.writeFile(`{given.workspace}/{workflow.PACKET}`, text)
 		end
@@ -2036,7 +2036,7 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		local awaiting = view.awaiting :: Awaiting
 		if awaiting.kind == "agent" then
 			if options.answer ~= nil then
-				return nil, `{awaiting.node} waits on a client, not an answer: it closes with jig work done`
+				return nil, `{awaiting.node} waits on a client, not an answer: it closes with limen work done`
 			end
 			if options.closing == nil and options.note == nil then
 				return view, nil
@@ -2258,7 +2258,7 @@ function workflow.client(dir: string, session: types.ClientSession, log: ((strin
 end
 
 -- Marks the attempt the run waits on as worked by a launcher's client, or,
--- with nil, as worked by none. `jig work done` reads it, and leaves closing a
+-- with nil, as worked by none. `limen work done` reads it, and leaves closing a
 -- launched attempt to whoever launched it.
 function workflow.launch(dir: string, launched: { launcher: string, attempt: number, transcript: string?, model: string? }?, log: ((string) -> ())?)
 	local view = workflow.read(dir)

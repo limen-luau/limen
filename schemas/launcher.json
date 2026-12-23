@@ -19,7 +19,7 @@
 		},
 		"protocol": {
 			"type": "string",
-			"description": "How jig speaks to the client: stream (the default) reads output lines, while acp drives the client over JSON-RPC 2.0 on stdio.",
+			"description": "How limen speaks to the client: stream (the default) reads output lines, while acp drives the client over JSON-RPC 2.0 on stdio.",
 			"enum": ["stream", "acp"]
 		},
 		"command": {

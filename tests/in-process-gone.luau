@@ -3,7 +3,7 @@
 --
 -- - registering a function as an agent implementation is refused, naming the
 --   agent node kind; a pulled implementation table is accepted;
--- - `--harness` is refused by `jig run` as an unknown option;
+-- - `--harness` is refused by `limen run` as an unknown option;
 -- - built-in client harness modules, `harness.get` and `harness.ids` are gone,
 --   and no file under `src/` names a client;
 -- - the confinement canary runs through `launch.drive` with a launcher and
@@ -42,13 +42,13 @@ local function filesUnder(dir: string): { string }
 end
 
 -- Client names no file under src/ may hold: every client pack id and launcher
--- program, every client name in jig's neutrality settings, plus vendor names.
+-- program, every client name in limen's neutrality settings, plus vendor names.
 local function clientNames(): { string }
 	local set: { [string]: boolean } = {
 		anthropic = true,
 		openai = true,
 	}
-	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/jig/settings/neutrality.json`)) :: any
+	local settings = runtime.jsonDecode(runtime.readFile(`{ROOT}/packs/limen/settings/neutrality.json`)) :: any
 	for _, group in settings.groups or {} do
 		if group.id == "clients" then
 			for _, name in group.names or {} do
@@ -56,7 +56,7 @@ local function clientNames(): { string }
 			end
 		end
 	end
-	for id, launcher in schema.load.clientLaunchers(schema.locate.jigPacks()) do
+	for id, launcher in schema.load.clientLaunchers(schema.locate.limenPacks()) do
 		set[string.lower(id)] = true
 		local first = launcher.command[1]
 		local word = if typeof(first) == "table" then first[1] else first
@@ -111,11 +111,11 @@ return function(report: Report)
 	report(pulledOk, "registering a pulled table as an agent implementation succeeds", tostring(pulledErr or "registered"))
 
 	-- 2. --harness is refused as an unknown option.
-	local cli = runtime.run(runtime.executable, { "run", `{ROOT}/jig.luau`, "run", "workflows/sprint.json", "--harness", "fixture-client" }, { env = { JIG_PERSON = "" } })
+	local cli = runtime.run(runtime.executable, { "run", `{ROOT}/limen.luau`, "run", "workflows/sprint.json", "--harness", "fixture-client" }, { env = { LIMEN_PERSON = "" } })
 	local cliOut = (string.gsub(cli.stderr .. cli.stdout, "%s+$", ""))
 	report(
 		cli.code == 2 and string.find(cliOut, "--harness is not an option", 1, true) ~= nil,
-		"--harness is refused by jig run as an unknown option",
+		"--harness is refused by limen run as an unknown option",
 		`exit {cli.code}: {cliOut}`
 	)
 

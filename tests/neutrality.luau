@@ -62,7 +62,7 @@ return function(report: Report)
 	end
 	local cases = neutrality.scan({
 		{ path = "src/a.luau", text = `-- A build tool, such as cargo, reads it.\n-- cargo reads it.\nlocal kind = "rust"\nlocal project = "{projectName}"\n` },
-		{ path = "src/b.luau", text = 'local dir = ".jig/local/run"\nlocal uri = "^jig://"\n-- JIG_PERSON is read once.\n' },
+		{ path = "src/b.luau", text = 'local dir = ".limen/local/run"\nlocal uri = "^limen://"\n-- LIMEN_PERSON is read once.\n' },
 	})
 	local lines = {}
 	for _, hit in cases do

@@ -176,7 +176,7 @@ local function listCandidatePaths(root: string, snapshot: { [string]: any }?): {
 	local listed = runtime.run("git", { "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard" })
 	if listed.ok then
 		for path in string.gmatch(listed.stdout, "[^%z]+") do
-			if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".jig/local/" then
+			if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".limen/local/" then
 				set[path] = true
 			end
 		end
@@ -186,7 +186,7 @@ local function listCandidatePaths(root: string, snapshot: { [string]: any }?): {
 					local row = entry :: { [string]: unknown }
 					if typeof(row.path) == "string" and row.path ~= "" then
 						local path = string.gsub(row.path :: string, "\\", "/")
-						if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".jig/local/" then
+						if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".limen/local/" then
 							set[path] = true
 						end
 					end
@@ -198,7 +198,7 @@ local function listCandidatePaths(root: string, snapshot: { [string]: any }?): {
 			local full = if dir == "" then root else `{root}/{dir}`
 			for _, name in runtime.listDir(full) do
 				local path = if dir == "" then name else `{dir}/{name}`
-				if name == ".git" or path == ".jig/local" then
+				if name == ".git" or path == ".limen/local" then
 					continue
 				end
 				if runtime.isDir(`{root}/{path}`) then

@@ -407,7 +407,7 @@ export type Fingerprint = {
 	sha256: string?,
 }
 
--- How an open node is closed: by the client, through `jig work done`, or by
+-- How an open node is closed: by the client, through `limen work done`, or by
 -- whoever launched a client that exited without it.
 export type Closing = {
 	by: "client" | "runner",

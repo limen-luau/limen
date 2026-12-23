@@ -6,7 +6,7 @@
 --   naming the disallowed commands and allowed alternatives; exact matches
 --   (including trimmed whitespace), unquoted prose, quoted file names or error
 --   messages, and prose apostrophes do not warn;
--- - end-to-end revise through jig run --resume: prints the warning before the
+-- - end-to-end revise through limen run --resume: prints the warning before the
 --   run resumes, still applies the answer, writes a schema-valid answer.warned
 --   event to events.jsonl, shows the warning in report.md, and adds the client
 --   refusal line under ## Commands in the reopened node's packet;
@@ -40,10 +40,10 @@ local function joined(lines: { string }?): string
 	return table.concat(lines, "; ")
 end
 
-local function jig(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
+local function limen(f: fixtures.Fixture, verb: string, args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/tests/work-child.luau`, f.root, `{f.base}/runs`, verb }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { env = { LIMEN_PERSON = "" } })
 end
 
 local function cleanup(f: fixtures.Fixture, dir: string)
@@ -52,7 +52,7 @@ local function cleanup(f: fixtures.Fixture, dir: string)
 	if tree then
 		pcall(workspace.removeWorktree, runtime :: any, tree, true)
 	end
-	local temp = `{runtime.tempDir()}/jig/{view.run.id}`
+	local temp = `{runtime.tempDir()}/limen/{view.run.id}`
 	if runtime.isDir(temp) then
 		pcall(workspace.remove, runtime, temp)
 	end
@@ -190,7 +190,7 @@ return function(report: Report)
 		local disallowedCmd = "lune run build.luau --all-targets"
 		local allowedCmd = "lune run build.luau"
 		local noteText = `Please run \`{disallowedCmd}\` and check \`src/hello.txt\`.`
-		local res = jig(f, "run", { "--resume", dir, "--answer", "revise", "--to", "implement", "--note", noteText })
+		local res = limen(f, "run", { "--resume", dir, "--answer", "revise", "--to", "implement", "--note", noteText })
 
 		local combined = res.stdout .. res.stderr
 		local warnPos = string.find(combined, "warning: review note names", 1, true)
@@ -207,7 +207,7 @@ return function(report: Report)
 				and namesDisallowed
 				and namesAllowed
 				and noFalseFile,
-			"jig run --resume with a disallowed command in --note warns before resuming, names the command and allowed alternatives, and ignores quoted file names",
+			"limen run --resume with a disallowed command in --note warns before resuming, names the command and allowed alternatives, and ignores quoted file names",
 			`code={res.code}; warnPos={tostring(warnPos)}; awaitPos={tostring(awaitPos)}; out={(string.gsub(combined, "\r?\n", " | "))}`
 		)
 

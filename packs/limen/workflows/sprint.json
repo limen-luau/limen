@@ -19,28 +19,28 @@
 		{
 			"id": "layers",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/layers.luau", "{snapshot}", "packs/jig/settings/layers.json"],
+			"run": ["lune", "run", "{limen}/plugs/layers.luau", "{snapshot}", "packs/limen/settings/layers.json"],
 			"claim": "Imports follow the repository's layer rules",
 			"onFail": "review"
 		},
 		{
 			"id": "neutrality",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/neutrality.luau", "{snapshot}", "packs/jig/settings/neutrality.json"],
+			"run": ["lune", "run", "{limen}/plugs/neutrality.luau", "{snapshot}", "packs/limen/settings/neutrality.json"],
 			"claim": "The framework's files name no project, language or toolchain beyond the baseline",
 			"onFail": "review"
 		},
 		{
 			"id": "schema-conventions",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/schema-conventions.luau", "{snapshot}", "packs/jig/settings/schema-conventions.json"],
+			"run": ["lune", "run", "{limen}/plugs/schema-conventions.luau", "{snapshot}", "packs/limen/settings/schema-conventions.json"],
 			"claim": "Every published schema follows the published-schema conventions and validates against the glossary",
 			"onFail": "review"
 		},
 		{
 			"id": "ownership-coverage",
 			"kind": "gate",
-			"run": ["lune", "run", "{jig}/plugs/ownership-coverage.luau", "{snapshot}", "packs/jig/settings/ownership-coverage.json"],
+			"run": ["lune", "run", "{limen}/plugs/ownership-coverage.luau", "{snapshot}", "packs/limen/settings/ownership-coverage.json"],
 			"claim": "Every tracked file has exactly one owning role in the pack that binds the repository",
 			"onFail": "review"
 		}

@@ -15,10 +15,10 @@
 		},
 		"path": {
 			"$ref": "schema:/common.json#/$defs/siblingPath",
-			"description": "Path to the target checkout, relative to the context repository root; optional in .jig/jig.json, where it defaults to the directory holding .jig/."
+			"description": "Path to the target checkout, relative to the context repository root; optional in .limen/limen.json, where it defaults to the directory holding .limen/."
 		},
 		"pack": {
-			"description": "Pinned context pack in id@version form, or a ./-prefixed relative path resolved from .jig/.",
+			"description": "Pinned context pack in id@version form, or a ./-prefixed relative path resolved from .limen/.",
 			"anyOf": [
 				{ "$ref": "schema:/common.json#/$defs/packRef" },
 				{ "$ref": "#/$defs/packPath" }
@@ -99,19 +99,19 @@
 		},
 		"sources": {
 			"type": "object",
-			"description": "Pack and library repositories keyed by flat pack id or @<library>: each value is a git URL or a repository path (absolute, or relative to .jig/).",
+			"description": "Pack and library repositories keyed by flat pack id or @<library>: each value is a git URL or a repository path (absolute, or relative to .limen/).",
 			"propertyNames": { "$ref": "schema:/common.json#/$defs/sourceKey" },
 			"additionalProperties": { "$ref": "#/$defs/packSource" }
 		},
 		"seats": {
 			"type": "object",
-			"description": "Seated packs keyed by jig/<name> (bundled), <id> (flat sourced), or @<library>/<pack> (library sourced), each holding its pinned version, project settings, optional switched-off part ids, and optional notes.",
+			"description": "Seated packs keyed by limen/<name> (bundled), <id> (flat sourced), or @<library>/<pack> (library sourced), each holding its pinned version, project settings, optional switched-off part ids, and optional notes.",
 			"propertyNames": {
 				"type": "string",
-				"pattern": "^(?:jig/|@[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+				"pattern": "^(?:limen/|@[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
 				"not": {
 					"type": "string",
-					"pattern": "^@jig/"
+					"pattern": "^@limen/"
 				}
 			},
 			"additionalProperties": { "$ref": "#/$defs/packSeat" }
@@ -119,7 +119,7 @@
 	},
 	"$defs": {
 		"packPath": {
-			"description": "A ./-prefixed /-separated relative path inside .jig/, with no drive prefix, backslashes, empty segments, or . / .. segments after ./.",
+			"description": "A ./-prefixed /-separated relative path inside .limen/, with no drive prefix, backslashes, empty segments, or . / .. segments after ./.",
 			"type": "string",
 			"pattern": "^\\./(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*$",
 			"not": {

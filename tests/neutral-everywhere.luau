@@ -1,7 +1,7 @@
 --!strict
 -- Neutrality across the repository: projects and clients are never named
 -- outside where they belong, with an empty baseline for both groups. Every
--- project and client name planted below is read from packs/jig's settings
+-- project and client name planted below is read from packs/limen's settings
 -- rather than spelled here.
 --
 -- Run from tests/run or tests/only neutral-everywhere.
@@ -12,10 +12,10 @@ local workspace = require("@workspace")
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = (string.gsub(string.gsub(runtime.cwd(), "\\", "/"), "/+$", ""))
-local SETTINGS_REL = "packs/jig/settings/neutrality.json"
+local SETTINGS_REL = "packs/limen/settings/neutrality.json"
 
 local function scratch(label: string): string
-	local dir = `{runtime.tempDir()}/jig-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+	local dir = `{runtime.tempDir()}/limen-tests-{label}-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 	workspace.makeDirs(runtime :: any, dir)
 	return dir
 end
@@ -43,7 +43,7 @@ end
 local function runPlug(args: { string }): runtime.RunResult
 	local argv = { "run", `{ROOT}/plugs/neutrality.luau` }
 	table.move(args, 1, #args, #argv + 1, argv)
-	return runtime.run(runtime.executable, argv, { cwd = ROOT, env = { JIG_PERSON = "" } })
+	return runtime.run(runtime.executable, argv, { cwd = ROOT, env = { LIMEN_PERSON = "" } })
 end
 
 local function trim(res: runtime.RunResult): string
@@ -59,7 +59,7 @@ return function(report: Report)
 	local settingsText = runtime.readFile(`{ROOT}/{SETTINGS_REL}`)
 	local settings = runtime.jsonDecode(settingsText) :: { [string]: any }
 
-	-- 1. jig's settings declare projects, clients and toolchains groups, and
+	-- 1. limen's settings declare projects, clients and toolchains groups, and
 	--    hold an empty baseline for projects and clients.
 	local byId: { [string]: any } = {}
 	for _, group in settings.groups or {} do
@@ -75,7 +75,7 @@ return function(report: Report)
 	local toolchains: { string } = if toolchainsGroup then toolchainsGroup.names or {} else {}
 	report(
 		#projects > 0 and #clients > 0 and #toolchains > 0,
-		"packs/jig/settings/neutrality.json defines non-empty projects, clients and toolchains groups",
+		"packs/limen/settings/neutrality.json defines non-empty projects, clients and toolchains groups",
 		`projects={#projects}, clients={#clients}, toolchains={#toolchains}`
 	)
 
@@ -96,19 +96,19 @@ return function(report: Report)
 	end
 	report(
 		#nonEmptyBaseline == 0,
-		"jig's neutrality baseline is empty for projects and clients",
+		"limen's neutrality baseline is empty for projects and clients",
 		if #nonEmptyBaseline == 0 then "0 entries" else table.concat(nonEmptyBaseline, ", ")
 	)
 
-	-- 2. The plug passes on this repository with packs/jig's settings.
+	-- 2. The plug passes on this repository with packs/limen's settings.
 	local onRepo = runPlug({ ROOT, SETTINGS_REL })
 	report(
 		onRepo.code == 0 and contains(onRepo.stdout, "nothing new"),
-		"plugs/neutrality.luau passes on this repository with packs/jig/settings/neutrality.json",
+		"plugs/neutrality.luau passes on this repository with packs/limen/settings/neutrality.json",
 		trim(onRepo)
 	)
 
-	-- 3. Planted project and client names against jig's settings on a fixture repo.
+	-- 3. Planted project and client names against limen's settings on a fixture repo.
 	local projectName = projects[1] or ""
 	-- Pick two client names that own distinct packs/{name}/ directories.
 	local ownClients: { string } = {}
@@ -121,35 +121,35 @@ return function(report: Report)
 	local clientA = ownClients[1] or ""
 	local clientB = ownClients[2] or ""
 
-	local jigCopy = `{base}/jig-fixture`
+	local limenCopy = `{base}/limen-fixture`
 	local copySettings = runtime.jsonDecode(settingsText) :: { [string]: any }
 	copySettings.against = nil
 	copySettings.baseline = {}
-	write(`{jigCopy}/{SETTINGS_REL}`, copySettings)
-	write(`{jigCopy}/README.md`, `Documentation may mention {clientA}.\n`)
-	write(`{jigCopy}/docs/guide.md`, `Docs may mention {clientA}.\n`)
-	write(`{jigCopy}/tests/clean.luau`, "return function() end\n")
-	initRepo(jigCopy)
+	write(`{limenCopy}/{SETTINGS_REL}`, copySettings)
+	write(`{limenCopy}/README.md`, `Documentation may mention {clientA}.\n`)
+	write(`{limenCopy}/docs/guide.md`, `Docs may mention {clientA}.\n`)
+	write(`{limenCopy}/tests/clean.luau`, "return function() end\n")
+	initRepo(limenCopy)
 
-	local cleanFixture = runPlug({ jigCopy, SETTINGS_REL })
+	local cleanFixture = runPlug({ limenCopy, SETTINGS_REL })
 	report(
 		cleanFixture.code == 0,
-		"the settings file itself, and a client named in README.md and docs/, are not flagged under jig's settings",
+		"the settings file itself, and a client named in README.md and docs/, are not flagged under limen's settings",
 		trim(cleanFixture)
 	)
 
-	write(`{jigCopy}/docs/guide.md`, `Docs may mention {projectName}.\n`)
-	local docsProject = runPlug({ jigCopy, SETTINGS_REL })
+	write(`{limenCopy}/docs/guide.md`, `Docs may mention {projectName}.\n`)
+	local docsProject = runPlug({ limenCopy, SETTINGS_REL })
 	report(
 		projectName ~= "" and docsProject.code == 1 and contains(docsProject.stdout, `docs/guide.md names "{projectName}" 1 time(s)`),
-		"a project named in docs/ fails plugs/neutrality.luau under jig's settings",
+		"a project named in docs/ fails plugs/neutrality.luau under limen's settings",
 		trim(docsProject)
 	)
-	write(`{jigCopy}/docs/guide.md`, `Docs may mention {clientA}.\n`)
+	write(`{limenCopy}/docs/guide.md`, `Docs may mention {clientA}.\n`)
 
 	-- Planted project name in a test file fails it.
-	write(`{jigCopy}/tests/planted-project.luau`, `local sample = "{projectName}"\nreturn sample\n`)
-	local projectFail = runPlug({ jigCopy, SETTINGS_REL })
+	write(`{limenCopy}/tests/planted-project.luau`, `local sample = "{projectName}"\nreturn sample\n`)
+	local projectFail = runPlug({ limenCopy, SETTINGS_REL })
 	report(
 		projectName ~= ""
 			and projectFail.code == 1
@@ -157,11 +157,11 @@ return function(report: Report)
 		"a planted project name in a test file fails plugs/neutrality.luau",
 		trim(projectFail)
 	)
-	runtime.removeFile(`{jigCopy}/tests/planted-project.luau`)
+	runtime.removeFile(`{limenCopy}/tests/planted-project.luau`)
 
 	-- Planted client name outside its pack fails it.
-	write(`{jigCopy}/tests/planted-client.luau`, `local client = "{clientA}"\nreturn client\n`)
-	local clientOutside = runPlug({ jigCopy, SETTINGS_REL })
+	write(`{limenCopy}/tests/planted-client.luau`, `local client = "{clientA}"\nreturn client\n`)
+	local clientOutside = runPlug({ limenCopy, SETTINGS_REL })
 	report(
 		clientA ~= ""
 			and clientOutside.code == 1
@@ -169,11 +169,11 @@ return function(report: Report)
 		"a planted client name outside its pack fails plugs/neutrality.luau",
 		trim(clientOutside)
 	)
-	runtime.removeFile(`{jigCopy}/tests/planted-client.luau`)
+	runtime.removeFile(`{limenCopy}/tests/planted-client.luau`)
 
 	-- Planted client name inside its own pack passes.
-	write(`{jigCopy}/packs/{clientA}/check.luau`, `local client = "{clientA}"\nreturn client\n`)
-	local clientInside = runPlug({ jigCopy, SETTINGS_REL })
+	write(`{limenCopy}/packs/{clientA}/check.luau`, `local client = "{clientA}"\nreturn client\n`)
+	local clientInside = runPlug({ limenCopy, SETTINGS_REL })
 	report(
 		clientA ~= "" and clientInside.code == 0,
 		"a planted client name inside its own pack passes plugs/neutrality.luau",
@@ -181,8 +181,8 @@ return function(report: Report)
 	)
 
 	-- Planted client name inside another client's pack fails.
-	write(`{jigCopy}/packs/{clientB}/cross.luau`, `local other = "{clientA}"\nreturn other\n`)
-	local clientCross = runPlug({ jigCopy, SETTINGS_REL })
+	write(`{limenCopy}/packs/{clientB}/cross.luau`, `local other = "{clientA}"\nreturn other\n`)
+	local clientCross = runPlug({ limenCopy, SETTINGS_REL })
 	report(
 		clientA ~= ""
 			and clientB ~= ""

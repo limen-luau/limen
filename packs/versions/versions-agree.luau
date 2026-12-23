@@ -8,7 +8,7 @@
 -- Exit codes: 0 passes, 1 fails with findings on stdout lines 2+, 2 could not run.
 
 local declared = require("./declared")
-local runtime = require("@jig/runtime")
+local runtime = require("@limen/runtime")
 local schemes = require("./schemes")
 
 type GroupResult = {

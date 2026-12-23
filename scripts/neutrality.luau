@@ -1,6 +1,6 @@
 --!strict
 -- Neutrality helpers for this repository's scripts and tests, backed by
--- @conventions/neutrality and packs/jig/settings/neutrality.json.
+-- @conventions/neutrality and packs/limen/settings/neutrality.json.
 
 local core = require("@conventions/neutrality")
 local runtime = require("@runtime")
@@ -9,7 +9,7 @@ export type File = core.File
 export type Hit = core.Hit
 export type Counts = core.Counts
 
-local SETTINGS_REL = "packs/jig/settings/neutrality.json"
+local SETTINGS_REL = "packs/limen/settings/neutrality.json"
 
 local function normalizePath(path: string): string
 	local out = string.gsub(path, "\\", "/")
@@ -89,7 +89,7 @@ function neutrality.files(root: string): { File }
 	local listed = runtime.run("git", { "-C", normalizedRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard" })
 	if listed.ok then
 		for path in string.gmatch(listed.stdout, "[^%z]+") do
-			if string.sub(path, 1, 5) ~= ".git/" and string.sub(path, 1, 11) ~= ".jig/local/" then
+			if string.sub(path, 1, 5) ~= ".git/" and string.find(path, ".limen/local/", 1, true) ~= 1 then
 				table.insert(candidates, path)
 			end
 		end
@@ -98,7 +98,7 @@ function neutrality.files(root: string): { File }
 			local full = if dir == "" then normalizedRoot else `{normalizedRoot}/{dir}`
 			for _, name in runtime.listDir(full) do
 				local path = if dir == "" then name else `{dir}/{name}`
-				if name == ".git" or path == ".jig/local" then
+				if name == ".git" or path == ".limen/local" then
 					continue
 				end
 				if runtime.isDir(`{normalizedRoot}/{path}`) then

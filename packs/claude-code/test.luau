@@ -92,7 +92,7 @@ return function(report: Report)
 		run = "/r",
 		usd = 1,
 		turns = 20,
-		allow = { "lune run build.luau", "/jig work done /r", "lune run jig work done /r *" },
+		allow = { "lune run build.luau", "/limen work done /r", "lune run limen work done /r *" },
 	}
 	local program, hardened = launch.argv(claude, values)
 	local _, bare = launch.argv(claude, values, true)
@@ -104,7 +104,7 @@ return function(report: Report)
 		program == "claude"
 			and string.find(joined, "-p PROMPT", 1, true) ~= nil
 			and string.find(joined, "--max-budget-usd 1.00 --max-turns 20", 1, true) ~= nil
-			and string.find(joined, "Bash(lune run build.luau) Bash(/jig work done /r)", 1, true) ~= nil
+			and string.find(joined, "Bash(lune run build.luau) Bash(/limen work done /r)", 1, true) ~= nil
 			and string.find(joined, "--model", 1, true) == nil
 			and string.find(table.concat(modelled, " "), "--model claude-haiku-4-5", 1, true) ~= nil,
 		"the Claude Code launcher fills its template: prompt, budget, allowed commands, and optional model",
@@ -122,22 +122,22 @@ return function(report: Report)
 		bareJoined
 	)
 	report(
-		table.find(hardened, "Bash(lune run jig work done /r *)") ~= nil,
+		table.find(hardened, "Bash(lune run limen work done /r *)") ~= nil,
 		"a launcher that does not match by prefix keeps an allowed command's * as it is",
 		joined
 	)
 
 	-- Quoted path forms for commands matched as written.
 	do
-		local JIG = "C:/Users/someone/jig/jig.luau"
-		local RUN = "C:/Users/someone/jig/runs/20261126T190825Z-3efcd3"
-		local SHOW = `lune run {JIG} work show {RUN}`
+		local LIMEN = "C:/Users/someone/limen/limen.luau"
+		local RUN = "C:/Users/someone/limen/runs/20261126T190825Z-3efcd3"
+		local SHOW = `lune run {LIMEN} work show {RUN}`
 		local _, qArgs = launch.argv(claude, { prompt = "PROMPT", workspace = "/w", run = RUN, allow = { SHOW } })
 		local forms = {
 			`Bash({SHOW})`,
-			`Bash(lune run "{JIG}" work show "{RUN}")`,
-			`Bash(lune run '{JIG}' work show '{RUN}')`,
-			`PowerShell(lune run "{JIG}" work show "{RUN}")`,
+			`Bash(lune run "{LIMEN}" work show "{RUN}")`,
+			`Bash(lune run '{LIMEN}' work show '{RUN}')`,
+			`PowerShell(lune run "{LIMEN}" work show "{RUN}")`,
 		}
 		local missing = {}
 		for _, form in forms do
@@ -155,7 +155,7 @@ return function(report: Report)
 	-- Upward instruction files: CLAUDE.md and AGENTS.md are detected in and above a worktree.
 	do
 		local upward, configs = workspace.upwardOf((pack :: schema.LoadedPack).launchers, runtime.env)
-		local dir = `{runtime.tempDir()}/jig-tests-claude-upward-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
+		local dir = `{runtime.tempDir()}/limen-tests-claude-upward-{string.sub(runtime.sha256(tostring(os.clock()) .. tostring(math.random())), 1, 8)}`
 		local inner = `{dir}/work`
 		workspace.makeDirs(runtime :: any, inner)
 		local clean = workspace.instructions(runtime :: any, inner, upward, configs)

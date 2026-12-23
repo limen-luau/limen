@@ -361,11 +361,11 @@ return function(report: Report)
 
 		local frameworkNameErrs = checker.validatePublished({
 			["$schema"] = checker.DRAFT,
-			["$id"] = "schema:/jig/example.json",
+			["$id"] = "schema:/limen/example.json",
 			version = "0.1.0",
 			layer = "socket",
 			type = "object",
-		}, glossary, "jig/example.json")
+		}, glossary, "limen/example.json")
 		report(
 			contains(frameworkNameErrs, "must not contain the framework's name"),
 			"a published schema whose $id contains the framework's name is refused",
@@ -760,7 +760,7 @@ return function(report: Report)
 		)
 
 		-- Mutual structural cross-schema recursion through load.schemas on disk.
-		local tempDir = `{runtime.tempDir()}/jig-tests-{runner.uniqueId("cross-schemas")}`
+		local tempDir = `{runtime.tempDir()}/limen-tests-{runner.uniqueId("cross-schemas")}`
 		workspace.makeDirs(runtime :: any, `{tempDir}/sub`)
 		runtime.writeFile(`{tempDir}/glossary.json`, runtime.readFile("schemas/glossary.json"))
 		runtime.writeFile(

@@ -1,6 +1,6 @@
 {
 	"id": "gemini",
-	"description": "Gemini CLI 0.36, headless, printing stream-json so its turns and tool calls are read; it reports no spend, as a subscription pays for it, and no MCP servers. Approval mode yolo runs every tool call without asking: that is how it works unattended, not what confines it. The gates are the boundary. Its hardening loads no extension and allows only an MCP server name no server has, since an empty name is refused. Its --sandbox is left out: the sandbox is a container that holds neither this repository's jig nor the run directory, so a client in it could not finish its node.",
+	"description": "Gemini CLI 0.36, headless, printing stream-json so its turns and tool calls are read; it reports no spend, as a subscription pays for it, and no MCP servers. Approval mode yolo runs every tool call without asking: that is how it works unattended, not what confines it. The gates are the boundary. Its hardening loads no extension and allows only an MCP server name no server has, since an empty name is refused. Its --sandbox is left out: the sandbox is a container that holds neither this repository's limen nor the run directory, so a client in it could not finish its node.",
 	"command": [
 		"gemini",
 		"-p",
