@@ -2,10 +2,10 @@
 
 Context packs can define typed Markdown document kinds so a repository can
 validate structured documents, cross-document references, relative body links,
-and derived statuses beneath its target planning directory without building any
-planning methodology into jig. Core tooling defines no built-in document kinds
-and no planning methodology terminology; every kind comes exclusively from
-packs.
+and derived statuses across its default document root and active seat folders
+without building any planning methodology into jig. Core tooling defines no
+built-in document kinds and no planning methodology terminology; every kind
+comes exclusively from packs.
 
 ## Defining document kinds
 
@@ -138,7 +138,8 @@ loading without seats cannot satisfy references to external seated packs unless
 kind resolution is deferred until all participating packs are loaded (see
 [schemas.md#interfaces](schemas.md#interfaces)). Disabling guides or checks
 through a seat's `off` exclusions leaves that seat's document kinds active and
-available for specialization and validation.
+available for specialization and validation, and never suppresses typed
+documents stored in that seat's folder.
 
 Qualified kind names must stay consistent across every active pack and layer.
 Identical duplicates coming from shared base layers deduplicate and harmonize
@@ -181,8 +182,11 @@ documents cannot reuse the same key.
 Setting `references` on a kind maps front matter field names to target kinds
 with single (`many: false`, the default) or list (`many: true`) cardinality.
 References resolve across the target's primary pack and every active seated
-pack, and a reference targeting a base kind accepts documents of any
-specialized descendant kind, including cross-pack descendants.
+pack, and across the default document root and all active seat folders in every
+direction. A reference targeting a base kind accepts documents of any
+specialized descendant kind, including cross-pack descendants, and resolved
+targets carry each document's logical identifier (unprefixed for default-root
+documents and prefixed with `<seat-key>/` for seat documents).
 
 Validation verifies that every referenced target kind exists in the active
 registry and declares a `key`. Unknown target kinds, keyless target kinds,
@@ -199,16 +203,24 @@ lists.
 ### Relative Markdown body links
 
 Validation inspects relative Markdown links inside each typed document's body
-to catch broken links inside the target planning directory. It checks inline
-links (`[label](target)`), image links (`![alt](target)`), and reference-style
-link definitions (`[id]: target`) while ignoring fenced code blocks, HTML
-comments, and inline code spans.
+strictly within that document's own root directory: its seat folder for seat
+documents, or the default document root for default-root documents. Checking
+links within each document's own root lets intra-seat and sibling relative
+links inside seat folders resolve naturally while keeping broken link reports
+scoped with the seat prefix. Validation checks inline links (`[label](target)`),
+image links (`![alt](target)`), and reference-style link definitions
+(`[id]: target`) while ignoring fenced code blocks, HTML comments, and inline
+code spans.
 
 External URLs, fragment-only anchors (`#heading`), root-absolute targets
-(`/path`), and relative links traversing above the document root are ignored.
-Before checking file existence, jig strips query strings and fragments from
-each target path and retries the percent-decoded path when the literal path is
-absent.
+(`/path`), and relative links traversing above the document's own root are
+ignored. Before checking file existence, jig strips query strings and fragments
+from each target path and retries the percent-decoded path when the literal
+path is absent. Broken relative links in seat documents report the
+seat-prefixed target. Because relative Markdown links validate strictly within
+each document's own root, cross-root links between seat folders and the default
+document root must use keyed front matter references rather than relative
+Markdown links.
 
 ## Status plugs
 
@@ -225,7 +237,7 @@ A status plug is a command array whose entries may contain three placeholders:
 | Placeholder | Expands to |
 | :--- | :--- |
 | `{pack}` | Directory of the originating pack layer that declared the status plug, even when inherited across packs by a specialized kind |
-| `{document}` | Path to the matched document being evaluated |
+| `{document}` | Logical identifier of the matched document being evaluated (unprefixed for default-root documents and prefixed with `<seat-key>/` for seat-folder documents) |
 | `{index}` | Path to the temporary per-command JSON index file |
 
 Jig executes a status plug once per matched document per command in the target
@@ -255,15 +267,16 @@ an external script errors or misbehaves.
 To avoid repeating document discovery and run-history collection for every
 document, jig builds and writes the `{index}` JSON file lazily at most once per
 command (only when at least one status plug executes) and deletes it when the
-command completes. Every discovered document across the full corpus appears in
-the index even when the command filters output with `--kind`.
+command completes. Every discovered document across the default document root
+and all active seat folders appears in the index even when the command filters
+output with `--kind`.
 
 | Index field | Rules and contents |
 | :--- | :--- |
 | `version` | Payload format integer `1` |
 | `target` | Target identifier |
 | `root` | Normalized planning root path |
-| `documents` | All discovered typed documents, each carrying `path`, `file`, `kind`, `version`, `title`, `key`, `fields` (with empty front matter arrays serialized as JSON arrays `[]`), and resolved `references` |
+| `documents` | All discovered typed documents across the default root and active seat folders, each carrying `path` (its logical identifier, prefixed with `<seat-key>/` for seat documents), `file`, `kind`, `version`, `title`, `key`, `fields` (with empty front matter arrays serialized as JSON arrays `[]`), and cross-root resolved `references` |
 | `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, flattened brief front matter (core fields alongside top-level `Brief.extra` entries, with the `extra` container key omitted and core fields taking precedence on collisions), `started`, `outcome`, `integration`, and `closed` |
 
 Target runs included in `runs` are filtered to the current target by checkout
@@ -286,16 +299,70 @@ event streams, or git commit history beyond recorded integration fields.
 
 ## Authoring typed documents
 
-Typed documents live beneath a target's planning directory (`planning.root` in
-the target manifest, defaulting to `.artifacts` inside the target checkout).
-Discovery scans Markdown files recursively beneath that directory while
-skipping Git metadata folders.
+Typed documents live in two places: beneath a target's default document root
+(`planning.root` in the target manifest, defaulting to `.artifacts` inside the
+target checkout), and inside active seat folders under `.jig/seats/`. Keeping
+project seat documents beside `.jig/jig.json` co-locates them with project
+configuration, while giving standalone target manifests stored outside the
+checkout a predictable `.jig/seats/` location inside the checkout. Existing
+briefs, records, and notes live under the default document root.
+
+Each active seat stores its typed Markdown documents inside a subfolder of
+`.jig/seats/` matching its exact seat key with no version segment: one
+directory level for a bare sourced seat key, or a child folder beneath `jig/`
+for a bundled seat key. Prepending the seat key and a slash to every
+seat-folder document's logical identifier prevents collisions when multiple
+seats hold identically named relative files and keeps seat ownership explicit
+across listings, inspection, validation, cross-root references, status
+indexing, and JSON output. Default-root documents retain their slash-separated
+relative path without a prefix.
+
+| Location or rule | Layout and behavior |
+| :--- | :--- |
+| Default document root | `planning.root` in the target manifest (default `.artifacts` inside the checkout); documents keep their slash-separated path relative to this root |
+| Seat folders root | `seats/` directly beside `.jig/jig.json` for project targets, or `<checkout>/.jig/seats/` for standalone target files stored outside the checkout |
+| Sourced seat folder | `.jig/seats/<pack-id>/` matching the bare seat key verbatim with no version segment; document identifiers take the form `<pack-id>/<relative-path>` |
+| Bundled seat folder | `.jig/seats/jig/<pack-id>/` matching the bundled `jig/<pack-id>` seat key verbatim with no version segment; document identifiers take the form `jig/<pack-id>/<relative-path>` |
+| Discovery and git | Scans Markdown files recursively across the default root and active seat folders while skipping Git metadata. Filesystem traversal finds seat folders even when `.jig/` is excluded from git, and run worktrees created from git never receive copies of seat folders |
+| Ordering | Discovered documents across all roots sort lexicographically by logical identifier, breaking ties by full underlying location |
+| Seat `off` exclusions | Suppress only guides and checks; never disable a seat's document kinds or typed documents stored in its seat folder |
 
 Only Markdown files whose leading triple-dash (`---`) YAML front matter
 includes a `kind` entry act as typed documents. Markdown files without a `kind`
 key, such as informal notes or anchored notes (see [notes.md](notes.md)), are
 skipped during discovery and validation so existing repositories can adopt
-typed documents incrementally without disrupting legacy Markdown files.
+typed documents incrementally without disrupting legacy Markdown files, and fail
+inspection if passed explicitly to `jig docs show`.
+
+Every document placed inside a seat folder must use a kind defined by that
+seat's pack or extending one via inheritance from any active pack. Allowing
+specialized descendants from other active packs lets project-local or companion
+packs customize a seated pack's base kinds while keeping those customized
+documents organized in the owning seat folder. Using a kind unrelated to that
+seat fails validation while naming the document, qualified kind, seat key, and
+pack.
+
+Seat folder auditing catches mistyped, stale, or orphaned directories without
+blocking teams that seat a pack before creating its documents:
+
+- **Unmatched seat folders fail validation.** Any directory inside `seats/`
+  (ignoring Git metadata and regular files) that matches no active seat key
+  fails `jig docs check`. The built-in `jig` scope folder and scope prefixes
+  present among active seats are checked one level deeper and fail if empty or
+  holding unknown subfolders; an abandoned custom scope folder with no active
+  seats under that prefix is reported once at the scope directory level rather
+  than per nested child folder.
+- **Missing seat folders emit non-failing notices.** An active seated pack
+  defining at least one document kind without a seat folder produces a
+  non-failing notice (`notice: ...` in text output, or an entry in the
+  top-level `notices` array in validation JSON output) and still lets
+  validation exit `0` when no problems exist. Seated packs that define no
+  document kinds emit no notice.
+
+Running `jig docs check` with `--kind` still audits every seat folder and
+reports unmatched-folder problems and missing-folder notices across all active
+seats regardless of the kind filter. Seat audit problems and notices format
+folder references using the conventional hidden `.jig` directory name.
 
 ```markdown
 ---
@@ -362,9 +429,9 @@ lune run jig docs check <target> [--kind <id>] [--format text | json]
 
 | Command | Arguments | Default and behavior |
 | :--- | :--- | :--- |
-| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Text mode lists matched typed documents beneath the target planning directory as tab-separated relative location, kind (annotated inline with its nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.2.0`) with `problems` omitted |
-| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document location resolved relative to the planning root, checkout root, or as a full location. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.2.0`) with `problems` omitted |
-| `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, references, relative body links, and forbidden written `status` fields; exits `0` when clean or `1` when problems exist. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema (version `0.2.0`) with top-level and per-document `problems` arrays |
+| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Scans both the default document root and active seat folders, sorting results lexicographically by logical identifier (unprefixed for default-root documents and `<seat-key>/<relative-path>` for seat documents). Text mode lists matched typed documents as tab-separated logical identifier, kind (annotated inline with its nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
+| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document reference. Matches explicit arguments against active seat key prefixes from longest to shortest before checking default-root, checkout-relative, configuration-relative, and direct paths, preventing shorter seat keys from shadowing longer or scoped keys while allowing inspection by either logical prefixed identifier or checkout-relative path. Untyped Markdown files lacking a `kind` front matter field fail inspection. Text mode displays path, kind, optional `base` metadata row (naming the nearest foreign ancestor `<pack>/<kind>` when inherited from an external pack, omitted for root kinds and same-pack specializations), version, optional title, optional key, optional derived status with parenthesized detail, fields, optional cross-root resolved references, and sections (omitting base, key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema (version `0.3.0`) with `problems` and `notices` omitted |
+| `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, cross-root references, per-root relative body links, forbidden written `status` fields, seat kind ownership, and seat folder matching. Emits `notice: ...` lines for kind-bearing active seats lacking a seat folder; exits `0` when no problems exist (even with notices) or `1` when any problem exists. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema (version `0.3.0`) with top-level and per-document `problems` arrays and an optional top-level `notices` array (omitted when empty) |
 
 Because default text-mode `jig docs check` skips status plugs, broken status
 plugs surface through `jig docs list`, `jig docs show`, or
@@ -381,13 +448,74 @@ every matching qualified candidate.
 
 Passing `--format json` to `list`, `show`, or `check` emits a version-1 JSON
 document conforming to the published socket-layer documents output schema
-(version `0.2.0`; see
+(version `0.3.0`; see
 [schemas.md#documents-output-schema](schemas.md#documents-output-schema)).
-Each document entry carries an optional `baseKind` string formatted as
-`<pack>/<kind>` naming the nearest ancestor declared outside the kind's own
-pack, omitted for root kinds and same-pack specializations. Top-level and
-per-document `problems` arrays appear only for `check` and are omitted for
-`list` and `show`.
+Each document entry carries a required `path` string holding its logical
+identifier (prepended with `<seat-key>/` for seat documents) and an optional
+`baseKind` string formatted as `<pack>/<kind>` naming the nearest ancestor
+declared outside the kind's own pack, omitted for root kinds and same-pack
+specializations. Top-level and per-document `problems` arrays appear only for
+`check` and are omitted for `list` and `show`; the optional top-level `notices`
+array appears only for `check` when at least one notice applies, and is omitted
+when empty or outside validation.
+
+### Output examples
+
+Suppose `recipe-box` holds one proposal under its default planning root
+(`.artifacts/proposals/quarter-cup.md`), one review inside a sourced seat
+folder (`.jig/seats/audit-checks/reviews/q1.md`), and one guide inside a
+bundled seat folder (`.jig/seats/jig/handbook/guides/safety.md`). In
+`jig docs list` text output, columns are separated by tabs and sorted
+lexicographically by logical identifier:
+
+```text
+audit-checks/reviews/q1.md	audit-checks/review	0.1.0	Quarterly kitchen audit
+jig/handbook/guides/safety.md	handbook/guide	0.1.0	Oven safety checklist
+proposals/quarter-cup.md	recipe-box/proposal	0.1.0	Quarter-cup rounding rule
+```
+
+Passing `--format json` to `jig docs list` emits the same logical identifiers
+in each document record's `path` field, with `problems` and `notices` omitted:
+
+```json
+{
+  "version": 1,
+  "target": "recipe-box",
+  "documents": [
+    {
+      "path": "audit-checks/reviews/q1.md",
+      "kind": "audit-checks/review",
+      "version": "0.1.0",
+      "title": "Quarterly kitchen audit",
+      "key": "rev-1",
+      "fields": { "id": "rev-1" },
+      "sections": []
+    },
+    {
+      "path": "jig/handbook/guides/safety.md",
+      "kind": "handbook/guide",
+      "version": "0.1.0",
+      "title": "Oven safety checklist",
+      "fields": {},
+      "sections": []
+    },
+    {
+      "path": "proposals/quarter-cup.md",
+      "kind": "recipe-box/proposal",
+      "version": "0.1.0",
+      "title": "Quarter-cup rounding rule",
+      "key": "prop-1",
+      "fields": { "id": "prop-1" },
+      "sections": []
+    }
+  ]
+}
+```
+
+When an active seated pack declares at least one document kind without a folder
+under `.jig/seats/`, `jig docs check` prints a non-failing line prefixed with
+`notice: ` in text mode (or populates the top-level `notices` array in JSON
+mode) and still exits `0` when no problems exist.
 
 ### Rendering and JSON interfaces
 
@@ -395,7 +523,8 @@ per-document `problems` arrays appear only for `check` and are omitted for
 | :--- | :--- | :--- |
 | `docs.renderList` | `(items, statuses?, registry?) -> list of display lines` | `registry` defaults to `nil` (no base annotations rendered). Appends an inline base annotation when a kind inherits from an external pack |
 | `docs.renderShow` | `(document, status?, key?, references?, loadedKind?) -> list of display lines` | `loadedKind` defaults to `nil` (base row omitted). Emits a `base` metadata row when `loadedKind` inherits from an external pack |
-| `docs.buildJson` | `(targetId, items, analysis, statuses, problems?, registry?) -> DocumentsOutput` | `registry` defaults to `nil` (`baseKind` omitted from emitted records). Builds the version-1 `DocumentsOutput` payload (schema version `0.2.0`), setting optional `baseKind` to `<pack>/<kind>` for the nearest foreign ancestor when a kind inherits from another pack |
+| `docs.buildJson` | `(targetId, items, analysis, statuses, problems?, registry?) -> DocumentsOutput` | `registry` defaults to `nil` (`baseKind` omitted from emitted records). Builds the version-1 `DocumentsOutput` payload (schema version `0.3.0`), setting optional `baseKind` to `<pack>/<kind>` for the nearest foreign ancestor when a kind inherits from another pack |
 
-Concrete planning kinds, kind schema version conversions, per-seat planning
-directories, and importing existing planning document sets are not built yet.
+Concrete planning kinds, kind schema version conversions, importing existing
+documents into typed forms, and relocating briefs, records, and notes from the
+default document root into seat folders are not built yet.

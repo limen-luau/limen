@@ -293,8 +293,8 @@ repository sources for their own dependencies, editable working-copy pack links
 without tagging each revision, a shared pack registry, aggregating multiple
 graph errors in a single install pass, automatic cleanup of obsolete
 directories under `.jig/local/packs/` after a pack id is no longer reachable,
-and placing other rebuildable artifacts (such as cached data, seat directories,
-and run exchange artifacts) inside `.jig/local/` are not built yet.
+and placing other rebuildable artifacts (such as cached data and
+run exchange artifacts) inside `.jig/local/` are not built yet.
 
 ## Pack helper API and compatibility
 
@@ -486,7 +486,9 @@ identifier mismatches, missing guides, unknown `off` exclusions, and version
 mismatches while naming both expected and actual versions. Gathering primary
 and seated packs together lets document kinds specialize across the primary
 pack and any seated packs regardless of seat key order, and excluding guides or
-checks through `off` leaves that seat's document kinds active. Because opening
+checks through `off` leaves that seat's document kinds and any typed documents
+stored in its `.jig/seats/<seat-key>/` folder active (see
+[documents.md](documents.md)). Because opening
 an agent packet loads seated packs immediately, seat errors abort before the
 agent session begins; version drift occurring after packet creation is still
 rejected during post-work command checks.
@@ -1061,7 +1063,8 @@ When a target loads, jig gathers its primary pack and all seated packs together
 before resolving kinds into one registry. A kind can specialize any base kind
 declared in the primary pack's layer stack or in any seated pack and its layers
 irrespective of seat key order, and disabling guides or checks through a seat's
-`off` exclusions leaves that seat's kinds available. All single-pack semantics
+`off` exclusions leaves that seat's kinds and any typed documents in its seat
+folder under `.jig/seats/` active. All single-pack semantics
 carry over across pack boundaries: schema narrowing checks, inherited keys and
 references, `{pack}` directory binding on inherited status plugs to the
 originating base pack, shared key uniqueness across an inheritance hierarchy,

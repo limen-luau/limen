@@ -128,7 +128,7 @@ pack manifests (version `0.5.0`), document kinds (version `0.2.0`), roles
 `0.2.0`), policies, and workflows (standalone graphs and override documents,
 version `0.2.0`), the gate snapshot schema (version `0.2.0`), the findings
 document schema for seated pack checks, the documents output schema (version
-`0.2.0`) describing version-1 `jig docs --format json` output, three live run
+`0.3.0`) describing version-1 `jig docs --format json` output, three live run
 and session observability schemas covering per-run event logs (`run-event`,
 version `0.7.0`), the runs-level active index (`active-runs`), and per-session
 neutral event logs (`session-event`, version `0.2.0`), and the catalog schema
@@ -338,18 +338,19 @@ failing the check if the file contains malformed JSON or schema violations.
 
 ## Documents output schema
 
-A published JSON Schema Draft 2020-12 documents output schema (version `0.2.0`,
+A published JSON Schema Draft 2020-12 documents output schema (version `0.3.0`,
 `socket` layer) specifies the version-1 JSON payload printed by
 `jig docs list`, `jig docs show`, and `jig docs check` when passed
 `--format json` (see [documents.md](documents.md)). Publishing a self-contained
 schema lets downstream viewers and automation consume document metadata,
-resolved cross-document references, level-2 section outlines, derived statuses,
-and validation diagnostics without parsing Markdown files directly.
+cross-root resolved references, level-2 section outlines, derived statuses,
+validation diagnostics, and seat audit notices without parsing Markdown files
+directly.
 
 | Shape | Required fields | Optional fields and rules |
 | :--- | :--- | :--- |
-| Documents root | `version` (integer `1`), `target`, `documents` (array of document entries) | `problems` (top-level array of problem diagnostics, included only for `jig docs check` and omitted for `list` and `show`) |
-| Document entry | `path` | Carries optional `kind`, `baseKind` (string formatted as `<pack>/<kind>` identifying the nearest ancestor declared outside the kind's own pack; omitted for root kinds and same-pack specializations), `version`, `title`, and `key` (non-empty string or finite number when present), `fields` (with empty front matter arrays serialized as JSON arrays `[]` rather than empty objects), `references` (map of resolved document paths; when a multi-key reference field contains both valid and missing keys, only resolved paths appear while missing entries emit validation errors), level-2 `sections` with `line`, optional derived `status` (see [documents.md#status-plugs](documents.md#status-plugs)), and optional per-document `problems` (included only for `jig docs check` and omitted for `list` and `show`) |
+| Documents root | `version` (integer `1`), `target`, `documents` (array of document entries) | `problems` (top-level array of problem diagnostics, included only for `jig docs check` and omitted for `list` and `show`) and `notices` (optional top-level array of non-empty notice strings emitted only by `jig docs check` when at least one notice applies; omitted when empty and never emitted by `list` or `show`) |
+| Document entry | `path` (non-empty slash-separated logical identifier relative to the document's own root, prepended with `<seat-key>/` for seat-folder documents) | Carries optional `kind`, `baseKind` (string formatted as `<pack>/<kind>` identifying the nearest ancestor declared outside the kind's own pack; omitted for root kinds and same-pack specializations), `version`, `title`, and `key` (non-empty string or finite number when present), `fields` (with empty front matter arrays serialized as JSON arrays `[]` rather than empty objects), `references` (map of resolved cross-root logical document identifiers; when a multi-key reference field contains both valid and missing keys, only resolved paths appear while missing entries emit validation errors), level-2 `sections` with `line`, optional derived `status` (see [documents.md#status-plugs](documents.md#status-plugs)), and optional per-document `problems` (included only for `jig docs check` and omitted for `list` and `show`) |
 
 ## Interfaces
 

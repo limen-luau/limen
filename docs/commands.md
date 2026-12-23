@@ -59,11 +59,11 @@ lune run jig install ../project       # fetch sourced external packs into .jig/l
 lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
                                       # read-only overview of pack sockets, packs, matrix, and optional target view
 lune run jig docs list <target> [--kind <id>] [--format text | json]
-                                      # typed Markdown documents and derived statuses under the target's planning directory; see documents.md
+                                      # typed Markdown documents and derived statuses across the default root and active seat folders; see documents.md
 lune run jig docs show <target> <document> [--format text | json]
-                                      # fields, key, derived status, resolved references, and level-2 headings of one typed document
+                                      # fields, key, derived status, cross-root resolved references, and level-2 headings of one typed document
 lune run jig docs check <target> [--kind <id>] [--format text | json]
-                                      # validate typed documents, keys, references, relative links, and status rules against pack-defined kinds
+                                      # validate typed documents, keys, references, relative links, status rules, seat ownership, and seat folders
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
