@@ -46,7 +46,7 @@ lune run limen workspace check [<path>]
 ```
 
 `<path>` may point to either a folder holding `limen-workspace.json` or a direct
-workspace manifest file. When `<path>` is omitted, limen inspects
+workspace manifest file. When `<path>` is omitted, Limen inspects
 `limen-workspace.json` in the current working directory.
 
 `limen workspace check` validates the manifest structure and confirms that every
@@ -68,8 +68,8 @@ Inspect active work across a workspace or a single target with:
 lune run limen coordinate [--format text | json] [--workspace <path>]
 ```
 
-When `--workspace` is supplied, limen reads either `limen-workspace.json` inside
-that folder or that direct manifest file. When `--workspace` is omitted, limen
+When `--workspace` is supplied, Limen reads either `limen-workspace.json` inside
+that folder or that direct manifest file. When `--workspace` is omitted, Limen
 checks only the current working directory for `limen-workspace.json` and does not
 search parent folders, so running inside a nested project directory beneath a
 workspace root reports that project alone rather than walking upward to an
@@ -99,7 +99,7 @@ succeed with empty sections.
 
 - **Run discovery:** Coordination uses the shared target run query
   implementation: it scans an explicit runs directory if supplied, otherwise
-  the `runs` folder under `LIMEN_HOME` when set, otherwise the user home limen
+  the `runs` folder under `LIMEN_HOME` when set, otherwise the user home Limen
   `runs` directory combined with the workspace `runs` directory without
   duplicates. To avoid unnecessary disk reads across multiple targets, it
   inspects lightweight run views (manifest, checkpoint, and optional awaiting
@@ -136,7 +136,7 @@ succeed with empty sections.
   Targets whose active packs declare no kinds omit the `documents` field and
   text section completely so output stays uncluttered; targets whose packs
   declare kinds without matching documents report an empty `documents` array.
-  To avoid needless repository scans, limen instantiates the status plug runner
+  To avoid needless repository scans, Limen instantiates the status plug runner
   only when discovered documents actually use a status plug, and runs it in
   read-only mode so it never provisions local runtime helpers inside a target
   directory. In read-only mode, local status plugs whose target has not yet

@@ -1,9 +1,9 @@
 # Packs and layers
 
-A project refines what limen provides without copying it. Each pack declares the
+A project refines what Limen provides without copying it. Each pack declares the
 packs it extends, lowest first and pinned to an exact version, such as
 `"extends": ["base@0.2.0"]` or `"extends": ["@company/web@1.0.0"]` (splitting
-pinned references on the final `@`). Extended packs resolve against limen's
+pinned references on the final `@`). Extended packs resolve against Limen's
 bundled `packs/` folder or against installed external packs declared in the
 target's `sources` map, composing recursively through direct and transitive
 `extends` chains. Every pack composes in this order:
@@ -86,7 +86,7 @@ setup-output filtering all share the precompiled multi-glob helpers in
 `src/scope/` (`glob.compileAll` and `glob.matchesAny`), ensuring identical
 `forbids.paths` semantics everywhere. Tracked files always come from
 `git ls-files` rather than a directory walk, so git-ignored directories are
-excluded. When populating siloed workspaces, limen enforces `forbids.paths` on
+excluded. When populating siloed workspaces, Limen enforces `forbids.paths` on
 candidate git-ignored setup outputs (leaving target `environment` files
 governed by their own inclusion rules), skipping forbidden single-file outputs
 and forbidden regular files inside directory outputs without creating empty
@@ -130,7 +130,7 @@ a `./`-prefixed relative path to a local pack under `.limen` outside
 they point inside `.limen/local/`, during both installation and pack loading and
 even when no external `sources` are declared. A flat `<id>@<version>` reference
 resolves from `.limen/local/packs/<id>/` via `.limen/limen.lock` when that pack id is
-declared in `target.sources`, and from limen's bundled `packs/` folder otherwise.
+declared in `target.sources`, and from Limen's bundled `packs/` folder otherwise.
 A library-qualified `@<library>/<pack>@<version>` reference resolves from
 `.limen/local/packs/@<library>/<pack>/` via `.limen/limen.lock`, requires a matching
 `@<library>` entry in `target.sources` even when `target.sources` is otherwise
@@ -142,7 +142,7 @@ manifest at it. Target manifests never hold inline overrides; like Kustomize
 overlays, every layer is a pack composed by the same rules and validated by
 `limen validate`. Project-local `./` packs do not pin a version on
 the target itself, though their `extends` entries resolve and version-check
-recursively against installed packs declared in `target.sources` and limen's
+recursively against installed packs declared in `target.sources` and Limen's
 bundled `packs/` folder, while also permitting direct extensions to resolve an
 unlocked sibling pack directory. Inside a local library repository checkout on
 disk, extending a sibling library pack probes a sibling folder matching the
@@ -154,7 +154,7 @@ sourced or bundled extensions.
 boundaries, and declared document kinds (including front matter schemas,
 referenced assets, and specialization chains), printing its identity, version,
 and role count. It resolves
-central targets from limen's installation root rather than the caller's working
+central targets from Limen's installation root rather than the caller's working
 directory and tolerates a missing central `targets/` folder so standalone packs
 validate cleanly.
 
@@ -230,7 +230,7 @@ lune run limen install ../recipe-box
 `limen install` traverses the dependency graph depth-first from the target's
 `pack` pin, local pack `extends` list, and `seats`, recursively following parent
 `extends` entries across local packs, direct sourced target packs, and sourced
-seat packs. For each sourced pack, limen looks up the exact release tag remotely
+seat packs. For each sourced pack, Limen looks up the exact release tag remotely
 (`v<X.Y.Z>` for a single-pack source or `<pack>/v<X.Y.Z>` for a library pack)
 before shallow cloning rather than reading the repository's working branch,
 keeping installs deterministic even when upstream repositories hold newer
@@ -317,7 +317,7 @@ across local packs, direct sourced target packs, and sourced seat packs,
 recording `source` and `commit` provenance for every nested sourced layer
 without ever invoking git or contacting external repositories. During offline
 loading, non-sourced flat `extends` entries declared by a sourced pack resolve
-against limen's bundled `packs/` folder rather than sibling directories in
+against Limen's bundled `packs/` folder rather than sibling directories in
 `.limen/local/packs/`, preventing installed packs from accidentally loading
 unrelated cached packs. A copy inside `.limen/local/packs/<id>/` or
 `.limen/local/packs/@<library>/<pack>/` counts as installed only when
@@ -337,7 +337,7 @@ bundled packs.
 
 | Interface / File | Default | Shape and rules |
 | :--- | :--- | :--- |
-| `limen install` | None (`<target dir>` required); uses limen's built-in bundled packs directory | `lune run limen install <target dir>`; recursively fetches direct and transitive unbundled extensions from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources`, looks up exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, deduplicates matching diamonds, sorts entries by pack id, verifies manifest `id` and `version` and hashes files, unpacks into `.limen/local/packs/<id>/` or `.limen/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@limen` helper API copy beside a host-managed Luau alias configuration inside `.limen/local/`, writes `.limen/limen.lock` atomically, and removes matching copies in `.limen/packs/` whose `pack.json` declares a locked identifier and does not overlap the target's own pack |
+| `limen install` | None (`<target dir>` required); uses Limen's built-in bundled packs directory | `lune run limen install <target dir>`; recursively fetches direct and transitive unbundled extensions from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources`, looks up exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, deduplicates matching diamonds, sorts entries by pack id, verifies manifest `id` and `version` and hashes files, unpacks into `.limen/local/packs/<id>/` or `.limen/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@limen` helper API copy beside a host-managed Luau alias configuration inside `.limen/local/`, writes `.limen/limen.lock` atomically, and removes matching copies in `.limen/packs/` whose `pack.json` declares a locked identifier and does not overlap the target's own pack |
 | Programmatic install bundled packs option | Limen's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
 | `limen validate` | None (`<target dir>` required) | `lune run limen validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.limen/local/packs/` against `.limen/limen.lock` digests, recorded commits, and library `tag` entries without falling back to `.limen/packs/`, checks `requires.limen` host API compatibility across all loaded layers and seats, and reports any missing, partial, tampered, or mismatched install with one error advising `limen install` |
 | `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.limen` outside `.limen/local/` (checked case-insensitively on normalized paths during installation and loading even without `sources`) or a pinned `<id>@<version>` or `@<library>/<pack>@<version>` pack (forbidding `@limen`); both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
@@ -355,28 +355,28 @@ without tagging each revision, a shared pack registry, aggregating multiple
 graph errors in a single install pass, automatic cleanup of obsolete
 directories under `.limen/local/packs/` after a pack id is no longer reachable,
 a published JSON schema for the version-1 lockfile, assigning a library name to
-limen's bundled packs, deprecation warnings for flat identifiers, and placing
+Limen's bundled packs, deprecation warnings for flat identifiers, and placing
 other rebuildable artifacts (such as cached data and run exchange artifacts)
 inside `.limen/local/` are not built yet.
 
 ## Pack helper API and compatibility
 
 Pack checks can use a narrow, versioned host helper API through the `@limen`
-Luau alias on both Lune and Lute without bundling a copy of limen or reaching
+Luau alias on both Lune and Lute without bundling a copy of Limen or reaching
 internal framework modules. The published helper API carries its own semantic
-version (`0.2.0`) independent of limen's version, so limen can evolve internal
+version (`0.2.0`) independent of Limen's version, so Limen can evolve internal
 commands and orchestration without invalidating compatible external packs.
 
 The `@limen` alias resolves strictly to the eight published modules (`@limen`,
 `@limen/version`, `@limen/runtime`, `@limen/glob`, `@limen/commits`, `@limen/changes`,
-`@limen/comments`, and `@limen/findings`). Private host aliases, internal limen
+`@limen/comments`, and `@limen/findings`). Private host aliases, internal Limen
 modules, and upward traversal from `@limen` fail on both Lune and Lute for
 installed and bundled packs alike, and repository import-layer rules keep the
-published helper API isolated from limen's orchestration engine, gate runner,
+published helper API isolated from Limen's orchestration engine, gate runner,
 workspace tooling, harness adapters, and schema loading internals.
 `@limen/commits` works strictly over plain policy tables and intentionally omits
 loaded-pack policy lookup and internal check tables so pack scripts stay
-decoupled from limen's pack loader, and `@limen/comments` is provisioned as a
+decoupled from Limen's pack loader, and `@limen/comments` is provisioned as a
 standalone copy exposing only its public frozen export table while omitting
 private internal helpers.
 
@@ -443,18 +443,18 @@ measurements for tracking budgets and trends are not built yet.
 ### Provisioning `@limen` across pack locations
 
 Both Lune and Lute resolve ancestor Luau alias configurations consistently, so
-limen provisions `@limen` automatically without editing installed pack files,
+Limen provisions `@limen` automatically without editing installed pack files,
 external pack directories, or project-authored files. Keeping generated alias
 configurations and copied helper modules outside pack trees preserves verified
 SHA-256 lockfile digests and leaves project checkouts untouched.
 
 Every provisioned `@limen` target is a self-contained directory containing only
-the published helper modules placed outside limen's repository tree beside a
-generated Luau alias configuration. Keeping the helper copy outside limen's tree
+the published helper modules placed outside Limen's repository tree beside a
+generated Luau alias configuration. Keeping the helper copy outside Limen's tree
 ensures upward traversal from `@limen` reaches no private framework code on
 either runtime. Each provisioned helper copy stores a version and
 content-digest stamp; whenever that stamp is absent, the helper API version or
-any helper file content differs, or a helper file is missing, limen replaces the
+any helper file content differs, or a helper file is missing, Limen replaces the
 entire helper directory and removes obsolete files.
 
 - **Installed packs** under `.limen/local/packs/` (both flat `<id>/` and nested
@@ -464,11 +464,11 @@ entire helper directory and removes obsolete files.
   gate repairs or refreshes them before running installed pack checks.
 - **Bundled packs and external packs needing `@limen`** execute from an isolated
   run-scoped staged copy placed beside a self-contained helper copy and
-  generated alias configuration outside limen's tree, omitting nested git
+  generated alias configuration outside Limen's tree, omitting nested git
   metadata during staging and replacing slashes with hyphens when forming
   temporary staging directory names from pack identifiers so library-qualified
   pack identifiers never create unintended nested directories. Whenever the run
-  directory itself sits inside limen's repository tree, limen places that staging
+  directory itself sits inside Limen's repository tree, Limen places that staging
   folder inside a run-keyed OS temporary folder instead so upward traversal
   still reaches no private files. Multiple checks belonging to one seat and
   pack layer share a single staged copy within one gate execution, and `{pack}`
@@ -476,7 +476,7 @@ entire helper directory and removes obsolete files.
   follow the same model: installed packs use the helper copy provisioned in
   place inside `.limen/local/`, while local or bundled packs requiring `@limen` are
   staged in a temporary directory removed when the command finishes.
-- **Exempt non-`@limen` external packs** residing outside both limen's tree and
+- **Exempt non-`@limen` external packs** residing outside both Limen's tree and
   `.limen/local/` execute directly in place without staging whenever an
   enclosing Luau alias configuration already exists without a `limen` mapping
   and none of the pack's scripts mention `@limen`, preserving the pack's own
@@ -509,7 +509,7 @@ A target manifest or `.limen/limen.json` (target schema `0.10.0`) can seat reusa
 packs declaring checks, Markdown guides, or both through an optional `seats`
 map without copying pack files into the repository. Bundled seats use keys
 prefixed with `limen/` followed by a lowercase hyphenated pack identifier and
-resolve from limen's bundled `packs/` catalog; external flat-source seats use a
+resolve from Limen's bundled `packs/` catalog; external flat-source seats use a
 bare pack identifier declared in `target.sources` and resolve offline from
 `.limen/local/packs/<id>/` via `.limen/limen.lock`; external library seats use a
 library-qualified `@<library>/<pack>` key whose `@<library>` is declared in
@@ -549,7 +549,7 @@ and individual user guides never leak into or override project-seated guidance.
 `limen validate`, `limen docs`, `limen catalog --target`, agent packet creation, and
 the `commands` gate gather the target's primary pack together with every
 declared seat and any transitive sourced or bundled layers they extend strictly
-offline from limen's bundled `packs/` catalog or from `.limen/local/packs/` via
+offline from Limen's bundled `packs/` catalog or from `.limen/local/packs/` via
 `.limen/limen.lock` (checking lockfile `tag` entries for library packs), rejecting
 missing packs, unsupported namespaces, `@limen` library references, undeclared
 bare or library seat keys, lockfile or tag mismatches, tampered nested packs,
@@ -612,13 +612,13 @@ arguments against the four permitted check placeholders below, rejecting
 unrecognized or cross-socket placeholders immediately with an error naming the
 socket and its permitted placeholders. There is no escape syntax for literal
 curly-brace pairs inside plug command arguments. Before launching a seated
-check, limen expands recognized placeholders in a single pass per argument so
+check, Limen expands recognized placeholders in a single pass per argument so
 substituted values containing curly-brace sequences are never re-expanded,
 leaving arguments without placeholders unchanged.
 
 | Placeholder | Expands to |
 | :--- | :--- |
-| `{pack}` | Execution directory of the pack layer that declared the check: the installed directory for local installed packs, the original directory for exempt non-`@limen` external packs, or an isolated staged copy outside limen's tree beside a self-contained `@limen` helper copy and generated alias configuration for bundled and other external packs |
+| `{pack}` | Execution directory of the pack layer that declared the check: the installed directory for local installed packs, the original directory for exempt non-`@limen` external packs, or an isolated staged copy outside Limen's tree beside a self-contained `@limen` helper copy and generated alias configuration for bundled and other external packs |
 | `{snapshot}` | Absolute path to the version-1 run snapshot JSON file |
 | `{settings}` | Absolute path to the per-check JSON settings file written beside the run snapshot outside the worktree |
 | `{findings}` | Optional. Absolute staging path inside the run directory outside the worktree where the check may write a structured JSON findings report |
@@ -629,7 +629,7 @@ brief `Done when` commands and applicable target standing `checks`, ordered
 alphabetically by seat key for determinism. Seated checks share the full
 worktree directory and worktree environment variables with target standing
 checks and never run inside a read-restricted role silo. Because worktrees hold
-no project seat configuration, limen writes each check's `settings` object to a
+no project seat configuration, Limen writes each check's `settings` object to a
 dedicated JSON file beside the run snapshot outside the worktree, keeping the
 worktree clean and preventing scripts from reading untracked project folders.
 Scoping seated guides to specific agent roles, parameterizing seated guide text
@@ -913,7 +913,7 @@ the target worktree.
 Manifest parsing, lockfile reading, and installed-store resolution live in a
 dedicated reader module separate from agreement checking so additional package
 managers can plug in beside pesde without altering the core check. During
-recursive manifest discovery, `pins-agree` skips version-control, limen metadata,
+recursive manifest discovery, `pins-agree` skips version-control, Limen metadata,
 Node dependency, and pesde package container or store directories so wide
 recursive globs can be configured safely without pulling installed dependency
 manifests into workspace agreement checks. Across every matched manifest, it
@@ -1147,7 +1147,7 @@ kind identifier only by specializing that exact lower-layer
 reference cardinalities, headings, and order, and retargeting inherited
 references only to subtypes of the base target) or by raising its semantic
 version, which skips specialization checks.
-When a target loads, limen gathers its primary pack and all seated packs together
+When a target loads, Limen gathers its primary pack and all seated packs together
 before resolving kinds into one registry. A kind can specialize any base kind
 declared in the primary pack's layer stack or in any seated pack and its layers
 irrespective of seat key order, and disabling guides or checks through a seat's

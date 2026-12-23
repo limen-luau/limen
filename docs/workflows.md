@@ -65,7 +65,7 @@ before opening work so an invalid schema fails before any client starts. When a
 handoff schema declares decision anchors, the sender's packet automatically
 asks for code anchors on code-explaining decisions while keeping file paths
 forbidden elsewhere in the handoff. Decision anchors stay in the recorded
-handoff for downstream steps such as note generation, while limen strips them
+handoff for downstream steps such as note generation, while Limen strips them
 before `clearance` checks and before receiver delivery so code paths never
 reach a restricted writer. The receiver lists the sender in `receives` and
 receives that handoff value alone, without shared run state, and with
@@ -115,7 +115,7 @@ backward along `next` edges across intervening `gate` nodes only, stopping at
 any other intermediate node kind. A no-change commit step verifies that the run
 branch holds at least one prior commit ahead of base and that no uncommitted
 edits remain outside `.limen/`. Gate scripts run isolated from internal workflow
-definitions, so limen forwards `allowNoChange` into the gate snapshot (snapshot
+definitions, so Limen forwards `allowNoChange` into the gate snapshot (snapshot
 schema `0.3.0`) whenever the target agent step enables it. Propagating
 `allowNoChange` across non-gate intermediate nodes or waiving required brief
 flags on zero-edit runs is not built yet.
@@ -140,7 +140,7 @@ non-empty `claim` string stating what passing guarantees. Validation rejects
 `claim` on `deterministic`, `agent`, and `human` nodes, and rejects empty
 `claim` strings on `gate` nodes.
 
-Before any gate runs, whether built-in or external, limen writes a
+Before any gate runs, whether built-in or external, Limen writes a
 schema-verified version-1 JSON snapshot in a run-level folder outside the
 worktree so uncommitted-change detection, `git status`, clean-tree checks, and
 ownership checks never mistake the snapshot for worktree edits. External check
@@ -150,7 +150,7 @@ and shared libraries while forbidding direct or transitive dependencies on
 harness implementations beyond type definitions. Any check that inspects git
 history runs `git` directly against the worktree path recorded in the snapshot.
 
-For command-list gates, limen expands two optional placeholders wherever they
+For command-list gates, Limen expands two optional placeholders wherever they
 appear inside each argument, passing arguments without placeholders verbatim,
 and launches the command in the active worktree with worktree environment
 variables applied (or in the run directory when no worktree exists).
@@ -176,7 +176,7 @@ an empty object, and optional fields are omitted when not applicable.
 | `run` | Yes | Run identifier |
 | `node` | Yes | Gate node identifier |
 | `attempt` | Yes | Attempt number (`>= 1`) |
-| `changed` | Yes | Array of status-code and unquoted relative-name pairs from NUL-delimited porcelain `git status` output (shared with commit-plan checking), omitting limen's private `.limen/` worktree folder, preserving spaces, quotation marks, and non-ASCII characters unquoted, and reporting only the new destination for renames and copies |
+| `changed` | Yes | Array of status-code and unquoted relative-name pairs from NUL-delimited porcelain `git status` output (shared with commit-plan checking), omitting Limen's private `.limen/` worktree folder, preserving spaces, quotation marks, and non-ASCII characters unquoted, and reporting only the new destination for renames and copies |
 | `paths` | Yes | Sorted, unique list of recorded tool-call paths |
 | `policies` | Yes | Composed pack policies map |
 | `worktree`, `base`, `head` | No | Active worktree directory, base commit, and `HEAD` commit (omitted when not applicable) |
@@ -262,7 +262,7 @@ target runs the pack's override in place of `workflows/sprint.json`.
 Run directories live under `runs/`, which git ignores. Alongside individual run
 folders and queue coordination files, `runs/` also holds `active.json` and
 transient lock or temporary files, so callers scanning `runs/` must filter for
-actual run folders. Before any gate runs, limen also writes a version-1 JSON gate
+actual run folders. Before any gate runs, Limen also writes a version-1 JSON gate
 snapshot into a run-level folder under the run directory, separate from the
 worktree.
 
@@ -273,8 +273,8 @@ worktree.
 | `events.jsonl` | Append-only JSON Lines log of live run progress events, starting at `seq` 1 on run creation and continuing across pauses, retries, and resumes (see [Live run events](#live-run-events)). |
 | `nodes/<n>-<node>.json` | One file per visit, numbered from `001`. Closed agent nodes that experienced interrupted sessions store an optional `interruptions` list of objects holding `attempt`, `launcher`, `reason`, `wait`, and `transcript` (omitted when no interruptions occurred). Restricted write nodes also store an optional alphabetically sorted `ignored` list of relative path strings inside their details object whenever newly created files matching the worktree's git ignore rules were skipped during copy-back (omitted when none matched), including alongside refused entries when another failure occurs. |
 | `handoffs/<node>.json` | Each value a node handed on. |
-| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `11` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, limen also writes the same rendered packet to `.limen/local/run/packet.md` inside that workspace (ensuring git ignores `.limen/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
-| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed stream launchers and ACP launchers, limen also writes a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.3.0`; stream launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
+| `packets/<node>-<attempt>.md` | The packet an agent node gave its client, beside a format version `11` `.json` file holding the data it renders from plus a top-level `sources` provenance object omitted from the rendered Markdown (see [sprint.md#packet-provenance](sprint.md#packet-provenance)). Attempts are numbered across all visits to the node. When the attempt has an existing workspace directory on disk, Limen also writes the same rendered packet to `.limen/local/run/packet.md` inside that workspace (ensuring git ignores `.limen/`) and refreshes it on every new attempt so retries include prior rejection feedback. |
+| `sessions/<node>-<attempt>-<n>.txt` | Raw output streamed incrementally from each client started by a launcher, beginning with a JSON metadata header line written before the client launches. Each complete newline-terminated output line is appended immediately as it arrives, with a trailing newline appended on exit when a client prints nothing so an empty body ends with a double newline. For reader-backed stream launchers and ACP launchers, Limen also writes a dedicated neutral, newline-delimited JSON session event log beside the raw transcript in a matching unique numbered attempt slot, conforming to `session-event` schema `0.3.0`; stream launchers without a configured reader emit no session event log. Target slots for both raw transcripts and session event logs are never overwritten, partial logs stay intact on interruption while resumed attempts claim the next numbered slot, and transcripts have no size limit or rotation. Session records carry optional `interrupted` (boolean, omitted unless interrupted), `refused` (boolean, omitted unless terminated by a policy-denied command or tool refusal), `refusedCommands` and `refusedPaths` (string arrays, omitted when no refusals occurred, propagated to session summaries, checkpoints, and session-ended checkpoint events), `wait` (seconds waited before retrying, omitted when not interrupted or when no retry followed), `reported` (object holding an optional non-empty `models` array of distinct answering model names in first-use order, omitted when no answering models were reported), and `reportError` (non-empty string capturing a post-session reporting failure reason, omitted when reporting succeeds or no report command is configured). |
 | `logs/<node>-<attempt>-<n>.log` | Full verbatim standard output and standard error for every command executed during setup, setup reruns, preflight, `Done when` verification, target standing checks, seated pack checks, and command-list gates (see [Command logs](#command-logs)). Validated structured findings reports written by seated pack checks via `{findings}` are also stored in `logs/` beside the check log and referenced by `findingsFile` on the seated check result. Agent session transcripts stay separate under `sessions/`. |
 | `awaiting.json` | What the run waits on while paused: a human node's question, or an agent node's packet, its hash, and where its client works. |
 | `inputs/<node>-<attempt>/` | Copies of what a node declaring `inputs` was given to read. |
@@ -301,7 +301,7 @@ rechecks, and repeated commands within an attempt never overwrite earlier
 evidence. Skipped setup steps and skipped standing checks produce no log files,
 and logging is skipped cleanly whenever no run directory is configured. When a
 seated pack check declares `{findings}` and writes a valid findings document,
-limen also saves that validated JSON report in `logs/` beside the check log using
+Limen also saves that validated JSON report in `logs/` beside the check log using
 the node id, attempt number, and check id (adding the seat slug on filename
 collision) and records its run-relative path in `findingsFile` on the seated
 check result (see [packs.md#seated-packs](packs.md#seated-packs)).
@@ -375,7 +375,7 @@ Every event carries four common fields: `at` (UTC ISO 8601 timestamp), `run`
 (non-empty run identifier), `seq` (integer sequence number starting at `1`), and
 `kind` (one of seventeen event kinds), followed by kind-specific fields.
 Sequence numbers rise strictly by `1` for each written event, never repeat, and
-carry across pauses, retries, and resumes. When a run resumes, limen finds the
+carry across pauses, retries, and resumes. When a run resumes, Limen finds the
 highest valid integer `seq` already present in `events.jsonl` and tracks the
 counter in memory during the drive so sequence numbers stay monotonic without
 rescanning the whole file on every transition. Viewers can persist their last
@@ -396,11 +396,11 @@ Because every complete newline-terminated output line is appended immediately
 as it arrives, viewers can open the transcript named by `session.started` right
 away and follow long-running attempts live, while a transcript cut off
 mid-session still holds a valid header and complete lines. When a client exits
-without printing any output lines, limen appends one trailing newline so the file
+without printing any output lines, Limen appends one trailing newline so the file
 ends with a double newline after the header.
 
 Whenever a stream launcher configures a `reader` or a launcher uses the `acp`
-protocol, limen writes a dedicated neutral newline-delimited JSON session event
+protocol, Limen writes a dedicated neutral newline-delimited JSON session event
 log beside the raw transcript as updates arrive rather than post-processing
 after session completion. Live updates let observers follow activity across
 clients in one shared shape and preserve earlier events if a session is
@@ -454,7 +454,7 @@ one option, and `answer.warned` requires at least one non-empty string in both
 | `run.stopped` | None | `node` (non-empty string), `reason` (non-empty string), omitted when empty | When a run halts from failure, a limit, or an explicit stop; removes the run from `active.json` |
 
 To classify all seven `session.ended` outcomes consistently across launchers,
-limen evaluates conditions in a fixed precedence order: `timed-out`, `unstarted`,
+Limen evaluates conditions in a fixed precedence order: `timed-out`, `unstarted`,
 `exhausted`, `interrupted`, `refused`, `finished`, and otherwise `failed`. A
 session qualifies as `refused` when its completion carries an explicit
 `refused` flag or when a non-ok failure reason contains `refused`
@@ -523,7 +523,7 @@ non-throwing so observability write failures never block or abort workflow
 execution. Any filesystem error logs a warning through an optional warning
 callback (taking one warning message string on run creation options and on
 session launch and completion calls), defaulting to standard error when
-omitted. If appending a non-terminal event fails, limen skips the matching
+omitted. If appending a non-terminal event fails, Limen skips the matching
 `active.json` update because no new `seq` or `at` was recorded; finishing or
 stopping still attempts to remove the run from `active.json`. Published JSON
 Schema Draft 2020-12 definitions for `events.jsonl` (`run-event`, version
@@ -564,7 +564,7 @@ A workflow is specified by its name in `workflows/` or by a file path. Each
 `--input name=value` sets one declared input; inputs of type `list` accept
 `--input` once per item.
 
-Runs are interactive by default. At a `human` node, limen writes `awaiting.json`,
+Runs are interactive by default. At a `human` node, Limen writes `awaiting.json`,
 prints the question, its answers, and the resume command, and exits with status
 `0` without blocking on stdin. An `agent` node pauses the same way, writing its
 packet into the run directory (and to `.limen/local/run/packet.md` whenever the
@@ -578,7 +578,7 @@ answer is refused and the run stays waiting. Supplying `--note "<text>"` saves
 the reviewer's note beside the answer in the record with who gave it. When a
 human reviewer supplies non-whitespace text on an answer whose destination has
 a graph path returning to that review (such as `revise`, with or without
-`--to <node>`), limen stores the message in the checkpoint's `told` field with
+`--to <node>`), Limen stores the message in the checkpoint's `told` field with
 the reviewer's identity, target node, and originating review. Gating delivery
 on graph reachability back to the originating review separates genuine revision
 cycles from forward approvals and keeps carried guidance alive across
@@ -625,13 +625,13 @@ the next session uses the next index (see
 [Active launch state and crash recovery](#active-launch-state-and-crash-recovery)).
 Because a run records its resolved target location during brief intake (avoiding upward discovery from a worktree, where git-ignored `.limen/`
 folders are absent), resuming fails with an error naming that path if the
-target has moved or been removed rather than falling back to limen's `targets/`
+target has moved or been removed rather than falling back to Limen's `targets/`
 folder. Runs whose state omits a stored target location fall back to `targets/`
 by target identifier.
 
 When a launched client session is interrupted by a transient network or service
 outage, or exits silently without emitting a `done` event while a healthy
-reader is attached and no timeout occurred, limen deletes any stale workspace
+reader is attached and no timeout occurred, Limen deletes any stale workspace
 completion marker, skips checks, keeps the same attempt open, updates
 `report.md`, and retries up to twice after fixed 5-second and 15-second waits
 (see [sprint.md#interrupted-sessions](sprint.md#interrupted-sessions)). If all
@@ -664,10 +664,10 @@ interruption retries, and `2` when the command is refused.
 When a run pauses waiting for a client on an active agent node that already has
 an opened attempt, such as after a stopped or timed-out client, resuming with a
 standalone `--note "<message>"` steers the next pass without needing
-`--answer`, `--recheck`, or `--retry`. Given non-empty note text, limen opens a
+`--answer`, `--recheck`, or `--retry`. Given non-empty note text, Limen opens a
 fresh attempt for that node while keeping all uncommitted modifications and
 untracked files in the agent worktree intact, so the new attempt's packet
-reflects prior worktree edits. Right before opening the attempt, limen logs an
+reflects prior worktree edits. Right before opening the attempt, Limen logs an
 `attempt.noted` event naming the node, new attempt number, `person` actor kind,
 sender name, and message, ordered strictly before the matching
 `attempt.started` event. Any configured or named launcher then executes against
@@ -694,7 +694,7 @@ nodes awaiting a client.
 CLI commands and `work` subcommands that forward a note resolve and attach the
 configured operator identity as the sender. Programmatic callers invoke
 `workflow.resume` with optional `note` and `by` fields without `answer` on a
-client-waiting agent node; when `by` is omitted or blank, limen falls back to
+client-waiting agent node; when `by` is omitted or blank, Limen falls back to
 `"a person"` so packet attribution and `attempt.noted` always carry a non-empty
 sender name.
 
@@ -708,7 +708,7 @@ sender name.
 ### Send-back command warnings
 
 When a human reviewer sends a run back to an earlier reachable node with a
-non-empty `--note`, limen checks that note for quoted commands outside the run's
+non-empty `--note`, Limen checks that note for quoted commands outside the run's
 permitted command list before resuming execution. Alerting reviewers right
 away catches disallowed flags or subcommands for permitted tools before an
 agent spends a session hitting client refusals, while keeping the warning
@@ -736,7 +736,7 @@ Limen reads permitted commands from the brief configuration in run state first,
 falling back to the destination node's latest attempt packet and then the
 newest non-check agent packet so warnings still work when allowed commands
 exist only in earlier packet records; when none exist, no warning is emitted.
-When disallowed commands are found, limen prints an advisory warning line before
+When disallowed commands are found, Limen prints an advisory warning line before
 resuming, appends an `answer.warned` record to `events.jsonl` right after
 `answer.given`, and still forwards the reviewer's note unchanged to reopen the
 target node. Rendering send-back command warnings in the run report's `Warnings` section

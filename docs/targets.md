@@ -1,6 +1,6 @@
 # Targets
 
-A target describes one repository that limen runs workflows against: its checkout
+A target describes one repository that Limen runs workflows against: its checkout
 path, pack, external pack sources, worktree location, per-launcher model
 defaults, tool directories, setup steps, standing checks, seated packs,
 planning layout, and integration strategy.
@@ -19,7 +19,7 @@ lowercase hyphenated slug derived from the repository directory name.
 
 Initialization requires both a valid git working tree (where git can list
 tracked files and resolve the repository's local git exclude path) and the
-shared `base` pack at limen's installation root; missing either fails
+shared `base` pack at Limen's installation root; missing either fails
 initialization. Re-running `limen init` on an already initialized repository is
 refused without overwriting if either `.limen/limen.json` or the drafted local pack
 directory already exists.
@@ -60,7 +60,7 @@ files; and its planning lives in its ignored `.artifacts/` directory.
 ## Project-local targets
 
 Projects declare themselves inside their own checkout at `.limen/limen.json` beside
-a project-local pack, storing nothing in limen itself. A project's `.limen/` folder
+a project-local pack, storing nothing in Limen itself. A project's `.limen/` folder
 can be versioned as its own repository with `.limen/local/` as the sole
 disposable, rebuildable directory to git-ignore; authored configuration
 (`.limen/limen.json`), project packs (including `.limen/packs/`), seat document
@@ -78,7 +78,7 @@ tool directories in `bin`, and concurrent standing `checks`:
   (splitting on the final `@` and forbidding `@limen`), or a `./`-prefixed
   relative path under `.limen`. Flat references resolve offline from
   `.limen/local/packs/<id>/` via `.limen/limen.lock` when that pack id is declared in
-  `target.sources`, or from limen's bundled `packs/` folder otherwise; library
+  `target.sources`, or from Limen's bundled `packs/` folder otherwise; library
   references resolve offline from `.limen/local/packs/@<library>/<pack>/` via
   `.limen/limen.lock`, require a matching `@<library>` entry in `target.sources`
   even when `target.sources` is otherwise absent, and never resolve as bundled
@@ -90,7 +90,7 @@ tool directories in `bin`, and concurrent standing `checks`:
   never lost when `.limen/local/` is wiped. Local `./` packs do not pin a version
   on the target manifest, though their `extends` entries resolve and
   version-check recursively against installed packs declared in
-  `target.sources` and limen's bundled `packs/` folder, while also allowing
+  `target.sources` and Limen's bundled `packs/` folder, while also allowing
   direct extensions to resolve an unlocked sibling pack directory (and probing
   a sibling folder matching the bare pack name with matching `@<library>/<pack>`
   id and version inside local library checkouts). Direct sourced target packs
@@ -155,13 +155,13 @@ tool directories in `bin`, and concurrent standing `checks`:
 
 ### Discovery and run persistence
 
-Starting from a brief or supplied project directory, limen walks upward through
-parent folders for the closest `.limen/limen.json`, falling back to limen's
+Starting from a brief or supplied project directory, Limen walks upward through
+parent folders for the closest `.limen/limen.json`, falling back to Limen's
 `targets/` folder by identifier when none exists above:
 
 - Upward traversal skips any `.limen` folder lacking `limen.json`, so per-run
   metadata folders inside worktrees never mask an ancestor project manifest.
-- At brief intake, limen checks that the discovered `.limen/limen.json`'s `id`
+- At brief intake, Limen checks that the discovered `.limen/limen.json`'s `id`
   matches the brief's `target`, refusing mismatches and reporting both ids
   during workflow intake and launcher lookup.
 - Limen records the resolved target location on the run at brief intake so later
@@ -179,17 +179,17 @@ CLI commands run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.limen/limen.json` | Project-local target JSON document (schema `0.10.0`) in a checkout's `.limen` folder | Optional; when absent upward, falls back to limen's `targets/` folder by id |
+| `.limen/limen.json` | Project-local target JSON document (schema `0.10.0`) in a checkout's `.limen` folder | Optional; when absent upward, falls back to Limen's `targets/` folder by id |
 | `target.path` | Relative path string; optional inside `.limen/limen.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.limen` when omitted inside `.limen/limen.json` |
 | `target.pack` | Pinned `<id>@<version>` or `@<library>/<pack>@<version>` reference (forbidding `@limen`) or `./`-prefixed relative path under `.limen` outside `.limen/local/` | Required; no default. Relative `./` paths pointing inside `.limen/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; library packs require a matching `@<library>` entry in `target.sources` and never resolve as bundled packs; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
 | `target.sources` | Optional map from flat pack `<id>` or library key `@<library>` (without a pack segment; `@limen` forbidden) to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (flat packs resolve as bundled or local packs; library packs always require an `@<library>` entry); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.limen` |
 | `target.models` | Optional map from valid launcher identifier keys to non-empty model name strings | Absent by default (falls back to client default unless overridden by a resume override or matching run `model` input); empty maps are permitted, while empty string values are rejected |
 | `target.seats` | Optional map keyed by `limen/<pack-id>` (bundled), bare `<pack-id>` (declared in `target.sources`), or `@<library>/<pack>` (`@<library>` declared in `target.sources`; `@limen/<pack>` forbidden) to `{ version, settings, off?, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers, optional non-empty `off` lists exclude named guides, checks, or paired parts after composition without suppressing document kinds or seat documents, and each active seat can store typed Markdown documents under `.limen/seats/<seat-key>/` (including nested `.limen/seats/@<library>/<pack>/`) |
 | `limen init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.limen/limen.json` and a local pack extending `base` inside `.limen/`, appends `.limen/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
-| `limen install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources` and limen's built-in bundled packs, resolves exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, rejects plain or sibling tags on library repos, missing sources, flat manifest ids in library directories, version conflicts, relative `./` pack paths inside `.limen/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.limen/local/packs/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically, unpacks into `.limen/local/packs/<id>/` or nested `.limen/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@limen` helper API copy beside a host-managed Luau alias configuration inside `.limen/local/`, writes `.limen/limen.lock` directly inside `.limen/` sorted by pack id with optional `tag` on library entries (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.limen/packs/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
+| `limen install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from exact `v<version>` tags (flat sources) or `<pack>/v<version>` tags (library sources) using `target.sources` and Limen's built-in bundled packs, resolves exact tags remotely before shallow cloning once per repository and resolved commit, stages under short numbered directories with git long-path support, rejects plain or sibling tags on library repos, missing sources, flat manifest ids in library directories, version conflicts, relative `./` pack paths inside `.limen/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.limen/local/packs/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically, unpacks into `.limen/local/packs/<id>/` or nested `.limen/local/packs/@<library>/<pack>/` without git metadata, writes an isolated `@limen` helper API copy beside a host-managed Luau alias configuration inside `.limen/local/`, writes `.limen/limen.lock` directly inside `.limen/` sorted by pack id with optional `tag` on library entries (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.limen/packs/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
 | `limen catalog` | `catalog [--packs <directory>]... [--target <directory-or-id>] [--pack <pack-or-qualified-id>] [--format markdown \| json]` | Defaults to Markdown covering bundled packs and their document kinds with no target section; `--packs` is repeatable to scan extra directories, `--target` adds the target's authored local packs (including `.limen/packs/`, tagged `target-local`) and lock-verified installed packs inside `.limen/local/packs/` (tagged `target-installed`, omitting unlocked, tag-mismatched, partial, or tampered folders) plus its validation-order layers and seats, `--pack` filters by exact `@<library>/<pack>` or bare `<pack>` (prioritizing active target packs when `--target` is passed and falling back to all discovered packs only when none match in the target, failing with sorted qualified candidates on collision), and `--format` selects `markdown` or `json` (see [packs.md#pack-catalog](packs.md#pack-catalog)) |
-| `limen validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.limen/limen.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from limen's installation root and tolerates a missing central `targets/`. Target validation gathers the primary pack and all seated packs together before resolving document kinds (checking cross-pack specialization, multi-pack cycles, inactive base packs, version mismatches, and conflicting definitions), composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.limen/local/packs/` against `.limen/limen.lock` digests, recorded commits, and library `tag` entries without falling back to `.limen/packs/`, refusing absent, wiped, partial, outdated, tag-mismatched, or altered direct or nested installs (including copies kept in `.limen/packs/`) with a single error prompting `limen install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.limen/local/`, unsupported namespaces, `@limen` library references, undeclared bare or library seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.limen` helper API ranges across direct, extended, personal, and seated packs |
-| `limen scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in limen's `targets/` folder (`targets/limen.json`) and skips external project checkouts |
+| `limen validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.limen/limen.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from Limen's installation root and tolerates a missing central `targets/`. Target validation gathers the primary pack and all seated packs together before resolving document kinds (checking cross-pack specialization, multi-pack cycles, inactive base packs, version mismatches, and conflicting definitions), composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.limen/local/packs/` against `.limen/limen.lock` digests, recorded commits, and library `tag` entries without falling back to `.limen/packs/`, refusing absent, wiped, partial, outdated, tag-mismatched, or altered direct or nested installs (including copies kept in `.limen/packs/`) with a single error prompting `limen install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.limen/local/`, unsupported namespaces, `@limen` library references, undeclared bare or library seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.limen` helper API ranges across direct, extended, personal, and seated packs |
+| `limen scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in Limen's `targets/` folder (`targets/limen.json`) and skips external project checkouts |
 | `limen brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `limen commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `limen checks` | `checks <id, target file, or project directory> --checkout <worktree-directory>` | No default; both target and `--checkout` are required; refuses running directly inside the project's primary checkout |
@@ -213,13 +213,13 @@ subdirectories in `limen validate` are not built yet.
 
 ## Worktrees
 
-By default, limen places each run's git worktree under
+By default, Limen places each run's git worktree under
 `~/.limen/worktrees/<target-id>/<run-id>` and automatically creates any missing
 parent folders. Keeping default worktrees inside a dedicated directory under
 the user's home folder avoids cluttering parent project directories and
 editors while keeping every target's runs grouped by target identifier.
 
-To locate the user's home directory, limen checks `USERPROFILE` first and falls
+To locate the user's home directory, Limen checks `USERPROFILE` first and falls
 back to `HOME` only when `USERPROFILE` is unset or blank. `USERPROFILE` takes
 priority over `HOME` on every platform whenever both hold non-empty values.
 If both variables are unset or blank and the target declares no `worktrees`
@@ -306,7 +306,7 @@ skipped.
 
 Any setup step that leaves git-visible modifications fails the run or gate so
 setup side effects are never mistaken for agent work. Around `commands` gate
-reruns, limen compares git-visible non-ignored statuses and file content hashes
+reruns, Limen compares git-visible non-ignored statuses and file content hashes
 before and after execution (excluding `.limen/`), failing immediately with the
 modified paths and skipping verification if any tracked edit, untracked
 non-ignored file, or deletion appears. A failing rerun step also fails the gate
@@ -317,7 +317,7 @@ Git-ignored artifacts created by setup, such as installed packages, are
 recorded in the run's pinned setup `outputs` list (directory entries ending
 with a trailing slash and single-file entries without one) and copied into
 siloed workspaces rather than re-running setup in non-git workspaces. During
-silo creation, limen enforces the active role's target `forbids.paths` globs
+silo creation, Limen enforces the active role's target `forbids.paths` globs
 against worktree-relative paths, skipping forbidden single-file outputs and
 forbidden regular files inside directory outputs without creating empty
 subdirectories, and adding only outputs that copied at least one file to the
@@ -379,7 +379,7 @@ outcomes report by identifier in declared order.
   commands (mandatory even when target `checks` or `seats` exist). For a
   restricted role, `Done when` runs inside a temporary silo of readable files
   built with the refreshed pinned setup outputs, matching preflight and agent
-  work, and limen deletes that silo immediately afterward. Target standing
+  work, and Limen deletes that silo immediately afterward. Target standing
   `checks` then run against the complete worktree with worktree environment
   variables, followed by every active check declared by seated packs (after
   applying any seat `off` exclusions) in alphabetical seat-key order (see
@@ -459,20 +459,20 @@ top-level `bin` lets briefs, standing checks, workflow commands, and agent
 sessions invoke project utilities by bare name without relaxing path-boundary
 enforcement.
 
-Whenever limen runs standing checks, workflow commands, or agent sessions in a
+Whenever Limen runs standing checks, workflow commands, or agent sessions in a
 worktree or restricted silo, it prepends the resolved `bin` directories in
 their listed order ahead of any search path configured in `target.env`, while
 keeping the host search path active at startup at the end. Ranking `bin` first
 lets project tools take precedence over both target environment defaults and
 global installations while keeping essential host utilities reachable. When
-`bin` is omitted, limen does not synthesize a search path variable and keeps the
+`bin` is omitted, Limen does not synthesize a search path variable and keeps the
 inherited startup search path unless `target.env` sets one.
 
 Platform formatting adapts automatically so shells and direct subprocesses read
-the search path properly across operating systems. On Windows, limen emits a
+the search path properly across operating systems. On Windows, Limen emits a
 single `Path` variable with semicolon delimiters and backslash paths, folding
 any `target.env` search path keys that differ only in letter case in
-alphabetical key order. On Unix systems, limen emits `PATH` with colon delimiters
+alphabetical key order. On Unix systems, Limen emits `PATH` with colon delimiters
 and forward-slash paths, merging only an uppercase `PATH` key from
 `target.env`. Both shell-wrapped workflow commands and direct non-shell
 executable runs (such as standing checks) resolve bare tool names through this
@@ -485,7 +485,7 @@ Relative `bin` entries resolve against the repository checkout root (including
 for project-local `.limen/limen.json` manifests) rather than against a worktree,
 and entries do not expand worktree placeholders such as `{worktree}`. Target
 manifests always write `bin` entries with forward slashes for portability, and
-limen converts them to native separators at runtime. Standalone schema checks
+Limen converts them to native separators at runtime. Standalone schema checks
 inspect only document structure and syntax; verifying that every listed entry
 exists on disk as a directory happens during target loading, where missing
 folders and regular files abort loading and report each failing item by its

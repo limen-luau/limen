@@ -1,6 +1,6 @@
 # Commands
 
-Run commands from the limen repository root unless a command targets a project
+Run commands from the Limen repository root unless a command targets a project
 directory directly. Lune is the primary runtime; see
 [runtimes.md](runtimes.md) for runtime capabilities and Lute limitations.
 
@@ -113,7 +113,7 @@ reject unknown options, repeated options, and unexpected positional arguments
 with exit code `2` and usage text on stderr).
 
 `scripts/check-imports` and `scripts/check-neutrality` are thin wrappers over
-the reusable `layers` and `neutrality` guardrail plugs using limen's settings
+the reusable `layers` and `neutrality` guardrail plugs using Limen's settings
 (see [plugs.md](plugs.md)). Limen's neutrality settings organize rules into
 `projects`, `clients`, and `toolchains` groups: `projects` scans every file,
 documentation included, and `clients` every file outside `README.md` and
@@ -135,10 +135,10 @@ target file, or the enclosing project directory when `.limen/limen.json` omits
 `path`. Passing a directory to `limen validate` treats it as a target only when
 `.limen/limen.json` sits directly inside that directory; any directory lacking a
 direct `.limen/limen.json` is validated as a pack without walking upward. Pack
-validation and all-target `limen scope check` resolve central targets from limen's
+validation and all-target `limen scope check` resolve central targets from Limen's
 installation root rather than the caller's current working directory, and pack
 validation tolerates a missing central `targets/` folder. With no target
-argument, `limen scope check` checks only central targets listed in limen's own
+argument, `limen scope check` checks only central targets listed in Limen's own
 `targets/` folder (`targets/limen.json`) and does not scan external project
 checkouts.
 
@@ -189,6 +189,6 @@ enclosing the working directory (see [workspaces.md](workspaces.md)).
 | `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, document kinds, complete and partial roles, client launchers, policies, and standalone or override workflows), the catalog schema, the documents output schema, the findings schema, the workspace manifest and coordinate report schemas, live run progress and session event schemas (`run-event`, `active-runs`, and `session-event`), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring one or more launchers, optional stream reader and post-session report plug, pack-owned tests, and recorded stream fixtures; seatable check packs such as `versions` and `pins`; and `limen`, this repository's own pack holding the roles that own files in `limen`, its sprint workflow override, and its guardrail plug settings. External projects keep their own local packs inside their repositories' `.limen/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
-| `targets/` | Central target manifests hosted in this repository: `targets/limen.json`, describing limen's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.limen/limen.json` beside a local pack. |
+| `targets/` | Central target manifests hosted in this repository: `targets/limen.json`, describing Limen's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.limen/limen.json` beside a local pack. |
 | `tests/` | Schema, schema-validator agreement, guardrails (`guards`), static analysis (`analyze-warnings`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only`, the confinement and handoff canaries, and their fixtures, including a scripted client in `fixtures/pull/`. |
 | `docs/` | Reference documentation (`commands.md`, `workflows.md`, `schemas.md`, `packs.md`, `sprint.md`, `plugs.md`, `notes.md`, `documents.md`, `targets.md`, `workspaces.md`, `tests.md`), `runtimes.md` (the measured runtime matrix), and `conformance.md` (each frontier standard and its evidence). |

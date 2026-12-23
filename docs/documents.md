@@ -3,7 +3,7 @@
 Context packs can define typed Markdown document kinds so a repository can
 validate structured documents, cross-document references, relative body links,
 and derived statuses across its default document root and active seat folders
-without building any planning methodology into limen. Core tooling defines no
+without building any planning methodology into Limen. Core tooling defines no
 built-in document kinds and no planning methodology terminology; every kind
 comes exclusively from packs.
 
@@ -83,7 +83,7 @@ fails immediately on malformed JSON, invalid front matter schemas, non-object
 root schemas, duplicate section headings, missing `template` or `guide` assets,
 unrecognized or cross-socket curly-brace placeholders in `status` or `import`
 commands, cyclic inheritance, or invalid specializations. Front matter schemas must pass
-limen's Draft 2020-12 checker (see [schemas.md](schemas.md)); keywords that
+Limen's Draft 2020-12 checker (see [schemas.md](schemas.md)); keywords that
 checker does not support, such as `format`, are refused at pack load time, and
 a fuller validator supporting those keywords is not built yet.
 
@@ -135,7 +135,7 @@ via a version bump skips specialization narrowing checks regardless of whether
 the bump is major, minor, or patch.
 
 When a target loads (during `limen validate`, `limen docs`, `limen catalog --target`,
-the `commands` gate, and agent session or handoff opening), limen gathers the
+the `commands` gate, and agent session or handoff opening), Limen gathers the
 primary pack and all seated packs together before resolving kinds. Single-pack
 loading without seats cannot satisfy references to external seated packs unless
 kind resolution is deferred until all participating packs are loaded (see
@@ -152,7 +152,7 @@ differing versions or digests for the same qualified kind fail validation. Valid
 also rejects inactive base packs, version mismatches, missing base kinds,
 multi-pack inheritance cycles, and widened schema constraints, reporting both
 participating kinds or packs (and full cycle chains) in each diagnostic. When a
-specialization chain crosses multiple packs, limen identifies the nearest
+specialization chain crosses multiple packs, Limen identifies the nearest
 ancestor declared outside the child kind's own pack as its foreign base in
 document listings, document details, catalog summaries, and JSON outputs,
 omitting base annotations and fields for root kinds and same-pack
@@ -217,7 +217,7 @@ code spans.
 
 External URLs, fragment-only anchors (`#heading`), root-absolute targets
 (`/path`), and relative links traversing above the document's own root are
-ignored. Before checking file existence, limen strips query strings and fragments
+ignored. Before checking file existence, Limen strips query strings and fragments
 from each target path and retries the percent-decoded path when the literal
 path is absent. Broken relative links in seat documents report the
 seat-prefixed target. Because relative Markdown links validate strictly within
@@ -282,7 +282,7 @@ an external script errors or misbehaves.
 ### Status plug index
 
 To avoid repeating document discovery and run-history collection for every
-document, limen builds and writes the `{index}` JSON file lazily at most once per
+document, Limen builds and writes the `{index}` JSON file lazily at most once per
 command (only when at least one status plug executes) and deletes it when the
 command completes. Every discovered document across the default document root
 and all active seat folders appears in the index even when the command filters
@@ -297,8 +297,8 @@ output with `--kind`.
 | `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, flattened brief front matter (core fields alongside top-level `Brief.extra` entries, with the `extra` container key omitted and core fields taking precedence on collisions), `started`, `outcome`, `integration`, and `closed` |
 
 Target runs included in `runs` come from the shared target run query
-implementation: limen resolves an explicit runs directory if supplied, otherwise
-the `runs` subdirectory under `LIMEN_HOME` when set, otherwise the user home limen
+implementation: Limen resolves an explicit runs directory if supplied, otherwise
+the `runs` subdirectory under `LIMEN_HOME` when set, otherwise the user home Limen
 `runs` directory combined with the workspace `runs` directory without
 duplicates. It inspects lightweight run views (manifest, checkpoint, and
 optional awaiting state) without loading full node records, deduplicates runs
@@ -574,7 +574,7 @@ One invocation imports a single kind via `--as`, so cross-kind imports are
 performed in separate runs rather than combined in one command. `limen docs import`
 writes plain text to standard output and rejects `--format` and `--kind`.
 
-When `--to` is omitted, limen picks the sole active seat declaring the requested
+When `--to` is omitted, Limen picks the sole active seat declaring the requested
 kind, falling back to the sole active seat declaring an ancestor kind it
 specializes. Automatically selecting a unique match keeps single-seat commands
 concise and supports local specialized kinds seated through their base pack,
@@ -586,7 +586,7 @@ Markdown extension (matched case-insensitively) and skipping Git metadata
 directories. Source files are strictly read-only and are never modified or
 deleted. Valid converted documents keep their relative directory layout inside
 the destination seat folder. Whenever a destination file or directory already
-exists in the seat folder, limen skips it before conversion and never overwrites
+exists in the seat folder, Limen skips it before conversion and never overwrites
 it, making migrations safely retryable without clobbering manual edits.
 
 ### Import plugs and built-in injection
@@ -597,7 +597,7 @@ kinds inherit their parent kind's `import` plug when they omit `import`, with
 `{pack}` remaining bound to the originating pack layer that declared the plug
 so base converters keep access to base pack assets.
 
-When a direct or inherited `import` plug is configured, limen runs it once per
+When a direct or inherited `import` plug is configured, Limen runs it once per
 non-colliding source file, expanding three placeholders anywhere inside its
 command arguments in a single pass per argument so substituted values
 containing curly-brace sequences are never re-expanded. Pack loading validates
@@ -624,7 +624,7 @@ Markdown document to `{output}` and exiting `0`; exiting `0` without creating
 standard error lines as the failure reason (falling back to standard output
 lines or the exit code when standard error is empty).
 
-When a kind has neither a direct nor an inherited `import` plug, limen applies
+When a kind has neither a direct nor an inherited `import` plug, Limen applies
 built-in front matter envelope injection instead. Built-in injection sets
 `kind` and `version` in YAML front matter (replacing the first occurrence and
 dropping duplicate `kind` or `version` entries when present) while preserving
@@ -645,7 +645,7 @@ surviving candidates in the current import batch. Pending batch destinations
 are exposed as virtual files during body-link validation so relative links
 between sibling files in one batch validate cleanly without writing to the seat
 folder prematurely. Because dropping one invalid candidate can break keys,
-references, or body links relied on by sibling candidates, limen drops failing
+references, or body links relied on by sibling candidates, Limen drops failing
 files and re-runs cross-document analysis iteratively until the valid set
 stabilizes. Only after validation stabilizes does a live run write surviving
 valid files to the seat folder, leaving every failing candidate unwritten so
@@ -662,7 +662,7 @@ argument fails. Standard output lists sorted plain-text sections in order:
 written entries, skipped entries with reasons, failed entries with indented
 reasons, and a final summary reporting kind, seat, written, failed, and skipped
 counts. Whenever every error on a failed document is an unresolved front matter
-reference, limen tags that entry as `only missing reference`; combining a missing
+reference, Limen tags that entry as `only missing reference`; combining a missing
 reference with any structural, schema, section, key, or body-link error omits
 that tag.
 

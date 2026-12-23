@@ -186,7 +186,7 @@ commit, changed files, and a hash of those changes; if an attempt record lacks
 a saved fingerprint, recheck compares the files its checks found changed and
 notes that in the record. If all checks pass, the run proceeds to the node's
 `next`; otherwise it stays paused. Either way, the record logs the recheck with
-who requested it, the note, the limen commit it ran at, and before-and-after
+who requested it, the note, the Limen commit it ran at, and before-and-after
 check results.
 
 `limen run --resume <id> --retry <node> --note <why>` opens a new visit of a
@@ -199,7 +199,7 @@ named target node and clears once the first agent opens. Passing `--launcher`
 starts the client immediately. It is refused unless the run waits on a person,
 the node's last visit failed, and nothing other than that node's own checks
 passed afterward. The record logs the retry on the question entry with who
-asked, the note, the limen commit, and the opened attempt.
+asked, the note, the Limen commit, and the opened attempt.
 
 `limen run --resume <id> --note "<message>"` steers an active agent node paused
 waiting for a client, such as after a stopped or timed-out session. Given
@@ -246,7 +246,7 @@ reviewer, and note (rendering as `revise to document, answered by ...`).
 Automated policies never send a run back or attach carried messages.
 
 When a human send-back note quotes commands outside the run's permitted
-command list, limen prints an advisory warning listing the disallowed commands
+command list, Limen prints an advisory warning listing the disallowed commands
 alongside the permitted alternatives, appends an `answer.warned` event to
 `events.jsonl` right after `answer.given`, and renders it under `Warnings` in
 `report.md` without blocking the transition or withholding the note (see
@@ -267,7 +267,7 @@ reason on a clean worktree (see [The commit plan](#the-commit-plan)).
 Agent nodes do not hardcode a client. Reaching an agent node, the run writes
 the attempt's packet into the run directory and pauses, just as at a `human`
 node. Whenever the attempt has an existing workspace directory on disk (a
-worktree, handoff directory, or silo), limen also writes the rendered packet to
+worktree, handoff directory, or silo), Limen also writes the rendered packet to
 `.limen/local/run/packet.md` inside that workspace and ensures git ignores the
 enclosing `.limen/` metadata folder. Because long packets carrying embedded
 guides can exceed command-output display caps in automated clients, causing
@@ -281,7 +281,7 @@ its instructions, with `limen work show` as the fallback if file access fails.
 All launchers share that prompt builder and the relative packet path constant
 (`workflow.PACKET` and `launch.PACKET`) without per-client launcher changes,
 and any launcher lacking file-reading support relies on the `limen work show`
-fallback. On every new attempt, limen refreshes `.limen/local/run/packet.md` so
+fallback. On every new attempt, Limen refreshes `.limen/local/run/packet.md` so
 retries include rejection feedback from failed checks, replacing the earlier
 copy in a reused worktree or writing a fresh copy inside a newly allocated
 silo. Because `.limen/` is self-ignored by git and excluded from ownership and
@@ -303,7 +303,7 @@ manual sessions as well as serving as the launched-client fallback. Packets are
 written whole without trimming or dividing oversized content; shortening or
 splitting long packets across multiple documents is not built yet.
 
-`limen work done` closes the node: limen gathers what the client left, runs the
+`limen work done` closes the node: Limen gathers what the client left, runs the
 node's checks, commits or validates outputs, records the visit, and advances
 the workflow. It then prints what comes next: the same node with feedback if a
 check failed and retries remain, the human question to answer, the final run
@@ -482,7 +482,7 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 
 | Interface | Type / Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `workflow.PACKET` | `string` | `".limen/local/run/packet.md"`; workspace-relative path where limen writes each attempt's rendered packet when an existing workspace directory is present on disk |
+| `workflow.PACKET` | `string` | `".limen/local/run/packet.md"`; workspace-relative path where Limen writes each attempt's rendered packet when an existing workspace directory is present on disk |
 | `launch.PACKET` | `string` | `".limen/local/run/packet.md"`; shared workspace-relative packet path used by the launcher prompt builder |
 | `launch.prompt` | `(show: string) -> string` | Builds the prompt sent to launched clients, directing them to open `.limen/local/run/packet.md` with their file-reading tool and falling back to running `show` when file access fails |
 | `limen work show` | CLI subcommand (`limen work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
@@ -571,7 +571,7 @@ cataloged under `sources`.
   falling back to the layer manifest digest when no bundled script is
   referenced.
 - **Launcher and client instructions:** When a run starts with a pack-declared
-  launcher, limen pins the declaring pack (`pack`, `packVersion`, layer-relative
+  launcher, Limen pins the declaring pack (`pack`, `packVersion`, layer-relative
   `file`, and `sha256`) onto `harness` in `run.json`, falling back to pack
   lookup at packet open if a run's `harness` record omits those fields. When a
   run starts with a custom or fixture harness lacking a pack-declared launcher,
@@ -638,7 +638,7 @@ worktree is decided from git-tracked files alone. Unrestricted roles operate
 directly in the worktree without isolation overhead, copy-back, or ignore
 filtering.
 
-When a role is restricted, limen populates its isolated workspace from the
+When a role is restricted, Limen populates its isolated workspace from the
 worktree's live non-ignored files, enforcing the role's read patterns over that
 live set. Uncommitted non-ignored files created by an earlier attempt appear in
 later retries or revisions with their saved contents intact, while new files
@@ -682,7 +682,7 @@ broad read globs do not intend to browse. Generated outputs also have no
 natural author role, so treating them like tracked repository files would cause
 ownership validation to reject legitimate generated reading material. To keep
 ownership enforcement strict on repository files without blocking readable
-setup artifacts, limen identifies the setup outputs actually provided to the silo
+setup artifacts, Limen identifies the setup outputs actually provided to the silo
 (using the same provided-output calculation that populates it, taking
 materialized entries into account) and separates them from non-output files
 before running ownership and exposure validation.
@@ -690,13 +690,13 @@ before running ownership and exposure validation.
 Non-output files inside the silo, including stray untracked files outside
 provided setup outputs, go through strict ownership validation first; if any
 non-output file lacks an owning role, validation fails and `limen work files`
-returns no listing. Once non-output files pass, limen inspects the provided setup
+returns no listing. Once non-output files pass, Limen inspects the provided setup
 outputs independently without requiring an owning role. Rather than adding a
-separate visibility switch that could drift from a role's scope, limen decides
+separate visibility switch that could drift from a role's scope, Limen decides
 which provided outputs appear directly from the role's target read patterns
 (`reads.targets`): naming an output by its literal leading segments before any
 wildcard unlocks that output, while catch-all globs and patterns with leading
-wildcards keep runtime dependencies hidden. Inside an unlocked output, limen
+wildcards keep runtime dependencies hidden. Inside an unlocked output, Limen
 walks regular files and nested directories (skipping entries whose normalized
 name is empty) and keeps only files matching the specific read globs that
 literally reached that output minus `forbids.paths`. Eligible output files are
@@ -780,14 +780,14 @@ updates from `base`, and allowing multiple launchers inside one pack (such as
 ACP launcher `antigravity-acp`) lets a pack expose alternate protocols without
 duplicating pack directories.
 
-Client pack discovery scans the workspace `packs/` directory and limen's built-in
+Client pack discovery scans the workspace `packs/` directory and Limen's built-in
 `packs/` directory, recognizing a pack as a client pack when its manifest
 declares a launcher matching its directory name and discovering every launcher
 declared inside those client packs (`schema.load.clientLauncher` and
 `schema.load.clientLaunchers`). Installing or loading client packs from
 arbitrary locations outside those two directories is not built yet.
 
-When `--launcher <id>` resolves a launcher, limen checks the brief target's
+When `--launcher <id>` resolves a launcher, Limen checks the brief target's
 composed pack (including the personal layer) first, checks the personal layer
 directly when no brief exists, and falls back to the matching launcher across
 standalone client packs, preferring workspace packs over built-in packs.
@@ -831,12 +831,12 @@ the JSON metadata header line, emits `session.started` with the relative
 transcript path and optional requested `model`, and writes output and neutral
 session events as updates arrive for live inspection (see
 [workflows.md#live-run-events](workflows.md#live-run-events)). On the opening
-launched agent session of a run, limen pins `launcher` and optional non-empty
+launched agent session of a run, Limen pins `launcher` and optional non-empty
 `model` once on `run.json` and emits `run.pinned`, omitting the `model` pin
 when no model was selected and never mutating those pins on subsequent nodes or
 retries so run pins capture the opening execution environment while each
 `session.started` record captures any per-session model differences. If the
-client runs past the node's wall time, limen terminates it, records the session
+client runs past the node's wall time, Limen terminates it, records the session
 as timed out, and keeps the node open for resume. Wall time equals
 `budget.seconds`, else one minute per turn with a two-minute minimum, else one
 hour; a launcher passing `{seconds}` to the client gets a 30-second grace
@@ -855,7 +855,7 @@ termination and reaping during error teardown are themselves error-trapped so
 cleanup errors on an already-exited process never hang the runtime or mask the
 root read-loop error.
 
-If a client's stream ends in a non-interruption error before taking a turn, limen
+If a client's stream ends in a non-interruption error before taking a turn, Limen
 records the error message, skips checks and retry advancement, and keeps the
 same attempt open for resume. A client that ends with a non-interruption error
 after taking turns is judged on what it left.
@@ -909,7 +909,7 @@ launchers declaring `"spend": false` (such as `antigravity-acp`) report zero
 spend as subscription-covered.
 
 Permission prompts from the client are answered directly and logged as
-`permission` events. Under hardening (`bare` false), limen applies default-deny
+`permission` events. Under hardening (`bare` false), Limen applies default-deny
 confinement:
 
 - **Command execution prompts** are checked with `launch.commandMatcher`, the
@@ -927,7 +927,7 @@ confinement:
 
 Without hardening (`--bare`), all permission prompts are approved.
 
-When a turn reaches its wall-time limit, limen sends a cancel notification and
+When a turn reaches its wall-time limit, Limen sends a cancel notification and
 waits through a brief grace interval (`harness.ACP_CANCEL_GRACE`, `2` seconds
 by default and overridable through `launch.Options.acpCancelGrace`) before
 forcibly terminating the child process and reporting a timeout; normal exit
@@ -986,7 +986,7 @@ through `launch.Options.retryWaits`.
   writes outside the worktree), `--strict-mcp-config` (blocking account MCP
   connectors), and `--disable-slash-commands` (blocking user skills and slash
   commands). Because those flags do not disable parent instruction discovery
-  (`CLAUDE.md` and `AGENTS.md`), limen checks every directory above the workspace
+  (`CLAUDE.md` and `AGENTS.md`), Limen checks every directory above the workspace
   or worktree, normalizing home-expanded client configuration paths so declared
   client configuration folders inside home (such as `~/.claude` above
   home-based worktrees and Windows temporary workspaces) are reported rather
@@ -1028,11 +1028,11 @@ through `launch.Options.retryWaits`.
 ### Stream readers
 
 A pack supplies a stream parser through `launcher.reader` without registering
-code in limen's core harness. Expanding `{pack}` lets packs bundle readers beside
+code in Limen's core harness. Expanding `{pack}` lets packs bundle readers beside
 their launcher manifests, and substituting the active Lune binary for a leading
 `lune` under a Lune host keeps Luau readers portable across installations.
 
-For each session whose `stream` launcher declares `reader`, limen spawns one
+For each session whose `stream` launcher declares `reader`, Limen spawns one
 isolated long-lived reader subprocess running in lock-step over stdin and
 stdout, preserving stateful per-session tracking (such as Antigravity tool
 calls and Gemini turn counts) while isolating sessions. Each line of client
@@ -1040,7 +1040,7 @@ stdout writes to the reader's stdin, and the reader replies with one stdout
 line containing a JSON array of normalized event objects (or `[]`). Closing the
 reader's stdin at session end signals clean shutdown.
 
-As each transcript line is parsed, limen streams the reader's events
+As each transcript line is parsed, Limen streams the reader's events
 incrementally into a dedicated neutral, newline-delimited JSON session event
 log beside the raw transcript under `sessions/` (conforming to `session-event`
 schema `0.3.0`). Each logged entry pairs one of the six stream event kinds
@@ -1054,7 +1054,7 @@ below the raw transcript line count, while cross-line `text` entries, all other
 event kinds, and the unmerged in-memory event list passed to internal workflow
 handling stay untouched. Stream launchers without a configured `reader` produce
 only a raw transcript and never create a session event log. Before launching,
-limen refuses to overwrite an existing numbered session event log slot, matching
+Limen refuses to overwrite an existing numbered session event log slot, matching
 the raw transcript collision guard; on interruption, partial event logs stay
 intact and subsequent attempts write to the next numbered slot.
 
@@ -1132,7 +1132,7 @@ pipelines do not corrupt report tables.
 
 On retry after a permission refusal, packet feedback prepends each blocked path
 and command ahead of existing attempt failure feedback so the next attempt sees
-the exact rejected invocation first. For each refused command, limen pairs
+the exact rejected invocation first. For each refused command, Limen pairs
 formatting near-misses with the exact permitted command line from the packet by
 normalizing outer whitespace, a leading ampersand invocation operator,
 backslashes to forward slashes, stripped quotes, and collapsed spaces.
@@ -1160,7 +1160,7 @@ schema, planning, and workflow layers stay client-neutral and never name any
 client or client storage location; home-relative conversation log lookup lives
 solely inside client packs.
 
-Before executing the report command through `harness.runReport`, limen expands
+Before executing the report command through `harness.runReport`, Limen expands
 `{pack}` at load time to the declaring pack directory and `{home}` at runtime
 through an injectable environment lookup (`launch.Options.env`, defaulting to
 runtime environment access). Home resolution checks `USERPROFILE` before
@@ -1194,7 +1194,7 @@ records.
 Run records separate what was asked from what answered by showing `Requested`
 and `Reported` columns, escaping pipe characters in reported model names and
 report error text so Markdown tables stay intact. Whenever an explicit model
-was requested and at least one reported answering model does not match it, limen
+was requested and at least one reported answering model does not match it, Limen
 surfaces a mismatch warning in `report.md` and in a `Warnings` section ahead of
 `Decisions` in the run record so silent model fallbacks stand out beside review
 outcomes. Client-default sessions emit no mismatch warning. Post-session report
@@ -1374,7 +1374,7 @@ field so packets never name specific clients.
 
 | Gate | Fails when |
 | :--- | :--- |
-| `commands` | Before running verification commands, re-executes in the worktree (using the worktree environment) every target `setup` step declaring `paths` globs that match a file edited during the attempt (uncommitted worktree edits or attempt commits), in declared order while preserving each step's original positional identifier; setup steps without `paths` run only during initial setup and never re-execute here. Halts on the first non-zero exit (failing immediately with the step identifier and captured output) or on any non-ignored worktree modification left behind by re-execution (tracked edits, new untracked non-ignored files, or deletions outside `.limen/`, failing immediately and listing the sorted paths), skipping all verification commands and checks in either case. When a rerun finishes cleanly, merges new git-ignored paths into the run's pinned setup `outputs`, supplies them to silo construction, and persists them immediately on the run for retries and later siloed nodes even if silo construction or verification fails (failed or dirty reruns do not update pins, and disappeared paths are not pruned). Next runs brief `Done when` commands in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Then runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every active check declared by packs in `seats` (after applying any seat `off` exclusions) in alphabetical seat-key order in the same worktree and environment. When a simple `Done when` command matches an applicable target standing check identically in executable, arguments, and normalized working directory (compared case-insensitively on Windows), the gate executes it once and surfaces that single pass or failure under both; commands containing shell operators, redirections, globs, variable or command expansions, comments, tilde prefixes, or leading environment assignments are never deduplicated, and restricted-role `Done when` commands inside a silo run independently because their working folder differs from the worktree. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Non-concurrent target standing checks run sequentially first in declared order, then eligible `concurrent: true` checks launch together when at least two exist and the runtime supports spawning child processes with cooperative scheduling (otherwise running sequentially), with each check writing an isolated command log, sibling concurrent checks finishing even when one fails, and outcomes reported by identifier in declared order. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure (scanned backward from the end of each stream). Seated checks resolve strictly offline without personal layers from limen's bundled `packs/` catalog (for `limen/` keys), from `.limen/local/packs/<id>/` via `.limen/limen.lock` (for bare keys declared in `target.sources`), or from `.limen/local/packs/@<library>/<pack>/` via `.limen/limen.lock` (for library keys whose `@<library>` is declared in `target.sources`, verifying that the recorded lockfile `tag` matches `<pack>/v<major>.<minor>.<patch>`), enforce `requires.limen` helper API compatibility, reject missing packs, `@limen` library references, lockfile or tag mismatches, undeclared bare or library seat keys, unknown `off` exclusions, or id/version mismatches naming both versions, provision `@limen` alias resolution on both Lune and Lute without editing pack or authored files (restoring or refreshing the stamped local isolated helper API copy and Luau alias configuration inside `.limen/local/` for installed packs, and staging bundled and non-exempt external packs without nested git metadata beside an isolated helper copy outside limen's tree in a run-scoped staging folder or a run-keyed OS temporary folder when the run directory sits inside limen's tree, replacing slashes with hyphens in temporary staging directory names formed from pack identifiers and sharing one staged copy across checks from one seat and pack layer within a gate run), and run active checks (omitting any check whose identifier appears in the seat's `off` list) using a settings JSON file written beside the snapshot outside the worktree; when a seated check includes `{findings}` in its run arguments, limen stages a run-directory path outside the worktree, treats a missing file as a no-op, validates any written file against the findings schema after exit (discarding malformed JSON or schema violations, emitting a one-line diagnostic in `findings` and feedback, and failing the check even on exit `0`), retains valid reports in `logs/` beside the check log across both passing and failing exits using node id, attempt number, and check id (adding the seat slug on collision), and records the run-relative path in optional `findingsFile` on the seated check result (see [packs.md#seated-packs](packs.md#seated-packs)). When a run directory is configured, every executed setup rerun step, `Done when` command, target standing check, and seated check writes full verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run directory (skipped setup steps and standing checks produce no log file), records its relative log location in details alongside executed command text and exit code on setup steps and seated checks, and appends a parenthesized log location note to failing summaries and feedback while keeping bounded failure excerpts (2000 bytes for `Done when`, 40 lines for setup reruns and standing checks; see [workflows.md#command-logs](workflows.md#command-logs)). Fails on any failing or dirty setup rerun, failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries report each re-executed setup step (omitting rerun messaging when none matched) and tally brief commands, target checks, and seated checks separately (omitting seated execution totals when none run), appending total and per-seat excluded check counts whenever any seated check is disabled through `off`, even when zero seated checks execute (excluding guide-only parts adds no excluded-check count); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `setup` (empty array when no setup step matched), optional `setupOutputs` (omitted when no new git-ignored paths appear), optional `changed` (omitted unless a setup rerun fails cleanliness), `checks` array, `seated` array (empty when none run), and optional `seatedOff` array pairing each seat key with its excluded check identifiers (omitted when no seated checks are excluded) |
+| `commands` | Before running verification commands, re-executes in the worktree (using the worktree environment) every target `setup` step declaring `paths` globs that match a file edited during the attempt (uncommitted worktree edits or attempt commits), in declared order while preserving each step's original positional identifier; setup steps without `paths` run only during initial setup and never re-execute here. Halts on the first non-zero exit (failing immediately with the step identifier and captured output) or on any non-ignored worktree modification left behind by re-execution (tracked edits, new untracked non-ignored files, or deletions outside `.limen/`, failing immediately and listing the sorted paths), skipping all verification commands and checks in either case. When a rerun finishes cleanly, merges new git-ignored paths into the run's pinned setup `outputs`, supplies them to silo construction, and persists them immediately on the run for retries and later siloed nodes even if silo construction or verification fails (failed or dirty reruns do not update pins, and disappeared paths are not pruned). Next runs brief `Done when` commands in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Then runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every active check declared by packs in `seats` (after applying any seat `off` exclusions) in alphabetical seat-key order in the same worktree and environment. When a simple `Done when` command matches an applicable target standing check identically in executable, arguments, and normalized working directory (compared case-insensitively on Windows), the gate executes it once and surfaces that single pass or failure under both; commands containing shell operators, redirections, globs, variable or command expansions, comments, tilde prefixes, or leading environment assignments are never deduplicated, and restricted-role `Done when` commands inside a silo run independently because their working folder differs from the worktree. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Non-concurrent target standing checks run sequentially first in declared order, then eligible `concurrent: true` checks launch together when at least two exist and the runtime supports spawning child processes with cooperative scheduling (otherwise running sequentially), with each check writing an isolated command log, sibling concurrent checks finishing even when one fails, and outcomes reported by identifier in declared order. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure (scanned backward from the end of each stream). Seated checks resolve strictly offline without personal layers from Limen's bundled `packs/` catalog (for `limen/` keys), from `.limen/local/packs/<id>/` via `.limen/limen.lock` (for bare keys declared in `target.sources`), or from `.limen/local/packs/@<library>/<pack>/` via `.limen/limen.lock` (for library keys whose `@<library>` is declared in `target.sources`, verifying that the recorded lockfile `tag` matches `<pack>/v<major>.<minor>.<patch>`), enforce `requires.limen` helper API compatibility, reject missing packs, `@limen` library references, lockfile or tag mismatches, undeclared bare or library seat keys, unknown `off` exclusions, or id/version mismatches naming both versions, provision `@limen` alias resolution on both Lune and Lute without editing pack or authored files (restoring or refreshing the stamped local isolated helper API copy and Luau alias configuration inside `.limen/local/` for installed packs, and staging bundled and non-exempt external packs without nested git metadata beside an isolated helper copy outside Limen's tree in a run-scoped staging folder or a run-keyed OS temporary folder when the run directory sits inside Limen's tree, replacing slashes with hyphens in temporary staging directory names formed from pack identifiers and sharing one staged copy across checks from one seat and pack layer within a gate run), and run active checks (omitting any check whose identifier appears in the seat's `off` list) using a settings JSON file written beside the snapshot outside the worktree; when a seated check includes `{findings}` in its run arguments, Limen stages a run-directory path outside the worktree, treats a missing file as a no-op, validates any written file against the findings schema after exit (discarding malformed JSON or schema violations, emitting a one-line diagnostic in `findings` and feedback, and failing the check even on exit `0`), retains valid reports in `logs/` beside the check log across both passing and failing exits using node id, attempt number, and check id (adding the seat slug on collision), and records the run-relative path in optional `findingsFile` on the seated check result (see [packs.md#seated-packs](packs.md#seated-packs)). When a run directory is configured, every executed setup rerun step, `Done when` command, target standing check, and seated check writes full verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run directory (skipped setup steps and standing checks produce no log file), records its relative log location in details alongside executed command text and exit code on setup steps and seated checks, and appends a parenthesized log location note to failing summaries and feedback while keeping bounded failure excerpts (2000 bytes for `Done when`, 40 lines for setup reruns and standing checks; see [workflows.md#command-logs](workflows.md#command-logs)). Fails on any failing or dirty setup rerun, failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries report each re-executed setup step (omitting rerun messaging when none matched) and tally brief commands, target checks, and seated checks separately (omitting seated execution totals when none run), appending total and per-seat excluded check counts whenever any seated check is disabled through `off`, even when zero seated checks execute (excluding guide-only parts adds no excluded-check count); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `setup` (empty array when no setup step matched), optional `setupOutputs` (omitted when no new git-ignored paths appear), optional `changed` (omitted unless a setup rerun fails cleanliness), `checks` array, `seated` array (empty when none run), and optional `seatedOff` array pairing each seat key with its excluded check identifiers (omitted when no seated checks are excluded) |
 | `ownership` | Any file changed ahead of base lies outside the role's `owns` globs |
 | `commit-rules` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when all non-merge commits ahead of base satisfy the composed commit policy, `1` with findings on stdout when violated, or `2` with stderr diagnostics on execution error). Shares the pure commit evaluator with `limen commits check` and `commit` |
 | `paths` | Any tool call reported by a client's stream reader (allowed or refused) named a path outside its worktree or workspace. Because allow-list wildcards over commands taking path flags (such as `-F <path>`, `--pathspec-from-file`, or `--manifest-path`) cannot block external reads on their own, `paths` inspects file tools, redirects, existing files or folders, new paths inside existing folders, wildcards reaching existing folders, flag values, quoted and unquoted command substitutions, and unresolvable paths. Null devices (`/dev/null`, `NUL`) and search patterns naming nothing in any existing folder do not fail. Calling a project tool declared through target `bin` by its bare name passes cleanly, whereas invoking the same binary through an explicit external absolute path fails as a workspace escape (see [targets.md#tool-directories](targets.md#tool-directories)) |
@@ -1495,7 +1495,7 @@ Retaining a git worktree after every run accumulates heavy build outputs under
 `~/.limen/worktrees/` (or the target's configured `worktrees` folder) across many
 sprints, whereas the run's `limen/` branch preserves committed work compactly and
 can be checked out again whenever needed. When a run finishes or stops and runs
-`record`, limen retires its worktree while keeping its `limen/` branch. In contrast,
+`record`, Limen retires its worktree while keeping its `limen/` branch. In contrast,
 initial setup hazard cleanup removes both the newly created worktree and its
 empty branch when setup fails a hazard check.
 
@@ -1503,7 +1503,7 @@ empty branch when setup fails a hazard check.
 
 Git refuses to remove a dirty worktree without force, and forcing removal
 directly would lose unsaved work from stopped or interrupted runs. Before
-retiring a dirty worktree, limen backs up uncommitted edits into an `uncommitted`
+retiring a dirty worktree, Limen backs up uncommitted edits into an `uncommitted`
 folder inside the run directory (`runs/<id>/uncommitted/`), skipping `.limen`
 internal metadata and git-ignored files so build artifacts and internal files
 are neither diffed nor copied:
@@ -1513,7 +1513,7 @@ are neither diffed nor copied:
 - Non-ignored untracked files are copied into an `untracked` subfolder
   mirroring their relative directory hierarchy.
 
-If backing up uncommitted edits fails for any reason, limen aborts retirement,
+If backing up uncommitted edits fails for any reason, Limen aborts retirement,
 leaves the worktree intact on disk, and reports the error rather than
 force-removing the directory. Saved backup locations are persisted on the run
 during both record-time retirement and retroactive pruning via `limen runs prune`
@@ -1524,7 +1524,7 @@ renders an `Uncommitted changes` section naming the saved folder,
 copied untracked file; clean worktrees omit the section.
 
 Whenever a run's `limen/` branch head is already contained in the target's base
-branch and differs from the base branch itself, limen deletes the branch during
+branch and differs from the base branch itself, Limen deletes the branch during
 retirement or pruning because keeping a landed or empty branch preserves no
 extra history. Branches with unmerged commits ahead of base are preserved. When
 a run does not specify a base branch, base resolution falls back to the
@@ -1534,7 +1534,7 @@ All git operations for worktree inspection, backup, retirement, pruning, and
 reopening enable long-path support so deep Windows directory trees do not break
 cleanup. On Windows, git can unregister a worktree while leaving its folder
 behind with a non-empty directory error even with long paths enabled. Whenever
-git unregisters a worktree and its directory remains on disk, limen deletes that
+git unregisters a worktree and its directory remains on disk, Limen deletes that
 leftover folder directly; if removal succeeds, no warning is printed, and a
 warning naming the folder appears only if the directory still persists
 afterward.
@@ -1556,7 +1556,7 @@ run and orphan `limen/` branch belonging to the target, or a no-runs notice when
 none exist. It shares run directory resolution and lightweight run loading with
 `limen coordinate` and status plug indexing: it scans an explicit runs directory
 when supplied, otherwise the `runs` folder under `LIMEN_HOME` when set, otherwise
-the user home limen `runs` directory combined with the workspace `runs` directory
+the user home Limen `runs` directory combined with the workspace `runs` directory
 without duplicates, reading each run's manifest, checkpoint, and optional
 awaiting state without loading full node records and deduplicating by non-empty
 run identifier across directories. It checks recorded run directories, active
@@ -1564,7 +1564,7 @@ git worktrees, and
 `~/.limen/worktrees/<target-id>/<run-id>` when a home directory is available
 (using `USERPROFILE` then `HOME`), tolerating unset or blank home environment
 variables without error so active and recorded runs stay inspectable in minimal
-environments. Reusing the run standing labels used elsewhere in limen, it
+environments. Reusing the run standing labels used elsewhere in Limen, it
 classifies entries as `accepted`, `stopped`, `waiting`, `client`, `unfinished`,
 or `orphan`. Local `limen/` branches that lack a matching run record appear with
 the `orphan` outcome so you can inspect, reopen, or clean up merged leftovers

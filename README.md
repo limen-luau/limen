@@ -1,4 +1,4 @@
-# limen
+# Limen
 
 Limen runs AI coding agents on a repository without trusting them to stay in
 bounds. When an agent works unrestricted inside a checkout, it can read files
@@ -9,13 +9,13 @@ Limen separates work into resumable workflow steps with hard boundaries. Each
 role owns a strict partition of tracked files and reads only what it owns plus
 what other roles expose. Agents work in isolated git worktrees or read-limited
 silos, never commit directly, and hand their changes over as a commit plan that
-gates check before limen makes the commits and pauses for your review. Everything
+gates check before it makes the commits and pauses for your review. Everything
 about your project stays inside your own repository's hidden `.limen/` folder.
 
 ## What you need installed
 
 - **Git**, on your `PATH`.
-- **Rokit**, to install limen's pinned Luau toolchain from the limen repository
+- **Rokit**, to install Limen's pinned Luau toolchain from the Limen repository
   root:
 
 ```sh
@@ -26,14 +26,14 @@ This installs Lune, Lute, and `luau-lsp`. Lune is the primary runtime because
 Lute cannot spawn streaming subprocesses or run launchers; see
 [docs/runtimes.md](docs/runtimes.md).
 
-- **An agent client**, if you want limen to launch sessions automatically. Limen
+- **An agent client**, if you want Limen to launch sessions automatically. Limen
   ships client packs for `antigravity`, `claude-code`, `codex`, and `gemini`,
   using whichever CLI is installed on your `PATH`. You can also drive any
   client manually through `limen work`.
 
 ## Set up your project
 
-Suppose you maintain a small recipe site at `../recipe-box`. From the limen
+Suppose you maintain a small recipe site at `../recipe-box`. From the Limen
 repository root, initialize it:
 
 ```sh
@@ -50,7 +50,7 @@ git exclude file without touching `.gitignore`:
   from `package.json`, `cargo test` from `Cargo.toml`, or `rokit install` from
   `rokit.toml`).
 - **`../recipe-box/.limen/recipe-box/`**: your project-local pack, extending
-  limen's shared `base` pack. It partitions every tracked file between two roles:
+  Limen's shared `base` pack. It partitions every tracked file between two roles:
   `technical-writer` owns `docs/` and top-level Markdown files, and `engineer`
   owns the rest.
 
@@ -137,7 +137,7 @@ lune run limen brief check ../recipe-box/.artifacts/briefs/queued/add-serving-sc
 ## Run the sprint workflow
 
 The `sprint` workflow takes one brief from a clean worktree to a reviewed
-branch. Start it with a bundled launcher so limen invokes the client for each
+branch. Start it with a bundled launcher so Limen invokes the client for each
 agent step automatically:
 
 ```sh
@@ -154,7 +154,7 @@ Manual mode prints a short prompt instructing your client to run
 `limen work show <run>`, follow the packet it prints, and close the step with
 `limen work done <run>`.
 
-As the sprint runs, limen moves the brief from `queued/` to `active/`, creates a
+As the sprint runs, Limen moves the brief from `queued/` to `active/`, creates a
 worktree under `~/.limen/worktrees/<target-id>/<run-id>` on a `limen/<id>` branch,
 runs target `setup` and `preflight`, and opens
 the `implement` step. The agent edits files and writes its commit plan and flag
@@ -212,7 +212,7 @@ record inside `runs/<id>/`. For unattended runs, pass `--policy chained` to
 accept automatically when every gate passes, or use `limen queue run` to work
 through a target's `queued/` folder in parallel.
 
-When a run finishes or stops and writes its record, limen retires its worktree
+When a run finishes or stops and writes its record, Limen retires its worktree
 while keeping its `limen/<id>` branch, backing up any uncommitted edits into
 `runs/<id>/uncommitted/` before removal and deleting the branch automatically
 once its commits are contained in the base branch. Inspect runs and branches
