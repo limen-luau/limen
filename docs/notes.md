@@ -57,11 +57,30 @@ writer boundary while exact targets remain saved in the recorded handoff (see
 [sprint.md#the-gates](sprint.md#the-gates)).
 
 When a sprint is accepted and integrated, `record` gathers anchored decisions
-from recorded handoffs in sorted sender order and creates one Markdown note per
-anchored decision inside the target checkout's notes directory (`planning.root`
+from recorded handoffs in sorted sender order and validates every anchor before
+writing any note into the target checkout's notes directory (`planning.root`
 and `planning.notes`), never inside the run's temporary worktree. Waiting until
 integration succeeds prevents stopped or unintegrated sprints from leaving
-orphaned rationale files in the target checkout. Each generated note places
+orphaned rationale files in the target checkout, and sharing one internal
+anchor-validation routine with `jig notes check` guarantees that every written
+note passes `jig notes check` even when a workflow omits the `anchors` gate.
+
+Validation inspects tracked files and blobs directly in git's object store at
+the run's integrated commit rather than reading the local checkout directory,
+so branch integrations, concurrent local edits, or unmerged base-branch state
+cannot skew results. To resolve the integrated commit, `record` checks the
+recorded integration target first, then the integration head, then the last
+recorded commit SHA. Across decisions in one record pass, it reuses a prebuilt
+file-presence lookup map and caches git blob reads so overlapping paths and
+symbols avoid redundant table construction and duplicate git subprocesses.
+Validation rejects three cases: a path or glob matching no tracked file reports
+that it names no file, a symbol attached to a glob is rejected because symbols
+need one concrete file, and a missing symbol reports that the file lacks that
+declaration.
+
+When at least one anchor on a decision resolves, `record` writes one Markdown
+note keeping only the resolving anchors and lists each omitted anchor beneath
+that note in the run record with its failure reason. Each generated note places
 `anchors`, `run`, and `brief` in plain YAML front matter above the decision
 heading and reason, linking the note back to its originating sprint without
 changing the note format:
@@ -80,26 +99,53 @@ Quarter-cup increments match standard kitchen measuring tools without losing
 recipe balance.
 ```
 
+When no anchor on a decision resolves, `record` writes no note file and lists
+the decision as skipped under the record's `Notes` heading with its original
+anchors and drop reasons. The notes directory is created lazily only when at
+least one decision has a surviving anchor, so runs where every anchored
+decision is skipped leave no stray empty folder behind and emit one `Notes`
+heading in the record. If no integrated commit is recorded or its git tree
+cannot be read, note writing is skipped with the cause recorded.
+
 Different sprints or similarly worded decisions can produce identical titles,
 so filename allocation never overwrites an existing note file. When a target
 neither configures a `planning` section in its target manifest nor already has
 the default planning directory in its checkout, `record` skips note creation
-rather than creating unexpected directories and records the skip reason on the
-run record. Both written note metadata and skip reasons are stored in run pins
-so JSON and Markdown run records reproduce identically from the run directory
-alone (see [sprint.md#the-record](sprint.md#the-record)).
+without invoking git rather than creating unexpected directories and records
+the skip reason on the run record. Record notices summarize the written note
+count and append counts for dropped anchors on written notes and skipped
+decisions whenever non-zero; when no integrated commit is available or
+readable, a notice states that no notes were written and gives the reason.
+Written note metadata, dropped-anchor lists, skipped decisions, and skip
+reasons are persisted in run pins so JSON and Markdown run records rebuild
+deterministically from saved run state alone (see
+[sprint.md#the-record](sprint.md#the-record)).
 
 | Behavior | Rule |
 | :--- | :--- |
 | Trigger | Runs during `record` only after acceptance and integration; stopped or unintegrated runs emit no notes, and decisions without `anchors` never create notes |
-| Destination | Target checkout planning area using configured `planning.root` and `planning.notes` (never the run worktree); skipped with a recorded reason when the target neither configures `planning` nor already has the default planning directory in its checkout |
+| Anchor validation | Queries git's object store at the integrated commit (recorded integration target, else integration head, else last recorded commit SHA) instead of the working tree, reusing one tracked-file presence map and cached blob reads per record pass. Rejects paths or globs matching no tracked file, symbols attached to a glob, and symbols absent from the file |
+| Filtering and skipping | Written notes keep only resolving anchors while omitted anchors appear beneath the note in the record with each drop reason; decisions with zero resolving anchors write no file and appear as skipped under `Notes`; missing or unreadable integrated commits skip note writing with the cause recorded |
+| Destination | Target checkout planning area using configured `planning.root` and `planning.notes` (never the run worktree); created lazily only when at least one decision has a surviving anchor; skipped without invoking git and with a recorded reason when the target neither configures `planning` nor already has the default planning directory in its checkout |
 | Filename slug | Lowercase hyphenated slug of the decision text capped at `64` characters, preferring a hyphen boundary of at least `16` characters, falling back to the brief identifier or `note` when no alphanumeric characters remain |
 | Collisions | Never overwrites an existing Markdown file; appends sequential numeric suffixes starting at `-2` (`<slug>-2.md`, `<slug>-3.md`, and so on) |
 
-A writer review stage to edit generated notes before saving them, a retrofit
-workflow to extract over-limit code comments into anchored notes, and
-representing sprint-generated notes as typed document kinds through a planning
-pack are not built yet.
+### Anchor-resolution interfaces
+
+The internal anchor-validation routine shared by `jig notes check` and the
+record stage returns both concise failure reasons for record bullets and
+prefixed diagnostics for CLI checks through these interfaces:
+
+| Interface | Signature / Shape | Default and behavior |
+| :--- | :--- | :--- |
+| `notes.resolveAnchors` | `({ string }, { string }, (string) -> string, { [string]: boolean }?) -> ResolvedAnchors` | Partitions a decision's anchor strings into `kept` and `dropped` against a tracked file list and file-reading callback using the same rules as `jig notes check`. When the optional tracked-file presence map is omitted, builds one from the tracked file list |
+| `notes.DroppedAnchor` | `{ anchor: string, reason: string }` | Pairs one rejected anchor string with its concise validation failure reason |
+| `notes.ResolvedAnchors` | `{ kept: { string }, dropped: { DroppedAnchor } }` | Holds the surviving `kept` anchor strings and rejected `dropped` anchor entries returned by `notes.resolveAnchors` |
+
+A writer review stage to edit generated notes before saving them, repairing
+existing notes that hold unresolvable anchors, a retrofit workflow to extract
+over-limit code comments into anchored notes, and representing sprint-generated
+notes as typed document kinds through a planning pack are not built yet.
 
 ## Comments and comment baselines
 

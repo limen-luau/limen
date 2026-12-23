@@ -163,7 +163,7 @@ than a full parsed brief or write-capable filesystem tools.
 | `commit-rules` | Gate checking every non-merge commit ahead of base against the composed commit policy; routes to `review` on both pass and fail |
 | `review` | Human node to accept, revise, or stop; under `--policy chained`, accepts automatically when all gates passed |
 | `integrate` | Applies the target's integration strategy to move accepted work toward the target's base branch |
-| `record` | On integration, saves one Markdown note per anchored decision into the target checkout's notes directory (skipping and recording why when no planning folder exists), pins written note metadata or skip reasons, and writes the run record into the target's planning (or into the run directory otherwise), retires the run's worktree (backing up uncommitted changes into `runs/<id>/uncommitted/` when dirty), and deletes its `jig/<id>` branch if its tip is already contained in base |
+| `record` | On integration, validates each anchored decision against tracked files and blobs in git's object store at the integrated commit, writes one Markdown note per decision with at least one resolving anchor into the target checkout's notes directory (creating the folder lazily, omitting broken anchors, skipping decisions with zero resolving anchors, and skipping note creation with the cause recorded when no planning folder exists or no integrated commit is readable), pins written notes, dropped anchors, skipped decisions, and skip reasons, writes the run record into the target's planning (or into the run directory otherwise), retires the run's worktree (backing up uncommitted changes into `runs/<id>/uncommitted/` when dirty), and deletes its `jig/<id>` branch if its tip is already contained in base |
 
 Any node that fails for good routes to `review`. `record` is the workflow's
 `finally` node, guaranteeing every run ends with a record. Failed `setup` or
@@ -1297,21 +1297,36 @@ holding `node`, `attempt`, `launcher`, `reason`, and `wait` description,
 defaulting to an empty list), failed command logs gathered from recorded
 visits in visit order and deduplicated by relative log location (unlike
 `report.md`, which also includes failed checks from an active in-progress
-node), and sprint-generated `notes` plus any optional `notesSkipped` reason.
+node), and sprint-generated `notes` (with any `dropped` anchors), `skippedNotes`,
+and any optional `notesSkipped` reason.
 When gathering interruptions, `record` reads dedicated interruption
 lists from closed agent node details when present and falls back to scanning
 session records for interrupted entries so open or legacy runs remain visible.
 On accepted, integrated sprints, `record` gathers anchored decisions from
-recorded handoffs in sorted sender order and creates one Markdown note per
-anchored decision inside the target checkout's notes directory (never inside
-the run's temporary worktree), skipping note creation when the target neither
-configures `planning` nor already has the default planning directory in its
-checkout and never overwriting existing note files (see
+recorded handoffs in sorted sender order and validates every anchor against
+tracked files and blobs in git's object store at the integrated commit
+(checking the recorded integration target first, then the integration head,
+then the last recorded commit SHA) using the same rules as `jig notes check`
+rather than reading the local checkout directory. When at least one anchor
+resolves, `record` creates one Markdown note inside the target checkout's notes
+directory (never inside the run's temporary worktree) keeping only resolving
+anchors while recording omitted anchors and drop reasons. When no anchor
+resolves, no note file is written and the decision is recorded as skipped with
+its original anchors and drop reasons. The notes directory is created lazily
+only when at least one decision has a surviving anchor, existing note files are
+never overwritten, note creation is skipped without invoking git when the
+target neither configures `planning` nor already has the default planning
+directory in its checkout, and note writing is skipped with the cause recorded
+when no integrated commit is recorded or its tree cannot be read (see
 [notes.md#sprint-generated-notes](notes.md#sprint-generated-notes)). Stopped or
 unintegrated runs emit no notes, and unanchored decisions stay solely in the
-handoff. Both written note metadata and any skip reason are stored in run pins
-before rendering so `record.json` and the rendered Markdown record regenerate
-identically from the run directory alone.
+handoff. Record notices summarize the written note count and append counts for
+dropped anchors on written notes and skipped decisions whenever non-zero; when
+no integrated commit is available or readable, a notice states that no notes
+were written and gives the reason. Written note metadata, dropped-anchor lists,
+skipped decisions, and any skip reason are stored in run pins before rendering
+so `record.json` and the rendered Markdown record rebuild deterministically
+from saved run state alone.
 It then renders `record.json` through the template named in `target.record`
 (defaulting to `record`) and writes the Markdown record directly into the
 target's `records/` directory as `<id>.md` on integration, or into the run
@@ -1335,16 +1350,23 @@ folder, `tracked.patch` when present, `untracked` folder when present, and each
 copied untracked file, setup and preflight, a `Warnings` section (omitted when
 empty) listing any discrepancies where an explicitly requested model differs
 from a reported answering model, decisions (immediately following `Warnings`),
-a `Notes` section listing created notes or any skip reason (omitted when
-nothing was written or skipped), and the brief verbatim.
+a single `Notes` section (omitted when nothing was written or skipped) listing
+created notes with indented `Dropped anchor <anchor>: <reason>` bullets beneath
+any note that omitted unresolvable anchors, skipped decisions rendered as
+`Skipped: <decision> (<anchors>)` with indented `Dropped anchor` bullets below
+(emitting one `Notes` heading even when every anchored decision is skipped), or
+a run-level skip reason when note writing was skipped, and the brief verbatim.
 Templates use a Mustache subset: `{{name}}` (escaped for Markdown tables),
 `{{{name}}}` (raw), and `{{#name}}`, `{{^name}}`, `{{/name}}` sections. A
 higher pack layer's template of the same name overrides `base`'s.
 
-| Record field | Default | Contents |
+| Record or pin field | Default | Contents |
 | :--- | :--- | :--- |
-| `notes` | Empty list (`[]`) | Array of created note entries persisted via run pins, each holding `id`, `path`, `decision`, `anchors`, and formatted anchor text; rendered under the `Notes` heading in Markdown run records |
-| `notesSkipped` | Omitted | Optional string explaining why note creation was skipped (such as no planning folder configured on the target); persisted via run pins and rendered under the `Notes` heading when present |
+| `record.notes` | Empty list (`[]`) | Array of created note entries persisted via run pins, each holding `id`, `path`, `decision`, resolving `anchors`, formatted anchor text, and optional `dropped`; rendered under the `Notes` heading in Markdown run records |
+| `record.notes[].dropped` | Omitted | Optional array of `{ anchor: string, reason: string }` entries naming anchors omitted from a written note and why each failed validation; rendered as indented `Dropped anchor <anchor>: <reason>` bullets beneath the note |
+| `record.skippedNotes` | Empty list (`[]`) | Array of `{ decision: string, anchors: { string }, anchorsText: string, dropped?: { anchor: string, reason: string }[] }` entries for anchored decisions whose anchors all failed validation; rendered under the `Notes` heading as `Skipped: <decision> (<anchors>)` with indented `Dropped anchor` bullets below |
+| `record.notesSkipped` | Omitted | Optional string explaining why note creation was skipped for the run (such as no planning folder configured on the target, or no integrated commit available or readable); persisted via run pins and rendered under the `Notes` heading when present |
+| `pins.notes.skippedDecisions` | Omitted | Optional array of `{ decision: string, anchors: { string }, dropped: { anchor: string, reason: string }[] }` records persisted in run pins so `record.skippedNotes` and the rendered `Notes` section rebuild deterministically from saved run state |
 
 The record date is pinned into `run.json` before rendering so `record.json` and
 the rendered Markdown regenerate byte for byte from the run directory. Gate
