@@ -64,6 +64,8 @@ lune run jig docs show <target> <document> [--format text | json]
                                       # fields, key, derived status, cross-root resolved references, and level-2 headings of one typed document
 lune run jig docs check <target> [--kind <id>] [--format text | json]
                                       # validate typed documents, keys, references, relative links, status rules, seat ownership, and seat folders
+lune run jig docs import <target> <folder> --as <pack>/<kind> [--to <seat>] [--dry-run]
+                                      # convert and validate legacy Markdown files into a target seat folder; see documents.md
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,

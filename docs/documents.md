@@ -27,7 +27,7 @@ identifiers to pack-relative JSON files:
 ```
 
 Each referenced JSON file holds one document kind definition conforming to kind
-schema `0.2.0`:
+schema `0.3.0`:
 
 ```json
 {
@@ -39,6 +39,7 @@ schema `0.2.0`:
     "related": { "kind": "recipe-box/proposal", "many": true }
   },
   "status": ["lune", "run", "{pack}/status/proposal.luau", "{document}", "{index}"],
+  "import": ["lune", "run", "{pack}/import/proposal.luau", "{source}", "{output}"],
   "schema": {
     "type": "object",
     "required": ["id", "recipe"],
@@ -70,6 +71,7 @@ schema `0.2.0`:
 | `key` | No | Non-empty string naming the front matter field holding each document's scalar identity key (inherited from the parent kind when extending; omitted when the kind has no key) |
 | `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified kind identifier and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
 | `status` | No | Non-empty array of non-empty command strings defining a status plug with `{pack}`, `{document}`, and `{index}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted when no status plug applies) |
+| `import` | No | Non-empty array of non-empty command strings defining an import plug with `{pack}`, `{source}`, and `{output}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted to use built-in front matter envelope injection) |
 | `description` | No | Optional summary of the kind (omitted when absent) |
 | `template` | No | Optional pack-relative path to a template asset (omitted when absent; checked for existence at pack load time) |
 | `guide` | No | Optional pack-relative path to a guide asset (omitted when absent; checked for existence at pack load time) |
@@ -110,17 +112,18 @@ descendant kind.
 | Identity key | Inherited from the parent kind when omitted; cannot change an inherited `key` field name |
 | References | Merges with inherited parent references; may add new reference fields or narrow an inherited reference target kind to a subtype of the base target, and cannot flip `many` between single and list cardinality |
 | Status plug | Inherited from the parent kind when omitted, keeping `{pack}` bound to the originating pack layer that declared the plug even across pack boundaries, or replaced by the child kind's own `status` command |
+| Import plug | Inherited from the parent kind when omitted, keeping `{pack}` bound to the originating pack layer that declared the plug even across pack boundaries, or replaced by the child kind's own `import` command |
 
 Allowing a specialized child kind to narrow an inherited reference's target
 kind to a subtype while forbidding key field changes and cardinality flips
 preserves Liskov substitutability so every specialized document stays valid
 wherever a base kind is accepted. Binding `{pack}` to the originating pack
-layer that declared an inherited status plug keeps script arguments relative to
-the declaring pack working even when a child kind specializes it from another
-pack. Requiring exact equality on base `pattern`, `oneOf`, `not`, and `if`
-clauses guarantees subtype safety without a general schema subsumption solver,
-though altered predicates are rejected even when a human could verify the
-specialized rule is strictly tighter.
+layer that declared an inherited status or import plug keeps script arguments
+relative to the declaring pack working even when a child kind specializes it
+from another pack. Requiring exact equality on base `pattern`, `oneOf`, `not`,
+and `if` clauses guarantees subtype safety without a general schema subsumption
+solver, though altered predicates are rejected even when a human could verify
+the specialized rule is strictly tighter.
 
 Across inherited layers of one pack, a higher layer may override an existing
 kind identifier only by extending that exact lower-layer
@@ -144,8 +147,9 @@ documents stored in that seat's folder.
 Qualified kind names must stay consistent across every active pack and layer.
 Identical duplicates coming from shared base layers deduplicate and harmonize
 by version and content digest, synchronizing resolved ancestors, keys,
-references, and status plugs across every pack view, whereas differing versions
-or digests for the same qualified `<pack>/<kind>` fail validation. Validation
+references, status plugs, and import plugs across every pack view, whereas
+differing versions or digests for the same qualified `<pack>/<kind>` fail
+validation. Validation
 also rejects inactive base packs, version mismatches, missing base kinds,
 multi-pack inheritance cycles, and widened schema constraints, reporting both
 participating kinds or packs (and full cycle chains) in each diagnostic. When a
@@ -419,7 +423,9 @@ Disallowing undeclared level-2 headings in a kind definition is not built yet.
 ## Checking and inspecting documents
 
 Three CLI subcommands list, inspect, and validate typed documents for a target,
-each accepting `--format text` (the default) or `--format json`:
+each accepting `--format text` (the default) or `--format json` (see
+[Importing legacy documents](#importing-legacy-documents) for
+`jig docs import`):
 
 ```sh
 lune run jig docs list <target> [--kind <id>] [--format text | json]
@@ -525,6 +531,137 @@ mode) and still exits `0` when no problems exist.
 | `docs.renderShow` | `(document, status?, key?, references?, loadedKind?) -> list of display lines` | `loadedKind` defaults to `nil` (base row omitted). Emits a `base` metadata row when `loadedKind` inherits from an external pack |
 | `docs.buildJson` | `(targetId, items, analysis, statuses, problems?, registry?) -> DocumentsOutput` | `registry` defaults to `nil` (`baseKind` omitted from emitted records). Builds the version-1 `DocumentsOutput` payload (schema version `0.3.0`), setting optional `baseKind` to `<pack>/<kind>` for the nearest foreign ancestor when a kind inherits from another pack |
 
-Concrete planning kinds, kind schema version conversions, importing existing
-documents into typed forms, and relocating briefs, records, and notes from the
-default document root into seat folders are not built yet.
+## Importing legacy documents
+
+`jig docs import` converts legacy Markdown files under a source directory into
+validated typed documents inside a target's seat folder while leaving every
+source file untouched:
+
+```sh
+lune run jig docs import <target> <folder> --as <pack>/<kind> [--to <seat>] [--dry-run]
+```
+
+| Argument or option | Default | Rules |
+| :--- | :--- | :--- |
+| `<target>` | Required | Target identifier, standalone target file, or project directory containing `.jig/jig.json` |
+| `<folder>` | Required | Existing source directory, resolved directly or relative to the target checkout; missing paths or regular files fail cleanly |
+| `--as <pack>/<kind>` | Required | Single kind identifier resolved through the target's active kind registry; omitting `--as` or passing it more than once prints command usage and exits `1` |
+| `--to <seat>` | Sole matching active seat | Optional active seat key overriding the destination seat folder; fails on unknown seat keys |
+| `--dry-run` | `false` | Runs conversion and full validation without creating folders or writing files in the destination seat folder, emitting the identical report and exit status |
+
+One invocation imports a single kind via `--as`, so cross-kind imports are
+performed in separate runs rather than combined in one command. `jig docs import`
+writes plain text to standard output and rejects `--format` and `--kind`.
+
+When `--to` is omitted, jig picks the sole active seat declaring the requested
+kind, falling back to the sole active seat declaring an ancestor kind it
+specializes. Automatically selecting a unique match keeps single-seat commands
+concise and supports local specialized kinds seated through their base pack,
+while requiring `--to` whenever zero or multiple active seats match prevents
+silent misrouting.
+
+Jig scans `<folder>` recursively in sorted order, processing only files with a
+Markdown extension (matched case-insensitively) and skipping Git metadata
+directories. Source files are strictly read-only and are never modified or
+deleted. Valid converted documents keep their relative directory layout inside
+the destination seat folder. Whenever a destination file or directory already
+exists in the seat folder, jig skips it before conversion and never overwrites
+it, making migrations safely retryable without clobbering manual edits.
+
+### Import plugs and built-in injection
+
+A kind definition (kind schema `0.3.0`) may declare an optional `import`
+property holding a non-empty array of non-empty command strings. Specialized
+kinds inherit their parent kind's `import` plug when they omit `import`, with
+`{pack}` remaining bound to the originating pack layer that declared the plug
+so base converters keep access to base pack assets.
+
+When a direct or inherited `import` plug is configured, jig runs it once per
+non-colliding source file, expanding three placeholders anywhere inside its
+command arguments:
+
+| Placeholder | Expands to |
+| :--- | :--- |
+| `{pack}` | Directory of the originating pack layer that declared the import plug, even when inherited across packs by a specialized kind |
+| `{source}` | Absolute path to the read-only source Markdown file |
+| `{output}` | Path to a temporary file where the plug must write the converted Markdown document |
+
+Import plugs share the status plug runtime contract: each invocation runs in
+the target checkout directory with the target's configured environment
+variables, receives the provisioned `@jig` helper API in place inside
+`.jig/local/` for installed packs or in a temporary isolated staging directory
+for local and bundled packs, and cleans up all temporary staging and scratch
+directories when the command finishes. A plug succeeds by writing the converted
+Markdown document to `{output}` and exiting `0`; exiting `0` without creating
+`{output}`, failing to spawn, or exiting non-zero fails that file and records
+standard error lines as the failure reason (falling back to standard output
+lines or the exit code when standard error is empty).
+
+When a kind has neither a direct nor an inherited `import` plug, jig applies
+built-in front matter envelope injection instead. Built-in injection sets
+`kind` and `version` in YAML front matter (replacing the first occurrence and
+dropping duplicate `kind` or `version` entries when present) while preserving
+every other front matter field, body text, and original line-ending style so
+legacy Markdown documents already matching a kind's schema migrate without
+custom scripts or formatting churn.
+
+### Validation, dry runs, and report output
+
+Every converted output must declare a front matter `kind` matching or
+specializing the requested `--as` kind and pass full `jig docs check`
+validation before anything is written: front matter schema, required and
+ordered level-2 sections, scalar keys, key uniqueness, cross-document
+references, and relative Markdown body links.
+
+Cross-document analysis evaluates existing target documents together with the
+surviving candidates in the current import batch. Pending batch destinations
+are exposed as virtual files during body-link validation so relative links
+between sibling files in one batch validate cleanly without writing to the seat
+folder prematurely. Because dropping one invalid candidate can break keys,
+references, or body links relied on by sibling candidates, jig drops failing
+files and re-runs cross-document analysis iteratively until the valid set
+stabilizes. Only after validation stabilizes does a live run write surviving
+valid files to the seat folder, leaving every failing candidate unwritten so
+committed files never immediately fail `jig docs check`.
+
+Passing `--dry-run` still runs any configured `import` plug in temporary
+scratch storage (cleaned up afterward) and executes the full iterative
+validation pass, but creates no folders or files in the target seat folder and
+emits the exact same report and exit status as a live run so migrations can be
+previewed safely before writing.
+
+`jig docs import` exits `0` when zero files fail and `1` when any file or
+argument fails. Standard output lists sorted plain-text sections in order:
+written entries, skipped entries with reasons, failed entries with indented
+reasons, and a final summary reporting kind, seat, written, failed, and skipped
+counts. Whenever every error on a failed document is an unresolved front matter
+reference, jig tags that entry as `only missing reference`; combining a missing
+reference with any structural, schema, section, key, or body-link error omits
+that tag.
+
+### Ordering interdependent kinds
+
+Because each `jig docs import` invocation handles one kind, import independent
+or referenced target kinds before kinds that reference them. For example, in
+`recipe-box`, import `recipe-box/recipe` documents before importing
+`recipe-box/proposal` documents that reference them:
+
+```sh
+lune run jig docs import ../recipe-box legacy/recipes --as recipe-box/recipe --dry-run
+lune run jig docs import ../recipe-box legacy/recipes --as recipe-box/recipe
+lune run jig docs import ../recipe-box legacy/proposals --as recipe-box/proposal
+```
+
+If you import a dependent kind before its target kind exists, the
+`only missing reference` label separates ordering gaps from malformed content.
+Once you import the missing referenced kind, re-running `jig docs import` on
+the dependent folder skips every previously written file and imports the
+remaining documents cleanly. Mutually referencing kinds that form a cross-kind
+reference cycle cannot bootstrap in a single command because each run imports
+one kind and leaves failing files unwritten, so cyclic pairs require manual
+staging.
+
+Concrete planning kinds, structured JSON output for `jig docs import`,
+single-command bootstrapping for cross-kind reference cycles, upgrading typed
+documents between versions of the same kind, and relocating briefs, records,
+and notes from the default document root into seat folders are not built yet.

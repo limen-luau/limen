@@ -407,10 +407,10 @@ entire helper directory and removes obsolete files.
   temporary folder instead so upward traversal still reaches no private files.
   Multiple checks belonging to one seat and pack layer share a single staged
   copy within one gate execution, and `{pack}` expands to that staged
-  directory. Document kind status plugs follow the same model: installed packs
-  use the helper copy provisioned in place inside `.jig/local/`, while local or
-  bundled packs requiring `@jig` are staged in a temporary directory removed
-  when the command finishes.
+  directory. Document kind status and import plugs follow the same model:
+  installed packs use the helper copy provisioned in place inside `.jig/local/`,
+  while local or bundled packs requiring `@jig` are staged in a temporary
+  directory removed when the command finishes.
 - **Exempt non-`@jig` external packs** residing outside both jig's tree and
   `.jig/local/` execute directly in place without staging whenever an
   enclosing Luau alias configuration already exists without a `jig` mapping
@@ -1036,7 +1036,7 @@ comment block cap is configured.
 
 A pack manifest (schema `0.5.0`) can declare an optional `kinds` socket mapping
 lowercase hyphenated kind identifiers to pack-relative JSON kind definitions
-(kind schema `0.2.0`), omitted when a pack defines no document kinds. Core
+(kind schema `0.3.0`), omitted when a pack defines no document kinds. Core
 tooling defines no built-in document kinds or planning methodology terminology;
 every kind comes exclusively from packs.
 
@@ -1044,9 +1044,9 @@ Each kind sets a semantic `version`, an optional `extends` parent reference
 (`<pack>/<kind>@<version>`), a Draft 2020-12 front matter JSON `schema` (whose
 root must be an object), ordered level-2 Markdown `sections` (`heading`,
 boolean `required`, and optional `description`), optional scalar identity `key`,
-optional cross-document `references` (`kind` and optional boolean `many`), an
-optional `status` plug command array, and optional `description`, `template`,
-and `guide` assets. Pack loading and `jig validate` audit every kind eagerly
+optional cross-document `references` (`kind` and optional boolean `many`),
+optional `status` and `import` plug command arrays, and optional `description`,
+`template`, and `guide` assets. Pack loading and `jig validate` audit every kind eagerly
 rather than waiting for documents to be checked, rejecting malformed JSON,
 invalid front matter schemas (including keywords unsupported by the built-in
 checker, such as `format`), non-object root schemas, duplicate section
@@ -1066,17 +1066,17 @@ irrespective of seat key order, and disabling guides or checks through a seat's
 `off` exclusions leaves that seat's kinds and any typed documents in its seat
 folder under `.jig/seats/` active. All single-pack semantics
 carry over across pack boundaries: schema narrowing checks, inherited keys and
-references, `{pack}` directory binding on inherited status plugs to the
-originating base pack, shared key uniqueness across an inheritance hierarchy,
-polymorphic base-kind filtering, and references accepting cross-pack
+references, `{pack}` directory binding on inherited status and import plugs to
+the originating base pack, shared key uniqueness across an inheritance
+hierarchy, polymorphic base-kind filtering, and references accepting cross-pack
 descendants. Identical duplicates from shared base layers harmonize by version
 and content digest across every pack view, whereas inactive base packs, version
 mismatches, missing base kinds, conflicting duplicate definitions, multi-pack
 cycles, and widened schema constraints fail validation while naming both
 participating kinds or packs. See [documents.md](documents.md) for the kind
 definition format, specialization rules, identity keys, references, relative
-link checks, status plugs, typed Markdown document authoring, and `jig docs`
-commands.
+link checks, status and import plugs, typed Markdown document authoring,
+importing legacy Markdown files, and `jig docs` commands.
 
 ## Pack catalog
 
