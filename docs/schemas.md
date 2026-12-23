@@ -133,7 +133,7 @@ manifest schema and coordinate report schema (each version `0.1.0`), three live
 run and session observability schemas covering per-run event logs (`run-event`,
 version `0.7.0`), the runs-level active index (`active-runs`), and per-session
 neutral event logs (`session-event`, version `0.2.0`), and the catalog schema
-(version `0.3.0`) describing version-1 `jig catalog` JSON output. Among the
+(version `0.4.0`) describing version-1 `jig catalog` JSON output. Among the
 authoring, findings, and observability schemas without an explicit version
 above, each is at version `0.1.0`. Packaging layers for plugs,
 seats, and packs, along with other run-side formats (briefs, plans, and run
@@ -304,7 +304,7 @@ log preserves compatibility across runs that emit no qualifying scalar pins.
 
 ## Catalog schema
 
-A published JSON Schema Draft 2020-12 catalog schema (version `0.3.0`) paired
+A published JSON Schema Draft 2020-12 catalog schema (version `0.4.0`) paired
 with a matching built-in validator and agreement test coverage specifies the
 machine-readable document written by `jig catalog --format json` (see
 [packs.md#pack-catalog](packs.md#pack-catalog)). Publishing a versioned
@@ -313,10 +313,13 @@ schema validation consistent across checkers.
 
 | Shape | Required fields | Optional fields and rules |
 | :--- | :--- | :--- |
-| Catalog root | `version` (integer `1`), `sockets`, `packs`, `matrix` | `target` (omitted when `--target` is not supplied) |
+| Catalog root | `version` (integer `1`), `sockets`, `packs`, `kinds`, `matrix` | `target` (omitted when `--target` is not supplied); `kinds` is an empty array when no discovered pack defines any kinds |
 | Socket entry | `id` (non-empty string), `description` (string) | `description` is an empty string when the pack schema property lacks one; entries are sorted alphabetically by `id` |
 | Pack entry | `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local`, or `target-installed`), `extends` (array, empty when unused), `contributions` | `summary` (non-empty string, omitted when no readme paragraph exists) and `kindBases` (map from declared kind identifier to `<pack>/<kind>` string identifying the nearest foreign ancestor kind; omitted when none of the pack's kinds inherit from an external pack, and empty maps are omitted); entries are sorted by `id`, then `version`, then `location` |
 | Pack contributions | `roles` (array of `{ id, label }`), `checks` (array of `{ id, claim }`), `guides`, `kinds`, `launchers`, `policies`, `templates`, `workflows` | Optional string arrays for custom pack-schema sockets (omitted when empty); built-in sockets default to empty arrays (`kinds` is empty for packs declaring no kinds) |
+| Kind entry (`CatalogKind`) | `id` (pack-qualified `<pack>/<kind>`), semantic `version` (`major.minor.patch`), `plugs` (`CatalogKindPlugs`) | `key` (`CatalogKindKey`, omitted when the kind has no identity key), `extends` (pinned `<pack>/<kind>@<version>`, omitted when absent), and `description` (non-empty string, omitted when absent); extra properties and empty strings fail validation; entries sort by `id`, then `version`, then pack location without collapsing duplicates across distinct pack locations |
+| Kind key (`CatalogKindKey`) | `field` (non-empty string), `inherited` (boolean) | Closed object; empty `field` strings and extra properties fail validation |
+| Kind plugs (`CatalogKindPlugs`) | None (empty object when neither plug is active) | Closed object allowing only optional `status` and optional `import` keys mapped to `CatalogPlugOrigin` (`"declared"` or `"inherited"`); extra properties fail validation |
 | Matrix row | `id`, `version`, `location`, `sockets` (map from each catalog socket identifier to a boolean) | Each socket maps to `false` unless that pack copy contributes at least one item to it; rows match the pack sort order |
 | Target view | `id`, `file`, `pack`, `layers` (array of `{ id, version, location, person }` in validation order), `seats` (array of `{ key, version, settings }`, empty when no seats are declared) | `person` is a boolean marking any active person layer; `seats` are sorted by `key`, and `settings` holds sorted top-level setting key names only |
 

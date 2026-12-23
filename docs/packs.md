@@ -1081,8 +1081,8 @@ importing legacy Markdown files, and `jig docs` commands.
 ## Pack catalog
 
 `jig catalog` prints an on-demand overview of pack sockets, discovered packs
-and their contributions, a socket coverage matrix, and an optional target view
-to standard output:
+and their contributions, defined document kinds, a socket coverage matrix, and
+an optional target view to standard output:
 
 ```sh
 lune run jig catalog [--packs <directory>]... [--target <directory-or-id>] [--format markdown | json]
@@ -1095,7 +1095,7 @@ read-only: it creates, modifies, or deletes nothing in the workspace, pack
 repositories, or target directories. By default it prints Markdown covering
 bundled packs with no target section; passing `--format json` prints a
 version-1 JSON document conforming strictly to the published catalog schema
-(version `0.3.0`; see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
+(version `0.4.0`; see [schemas.md#catalog-schema](schemas.md#catalog-schema)).
 
 | Option | Default | Rules |
 | :--- | :--- | :--- |
@@ -1142,7 +1142,7 @@ installed inside a target. Identical directory paths are deduplicated
 case-insensitively, and both packs and coverage matrix rows are sorted by
 identifier, then version, then location.
 
-### Pack details, matrix, and target view
+### Pack details, kinds, matrix, and target view
 
 Each pack entry reports its identifier, semantic version, location, origin,
 extended pack list, optional summary, and per-socket contributions. Summaries
@@ -1177,6 +1177,36 @@ sockets added to the pack schema outside the eight built-in sockets are
 summarized generically from manifest values (such as array entries or object
 keys) rather than interpreting referenced external files automatically.
 
+The `Kinds` section sits between `Packs` and `Matrix` in Markdown output and
+enumerates every document kind defined by discovered packs in a six-column
+table (`Kind`, `Version`, `Key`, `Extends`, `Plugs`, and `Description`),
+leaving absent optional values blank and displaying `No kinds found.` when no
+discovered pack defines any kinds. Inherited identity keys and inherited
+`status` or `import` plugs carry an `(inherited)` suffix so readers can tell at
+a glance which attributes come from an ancestor kind, while a child kind that
+overrides an ancestor plug reports that plug as declared without the suffix.
+Packs declaring no kinds add zero rows to the table and zero entries to the
+JSON `kinds` array.
+
+To resolve inherited keys and plugs consistently both with and without
+`--target` while still surfacing kinds from packs that fail full loading,
+`jig catalog` resolves kinds in three stages: reusing already-resolved target
+packs (including seated and locally installed target packs), batch-loading
+non-target packs with deferred kind resolution so cross-pack references across
+discovered pack directories resolve together, and falling back to reading
+validated kind definitions with a cycle-safe ancestor lookup map when full pack
+loading fails. Inheritance flags compare resolved attributes against each
+kind's own raw declaration, running fallback ancestor traversal only when
+resolved ancestors are empty or the kind was read raw. Without `--target`,
+cross-pack inheritance inspects only packs discovered during the catalog run;
+when a non-target pack fails full loading or extends a base kind outside
+discovered pack directories, fallback traversal guards against reference cycles
+and stops quietly, omitting unresolved inherited keys or plugs without emitting
+a warning. Entries sort deterministically by qualified identifier, then
+semantic version, then pack location, preserving separate entries when distinct
+pack locations define the same kind so multi-location comparisons match the
+pack list and coverage matrix.
+
 The coverage matrix lists every discovered pack copy alongside a boolean flag
 for each catalog socket, marking a socket `true` when that pack contributes at
 least one item to it and `false` otherwise.
@@ -1192,12 +1222,14 @@ payloads.
 
 | JSON section | Default | Shape and rules |
 | :--- | :--- | :--- |
-| Root object | `target` omitted when `--target` is not provided | Requires `version` (integer `1`), `sockets`, `packs`, `matrix`, and optional `target`; agrees with the published catalog schema and built-in validator |
+| Root object | `target` omitted when `--target` is not provided; `kinds` is `[]` when no discovered pack defines any kinds | Requires `version` (integer `1`), `sockets`, `packs`, `kinds`, `matrix`, and optional `target`; agrees with the published catalog schema (`0.4.0`) and built-in validator |
 | Socket entry | `description` is `""` when the pack schema property has none | Object with non-empty string `id` and string `description` |
 | Pack entry | `summary` omitted without a readme paragraph; `extends` is `[]` when unused; `kindBases` omitted when none of the pack's kinds inherit from an external pack | Object with `id`, semantic `version`, `location`, `origin` (`bundled`, `packs`, `target-local` for authored packs including `.jig/packs/`, or `target-installed` for lock-verified entries inside `.jig/local/packs/<id>/`), optional non-empty `summary`, `extends` list, `contributions`, and optional `kindBases` map from declared kind identifier to `<pack>/<kind>` string identifying the nearest foreign ancestor kind (empty maps omitted) |
 | Pack contributions | Built-in sockets default to `[]`; custom socket keys omitted when empty | Object requiring `roles` (`id` and `label`), `checks` (`id` and `claim`), `guides`, `kinds` (empty array for packs declaring no kinds), `launchers`, `policies`, `templates`, and `workflows`, plus optional string arrays for custom pack-schema sockets |
+| Kind entry (`CatalogKind`) | Optional `key`, `extends`, and `description` omitted when absent; `plugs` is `{}` when neither `status` nor `import` is active | Closed object with required pack-qualified `id` (`<pack>/<kind>`), semantic `version` (`major.minor.patch`), and `plugs` (`CatalogKindPlugs`, allowing only optional `status` and `import` keys mapped to `"declared"` or `"inherited"`), plus optional `key` (`CatalogKindKey`, closed object with non-empty `field` string and `inherited` boolean), optional pinned `extends` (`<pack>/<kind>@<version>`), and optional non-empty `description` string; empty strings for `key.field` or `description` and extra properties fail validation; sorted by `id`, then `version`, then pack location without collapsing duplicates across locations |
 | Matrix row | Every socket maps to `false` without a contribution | Object with `id`, `version`, `location`, and `sockets` mapping each catalog socket identifier to a boolean |
 | Target view | `seats` is `[]` when the target declares no seats | Object with `id`, `file`, `pack`, `layers` (each with `id`, `version`, `location`, and `person` boolean), and `seats` (each with `key`, `version`, and sorted `settings` key list) |
 
-Manifest description fields, catalog viewers outside standard output, and pack
-libraries are not built yet.
+Manifest description fields, per-kind front matter schemas, section lists, and
+references metadata in catalog entries, library-qualified pack identifiers,
+catalog viewers outside standard output, and pack libraries are not built yet.

@@ -67,8 +67,8 @@ boundaries, add commit or comment policies, or seat bundled check packs like
 `jig/versions` or `jig/pins` in `.jig/jig.json`. To pull in external packs from
 standalone git repositories, declare them in `sources` in `.jig/jig.json` and
 install them with `lune run jig install ../recipe-box`. Inspect available pack
-sockets, discovered packs, and your target's composed layers and seats at any
-time with `lune run jig catalog --target ../recipe-box`.
+sockets, discovered packs, document kinds, and your target's composed layers
+and seats at any time with `lune run jig catalog --target ../recipe-box`.
 
 ## Write your first brief
 

@@ -60,7 +60,7 @@ lune run jig workspace check [<path>] # read-only validation of jig-workspace.js
 lune run jig coordinate [--format text | json] [--workspace <path>]
                                       # read-only report of runs, waiting reviews, unlanded branches, queued briefs, and documents
 lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
-                                      # read-only overview of pack sockets, packs, matrix, and optional target view
+                                      # read-only overview of pack sockets, packs, kinds, matrix, and optional target view
 lune run jig docs list <target> [--kind <id>] [--format text | json]
                                       # typed Markdown documents and derived statuses across the default root and active seat folders; see documents.md
 lune run jig docs show <target> <document> [--format text | json]
