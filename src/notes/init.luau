@@ -25,6 +25,23 @@ export type Note = {
 	anchors: { string },
 	-- The note without its front matter.
 	body: string,
+	-- The run and brief that left this note, when written from a run.
+	run: string?,
+	brief: string?,
+}
+
+export type Decision = {
+	decision: string,
+	reason: string,
+	anchors: { string }?,
+}
+
+export type WrittenEntry = {
+	anchors: { string },
+	run: string,
+	brief: string,
+	decision: string,
+	reason: string,
 }
 
 -- A note that applies to a file, and the anchor that made it apply.
@@ -46,6 +63,8 @@ function notes.parse(text: string, id: string): (Note?, { string })
 		return nil, { `note {id}: it has no front matter between --- lines` }
 	end
 	local anchors: { string } = {}
+	local runId: string? = nil
+	local briefId: string? = nil
 	local inList = false
 	for line in string.gmatch((front :: string) .. "\n", "([^\n]*)\n") do
 		local key, value = string.match(line, "^(%w+):%s*(.-)%s*$")
@@ -56,6 +75,10 @@ function notes.parse(text: string, id: string): (Note?, { string })
 				for item in string.gmatch(string.match(value :: string, "^%[(.*)%]$") or "", "[^,]+") do
 					table.insert(anchors, (string.gsub(item, "^[%s\"']*(.-)[%s\"']*$", "%1")))
 				end
+			elseif key == "run" and value ~= "" then
+				runId = (string.gsub(value :: string, "^[\"'](.*)[\"']$", "%1"))
+			elseif key == "brief" and value ~= "" then
+				briefId = (string.gsub(value :: string, "^[\"'](.*)[\"']$", "%1"))
 			end
 		elseif inList then
 			local item = string.match(line, "^%s*%-%s*(.-)%s*$")
@@ -67,7 +90,13 @@ function notes.parse(text: string, id: string): (Note?, { string })
 	if #anchors == 0 then
 		return nil, { `note {id}: anchors names nothing it explains` }
 	end
-	return { id = id, anchors = anchors, body = string.match(body :: string, "^%s*(.-)%s*$") :: string }, {}
+	return {
+		id = id,
+		anchors = anchors,
+		body = string.match(body :: string, "^%s*(.-)%s*$") :: string,
+		run = runId,
+		brief = briefId,
+	}, {}
 end
 
 -- Every note in `dir`, by its `.md` files, sorted by id.
@@ -93,12 +122,17 @@ function notes.load(io: Io, dir: string): ({ Note }, { string })
 	return found, issues
 end
 
+-- Where a target's notes are, relative to its checkout.
+function notes.relDir(target: schema.Target): string
+	local planning: schema.Planning = target.planning or {}
+	local root = planning.root or ".artifacts"
+	return `{root}/{planning.notes or "notes"}`
+end
+
 -- Where a target's notes are, in its checkout: its planning's `notes`, else
 -- `notes` inside its planning root.
 function notes.dir(checkout: string, target: schema.Target): string
-	local planning: schema.Planning = target.planning or {}
-	local root = planning.root or ".artifacts"
-	return `{(string.gsub(checkout, "\\", "/"))}/{root}/{planning.notes or "notes"}`
+	return `{(string.gsub(checkout, "\\", "/"))}/{notes.relDir(target)}`
 end
 
 -- An anchor's path or glob, and its symbol when it names one.
@@ -188,6 +222,34 @@ function notes.forFile(all: { Note }, path: string, text: string?): { Match }
 	return found
 end
 
+local function checkOneAnchor(
+	anchor: string,
+	files: { string },
+	present: { [string]: boolean },
+	read: (path: string) -> string
+): string?
+	local where, symbol = notes.split(anchor)
+	local hit = present[where]
+	if not hit then
+		for _, path in files do
+			if scope.glob.match(where, path) then
+				hit = true
+				break
+			end
+		end
+	end
+	if not hit then
+		return `anchor {anchor} names no file`
+	elseif symbol then
+		if not present[where] then
+			return `anchor {anchor} names a symbol in a glob; name one file`
+		elseif not notes.symbol(where, read(where), symbol) then
+			return `anchor {anchor}: {where} declares no {symbol}`
+		end
+	end
+	return nil
+end
+
 -- Every anchor that names nothing in `files`: a path not there, a glob that
 -- matches none, a symbol not declared in its file. `read` returns a file's text.
 function notes.check(all: { Note }, files: { string }, read: (path: string) -> string): { string }
@@ -198,28 +260,110 @@ function notes.check(all: { Note }, files: { string }, read: (path: string) -> s
 	end
 	for _, note in all do
 		for _, anchor in note.anchors do
-			local where, symbol = notes.split(anchor)
-			local hit = present[where]
-			if not hit then
-				for _, path in files do
-					if scope.glob.match(where, path) then
-						hit = true
-						break
-					end
-				end
-			end
-			if not hit then
-				table.insert(issues, `note {note.id}: anchor {anchor} names no file`)
-			elseif symbol then
-				if not present[where] then
-					table.insert(issues, `note {note.id}: anchor {anchor} names a symbol in a glob; name one file`)
-				elseif not notes.symbol(where, read(where), symbol) then
-					table.insert(issues, `note {note.id}: anchor {anchor}: {where} declares no {symbol}`)
-				end
+			local problem = checkOneAnchor(anchor, files, present, read)
+			if problem then
+				table.insert(issues, `note {note.id}: {problem}`)
 			end
 		end
 	end
 	return issues
+end
+
+-- Every decision anchor that names nothing in `files`, naming both the
+-- decision and the failing anchor. Returns issues, checked anchors, and
+-- anchored decision count.
+function notes.checkDecisions(
+	decisions: { Decision },
+	files: { string },
+	read: (path: string) -> string
+): ({ string }, number, number)
+	local issues: { string } = {}
+	local present: { [string]: boolean } = {}
+	for _, path in files do
+		present[path] = true
+	end
+	local checked, anchored = 0, 0
+	for _, entry in decisions do
+		if typeof(entry) == "table" and typeof(entry.anchors) == "table" and #entry.anchors > 0 then
+			anchored += 1
+			local label = if typeof(entry.decision) == "string" and entry.decision ~= ""
+				then entry.decision
+				else "(unnamed decision)"
+			for _, anchor in entry.anchors do
+				checked += 1
+				local problem = checkOneAnchor(anchor, files, present, read)
+				if problem then
+					table.insert(issues, `decision "{label}": {problem}`)
+				end
+			end
+		end
+	end
+	return issues, checked, anchored
+end
+
+-- A lowercase hyphenated file stem from `text`, capped in length, with `fallback`.
+function notes.slug(text: string, fallback: string?): string
+	local slug = string.gsub(string.lower(text), "[^a-z0-9]+", "-") :: string
+	slug = string.gsub(string.gsub(slug, "^%-+", ""), "%-+$", "") :: string
+	if #slug > 64 then
+		local cut = string.sub(slug, 1, 64)
+		local trimmed = string.match(cut, "^(.*)%-[^%-]*$")
+		slug = if trimmed and #trimmed >= 16 then trimmed else (string.gsub(cut, "%-+$", "") :: string)
+	end
+	if slug == "" then
+		return fallback or "note"
+	end
+	return slug
+end
+
+-- Picks `<base>.md` in `dir`, or `<base>-2.md`, `<base>-3.md`, ... when that
+-- name already exists so an existing note is never overwritten.
+function notes.allocate(isFile: (path: string) -> boolean, dir: string, base: string): (string, string)
+	local first = `{dir}/{base}.md`
+	if not isFile(first) then
+		return base, first
+	end
+	local suffix = 2
+	while true do
+		local id = `{base}-{suffix}`
+		local full = `{dir}/{id}.md`
+		if not isFile(full) then
+			return id, full
+		end
+		suffix += 1
+	end
+end
+
+local function yamlScalar(value: string): string
+	if
+		string.match(value, "^[%*%?%-%[%]{}&#!|>'\"%%@`,]")
+		or string.find(value, " #", 1, true)
+		or string.find(value, ": ", 1, true)
+		or string.find(value, '"', 1, true)
+		or string.find(value, "'", 1, true)
+	then
+		local escaped = string.gsub(string.gsub(value, "\\", "\\\\"), '"', '\\"')
+		return `"{escaped}"`
+	end
+	return value
+end
+
+-- Formats an anchored decision as a note Markdown file with front matter.
+function notes.format(entry: WrittenEntry): string
+	local lines: { string } = { "---", "anchors:" }
+	for _, anchor in entry.anchors do
+		table.insert(lines, `  - {yamlScalar(anchor)}`)
+	end
+	table.insert(lines, `run: {yamlScalar(entry.run)}`)
+	table.insert(lines, `brief: {yamlScalar(entry.brief)}`)
+	table.insert(lines, "---")
+	table.insert(lines, "")
+	local heading = string.match(string.gsub(entry.decision, "%s+", " "), "^%s*(.-)%s*$") :: string
+	local body = string.match(string.gsub(entry.reason, "\r\n", "\n"), "^%s*(.-)%s*$") :: string
+	table.insert(lines, `# {heading}`)
+	table.insert(lines, "")
+	table.insert(lines, body)
+	return table.concat(lines, "\n") .. "\n"
 end
 
 -- A note as a session is given it: its id, the anchor that matched, its body.

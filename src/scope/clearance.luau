@@ -131,11 +131,47 @@ function clearance.sources(
 	return sources
 end
 
+-- Strips code anchors from change-facts decisions before checking or
+-- delivering a handoff to its receiver: anchors belong in notes and never
+-- reach the receiver.
+function clearance.forReceiver(value: unknown): unknown
+	if typeof(value) ~= "table" then
+		return value
+	end
+	local tbl = value :: { [any]: unknown }
+	if typeof(tbl.decisions) ~= "table" then
+		return value
+	end
+	local hasAnchors = false
+	for _, item in tbl.decisions :: { unknown } do
+		if typeof(item) == "table" and (item :: { [any]: unknown }).anchors ~= nil then
+			hasAnchors = true
+			break
+		end
+	end
+	if not hasAnchors then
+		return value
+	end
+	local copy = table.clone(tbl)
+	local stripped: { unknown } = {}
+	for index, item in tbl.decisions :: { unknown } do
+		if typeof(item) == "table" and (item :: { [any]: unknown }).anchors ~= nil then
+			local entry = table.clone(item :: { [any]: unknown })
+			entry.anchors = nil
+			stripped[index] = entry
+		else
+			stripped[index] = item
+		end
+	end
+	copy.decisions = stripped
+	return copy
+end
+
 -- What in `handoff` the receiver may not hold. `sources` is every text the
 -- sender saw that the receiver may not read.
 function clearance.check(handoff: unknown, receiver: Receiver, sources: { Source }): { Finding }
 	local found: { Finding } = {}
-	local texts = clearance.strings(handoff)
+	local texts = clearance.strings(clearance.forReceiver(handoff))
 	local joined = table.concat(texts, "\n")
 	local lower = string.lower(joined)
 

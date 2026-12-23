@@ -50,7 +50,7 @@
 			"retries": 1,
 			"inputs": ["diff", "brief"],
 			"handoff": { "to": "document", "schema": "change-facts" },
-			"checks": ["clearance"],
+			"checks": ["clearance", "anchors"],
 			"next": "document",
 			"onFail": "review"
 		},
@@ -59,6 +59,13 @@
 			"kind": "gate",
 			"run": ["lune", "run", "{jig}/plugs/clearance.luau", "{snapshot}"],
 			"claim": "The handoff carries nothing its receiver may not hold",
+			"onFail": "review"
+		},
+		{
+			"id": "anchors",
+			"kind": "gate",
+			"run": ["lune", "run", "{jig}/plugs/anchors.luau", "{snapshot}"],
+			"claim": "Every decision anchor in the handoff matches code in the worktree",
 			"onFail": "review"
 		},
 		{

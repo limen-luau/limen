@@ -1100,7 +1100,7 @@ function session.open(ctx: Ctx): Opened
 	if #senders > 0 then
 		workspace.makeDirs(tools, `{at}/{OWN}/handoffs`)
 		for _, sender in senders do
-			local text = tools.jsonEncode(ctx.handoffs[sender])
+			local text = tools.jsonEncode(clearance.forReceiver(ctx.handoffs[sender]))
 			tools.writeFile(`{at}/{OWN}/handoffs/{sender}.json`, text .. "\n")
 			table.insert(handoffs, { from = sender, file = `{OWN}/handoffs/{sender}.json`, value = text })
 		end
@@ -1696,6 +1696,9 @@ function handoff.open(ctx: Ctx): Opened
 	packet.profile = "read"
 	packet.inputs = tools.jsonArray(given)
 	packet.seatedGuides = if #seatedGuides > 0 then tools.jsonArray(seatedGuides) else nil
+	local decisionsProp = shape.properties and shape.properties.decisions
+	local decisionProps = decisionsProp and decisionsProp.items and decisionsProp.items.properties
+	local hasAnchors = decisionProps ~= nil and decisionProps.anchors ~= nil
 	packet.handoff = {
 		file = `{folder}/{HANDOFF}`,
 		schema = node.handoff.schema,
@@ -1704,6 +1707,7 @@ function handoff.open(ctx: Ctx): Opened
 		fields = tools.jsonArray(describe(shape)),
 		schemaFile = schemaFile,
 		clearance = if hasCheck(ctx, "clearance") then clearance.RUN else false,
+		anchors = if hasAnchors then true else nil,
 	}
 	packet.sources = sourcesOf(ctx, {
 		target = target,
@@ -1840,7 +1844,12 @@ function nodes.render(packet: Packet): string
 		for _, line in given.fields do
 			add(line)
 		end
-		add("", "Say what a user of the change can rely on. Name no file path, and quote no code.")
+		if given.anchors then
+			add("", "Say what a user of the change can rely on. Name no file path outside `decisions[].anchors`, and quote no code.")
+			add("For every decision that explains code, include `anchors`: a non-empty list of note anchors (`path`, glob, or `path#Symbol`) naming the code the reason explains; omit `anchors` on decisions that do not explain code. Each anchor must match existing code in the worktree and is used to anchor notes, not handed to the receiver.")
+		else
+			add("", "Say what a user of the change can rely on. Name no file path, and quote no code.")
+		end
 		local copyLimit: number? = nil
 		if typeof(given.clearance) == "number" then
 			copyLimit = given.clearance
