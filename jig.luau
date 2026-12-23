@@ -81,6 +81,9 @@
 --                                            validate documents against their kinds' schemas, sections, keys and links
 --   lune run jig docs import <target> <dir> --as <pack>/<kind> [--to <seat key>] [--dry-run]
 --                                            convert and validate existing Markdown files into a seat folder
+--   lune run jig workspace check [<dir>]     validate jig-workspace.json and that each listed target loads
+--   lune run jig coordinate [--workspace <dir>] [--format text | json]
+--                                            read-only live state across a workspace's targets or the current target
 --
 -- Options, for running on fixtures instead of a real checkout:
 --   --files <list>   a file of paths, one per line, in place of `git ls-files`
@@ -90,6 +93,7 @@
 local brief = require("@brief")
 local catalog = require("@catalog")
 local commitRules = require("@conventions/commits")
+local coordinate = require("@coordinate")
 local docs = require("@docs")
 local lookup = require("@planning/lookup")
 local notes = require("@notes")
@@ -138,6 +142,12 @@ local function usage(): never
 	for _, line in docs.USAGE do
 		runtime.eprint(`       {line}`)
 	end
+	for _, line in coordinate.WORKSPACE_USAGE do
+		runtime.eprint(`       {line}`)
+	end
+	for _, line in coordinate.USAGE do
+		runtime.eprint(`       {line}`)
+	end
 	return runtime.exit(2)
 end
 
@@ -154,7 +164,7 @@ local OPTIONS = {
 local positional: { string }, options: { [string]: string } = {}, {}
 do
 	local index = 1
-	-- `jig run`, `jig work`, `jig queue`, `jig runs`, `jig catalog` and `jig docs` read their own arguments.
+	-- `jig run`, `jig work`, `jig queue`, `jig runs`, `jig catalog`, `jig docs`, `jig workspace` and `jig coordinate` read their own arguments.
 	while
 		index <= #runtime.args
 		and runtime.args[1] ~= "run"
@@ -163,6 +173,8 @@ do
 		and runtime.args[1] ~= "runs"
 		and runtime.args[1] ~= "catalog"
 		and runtime.args[1] ~= "docs"
+		and runtime.args[1] ~= "workspace"
+		and runtime.args[1] ~= "coordinate"
 	do
 		local arg = runtime.args[index]
 		local name = string.match(arg, "^%-%-(.+)$")
@@ -1175,6 +1187,10 @@ elseif runtime.args[1] == "catalog" then
 	runtime.exit(catalog.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
 elseif runtime.args[1] == "docs" then
 	runtime.exit(docs.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
+elseif runtime.args[1] == "workspace" then
+	runtime.exit(coordinate.workspaceCommand(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
+elseif runtime.args[1] == "coordinate" then
+	runtime.exit(coordinate.command(table.move(runtime.args, 2, #runtime.args, 1, {}), absoluteRoot(), { cliRoot = cliRoot() }))
 elseif command == "commits" and positional[2] == "check" and #positional == 3 then
 	commitsCheck(positional[3])
 elseif command == "init" and #positional == 2 then

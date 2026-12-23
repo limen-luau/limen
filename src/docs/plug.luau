@@ -20,6 +20,7 @@ export type Options = {
 	targetFile: string,
 	checkout: string,
 	buildIndex: () -> docsIndex.Index,
+	readOnly: boolean?,
 }
 
 export type ImportResult = {
@@ -176,7 +177,7 @@ type Provisioner = {
 	cleanup: () -> (),
 }
 
-local function createProvisioner(target: schema.Target, targetFile: string, checkout: string): Provisioner
+local function createProvisioner(target: schema.Target, targetFile: string, checkout: string, readOnly: boolean?): Provisioner
 	local tempDir: string? = nil
 	local stagedPacks: { [string]: string } = {}
 	local stageCount = 0
@@ -207,7 +208,7 @@ local function createProvisioner(target: schema.Target, targetFile: string, chec
 	local function packDirFor(spec: PackSpec): string
 		local absDir = schema.locate.absolute(spec.dir)
 		local jigDir = schema.install.jigDirFor(targetFile)
-		if schema.install.isInsideLocal(absDir, jigDir) then
+		if not readOnly and schema.install.isInsideLocal(absDir, jigDir) then
 			local localDir = `{jigDir}/{schema.install.LOCAL}`
 			schema.locate.provisionApi(localDir)
 			return absDir
@@ -253,7 +254,7 @@ end
 -- at most once, provisions or stages each pack at most once, and cleans up any
 -- temporary files when `cleanup` is called.
 function plug.new(options: Options): Runner
-	local prov = createProvisioner(options.target, options.targetFile, options.checkout)
+	local prov = createProvisioner(options.target, options.targetFile, options.checkout, options.readOnly)
 	local indexPath: string? = nil
 
 	local function ensureIndex(): string

@@ -13,6 +13,7 @@
 		"work": "./src/work",
 		"brief": "./src/brief",
 		"catalog": "./src/catalog",
+		"coordinate": "./src/coordinate",
 		"docs": "./src/docs",
 		"conventions": "./src/conventions",
 		"notes": "./src/notes",
