@@ -127,6 +127,42 @@ local function templateOf(ctx: Ctx, target: schema.Target, targetFile: string): 
 	return ctx.tools.readFile(file), nil
 end
 
+-- The commit SHA that holds the run's integrated tree, if recorded.
+local function integratedHead(pins: { [string]: any }): string?
+	local done = pins.integrated
+	if typeof(done) == "table" then
+		if typeof(done.to) == "string" and done.to ~= "" then
+			return done.to
+		end
+		if typeof(done.head) == "string" and done.head ~= "" then
+			return done.head
+		end
+	end
+	if typeof(pins.commits) == "table" and #pins.commits > 0 then
+		local last = pins.commits[#pins.commits]
+		if typeof(last) == "table" and typeof(last.sha) == "string" and last.sha ~= "" then
+			return last.sha
+		end
+	end
+	return nil
+end
+
+-- Every tracked path in commit `rev` of `checkout`, read from git's object store.
+local function treeFiles(tools: workflow.Tools, checkout: string, rev: string): ({ string }?, string?)
+	local listed = tools.run("git", { "-c", "core.longpaths=true", "-C", checkout, "ls-tree", "-r", "-z", "--name-only", rev })
+	if not listed.ok then
+		local detail = string.gsub(listed.stderr .. listed.stdout, "%s+$", "")
+		return nil, `could not read integrated tree {rev}{if detail ~= "" then `: {detail}` else ""}`
+	end
+	local files: { string } = {}
+	for _, path in string.split(listed.stdout, "\0") do
+		if path ~= "" then
+			table.insert(files, path)
+		end
+	end
+	return files, nil
+end
+
 -- Collects every anchored decision from the run's recorded handoffs, in sorted
 -- sender order. Decisions without anchors stay in the handoff only.
 local function anchoredDecisions(handoffs: { [string]: unknown }): { { decision: string, reason: string, anchors: { string } } }
@@ -233,31 +269,99 @@ function nodes.record(ctx: Ctx): Result
 			local planningRoot = `{workspace.normalize(checkout)}/{layout.root}`
 			local hasPlanning = target.planning ~= nil or ctx.tools.isDir(planningRoot)
 			if hasPlanning then
-				local notesDir = notes.dir(checkout, target)
-				local relDir = notes.relDir(target)
-				workspace.makeDirs(ctx.tools, notesDir)
-				local writtenNotes: { any } = {}
-				for _, entry in anchored do
-					local baseName = notes.slug(entry.decision, parsed.id)
-					local noteId, fullPath = notes.allocate(ctx.tools.isFile, notesDir, baseName)
-					local body = notes.format({
-						anchors = entry.anchors,
-						run = ctx.run.id,
-						brief = parsed.id,
-						decision = entry.decision,
-						reason = entry.reason,
-					})
-					ctx.tools.writeFile(fullPath, body)
-					table.insert(writtenNotes, {
-						id = noteId,
-						path = `{relDir}/{noteId}.md`,
-						decision = entry.decision,
-						anchors = ctx.tools.jsonArray(table.clone(entry.anchors)),
-					})
+				local gitDir = if typeof(worktree) == "table" and typeof(worktree.checkout) == "string" and worktree.checkout ~= ""
+					then worktree.checkout
+					else checkout
+				local rev = integratedHead(pins)
+				local files: { string }?, treeErr: string? = nil, nil
+				if rev then
+					files, treeErr = treeFiles(ctx.tools, gitDir, rev)
+				else
+					treeErr = "no integrated head recorded"
 				end
-				notesPin = { written = ctx.tools.jsonArray(writtenNotes) }
-				pins.notes = notesPin
-				table.insert(notices, `wrote {#writtenNotes} note(s)`)
+				if not files then
+					local reason = treeErr or "could not read integrated tree"
+					notesPin = { skipped = reason }
+					pins.notes = notesPin
+					table.insert(notices, `no notes written: {reason}`)
+				else
+					local present: { [string]: boolean } = {}
+					for _, path in files do
+						present[path] = true
+					end
+					local blobCache: { [string]: string } = {}
+					local function readAtRev(path: string): string
+						local cached = blobCache[path]
+						if cached ~= nil then
+							return cached
+						end
+						local shown = ctx.tools.run(
+							"git",
+							{ "-c", "core.longpaths=true", "-C", gitDir, "cat-file", "blob", `{rev :: string}:{path}` }
+						)
+						local text = if shown.ok then shown.stdout else ""
+						blobCache[path] = text
+						return text
+					end
+					local notesDir = notes.dir(checkout, target)
+					local relDir = notes.relDir(target)
+					local madeNotesDir = false
+					local writtenNotes: { any } = {}
+					local skippedDecisions: { any } = {}
+					local droppedOnWritten = 0
+					for _, entry in anchored do
+						local resolved = notes.resolveAnchors(entry.anchors, files, readAtRev, present)
+						if #resolved.kept > 0 then
+							if not madeNotesDir then
+								workspace.makeDirs(ctx.tools, notesDir)
+								madeNotesDir = true
+							end
+							local baseName = notes.slug(entry.decision, parsed.id)
+							local noteId, fullPath = notes.allocate(ctx.tools.isFile, notesDir, baseName)
+							local body = notes.format({
+								anchors = resolved.kept,
+								run = ctx.run.id,
+								brief = parsed.id,
+								decision = entry.decision,
+								reason = entry.reason,
+							})
+							ctx.tools.writeFile(fullPath, body)
+							local recordItem: { [string]: any } = {
+								id = noteId,
+								path = `{relDir}/{noteId}.md`,
+								decision = entry.decision,
+								anchors = ctx.tools.jsonArray(table.clone(resolved.kept)),
+							}
+							if #resolved.dropped > 0 then
+								recordItem.dropped = ctx.tools.jsonArray(resolved.dropped)
+								droppedOnWritten += #resolved.dropped
+							end
+							table.insert(writtenNotes, recordItem)
+						else
+							table.insert(skippedDecisions, {
+								decision = entry.decision,
+								anchors = ctx.tools.jsonArray(table.clone(entry.anchors)),
+								dropped = ctx.tools.jsonArray(resolved.dropped),
+							})
+						end
+					end
+					local pin: { [string]: any } = {
+						written = ctx.tools.jsonArray(writtenNotes),
+					}
+					if #skippedDecisions > 0 then
+						pin.skippedDecisions = ctx.tools.jsonArray(skippedDecisions)
+					end
+					notesPin = pin
+					pins.notes = notesPin
+					local parts: { string } = { `wrote {#writtenNotes} note(s)` }
+					if droppedOnWritten > 0 then
+						table.insert(parts, `dropped {droppedOnWritten} anchor(s)`)
+					end
+					if #skippedDecisions > 0 then
+						table.insert(parts, `skipped {#skippedDecisions} decision(s)`)
+					end
+					table.insert(notices, table.concat(parts, ", "))
+				end
 			else
 				notesPin = { skipped = "no planning folder configured" }
 				pins.notes = notesPin

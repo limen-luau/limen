@@ -213,7 +213,25 @@ Each anchored decision written as a note in the target's notes folder.
 {{/notes.1}}
 {{#notes}}
 - `{{path}}`: {{decision}} (`{{anchorsText}}`)
+{{#dropped}}
+  - Dropped anchor `{{anchor}}`: {{reason}}
+{{/dropped}}
 {{/notes}}
+{{#skippedNotes.1}}
+{{^notes.1}}
+
+## Notes
+{{/notes.1}}
+
+Decisions skipped because none of their anchors resolved.
+
+{{/skippedNotes.1}}
+{{#skippedNotes}}
+- Skipped: {{decision}} (`{{anchorsText}}`)
+{{#dropped}}
+  - Dropped anchor `{{anchor}}`: {{reason}}
+{{/dropped}}
+{{/skippedNotes}}
 {{#notesSkipped}}
 
 ## Notes

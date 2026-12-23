@@ -518,7 +518,23 @@ function record.build(view: View, self: string): { [string]: any }
 		}
 	end
 	local writtenNotes = {}
+	local skippedNotes = {}
 	local notesSkipped: string? = nil
+	local function readDropped(raw: unknown): { { anchor: string, reason: string } }?
+		if typeof(raw) ~= "table" then
+			return nil
+		end
+		local out: { { anchor: string, reason: string } } = {}
+		for _, drop in raw :: { any } do
+			if typeof(drop) == "table" and typeof(drop.anchor) == "string" then
+				table.insert(out, {
+					anchor = drop.anchor,
+					reason = if typeof(drop.reason) == "string" then drop.reason else "",
+				})
+			end
+		end
+		return if #out > 0 then out else nil
+	end
 	if typeof(pins.notes) == "table" then
 		if typeof(pins.notes.written) == "table" then
 			for _, item in pins.notes.written do
@@ -529,7 +545,21 @@ function record.build(view: View, self: string): { [string]: any }
 					decision = item.decision,
 					anchors = anchorsList,
 					anchorsText = table.concat(anchorsList, ", "),
+					dropped = readDropped(item.dropped),
 				})
+			end
+		end
+		if typeof(pins.notes.skippedDecisions) == "table" then
+			for _, item in pins.notes.skippedDecisions do
+				if typeof(item) == "table" and typeof(item.decision) == "string" then
+					local anchorsList = if typeof(item.anchors) == "table" then item.anchors else {}
+					table.insert(skippedNotes, {
+						decision = item.decision,
+						anchors = anchorsList,
+						anchorsText = table.concat(anchorsList, ", "),
+						dropped = readDropped(item.dropped),
+					})
+				end
 			end
 		end
 		if typeof(pins.notes.skipped) == "string" and pins.notes.skipped ~= "" then
@@ -584,6 +614,7 @@ function record.build(view: View, self: string): { [string]: any }
 		claims = claims,
 		handoffs = handoffs,
 		notes = writtenNotes,
+		skippedNotes = skippedNotes,
 		notesSkipped = notesSkipped,
 		answers = answers,
 		warnings = warnings,

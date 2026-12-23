@@ -44,6 +44,16 @@ export type WrittenEntry = {
 	reason: string,
 }
 
+export type DroppedAnchor = {
+	anchor: string,
+	reason: string,
+}
+
+export type ResolvedAnchors = {
+	kept: { string },
+	dropped: { DroppedAnchor },
+}
+
 -- A note that applies to a file, and the anchor that made it apply.
 export type Match = { note: Note, anchor: string, line: number? }
 
@@ -222,12 +232,12 @@ function notes.forFile(all: { Note }, path: string, text: string?): { Match }
 	return found
 end
 
-local function checkOneAnchor(
+local function anchorIssue(
 	anchor: string,
 	files: { string },
 	present: { [string]: boolean },
 	read: (path: string) -> string
-): string?
+): (string?, string?)
 	local where, symbol = notes.split(anchor)
 	local hit = present[where]
 	if not hit then
@@ -239,15 +249,57 @@ local function checkOneAnchor(
 		end
 	end
 	if not hit then
-		return `anchor {anchor} names no file`
+		return "names no file", `anchor {anchor} names no file`
 	elseif symbol then
 		if not present[where] then
-			return `anchor {anchor} names a symbol in a glob; name one file`
+			return "names a symbol in a glob; name one file", `anchor {anchor} names a symbol in a glob; name one file`
 		elseif not notes.symbol(where, read(where), symbol) then
-			return `anchor {anchor}: {where} declares no {symbol}`
+			local reason = `{where} declares no {symbol}`
+			return reason, `anchor {anchor}: {reason}`
 		end
 	end
-	return nil
+	return nil, nil
+end
+
+local function checkOneAnchor(
+	anchor: string,
+	files: { string },
+	present: { [string]: boolean },
+	read: (path: string) -> string
+): string?
+	local _, formatted = anchorIssue(anchor, files, present, read)
+	return formatted
+end
+
+-- Splits `anchors` into those that resolve against `files` (and `read` for
+-- `#Symbol` anchors) and those that do not, pairing each dropped anchor with
+-- the reason it did not resolve.
+function notes.resolveAnchors(
+	anchors: { string },
+	files: { string },
+	read: (path: string) -> string,
+	presentMap: { [string]: boolean }?
+): ResolvedAnchors
+	local present: { [string]: boolean }
+	if presentMap then
+		present = presentMap
+	else
+		present = {}
+		for _, path in files do
+			present[path] = true
+		end
+	end
+	local kept: { string } = {}
+	local dropped: { DroppedAnchor } = {}
+	for _, anchor in anchors do
+		local reason = anchorIssue(anchor, files, present, read)
+		if reason then
+			table.insert(dropped, { anchor = anchor, reason = reason })
+		else
+			table.insert(kept, anchor)
+		end
+	end
+	return { kept = kept, dropped = dropped }
 end
 
 -- Every anchor that names nothing in `files`: a path not there, a glob that
