@@ -15,12 +15,21 @@ anchors:
 Why the rounding rule keeps fractional servings at quarter-cup steps.
 ```
 
-An anchor is a file path, a glob, or `path#Symbol`. Symbols are located from
-language declarations:
+An anchor is a forward-slash relative file path, a glob, or `path#Symbol`.
+Sharing one anchor syntax and resolution rule across manually written notes and
+sprint-generated notes ensures every note passes `jig notes check` and matches
+future work packets. Symbols are located from language declarations rather than
+comment mentions:
 
 - **Rust:** `fn`, `struct`, `enum`, `trait`, `impl`, `mod`, `const`, `static`,
   and `type`.
 - **Luau:** `function`, `local function`, `local Name =`, and `export type`.
+
+| Front matter field or syntax | Required | Rules and defaults |
+| :--- | :--- | :--- |
+| `anchors` | Yes | List of anchor strings (`1` to `300` UTF-8 characters each) using forward-slash relative paths or globs. Absolute paths, Windows drive letters, backslashes, `.` or `..` segments, brackets, braces, and partial `**` segments are rejected. An optional `#Symbol` suffix accepts only ASCII letters, digits, and underscores, requires a single concrete file rather than a glob, and must match an actual declaration |
+| `run` | No | Optional scalar string holding the originating sprint run identifier; parsed alongside `anchors`, omitted on manually authored notes, and emitted on sprint-generated notes |
+| `brief` | No | Optional scalar string holding the originating brief identifier; parsed alongside `anchors`, omitted on manually authored notes, and emitted on sprint-generated notes |
 
 `jig notes check` fails whenever an anchor matches nothing, catching renamed or
 moved symbols instead of letting notes go stale.
@@ -29,6 +38,68 @@ During a sprint, a client receives the notes anchored to files its role may
 read inside its work packet, and the packet lists `jig notes for` so the client
 can query the notes on any individual file. Nothing is written into the target
 repository to deliver notes.
+
+## Sprint-generated notes
+
+Accepted sprints save anchored rationale from `change-facts` handoffs as
+repository notes automatically. Because `condense` already reads the diff and
+brief to summarize why changes were made, carrying optional code anchors on its
+decisions preserves rationale without adding an extra agent turn. Decisions
+that explain process or documentation boundaries rather than specific code omit
+`anchors` and stay solely inside the handoff record without creating notes.
+
+During `condense`, a dedicated `anchors` gate checks every decision anchor
+against tracked files in the sprint worktree and declared symbols before
+documentation and review, catching broken targets early against the same file
+tree that integration will land. Anchors are stripped before `clearance` checks
+and before delivery to `technical-writer` so repository paths never cross the
+writer boundary while exact targets remain saved in the recorded handoff (see
+[sprint.md#the-gates](sprint.md#the-gates)).
+
+When a sprint is accepted and integrated, `record` gathers anchored decisions
+from recorded handoffs in sorted sender order and creates one Markdown note per
+anchored decision inside the target checkout's notes directory (`planning.root`
+and `planning.notes`), never inside the run's temporary worktree. Waiting until
+integration succeeds prevents stopped or unintegrated sprints from leaving
+orphaned rationale files in the target checkout. Each generated note places
+`anchors`, `run`, and `brief` in plain YAML front matter above the decision
+heading and reason, linking the note back to its originating sprint without
+changing the note format:
+
+```markdown
+---
+anchors:
+  - src/scaler.rs#scale_servings
+run: 20260412T183000Z-a1b2c3
+brief: add-serving-scaler
+---
+
+# Round scaled servings to quarter-cup steps
+
+Quarter-cup increments match standard kitchen measuring tools without losing
+recipe balance.
+```
+
+Different sprints or similarly worded decisions can produce identical titles,
+so filename allocation never overwrites an existing note file. When a target
+neither configures a `planning` section in its target manifest nor already has
+the default planning directory in its checkout, `record` skips note creation
+rather than creating unexpected directories and records the skip reason on the
+run record. Both written note metadata and skip reasons are stored in run pins
+so JSON and Markdown run records reproduce identically from the run directory
+alone (see [sprint.md#the-record](sprint.md#the-record)).
+
+| Behavior | Rule |
+| :--- | :--- |
+| Trigger | Runs during `record` only after acceptance and integration; stopped or unintegrated runs emit no notes, and decisions without `anchors` never create notes |
+| Destination | Target checkout planning area using configured `planning.root` and `planning.notes` (never the run worktree); skipped with a recorded reason when the target neither configures `planning` nor already has the default planning directory in its checkout |
+| Filename slug | Lowercase hyphenated slug of the decision text capped at `64` characters, preferring a hyphen boundary of at least `16` characters, falling back to the brief identifier or `note` when no alphanumeric characters remain |
+| Collisions | Never overwrites an existing Markdown file; appends sequential numeric suffixes starting at `-2` (`<slug>-2.md`, `<slug>-3.md`, and so on) |
+
+A writer review stage to edit generated notes before saving them, a retrofit
+workflow to extract over-limit code comments into anchored notes, and
+representing sprint-generated notes as typed document kinds through a planning
+pack are not built yet.
 
 ## Comments and comment baselines
 

@@ -120,8 +120,8 @@ pass, so sibling references and mutually recursive published schemas resolve
 regardless of load order.
 
 Published under these rules in the `socket` layer are the canonical glossary,
-`schemas/handoffs/change-facts.json`, a shared common primitives schema
-(version `0.2.0`), seven
+`schemas/handoffs/change-facts.json` (version `0.2.0`), a shared common
+primitives schema (version `0.2.0`), seven
 authoring and configuration format schemas covering targets (version `0.9.0`),
 pack manifests (version `0.5.0`), document kinds (version `0.2.0`), roles
 (complete charters and partial layer overlays), client launchers (version
@@ -133,8 +133,8 @@ and session observability schemas covering per-run event logs (`run-event`,
 version `0.7.0`), the runs-level active index (`active-runs`), and per-session
 neutral event logs (`session-event`, version `0.2.0`), and the catalog schema
 (version `0.3.0`) describing version-1 `jig catalog` JSON output. Among the
-authoring, handoff, findings, and observability schemas without an explicit
-version above, each is at version `0.1.0`. Packaging layers for plugs,
+authoring, findings, and observability schemas without an explicit version
+above, each is at version `0.1.0`. Packaging layers for plugs,
 seats, and packs, along with other run-side formats (briefs, plans, and run
 records) and a formal schema for the version-1 status plug index payload, are
 not built yet. Runtime validation relies on the hand-written Luau validators in
@@ -351,6 +351,21 @@ directly.
 | :--- | :--- | :--- |
 | Documents root | `version` (integer `1`), `target`, `documents` (array of document entries) | `problems` (top-level array of problem diagnostics, included only for `jig docs check` and omitted for `list` and `show`) and `notices` (optional top-level array of non-empty notice strings emitted only by `jig docs check` when at least one notice applies; omitted when empty and never emitted by `list` or `show`) |
 | Document entry | `path` (non-empty slash-separated logical identifier relative to the document's own root, prepended with `<seat-key>/` for seat-folder documents) | Carries optional `kind`, `baseKind` (string formatted as `<pack>/<kind>` identifying the nearest ancestor declared outside the kind's own pack; omitted for root kinds and same-pack specializations), `version`, `title`, and `key` (non-empty string or finite number when present), `fields` (with empty front matter arrays serialized as JSON arrays `[]` rather than empty objects), `references` (map of resolved cross-root logical document identifiers; when a multi-key reference field contains both valid and missing keys, only resolved paths appear while missing entries emit validation errors), level-2 `sections` with `line`, optional derived `status` (see [documents.md#status-plugs](documents.md#status-plugs)), and optional per-document `problems` (included only for `jig docs check` and omitted for `list` and `show`) |
+
+## Handoff schemas
+
+`schemas/handoffs/change-facts.json` (version `0.2.0`, `socket` layer)
+specifies the structured handoff produced by `condense` in a sprint. Each
+decision entry supports an optional `anchors` array so code-explaining
+decisions can carry exact repository targets for sprint-generated notes while
+non-code decisions omit them (see [notes.md#sprint-generated-notes](notes.md#sprint-generated-notes)).
+The published JSON Schema agrees with both `handoff.check` and the built-in
+validator.
+
+| Field | Required | Rules and default |
+| :--- | :--- | :--- |
+| `decisions[].anchors` | No | Omitted on decisions that do not explain code. When present, must hold between `1` and `20` valid anchor strings (empty lists fail validation) |
+| Anchor string | Per item | `1` to `300` UTF-8 characters specifying a forward-slash relative path or glob. Rejects absolute paths, Windows drive letters, backslashes, `.` or `..` segments, brackets, braces, and partial `**` segments. An optional `#Symbol` suffix accepts only ASCII letters, digits, and underscores and requires a single concrete file rather than a glob |
 
 ## Interfaces
 

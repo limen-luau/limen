@@ -61,10 +61,15 @@ A node can pass a typed handoff value to a later node. The sender declares
 `"handoff": { "to": "<node>", "schema": "<id>" }` and returns a value validated
 against `schemas/handoffs/<id>.json` through the shared JSON Schema validator
 (see [schemas.md](schemas.md)). Handoff workflows audit the handoff schema
-before opening work so an invalid schema fails before any client starts. The
-receiver lists the sender in `receives` and receives that handoff value alone,
-without shared run state, and with `"history": "none"` receives no records of
-earlier nodes either.
+before opening work so an invalid schema fails before any client starts. When a
+handoff schema declares decision anchors, the sender's packet automatically
+asks for code anchors on code-explaining decisions while keeping file paths
+forbidden elsewhere in the handoff. Decision anchors stay in the recorded
+handoff for downstream steps such as note generation, while jig strips them
+before `clearance` checks and before receiver delivery so code paths never
+reach a restricted writer. The receiver lists the sender in `receives` and
+receives that handoff value alone, without shared run state, and with
+`"history": "none"` receives no records of earlier nodes either.
 
 An agent node declares what its sessions read in `inputs`: `"brief"`, `"diff"`,
 `"transcripts"` of earlier sessions, or target file globs. A node that

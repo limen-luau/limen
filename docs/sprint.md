@@ -122,6 +122,7 @@ its target manifest with these defaults.
 | `planning.root` | `.artifacts` | Root planning directory, relative to the checkout |
 | `planning.briefs` | `briefs` | `queued/` and `active/`, each holding briefs named `<id>.md` |
 | `planning.records` | `records` | Completed records written flat as `<id>.md` at the top level (lookup, enumeration, and duplicate checks also scan nested subdirectories) |
+| `planning.notes` | `notes` | Anchored rationale notes, including sprint-generated notes written on integration (see [notes.md](notes.md)) |
 
 A brief starts in `queued/` and moves to `active/` when its run begins. A run
 that integrates consumes the brief and writes its record directly inside
@@ -156,13 +157,13 @@ than a full parsed brief or write-capable filesystem tools.
 | `preflight` | Runs each `Done when` command on the unchanged base in the brief role's workspace and stops before any client starts if expectations fail (target standing checks do not run during preflight) |
 | `implement` | Agent session as the brief's role with its `allow` list and `budget` (`allowNoChange` omitted, so closing untouched without a commit plan fails); judged by `commands`, `ownership`, `paths`, `comments`, and `plan` |
 | `commit` | Commits from the client's commit plan (or accepts a clean `nothing` plan), deletes the spent plan, and verifies that at least one commit exists ahead of base on the run branch with no modified or untracked files outside `.jig/` |
-| `condense` | Agent session as the brief's role in a folder holding only its `inputs`, the diff, and the brief, producing a `change-facts` handoff judged by `clearance` |
+| `condense` | Agent session as the brief's role in a folder holding only its `inputs`, the diff, and the brief, producing a `change-facts` handoff (version `0.2.0`, whose decisions may carry code anchors) judged by `anchors` and `clearance`, with decision anchors stripped before `clearance` and delivery to `document` |
 | `document` | Agent session as `technical-writer` with `allowNoChange: true`, given the handoff and no earlier node records (`history: "none"`) while reading persisted run state for any recorded worktree before deriving the default location; judged by `paths` and `document-plan` |
 | `commit-docs` | Commits from the writer's plan (or completes cleanly with no new commit when the worktree is untouched, with or without a commit plan file, because the upstream `document` node sets `allowNoChange: true`), deletes the spent plan when present, verifies that at least one prior commit exists ahead of base with no uncommitted edits outside `.jig/`, and routes to `commit-rules` on pass or `review` on failure |
 | `commit-rules` | Gate checking every non-merge commit ahead of base against the composed commit policy; routes to `review` on both pass and fail |
 | `review` | Human node to accept, revise, or stop; under `--policy chained`, accepts automatically when all gates passed |
 | `integrate` | Applies the target's integration strategy to move accepted work toward the target's base branch |
-| `record` | Writes the run record into the target's planning on integration, or into the run directory otherwise, retires the run's worktree (backing up uncommitted changes into `runs/<id>/uncommitted/` when dirty), and deletes its `jig/<id>` branch if its tip is already contained in base |
+| `record` | On integration, saves one Markdown note per anchored decision into the target checkout's notes directory (skipping and recording why when no planning folder exists), pins written note metadata or skip reasons, and writes the run record into the target's planning (or into the run directory otherwise), retires the run's worktree (backing up uncommitted changes into `runs/<id>/uncommitted/` when dirty), and deletes its `jig/<id>` branch if its tip is already contained in base |
 
 Any node that fails for good routes to `review`. `record` is the workflow's
 `finally` node, guaranteeing every run ends with a record. Failed `setup` or
@@ -407,6 +408,13 @@ which is `8` words):
   for `clearance`, storing `false` explicitly when absent so workflow overrides
   that remove `clearance` suppress the rule cleanly; fallback rendering checks
   by check identifier and claim text.
+- **Handoff decision-anchor guidance:** Whenever a handoff node's configured
+  schema defines decision anchors (such as `change-facts` version `0.2.0`),
+  the packet automatically includes instructions asking the sender to supply
+  relative path, glob, or symbol anchors on code-explaining decisions and omit
+  them on other decisions, while still forbidding file paths elsewhere in the
+  handoff. Inspecting the schema keeps packet rendering reusable for handoff
+  formats that do not carry code anchors.
 - **Exact-form command invocation:** Packets at version `10` or later, or with
   an unspecified version, print each brief-permitted command verbatim on its
   own indented line without bullets or backticks for direct copying, alongside
@@ -1256,7 +1264,8 @@ field so packets never name specific clients.
 | `ownership` | Any file changed ahead of base lies outside the role's `owns` globs |
 | `commit-rules` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when all non-merge commits ahead of base satisfy the composed commit policy, `1` with findings on stdout when violated, or `2` with stderr diagnostics on execution error). Shares the pure commit evaluator with `jig commits check` and `commit` |
 | `paths` | Any tool call reported by a client's stream reader (allowed or refused) named a path outside its worktree or workspace. Because allow-list wildcards over commands taking path flags (such as `-F <path>`, `--pathspec-from-file`, or `--manifest-path`) cannot block external reads on their own, `paths` inspects file tools, redirects, existing files or folders, new paths inside existing folders, wildcards reaching existing folders, flag values, quoted and unquoted command substitutions, and unresolvable paths. Null devices (`/dev/null`, `NUL`) and search patterns naming nothing in any existing folder do not fail. Calling a project tool declared through target `bin` by its bare name passes cleanly, whereas invoking the same binary through an explicit external absolute path fails as a workspace escape (see [targets.md#tool-directories](targets.md#tool-directories)) |
-| `clearance` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` with stderr diagnostics on error). Inspects the judged attempt's pending handoff before falling back to a previously accepted handoff, treating every tracked file outside the receiver's readable scope as restricted whenever no sender input manifest (`seen`) was captured. Fails when a handoff carries a path or term forbidden to its receiver, or `8` consecutive words copied from restricted sender inputs (the brief, diff parts, transcripts, or files recorded in `inputs`). Because `condense` reads the brief, details written in the brief that are not forbidden paths, forbidden terms, or 8-word copies of restricted text can pass into the handoff. Embedding a guide in a receiver's packet does not cause `clearance` to reject a handoff that avoids restricted terms from that guide |
+| `anchors` | Gate check on `condense` alongside `clearance`. Verifies every decision anchor in the handoff against tracked files in the sprint worktree and declared symbols before documentation and review, using the same path, glob, and `#Symbol` syntax and declaration rules as `jig notes check` (see [notes.md](notes.md)). Fails to `review` reporting both the decision label and every unresolved anchor when any target matches nothing |
+| `clearance` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` with stderr diagnostics on error). Inspects the judged attempt's pending handoff before falling back to a previously accepted handoff, with decision `anchors` stripped beforehand (and before delivery to `document`) so repository paths never reach the documentation writer while decision and reason prose remains subject to clearance. Treats every tracked file outside the receiver's readable scope as restricted whenever no sender input manifest (`seen`) was captured. Fails when a handoff carries a path or term forbidden to its receiver, or `8` consecutive words copied from restricted sender inputs (the brief, diff parts, transcripts, or files recorded in `inputs`). Because `condense` reads the brief, details written in the brief that are not forbidden paths, forbidden terms, or 8-word copies of restricted text can pass into the handoff. Embedding a guide in a receiver's packet does not cause `clearance` to reject a handoff that avoids restricted terms from that guide |
 | `comments` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when clean, `1` with stdout findings on violation, or `2` on invalid snapshot or `git` error). Inspects only newly added comment lines in modified or untracked Rust and Luau files (skipping other languages and `.jig/`), leaving untouched pre-existing blocks passing even when unrelated lines in the same file change. Fails when an added comment line names a milestone, sprint, step, or ADR, matches the commit policy's `planning-references` rule, or belongs to an implementation comment, opening module header, or doc comment block whose full resulting length exceeds the composed comment policy's active `implementation-lines`, `module-lines`, or `doc-lines` cap (where `doc-lines` checks only non-public declarations unless `public` is `true`). Adding even one line to an existing block subjects its full resulting length to the cap, emitting at most one finding per offending block at its first added line with its location, size, cap, and advice to relocate rationale into a note. Passing runs summarize active caps, or note that no comment block cap is configured when none of the three length rules is active (see [notes.md#comments-and-comment-baselines](notes.md#comments-and-comment-baselines)) |
 | `plan`, `document-plan` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument under snapshot schema `0.2.0`; exiting `0` on pass, `1` with stdout findings on refusal, or `2` with stderr diagnostics on error). Ignores `.jig/`, checks for pending worktree edits before inspecting `nothing`, and refuses a missing or zero-commit plan whenever edits exist while enumerating every modified entry. On a clean worktree, requires a commit plan with a non-empty `nothing` reason unless the snapshot sets `allowNoChange: true` (as `document` does in `workflows/sprint.json`), in which case omitting the plan file or omitting `nothing` in a zero-commit plan passes while an empty or blank `nothing` string is rejected. Verifies single-commit coverage of every changed file and answers for every brief flag (even during an allowed planless zero-edit close), and leaves message policy checks to `commit` and `commit-rules` |
 
@@ -1285,12 +1294,24 @@ results, handoffs, setup steps and preflight commands with results, brief flags
 paired with answers captured from the commit plan at write-profile session
 close, every human answer with its note, `interruptions` (a list of objects
 holding `node`, `attempt`, `launcher`, `reason`, and `wait` description,
-defaulting to an empty list), and failed command logs gathered from recorded
+defaulting to an empty list), failed command logs gathered from recorded
 visits in visit order and deduplicated by relative log location (unlike
 `report.md`, which also includes failed checks from an active in-progress
-node). When gathering interruptions, `record` reads dedicated interruption
+node), and sprint-generated `notes` plus any optional `notesSkipped` reason.
+When gathering interruptions, `record` reads dedicated interruption
 lists from closed agent node details when present and falls back to scanning
 session records for interrupted entries so open or legacy runs remain visible.
+On accepted, integrated sprints, `record` gathers anchored decisions from
+recorded handoffs in sorted sender order and creates one Markdown note per
+anchored decision inside the target checkout's notes directory (never inside
+the run's temporary worktree), skipping note creation when the target neither
+configures `planning` nor already has the default planning directory in its
+checkout and never overwriting existing note files (see
+[notes.md#sprint-generated-notes](notes.md#sprint-generated-notes)). Stopped or
+unintegrated runs emit no notes, and unanchored decisions stay solely in the
+handoff. Both written note metadata and any skip reason are stored in run pins
+before rendering so `record.json` and the rendered Markdown record regenerate
+identically from the run directory alone.
 It then renders `record.json` through the template named in `target.record`
 (defaulting to `record`) and writes the Markdown record directly into the
 target's `records/` directory as `<id>.md` on integration, or into the run
@@ -1314,10 +1335,16 @@ folder, `tracked.patch` when present, `untracked` folder when present, and each
 copied untracked file, setup and preflight, a `Warnings` section (omitted when
 empty) listing any discrepancies where an explicitly requested model differs
 from a reported answering model, decisions (immediately following `Warnings`),
-and the brief verbatim.
+a `Notes` section listing created notes or any skip reason (omitted when
+nothing was written or skipped), and the brief verbatim.
 Templates use a Mustache subset: `{{name}}` (escaped for Markdown tables),
 `{{{name}}}` (raw), and `{{#name}}`, `{{^name}}`, `{{/name}}` sections. A
 higher pack layer's template of the same name overrides `base`'s.
+
+| Record field | Default | Contents |
+| :--- | :--- | :--- |
+| `notes` | Empty list (`[]`) | Array of created note entries persisted via run pins, each holding `id`, `path`, `decision`, `anchors`, and formatted anchor text; rendered under the `Notes` heading in Markdown run records |
+| `notesSkipped` | Omitted | Optional string explaining why note creation was skipped (such as no planning folder configured on the target); persisted via run pins and rendered under the `Notes` heading when present |
 
 The record date is pinned into `run.json` before rendering so `record.json` and
 the rendered Markdown regenerate byte for byte from the run directory. Gate
