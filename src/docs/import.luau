@@ -147,11 +147,30 @@ local function resolveTargetSeat(
 	toSeat: string?
 ): (schema.LoadedSeat?, string?)
 	if toSeat then
-		local found = seatsByKey[toSeat]
-		if not found then
-			return nil, `unknown seat "{toSeat}"`
+		if string.find(toSeat, "/", 1, true) then
+			local found = seatsByKey[toSeat]
+			if not found then
+				return nil, `unknown seat "{toSeat}"`
+			end
+			return found, nil
 		end
-		return found, nil
+		local matches: { schema.LoadedSeat } = {}
+		for _, seat in seats do
+			if seat.key == toSeat or schema.packid.bareName(seat.pack.pack.id) == toSeat then
+				table.insert(matches, seat)
+			end
+		end
+		if #matches == 1 then
+			return matches[1], nil
+		elseif #matches > 1 then
+			local keys: { string } = {}
+			for _, seat in matches do
+				table.insert(keys, seat.key)
+			end
+			table.sort(keys)
+			return nil, `seat "{toSeat}" is ambiguous; candidates: {table.concat(keys, ", ")}`
+		end
+		return nil, `unknown seat "{toSeat}"`
 	end
 
 	local direct: { schema.LoadedSeat } = {}

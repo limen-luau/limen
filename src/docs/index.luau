@@ -36,6 +36,7 @@ export type Document = {
 export type KindRegistry = {
 	byQualified: { [string]: schema.LoadedKind },
 	byBare: { [string]: { schema.LoadedKind } },
+	packsByBare: { [string]: { string } }?,
 	all: { schema.LoadedKind },
 }
 

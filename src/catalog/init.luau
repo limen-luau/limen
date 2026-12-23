@@ -3,7 +3,7 @@
 -- socket contributions, declared document kinds, a pack-by-socket matrix, and
 -- optional target layer composition and seats. Writes nothing to disk.
 --
---   lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
+--   lune run jig catalog [--packs <dir>]... [--target <dir>] [--pack <id>] [--format markdown | json]
 
 local glob = require("@scope/glob")
 local markdown = require("@markdown")
@@ -13,7 +13,7 @@ local schema = require("@schema")
 local catalog = {}
 
 catalog.USAGE = {
-	"lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]",
+	"lune run jig catalog [--packs <dir>]... [--target <dir>] [--pack <id>] [--format markdown | json]",
 }
 
 catalog.GUIDES_DESCRIPTION = "Markdown authoring guides referenced through roles' reads.pack."
@@ -45,6 +45,7 @@ export type BuildOptions = {
 	bundled: (string | false)?,
 	packs: { string }?,
 	target: string?,
+	pack: string?,
 	packSchema: string?,
 	person: (string | false)?,
 	displayBase: string?,
@@ -265,13 +266,22 @@ local function findExtendedDir(
 	if runtime.isFile(`{sibling}/pack.json`) then
 		return sibling
 	end
+	if schema.packid.isLibraryPack(extId) then
+		local bareSibling = `{schema.locate.parentDir(packDir)}/{schema.packid.bareName(extId)}`
+		if runtime.isFile(`{bareSibling}/pack.json`) then
+			local ok, decoded = readJsonFile(`{bareSibling}/pack.json`)
+			if ok and typeof(decoded) == "table" and (decoded :: any).id == extId then
+				return bareSibling
+			end
+		end
+	end
 	if targetJigDir then
 		local installed = `{schema.install.packsDir(targetJigDir)}/{extId}`
 		if runtime.isFile(`{installed}/pack.json`) then
 			return installed
 		end
 	end
-	if bundledDir then
+	if bundledDir and not schema.packid.isLibraryPack(extId) then
 		local bundled = `{bundledDir}/{extId}`
 		if runtime.isFile(`{bundled}/pack.json`) then
 			return bundled
@@ -333,7 +343,7 @@ local function resolveRoleLabel(
 		for i = #(extends :: { unknown }), 1, -1 do
 			local ref = (extends :: { unknown })[i]
 			if typeof(ref) == "string" then
-				local extId, extVersion = string.match(ref, "^([^@]+)@(.+)$")
+				local extId, extVersion = schema.packid.parseRef(ref)
 				if extId and extVersion then
 					local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetJigDir, byId)
 					if lowerDir then
@@ -603,9 +613,11 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 				for _, id in sortedKeys(lock.packs) do
 					local entry = lock.packs[id]
 					local instDir = `{installedRoot}/{id}`
+					local tagOk = not schema.packid.isLibraryPack(id) or entry.tag == schema.packid.tagFor(id, entry.version)
 					local okManifest, decodedManifest = readJsonFile(`{instDir}/pack.json`)
 					if
-						okManifest
+						tagOk
+						and okManifest
 						and typeof(decodedManifest) == "table"
 						and (decodedManifest :: any).id == entry.id
 						and (decodedManifest :: any).version == entry.version
@@ -1042,6 +1054,77 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		table.insert(kinds, row.entry)
 	end
 
+	local activeTargetPacks: { [string]: boolean }? = nil
+	if targetView then
+		local set: { [string]: boolean } = {}
+		for _, layer in targetView.layers do
+			set[layer.id] = true
+		end
+		for _, seat in targetView.seats do
+			local seatPack = string.match(seat.key, "^jig/(.+)$") or seat.key
+			set[seatPack] = true
+		end
+		activeTargetPacks = set
+	end
+
+	if opts.pack then
+		local query = opts.pack
+		local resolvedPackId: string? = nil
+		if string.sub(query, 1, 1) == "@" then
+			for _, entry in packs do
+				if entry.id == query then
+					resolvedPackId = query
+					break
+				end
+			end
+			if not resolvedPackId then
+				return nil, { `unknown pack "{query}"` }
+			end
+		else
+			local function collectDistinct(filterSet: { [string]: boolean }?): { string }
+				local seen: { [string]: boolean } = {}
+				local out: { string } = {}
+				for _, entry in packs do
+					if (filterSet == nil or filterSet[entry.id] == true) and schema.packid.bareName(entry.id) == query then
+						if not seen[entry.id] then
+							seen[entry.id] = true
+							table.insert(out, entry.id)
+						end
+					end
+				end
+				table.sort(out)
+				return out
+			end
+			local matches: { string } = if activeTargetPacks ~= nil then collectDistinct(activeTargetPacks) else {}
+			if #matches == 0 then
+				matches = collectDistinct(nil)
+			end
+			if #matches == 0 then
+				return nil, { `unknown pack "{query}"` }
+			elseif #matches > 1 then
+				return nil, { `pack "{query}" is ambiguous; candidates: {table.concat(matches, ", ")}` }
+			end
+			resolvedPackId = matches[1]
+		end
+
+		local filteredPacks: { schema.CatalogPack } = {}
+		for _, entry in packs do
+			if entry.id == resolvedPackId then
+				table.insert(filteredPacks, entry)
+			end
+		end
+		packs = filteredPacks
+
+		local filteredKinds: { schema.CatalogKind } = {}
+		for _, entry in kinds do
+			local kPack = schema.kind.parseQualified(entry.id)
+			if kPack == resolvedPackId then
+				table.insert(filteredKinds, entry)
+			end
+		end
+		kinds = filteredKinds
+	end
+
 	local matrix: { schema.CatalogMatrixRow } = {}
 	for _, entry in packs do
 		local filled: { [string]: boolean } = {}
@@ -1269,6 +1352,7 @@ function catalog.command(args: { string }, root: string, options: CommandOptions
 	local opts = options or ({} :: CommandOptions)
 	local packsDirs: { string } = {}
 	local targetArg: string? = nil
+	local packArg: string? = nil
 	local formatArg: string? = nil
 
 	local index = 1
@@ -1290,6 +1374,14 @@ function catalog.command(args: { string }, root: string, options: CommandOptions
 			end
 			targetArg = value
 			index += 2
+		elseif arg == "--pack" then
+			local value = args[index + 1]
+			if packArg ~= nil or not value or value == "" then
+				runtime.eprint(`usage: {catalog.USAGE[1]}`)
+				return 2
+			end
+			packArg = value
+			index += 2
 		elseif arg == "--format" then
 			local value = args[index + 1]
 			if formatArg ~= nil or (value ~= "markdown" and value ~= "json") then
@@ -1309,6 +1401,7 @@ function catalog.command(args: { string }, root: string, options: CommandOptions
 		cliRoot = opts.cliRoot or root,
 		packs = packsDirs,
 		target = targetArg,
+		pack = packArg,
 	})
 	if not doc then
 		for _, issue in issues do

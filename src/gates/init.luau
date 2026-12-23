@@ -192,7 +192,8 @@ local function packDirForCheck(
 		return staged[cacheKey]
 	end
 	schema.locate.provisionApi(stageRoot, tools)
-	local dest = `{stageRoot}/{seatSlug}-{check.pack}`
+	local packSlug = string.gsub(check.pack, "/", "-")
+	local dest = `{stageRoot}/{seatSlug}-{packSlug}`
 	if tools.isDir(dest) then
 		tools.removeDir(dest)
 	end

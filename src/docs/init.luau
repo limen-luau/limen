@@ -81,11 +81,16 @@ end
 function docs.registry(packs: { schema.LoadedPack }): (KindRegistry?, { string })
 	local byQualified: { [string]: schema.LoadedKind } = {}
 	local byBare: { [string]: { schema.LoadedKind } } = {}
+	local activePacks: { [string]: boolean } = {}
 	local issues: { string } = {}
 
 	for _, loaded in packs do
+		for _, layer in loaded.layers do
+			activePacks[layer.id] = true
+		end
 		for _, id in sortedKeys(loaded.kinds) do
 			local entry = loaded.kinds[id]
+			activePacks[entry.pack] = true
 			local existing = byQualified[entry.qualified]
 			if existing then
 				if existing.version ~= entry.version or existing.origin.sha256 ~= entry.origin.sha256 then
@@ -123,21 +128,66 @@ function docs.registry(packs: { schema.LoadedPack }): (KindRegistry?, { string }
 		end)
 	end
 
+	local packsByBare: { [string]: { string } } = {}
+	for _, packId in sortedKeys(activePacks) do
+		local bare = schema.packid.bareName(packId)
+		local bucket = packsByBare[bare]
+		if not bucket then
+			bucket = {}
+			packsByBare[bare] = bucket
+		end
+		table.insert(bucket, packId)
+	end
+
 	return {
 		byQualified = byQualified,
 		byBare = byBare,
+		packsByBare = packsByBare,
 		all = all,
 	},
 		{}
 end
 
--- Resolves a qualified (`<pack>/<kind>`) or bare (`<kind>`) identifier.
--- A bare id succeeds when unambiguous and errors naming every candidate otherwise.
+-- Resolves a qualified (`@<library>/<pack>/<kind>` or `<pack>/<kind>`),
+-- bare-pack (`<pack>/<kind>`), or bare (`<kind>`) identifier. Bare pack and
+-- kind names succeed when unambiguous across active packs and error listing
+-- every qualified candidate otherwise.
 function docs.resolveKind(reg: KindRegistry, ref: string): (schema.LoadedKind?, string?)
-	if string.find(ref, "/", 1, true) then
+	if string.sub(ref, 1, 1) == "@" then
 		local found = reg.byQualified[ref]
 		if found then
 			return found, nil
+		end
+		return nil, `unknown kind "{ref}"`
+	end
+	if string.find(ref, "/", 1, true) then
+		local barePack, kindId = string.match(ref, "^([^/]+)/([^/]+)$")
+		if not barePack or not kindId then
+			local found = reg.byQualified[ref]
+			if found then
+				return found, nil
+			end
+			return nil, `unknown kind "{ref}"`
+		end
+		local matches: { schema.LoadedKind } = {}
+		for _, entry in reg.all do
+			if schema.packid.bareName(entry.pack) == barePack and entry.id == kindId then
+				table.insert(matches, entry)
+			end
+		end
+		local activeByBare = if reg.packsByBare then reg.packsByBare[barePack] else nil
+		if #matches > 1 then
+			local candidates: { string } = {}
+			for _, entry in matches do
+				table.insert(candidates, entry.qualified)
+			end
+			return nil, `kind "{ref}" is ambiguous; candidates: {table.concat(candidates, ", ")}`
+		end
+		if activeByBare and #activeByBare > 1 then
+			return nil, `pack "{barePack}" in kind "{ref}" is ambiguous; candidates: {table.concat(activeByBare, ", ")}`
+		end
+		if #matches == 1 then
+			return matches[1], nil
 		end
 		return nil, `unknown kind "{ref}"`
 	end
@@ -731,7 +781,7 @@ end
 local function resolveDocumentFile(
 	ctx: TargetContext,
 	argPath: string
-): (string?, string?, string?, string?)
+): (string?, string?, string?, string?, string?)
 	local normArg = normalizePath(argPath)
 	local orderedSeats = table.clone(ctx.seats)
 	table.sort(orderedSeats, function(a: schema.LoadedSeat, b: schema.LoadedSeat): boolean
@@ -748,31 +798,59 @@ local function resolveDocumentFile(
 			local seatDir = `{ctx.seatsDir}/{seat.key}`
 			local candidate = `{seatDir}/{rel}`
 			if runtime.isFile(candidate) then
-				return rel, candidate, seat.key, seatDir
+				return rel, candidate, seat.key, seatDir, nil
 			end
 		end
 	end
 
 	local underPlanning = `{ctx.planningDir}/{normArg}`
 	if runtime.isFile(underPlanning) then
-		return normArg, underPlanning, nil, ctx.planningDir
+		return normArg, underPlanning, nil, ctx.planningDir, nil
 	end
 
 	local underCheckout = `{normalizePath(ctx.checkout)}/{normArg}`
 	if runtime.isFile(underCheckout) then
-		return classifyFile(ctx, orderedSeats, underCheckout, normArg)
+		local rel, full, seatKey, rootDir = classifyFile(ctx, orderedSeats, underCheckout, normArg)
+		return rel, full, seatKey, rootDir, nil
 	end
 
 	local jigDir = normalizePath(schema.locate.parentDir(ctx.seatsDir))
 	local underJig = `{jigDir}/{normArg}`
 	if runtime.isFile(underJig) then
-		return classifyFile(ctx, orderedSeats, underJig, normArg)
+		local rel, full, seatKey, rootDir = classifyFile(ctx, orderedSeats, underJig, normArg)
+		return rel, full, seatKey, rootDir, nil
 	end
 
 	if runtime.isFile(normArg) then
-		return classifyFile(ctx, orderedSeats, normArg, normArg)
+		local rel, full, seatKey, rootDir = classifyFile(ctx, orderedSeats, normArg, normArg)
+		return rel, full, seatKey, rootDir, nil
 	end
-	return nil, nil, nil, nil
+
+	-- Fall back to resolving a bare seat pack name prefix (e.g. `a/note.md` for `@lib/a`).
+	local barePrefix, bareRel = string.match(normArg, "^([^/@]+)/(.+)$")
+	if barePrefix and bareRel then
+		local matchedSeats: { { seat: schema.LoadedSeat, full: string, dir: string } } = {}
+		local sameBareSeats: { string } = {}
+		for _, seat in ctx.seats do
+			if schema.packid.bareName(seat.pack.pack.id) == barePrefix then
+				table.insert(sameBareSeats, seat.key)
+				local seatDir = `{ctx.seatsDir}/{seat.key}`
+				local candidate = `{seatDir}/{bareRel}`
+				if runtime.isFile(candidate) then
+					table.insert(matchedSeats, { seat = seat, full = candidate, dir = seatDir })
+				end
+			end
+		end
+		if #sameBareSeats > 1 and #matchedSeats > 0 then
+			table.sort(sameBareSeats)
+			return nil, nil, nil, nil, `seat "{barePrefix}" in "{argPath}" is ambiguous; candidates: {table.concat(sameBareSeats, ", ")}`
+		elseif #matchedSeats == 1 then
+			local hit = matchedSeats[1]
+			return bareRel, hit.full, hit.seat.key, hit.dir, nil
+		end
+	end
+
+	return nil, nil, nil, nil, nil
 end
 
 local function printUsage(): number
@@ -948,7 +1026,11 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		end
 		return 0
 	elseif verb == "show" then
-		local rel, full, seatKey, rootDir = resolveDocumentFile(ctx, positional[2])
+		local rel, full, seatKey, rootDir, resolveErr = resolveDocumentFile(ctx, positional[2])
+		if resolveErr then
+			writeLine(resolveErr)
+			return 1
+		end
 		if not rel or not full then
 			writeLine(`document does not exist: {positional[2]}`)
 			return 1

@@ -356,7 +356,8 @@ local function validatePack(dir: string)
 	end
 	local pinned = {}
 	for _, target in all do
-		if string.match(target.pack, "^([^@]+)@") == pack.id then
+		local pinnedId = schema.packid.parseRef(target.pack)
+		if pinnedId == pack.id then
 			if target.pack ~= `{pack.id}@{pack.version}` then
 				table.insert(issues, `target {target.id}: target.pack: pinned to {target.pack}, but {dir} is {pack.id}@{pack.version}`)
 			end

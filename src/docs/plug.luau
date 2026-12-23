@@ -226,7 +226,8 @@ local function createProvisioner(target: schema.Target, targetFile: string, chec
 		local stageRoot = `{ensureTempDir()}/packs`
 		schema.locate.provisionApi(stageRoot)
 		stageCount += 1
-		local dest = `{stageRoot}/{spec.pack}-{stageCount}`
+		local safePack = string.gsub(spec.pack, "/", "-")
+		local dest = `{stageRoot}/{safePack}-{stageCount}`
 		if runtime.isDir(dest) then
 			runtime.removeDir(dest)
 		end

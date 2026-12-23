@@ -37,6 +37,7 @@ local install = require("./install")
 local kindMod = require("./kind")
 local locate = require("./locate")
 local merge = require("./merge")
+local packid = require("./packid")
 local person = require("./person")
 local runtime = require("@runtime")
 local types = require("./types")
@@ -249,7 +250,7 @@ local function layersOf(
 	end
 	chain[pack.id] = true
 	for index, ref in pack.extends do
-		local id, version = string.match(ref, "^([^@]+)@(.+)$")
+		local id, version = packid.parseRef(ref)
 		local sourced: install.Resolved? = nil
 		if resolve and id and version then
 			local resolved, resolveErr = resolve(id, version)
@@ -267,6 +268,10 @@ local function layersOf(
 			childOrigin = { source = sourced.source, commit = sourced.commit }
 		elseif origin then
 			below = if packsDir then `{packsDir}/{id}` else `packs/{id}`
+		elseif id and packid.isLibraryPack(id) then
+			local bare = packid.bareName(id)
+			local sibling = `{parentOf(dir)}/{bare}`
+			below = if runtime.isFile(`{sibling}/pack.json`) then sibling else `{parentOf(dir)}/{id}`
 		else
 			below = `{parentOf(dir)}/{id}`
 			local fallback = if packsDir then `{packsDir}/{id}` else nil
@@ -289,7 +294,7 @@ local function layersOf(
 				end
 				if childOk then
 					local found = out[#out]
-					if #out > count and found.layer.version ~= version then
+					if #out > count and (found.layer.id ~= id or found.layer.version ~= version) then
 						table.insert(issues, `{where}: {below} is {found.layer.id}@{found.layer.version}`)
 					end
 				end
@@ -1097,7 +1102,7 @@ local function loadPackFor(target: types.Target, options: PackForOptions?, defer
 		})
 	end
 
-	local id, version = string.match(target.pack, "^([^@]+)@(.+)$")
+	local id, version = packid.parseRef(target.pack)
 	local origin: LayerOrigin? = nil
 	local packDir: string
 	if opts.dir then
@@ -1110,6 +1115,10 @@ local function loadPackFor(target: types.Target, options: PackForOptions?, defer
 		if sourced then
 			packDir = sourced.dir
 			origin = { source = sourced.source, commit = sourced.commit }
+		elseif packid.isLibraryPack(id) then
+			return nil, {
+				`target {target.id}: target.pack: {target.pack}: library {packid.sourceKeyFor(id)} has no source in target.sources`,
+			}
 		elseif rootPacks then
 			packDir = `{rootPacks}/{id}`
 			if not runtime.isFile(`{packDir}/pack.json`) and opts.packs and runtime.isFile(`{opts.packs}/{id}/pack.json`) then
@@ -1120,6 +1129,10 @@ local function loadPackFor(target: types.Target, options: PackForOptions?, defer
 		else
 			packDir = `packs/{id}`
 		end
+	elseif id and packid.isLibraryPack(id) then
+		return nil, {
+			`target {target.id}: target.pack: {target.pack}: library {packid.sourceKeyFor(id)} has no source in target.sources`,
+		}
 	elseif rootPacks then
 		packDir = `{rootPacks}/{id}`
 		if not runtime.isFile(`{packDir}/pack.json`) and opts.packs and runtime.isFile(`{opts.packs}/{id}/pack.json`) then
@@ -1293,6 +1306,12 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 		if sourced then
 			packDir = sourced.dir
 			origin = { source = sourced.source, commit = sourced.commit }
+		elseif packid.isLibraryPack(expectedId) then
+			table.insert(
+				issues,
+				`target {target.id}: target.seats[{string.format("%q", key)}]: library {packid.sourceKeyFor(expectedId)} has no source in target.sources`
+			)
+			continue
 		elseif not isJig then
 			table.insert(
 				issues,
