@@ -1,49 +1,41 @@
 --!strict
 -- Typed Markdown documents declared by pack kinds: discovery under a target's
--- planning root, kind resolution (including specialization inheritance and
--- bare-id disambiguation), validation against each kind's front matter schema
--- and ordered sections, and the `jig docs` commands.
+-- document root, kind resolution (including specialization inheritance and
+-- bare-id disambiguation), validation against each kind's front matter schema,
+-- ordered sections, key uniqueness, cross-document references, and body links,
+-- derived status via status plugs, and the `jig docs` commands.
 --
---   lune run jig docs list <target> [--kind <id>]
---   lune run jig docs show <target> <path>
---   lune run jig docs check <target> [--kind <id>]
+--   lune run jig docs list <target> [--kind <id>] [--format text | json]
+--   lune run jig docs show <target> <path> [--format text | json]
+--   lune run jig docs check <target> [--kind <id>] [--format text | json]
 
+local docsIndex = require("@self/index")
 local frontmatter = require("@self/frontmatter")
+local plug = require("@self/plug")
 local runtime = require("@runtime")
 local schema = require("@schema")
 
 local docs = {}
 
 docs.USAGE = {
-	"lune run jig docs list <target> [--kind <id>]",
-	"lune run jig docs show <target> <path>",
-	"lune run jig docs check <target> [--kind <id>]",
+	"lune run jig docs list <target> [--kind <id>] [--format text | json]",
+	"lune run jig docs show <target> <path> [--format text | json]",
+	"lune run jig docs check <target> [--kind <id>] [--format text | json]",
 }
 
 export type Section = frontmatter.Section
-
-export type Document = {
-	-- Path relative to the target's planning root, `/`-separated.
-	path: string,
-	-- Full path on disk.
-	file: string,
-	kind: string?,
-	version: string?,
-	title: string?,
-	frontmatter: { [string]: unknown },
-	frontmatterError: string?,
-	sections: { Section },
-}
-
-export type KindRegistry = {
-	byQualified: { [string]: schema.LoadedKind },
-	byBare: { [string]: { schema.LoadedKind } },
-	all: { schema.LoadedKind },
-}
+export type Link = frontmatter.Link
+export type Document = docsIndex.Document
+export type KindRegistry = docsIndex.KindRegistry
+export type Analysis = docsIndex.Analysis
+export type Index = docsIndex.Index
+export type IndexDocument = docsIndex.IndexDocument
+export type IndexRun = docsIndex.IndexRun
 
 export type CommandOptions = {
 	cliRoot: string?,
 	person: (string | false)?,
+	runs: string?,
 }
 
 local function sortedKeys(map: { [string]: any }): { string }
@@ -186,7 +178,9 @@ function docs.parse(source: string, relPath: string, fullPath: string?): Documen
 		title = parsed.title,
 		frontmatter = fm,
 		frontmatterError = parsed.frontmatterError,
+		hasStatusKey = parsed.hasStatusKey,
 		sections = parsed.sections,
+		links = parsed.links,
 	}
 end
 
@@ -265,6 +259,14 @@ function docs.checkDocument(doc: Document, reg: KindRegistry): { string }
 	end
 
 	local checkedFm: { [string]: unknown } = table.clone(doc.frontmatter)
+	if loaded.status and (doc.hasStatusKey or doc.frontmatter.status ~= nil) then
+		local plugLabel = `{loaded.status.pack} ({table.concat(loaded.status.run, " ")})`
+		table.insert(
+			problems,
+			`{doc.path}: frontmatter.status: status is derived by plug {plugLabel} and must not be written in front matter`
+		)
+		checkedFm.status = nil
+	end
 	if not schema.kind.schemaDeclaresField(loaded.kind.schema, "kind") then
 		checkedFm.kind = nil
 	end
@@ -329,24 +331,37 @@ local function formatScalar(value: unknown): string
 	return tostring(value)
 end
 
+-- Analyzes keys, cross-document references, and body links across all documents.
+docs.analyze = docsIndex.analyze
+docs.buildIndex = docsIndex.build
+
 -- Formats documents for `jig docs list`.
-function docs.renderList(items: { Document }): { string }
+function docs.renderList(items: { Document }, statuses: { [string]: schema.DocumentStatus }?): { string }
 	local lines: { string } = {}
 	for _, doc in items do
 		local kindText = doc.kind or formatScalar(doc.frontmatter.kind)
 		local verText = doc.version or (if doc.frontmatter.version ~= nil then formatScalar(doc.frontmatter.version) else "-")
 		local titleText = doc.title or ""
-		if titleText ~= "" then
-			table.insert(lines, `{doc.path}\t{kindText}\t{verText}\t{titleText}`)
-		else
-			table.insert(lines, `{doc.path}\t{kindText}\t{verText}`)
+		local st = if statuses then statuses[doc.path] else nil
+		local parts: { string } = { doc.path, kindText, verText }
+		if st then
+			table.insert(parts, st.status)
 		end
+		if titleText ~= "" then
+			table.insert(parts, titleText)
+		end
+		table.insert(lines, table.concat(parts, "\t"))
 	end
 	return lines
 end
 
 -- Formats one document for `jig docs show`.
-function docs.renderShow(doc: Document): { string }
+function docs.renderShow(
+	doc: Document,
+	status: schema.DocumentStatus?,
+	key: schema.DocumentKey?,
+	references: { [string]: schema.DocumentReferenceTarget }?
+): { string }
 	local lines: { string } = {}
 	table.insert(lines, `path: {doc.path}`)
 	table.insert(lines, `kind: {doc.kind or formatScalar(doc.frontmatter.kind)}`)
@@ -354,13 +369,29 @@ function docs.renderShow(doc: Document): { string }
 	if doc.title then
 		table.insert(lines, `title: {doc.title}`)
 	end
+	if key ~= nil then
+		table.insert(lines, `key: {formatScalar(key)}`)
+	end
+	if status then
+		if status.detail then
+			table.insert(lines, `status: {status.status} ({status.detail})`)
+		else
+			table.insert(lines, `status: {status.status}`)
+		end
+	end
 	table.insert(lines, "fields:")
 	local keys = sortedKeys(doc.frontmatter)
 	if #keys == 0 then
 		table.insert(lines, "  (none)")
 	else
-		for _, key in keys do
-			table.insert(lines, `  {key}: {formatScalar(doc.frontmatter[key])}`)
+		for _, fieldKey in keys do
+			table.insert(lines, `  {fieldKey}: {formatScalar(doc.frontmatter[fieldKey])}`)
+		end
+	end
+	if references and next(references) ~= nil then
+		table.insert(lines, "references:")
+		for _, fieldKey in sortedKeys(references) do
+			table.insert(lines, `  {fieldKey}: {formatScalar(references[fieldKey])}`)
 		end
 	end
 	table.insert(lines, "sections:")
@@ -372,6 +403,47 @@ function docs.renderShow(doc: Document): { string }
 		end
 	end
 	return lines
+end
+
+-- Builds a `schemas/documents.json` payload for `list`, `show`, or `check`.
+function docs.buildJson(
+	targetId: string,
+	items: { Document },
+	analysis: Analysis,
+	statuses: { [string]: schema.DocumentStatus },
+	problems: { all: { string }, byDoc: { [string]: { string } } }?
+): schema.DocumentsOutput
+	local records: { schema.DocumentRecord } = {}
+	for _, doc in items do
+		local secEntries: { schema.DocumentSection } = {}
+		for _, sec in doc.sections do
+			table.insert(secEntries, { heading = sec.heading, line = sec.line })
+		end
+		local record: schema.DocumentRecord = {
+			path = doc.path,
+			kind = if doc.kind and doc.kind ~= "" then doc.kind else nil,
+			version = if doc.version and doc.version ~= "" then doc.version else nil,
+			title = if doc.title and doc.title ~= "" then doc.title else nil,
+			key = analysis.keysByDoc[doc.path],
+			fields = doc.frontmatter,
+			references = analysis.referencesByDoc[doc.path] or {},
+			sections = runtime.jsonArray(secEntries),
+			status = statuses[doc.path],
+			problems = if problems then runtime.jsonArray(problems.byDoc[doc.path] or {}) else nil,
+		}
+		table.insert(records, record)
+	end
+	return {
+		version = 1,
+		target = targetId,
+		documents = runtime.jsonArray(records),
+		problems = if problems then runtime.jsonArray(problems.all) else nil,
+	}
+end
+
+-- Encodes a `schemas/documents.json` payload as one JSON line.
+function docs.renderJson(payload: schema.DocumentsOutput): string
+	return runtime.jsonEncode(payload)
 end
 
 local function packOptionsFor(targetFile: string, root: string, cliRoot: string, person: (string | false)?): schema.PackForOptions
@@ -388,16 +460,16 @@ local function loadTargetContext(
 	root: string,
 	cliRoot: string,
 	person: (string | false)?
-): (schema.Target?, string?, string?, KindRegistry?, { string })
+): (schema.Target?, string?, string?, string?, KindRegistry?, { string })
 	local targetFile = schema.locate.target(cliRoot, subject)
 	local target, targetIssues = schema.load.target(targetFile)
 	if not target then
-		return nil, nil, nil, nil, targetIssues
+		return nil, nil, nil, nil, nil, targetIssues
 	end
 	local opts = packOptionsFor(targetFile, root, cliRoot, person)
 	local loadedPack, packIssues = schema.load.packFor(target, opts)
 	if not loadedPack then
-		return nil, nil, nil, nil, packIssues
+		return nil, nil, nil, nil, nil, packIssues
 	end
 	local seats, seatIssues = schema.load.seats(target, {
 		root = opts.root,
@@ -405,7 +477,7 @@ local function loadTargetContext(
 		targetFile = targetFile,
 	})
 	if not seats then
-		return nil, nil, nil, nil, seatIssues
+		return nil, nil, nil, nil, nil, seatIssues
 	end
 	local allPacks: { schema.LoadedPack } = { loadedPack }
 	for _, seat in seats do
@@ -413,11 +485,11 @@ local function loadTargetContext(
 	end
 	local reg, regIssues = docs.registry(allPacks)
 	if not reg then
-		return nil, nil, nil, nil, regIssues
+		return nil, nil, nil, nil, nil, regIssues
 	end
 	local checkout = schema.locate.checkout(target, targetFile, cliRoot)
 	local planningDir = docs.planningRoot(checkout, target)
-	return target, checkout, planningDir, reg, {}
+	return target, targetFile, checkout, planningDir, reg, {}
 end
 
 local function resolveDocumentFile(planningDir: string, checkout: string, argPath: string): (string?, string?)
@@ -464,6 +536,7 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 
 	local positional: { string } = {}
 	local kindFilter: string? = nil
+	local formatArg: string? = nil
 	local index = 2
 	while index <= #args do
 		local arg = args[index]
@@ -473,6 +546,13 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 			end
 			kindFilter = args[index + 1]
 			index += 2
+		elseif arg == "--format" then
+			local value = args[index + 1]
+			if formatArg ~= nil or (value ~= "text" and value ~= "json") then
+				return printUsage()
+			end
+			formatArg = value
+			index += 2
 		elseif string.sub(arg, 1, 2) == "--" then
 			return printUsage()
 		else
@@ -480,6 +560,7 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 			index += 1
 		end
 	end
+	local format = formatArg or "text"
 
 	if (verb == "list" or verb == "check") and #positional ~= 1 then
 		return printUsage()
@@ -487,8 +568,9 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		return printUsage()
 	end
 
-	local target, checkout, planningDir, reg, loadIssues = loadTargetContext(positional[1], root, cliRoot, opts.person)
-	if not target or not checkout or not planningDir or not reg then
+	local target, targetFile, checkout, planningDir, reg, loadIssues =
+		loadTargetContext(positional[1], root, cliRoot, opts.person)
+	if not target or not targetFile or not checkout or not planningDir or not reg then
 		for _, issue in loadIssues do
 			runtime.print(issue)
 		end
@@ -505,16 +587,54 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 		filterEntry = resolved
 	end
 
+	local runDirs = docsIndex.runsDirs(root, opts.runs)
+	local function deriveStatuses(
+		items: { Document },
+		allDocs: { Document },
+		analysis: Analysis
+	): { [string]: schema.DocumentStatus }
+		local statuses: { [string]: schema.DocumentStatus } = {}
+		local runner = plug.new({
+			target = target,
+			targetFile = targetFile,
+			checkout = checkout,
+			buildIndex = function(): Index
+				return docsIndex.build(target, targetFile, checkout, planningDir, allDocs, analysis, runDirs)
+			end,
+		})
+		local ok, err = pcall(function()
+			for _, doc in items do
+				if not doc.frontmatterError and doc.kind then
+					local loaded = reg.byQualified[doc.kind]
+					if loaded and loaded.status then
+						statuses[doc.path] = runner.derive(doc, loaded.status)
+					end
+				end
+			end
+		end)
+		runner.cleanup()
+		if not ok then
+			error(err, 0)
+		end
+		return statuses
+	end
+
 	if verb == "list" then
-		local found = docs.discover(planningDir)
+		local allDocs = docs.discover(planningDir)
+		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
 		local matching: { Document } = {}
-		for _, doc in found do
+		for _, doc in allDocs do
 			if not filterEntry or docs.isKind(reg, doc.kind, filterEntry) then
 				table.insert(matching, doc)
 			end
 		end
-		for _, line in docs.renderList(matching) do
-			runtime.print(line)
+		local statuses = deriveStatuses(matching, allDocs, analysis)
+		if format == "json" then
+			runtime.print(docs.renderJson(docs.buildJson(target.id, matching, analysis, statuses, nil)))
+		else
+			for _, line in docs.renderList(matching, statuses) do
+				runtime.print(line)
+			end
 		end
 		return 0
 	elseif verb == "show" then
@@ -528,29 +648,65 @@ function docs.command(args: { string }, root: string, options: CommandOptions?):
 			runtime.print(`{rel}: not a document (front matter names no kind)`)
 			return 1
 		end
-		for _, line in docs.renderShow(doc) do
-			runtime.print(line)
+		local allDocs = docs.discover(planningDir)
+		local seenDoc = false
+		for _, existing in allDocs do
+			if existing.path == doc.path then
+				seenDoc = true
+				break
+			end
+		end
+		if not seenDoc then
+			table.insert(allDocs, doc)
+			table.sort(allDocs, function(a: Document, b: Document): boolean
+				return a.path < b.path
+			end)
+		end
+		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
+		local statuses = deriveStatuses({ doc }, allDocs, analysis)
+		if format == "json" then
+			runtime.print(docs.renderJson(docs.buildJson(target.id, { doc }, analysis, statuses, nil)))
+		else
+			for _, line in docs.renderShow(doc, statuses[doc.path], analysis.keysByDoc[doc.path], analysis.referencesByDoc[doc.path]) do
+				runtime.print(line)
+			end
 		end
 		return 0
 	else
-		local found = docs.discover(planningDir)
-		local checked = 0
-		local problems: { string } = {}
-		for _, doc in found do
+		local allDocs = docs.discover(planningDir)
+		local analysis = docsIndex.analyze(allDocs, reg, planningDir)
+		local matching: { Document } = {}
+		local allProblems: { string } = {}
+		local problemsByDoc: { [string]: { string } } = {}
+		for _, doc in allDocs do
 			if not filterEntry or docs.isKind(reg, doc.kind, filterEntry) then
-				checked += 1
-				for _, problem in docs.checkDocument(doc, reg) do
-					table.insert(problems, problem)
+				table.insert(matching, doc)
+				local docProblems = docs.checkDocument(doc, reg)
+				for _, extra in analysis.problemsByDoc[doc.path] or {} do
+					table.insert(docProblems, extra)
+				end
+				problemsByDoc[doc.path] = docProblems
+				for _, problem in docProblems do
+					table.insert(allProblems, problem)
 				end
 			end
 		end
-		if #problems > 0 then
-			for _, problem in problems do
+		if format == "json" then
+			local statuses = deriveStatuses(matching, allDocs, analysis)
+			runtime.print(
+				docs.renderJson(
+					docs.buildJson(target.id, matching, analysis, statuses, { all = allProblems, byDoc = problemsByDoc })
+				)
+			)
+			return if #allProblems > 0 then 1 else 0
+		end
+		if #allProblems > 0 then
+			for _, problem in allProblems do
 				runtime.print(problem)
 			end
 			return 1
 		end
-		runtime.print(`{checked} document(s) checked for {target.id}, 0 problem(s)`)
+		runtime.print(`{#matching} document(s) checked for {target.id}, 0 problem(s)`)
 		return 0
 	end
 end

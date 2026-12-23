@@ -73,11 +73,12 @@
 --   lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
 --                                            generated catalog of sockets, packs, matrix,
 --                                            and optional target layers and seats
---   lune run jig docs list <target> [--kind <id>]
---                                            list typed documents under the target's planning root
---   lune run jig docs show <target> <path>   print a document's kind, fields and sections
---   lune run jig docs check <target> [--kind <id>]
---                                            validate documents against their kinds' schemas and sections
+--   lune run jig docs list <target> [--kind <id>] [--format text | json]
+--                                            list typed documents under the target's document root
+--   lune run jig docs show <target> <path> [--format text | json]
+--                                            print a document's kind, key, status, fields, references and sections
+--   lune run jig docs check <target> [--kind <id>] [--format text | json]
+--                                            validate documents against their kinds' schemas, sections, keys and links
 --
 -- Options, for running on fixtures instead of a real checkout:
 --   --files <list>   a file of paths, one per line, in place of `git ls-files`

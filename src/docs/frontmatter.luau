@@ -1,8 +1,11 @@
 --!strict
--- Pure-Luau front matter and Markdown section parser for typed documents.
+-- Pure-Luau front matter, heading, and body-link parser for typed documents.
 -- Parses a YAML-subset front matter block (scalars, quoted strings, numbers,
 -- booleans, null, flow/block arrays, and flow/block objects) and extracts the
--- document title and level-2 headings outside fenced code blocks.
+-- document title, level-2 headings, and Markdown links outside fenced code
+-- blocks and HTML comments.
+
+local json = require("@runtime/json")
 
 export type Section = {
 	heading: string,
@@ -10,13 +13,20 @@ export type Section = {
 	level: number,
 }
 
+export type Link = {
+	target: string,
+	line: number,
+}
+
 export type ParsedMarkdown = {
 	hasFrontmatter: boolean,
 	hasKindKey: boolean,
+	hasStatusKey: boolean,
 	frontmatter: { [string]: unknown }?,
 	frontmatterError: string?,
 	title: string?,
 	sections: { Section },
+	links: { Link },
 }
 
 local frontmatter = {}
@@ -115,7 +125,7 @@ local function skipWs(text: string, pos: number): number
 end
 
 local function parseFlowArray(text: string, pos: number): ({ unknown }?, number, string?)
-	local out: { unknown } = {}
+	local out: { unknown } = json.array({})
 	local i = skipWs(text, pos + 1)
 	if string.sub(text, i, i) == "]" then
 		return out, i + 1, nil
@@ -278,7 +288,7 @@ local function parseSequence(
 	stop: number,
 	seqIndent: number
 ): ({ unknown }?, number, string?)
-	local out: { unknown } = {}
+	local out: { unknown } = json.array({})
 	local idx = start
 	while idx <= stop do
 		local nextIdx = nextContentLine(lines, idx, stop)
@@ -400,14 +410,187 @@ parseMapping = function(
 	return out, idx, nil
 end
 
--- Parses a Markdown source into structured front matter, title, and level-2
--- headings outside fenced code blocks.
+-- Extracts destination targets from Markdown links on one body line, skipping
+-- inline code spans. Handles `[label](dest)`, `[label](<dest> "title")`,
+-- image links, and `[id]: dest` reference definitions.
+local function extractLineLinks(line: string, lineNum: number, out: { Link })
+	local refDest = string.match(line, "^ ? ? ?%[[^%]]+%]:%s*(.+)$")
+	if refDest then
+		local trimmed = trim(refDest)
+		if trimmed ~= "" then
+			local target: string? = nil
+			if string.sub(trimmed, 1, 1) == "<" then
+				local close = string.find(trimmed, ">", 2, true)
+				if close then
+					target = string.sub(trimmed, 2, close - 1)
+				end
+			else
+				target = string.match(trimmed, "^(%S+)")
+			end
+			if target and target ~= "" then
+				table.insert(out, { target = target, line = lineNum })
+			end
+		end
+		return
+	end
+
+	local len = #line
+	local function scanRange(startPos: number, endPos: number)
+		local i = startPos
+		while i <= endPos do
+			local ch = string.sub(line, i, i)
+			if ch == "\\" then
+				i += 2
+			elseif ch == "`" then
+				local tickEnd = i
+				while tickEnd < endPos and string.sub(line, tickEnd + 1, tickEnd + 1) == "`" do
+					tickEnd += 1
+				end
+				local ticks = string.sub(line, i, tickEnd)
+				local closeAt = string.find(line, ticks, tickEnd + 1, true)
+				if closeAt and closeAt + #ticks - 1 <= endPos then
+					i = closeAt + #ticks
+				else
+					i = tickEnd + 1
+				end
+			elseif ch == "[" then
+				local depth = 1
+				local j = i + 1
+				while j <= endPos and depth > 0 do
+					local c = string.sub(line, j, j)
+					if c == "\\" then
+						j += 2
+					elseif c == "`" then
+						local tEnd = j
+						while tEnd < endPos and string.sub(line, tEnd + 1, tEnd + 1) == "`" do
+							tEnd += 1
+						end
+						local ticks = string.sub(line, j, tEnd)
+						local cAt = string.find(line, ticks, tEnd + 1, true)
+						if cAt and cAt + #ticks - 1 <= endPos then
+							j = cAt + #ticks
+						else
+							j = tEnd + 1
+						end
+					elseif c == "[" then
+						depth += 1
+						j += 1
+					elseif c == "]" then
+						depth -= 1
+						if depth > 0 then
+							j += 1
+						end
+					else
+						j += 1
+					end
+				end
+				if depth == 0 and j < endPos and string.sub(line, j + 1, j + 1) == "(" then
+					scanRange(i + 1, j - 1)
+					local p = j + 2
+					while p <= endPos and (string.sub(line, p, p) == " " or string.sub(line, p, p) == "\t") do
+						p += 1
+					end
+					local target = ""
+					local closedAt: number? = nil
+					if p <= endPos and string.sub(line, p, p) == "<" then
+						local gt = p + 1
+						while gt <= endPos do
+							local c = string.sub(line, gt, gt)
+							if c == "\\" then
+								gt += 2
+							elseif c == ">" then
+								break
+							else
+								gt += 1
+							end
+						end
+						if gt <= endPos and string.sub(line, gt, gt) == ">" then
+							target = string.sub(line, p + 1, gt - 1)
+							local k = gt + 1
+							local pDepth = 1
+							while k <= endPos and pDepth > 0 do
+								local c = string.sub(line, k, k)
+								if c == "\\" then
+									k += 2
+								elseif c == "(" then
+									pDepth += 1
+									k += 1
+								elseif c == ")" then
+									pDepth -= 1
+									if pDepth == 0 then
+										closedAt = k
+									else
+										k += 1
+									end
+								else
+									k += 1
+								end
+							end
+						end
+					else
+						local destStart = p
+						local destEnd: number? = nil
+						local pDepth = 0
+						local k = p
+						while k <= endPos do
+							local c = string.sub(line, k, k)
+							if c == "\\" then
+								k += 2
+							elseif c == "(" then
+								pDepth += 1
+								k += 1
+							elseif c == ")" then
+								if pDepth == 0 then
+									if destEnd == nil then
+										destEnd = k - 1
+									end
+									closedAt = k
+									break
+								else
+									pDepth -= 1
+									k += 1
+								end
+							elseif (c == " " or c == "\t") and pDepth == 0 then
+								if destEnd == nil then
+									destEnd = k - 1
+								end
+								k += 1
+							else
+								k += 1
+							end
+						end
+						if closedAt and destEnd and destEnd >= destStart then
+							target = string.sub(line, destStart, destEnd)
+						end
+					end
+					if closedAt then
+						if target ~= "" then
+							table.insert(out, { target = target, line = lineNum })
+						end
+						i = closedAt + 1
+					else
+						i += 1
+					end
+				else
+					i += 1
+				end
+			else
+				i += 1
+			end
+		end
+	end
+	scanRange(1, len)
+end
+
+-- Parses a Markdown source into structured front matter, title, level-2
+-- headings, and body links outside fenced code blocks and HTML comments.
 function frontmatter.parseDocument(source: string): ParsedMarkdown
 	local normalized = string.gsub(source, "\r\n", "\n")
 	local lines = string.split(normalized, "\n")
 
 	local hasFm = false
 	local hasKindKey = false
+	local hasStatusKey = false
 	local fm: { [string]: unknown }? = nil
 	local fmErr: string? = nil
 	local bodyStart = 1
@@ -426,7 +609,9 @@ function frontmatter.parseDocument(source: string): ParsedMarkdown
 			for idx = 2, closeAt - 1 do
 				if string.match(lines[idx], "^kind%s*:") then
 					hasKindKey = true
-					break
+				end
+				if string.match(lines[idx], "^status%s*:") then
+					hasStatusKey = true
 				end
 			end
 			local parsed, _, err = parseMapping(lines, 2, closeAt - 1, 0)
@@ -437,11 +622,15 @@ function frontmatter.parseDocument(source: string): ParsedMarkdown
 				if fm and fm.kind ~= nil then
 					hasKindKey = true
 				end
+				if fm and fm.status ~= nil then
+					hasStatusKey = true
+				end
 			end
 		end
 	end
 
 	local sections: { Section } = {}
+	local links: { Link } = {}
 	local leadingH1: string? = nil
 	local fenceChar: string? = nil
 	local fenceLen = 0
@@ -492,6 +681,7 @@ function frontmatter.parseDocument(source: string): ParsedMarkdown
 				table.insert(sections, { heading = heading, line = idx, level = 2 })
 			end
 		end
+		extractLineLinks(line, idx, links)
 	end
 
 	local title: string? = nil
@@ -504,10 +694,12 @@ function frontmatter.parseDocument(source: string): ParsedMarkdown
 	return {
 		hasFrontmatter = hasFm,
 		hasKindKey = hasKindKey,
+		hasStatusKey = hasStatusKey,
 		frontmatter = fm,
 		frontmatterError = fmErr,
 		title = title,
 		sections = sections,
+		links = links,
 	}
 end
 
