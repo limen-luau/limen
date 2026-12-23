@@ -89,10 +89,6 @@ local function normalizePath(path: string): string
 	return out
 end
 
-local function pathKey(path: string): string
-	return string.lower((string.gsub(workspace.normalize(path), "/+$", "")))
-end
-
 local function resolveSourceDir(raw: string, checkout: string): (string?, string?)
 	local norm = normalizePath(raw)
 	if runtime.isDir(norm) then
@@ -408,7 +404,7 @@ function importer.run(ctx: Context, request: Request, hooks: Hooks): (Report?, s
 		local virtualFiles: { [string]: boolean } = {}
 		for _, cand in activeCandidates do
 			table.insert(corpus, cand.doc)
-			virtualFiles[pathKey(cand.destFull)] = true
+			virtualFiles[workspace.pathKey(cand.destFull)] = true
 		end
 		local analysis = docsIndex.analyze(corpus, ctx.registry, ctx.planningDir, virtualFiles)
 		local nextActive: { Candidate } = {}

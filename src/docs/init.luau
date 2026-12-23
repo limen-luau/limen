@@ -699,15 +699,6 @@ type TargetContext = {
 	registry: KindRegistry,
 }
 
-local function packOptionsFor(targetFile: string, root: string, cliRoot: string, person: (string | false)?): schema.PackForOptions
-	if schema.locate.isSeat(targetFile) then
-		return { root = root, targetFile = targetFile, packs = `{root}/packs`, person = person }
-	end
-	local normFile = schema.locate.absolute(targetFile)
-	local base = string.match(normFile, "^(.*)/targets/[^/]+$") or cliRoot
-	return { root = base, targetFile = targetFile, packs = `{root}/packs`, person = person }
-end
-
 local function loadTargetContext(
 	subject: string,
 	root: string,
@@ -719,7 +710,7 @@ local function loadTargetContext(
 	if not target then
 		return nil, targetIssues
 	end
-	local opts = packOptionsFor(targetFile, root, cliRoot, person)
+	local opts = schema.load.packOptionsFor(targetFile, root, cliRoot, person)
 	local active, activeIssues = schema.load.activePacks(target, opts)
 	if not active then
 		return nil, activeIssues

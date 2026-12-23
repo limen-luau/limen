@@ -58,19 +58,7 @@ function ws.load(file: string): (schema.WorkspaceConfig?, { string })
 end
 
 -- Pack-loading options matching `jig docs` and `jig validate`.
-function ws.packOptionsFor(
-	targetFile: string,
-	root: string,
-	cliRoot: string,
-	person: (string | false)?
-): schema.PackForOptions
-	if schema.locate.isSeat(targetFile) then
-		return { root = root, targetFile = targetFile, packs = `{root}/packs`, person = person }
-	end
-	local normFile = schema.locate.absolute(targetFile)
-	local base = string.match(normFile, "^(.*)/targets/[^/]+$") or cliRoot
-	return { root = base, targetFile = targetFile, packs = `{root}/packs`, person = person }
-end
+ws.packOptionsFor = schema.load.packOptionsFor
 
 -- Loads a single workspace target entry, verifying path existence, target
 -- manifest validity, optional id match, checkout existence, active packs, and
@@ -113,7 +101,7 @@ function ws.loadEntry(
 		return nil, `target checkout does not exist: {checkout}`, target.id
 	end
 
-	local active, activeIssues = schema.load.activePacks(target, ws.packOptionsFor(targetFile, root, cliRoot, person))
+	local active, activeIssues = schema.load.activePacks(target, schema.load.packOptionsFor(targetFile, root, cliRoot, person))
 	if not active then
 		return nil, table.concat(activeIssues, "; "), target.id
 	end

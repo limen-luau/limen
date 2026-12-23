@@ -7,6 +7,7 @@
 -- never fails the session.
 
 local runtime = require("@runtime")
+local schema = require("@schema")
 local types = require("./types")
 
 export type ReportOptions = {
@@ -107,31 +108,14 @@ local function encodeEvents(events: { types.Event }): string
 end
 
 local function expandHome(command: { string }, env: ((name: string) -> string?)?, label: string): ({ string }?, string?)
-	local needsHome = false
-	for _, part in command do
-		if string.find(part, "{home}", 1, true) ~= nil then
-			needsHome = true
-			break
-		end
+	if not schema.plugs.uses(command, "home") then
+		return command, nil
 	end
-	local home: string? = nil
-	if needsHome then
-		home = homeOf(env)
-		if not home then
-			return nil, `report {label}: could not find the home folder (neither USERPROFILE nor HOME is set)`
-		end
+	local home = homeOf(env)
+	if not home then
+		return nil, `report {label}: could not find the home folder (neither USERPROFILE nor HOME is set)`
 	end
-	local out: { string } = {}
-	for _, part in command do
-		if home then
-			table.insert(out, (string.gsub(part, "{home}", function()
-				return home :: string
-			end)))
-		else
-			table.insert(out, part)
-		end
-	end
-	return out, nil
+	return schema.plugs.expand(command, { home = home }, "launcher", { partial = true }), nil
 end
 
 local function parseOutput(output: string, label: string): (types.Reported?, string?)

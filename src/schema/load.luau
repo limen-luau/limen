@@ -837,22 +837,22 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 						local packDir = locate.absolute(read.layer.dir)
 						launcher = table.clone(launcher)
 						if launcher.reader then
-							local expanded: { string } = {}
-							for _, part in launcher.reader do
-								table.insert(expanded, (string.gsub(part, "{pack}", function()
-									return packDir
-								end)))
+							local readerIssues = plugs.validate("launcher", launcher.reader, "launcher.reader")
+							for _, problem in readerIssues do
+								table.insert(issues, `{label}: {problem}`)
 							end
-							launcher.reader = expanded
+							if #readerIssues == 0 then
+								launcher.reader = plugs.expand(launcher.reader, { pack = packDir }, "launcher", { partial = true })
+							end
 						end
 						if launcher.report then
-							local expanded: { string } = {}
-							for _, part in launcher.report do
-								table.insert(expanded, (string.gsub(part, "{pack}", function()
-									return packDir
-								end)))
+							local reportIssues = plugs.validate("launcher", launcher.report, "launcher.report")
+							for _, problem in reportIssues do
+								table.insert(issues, `{label}: {problem}`)
 							end
-							launcher.report = expanded
+							if #reportIssues == 0 then
+								launcher.report = plugs.expand(launcher.report, { pack = packDir }, "launcher", { partial = true })
+							end
 						end
 					end
 					launchers[id] = launcher
@@ -1180,6 +1180,81 @@ local function loadPackFor(target: types.Target, options: PackForOptions?, defer
 		return nil, issues
 	end
 	return loaded, issues
+end
+
+-- Derives pack-loading options for a target loaded from `targetFile`.
+function load.packOptionsFor(
+	targetFile: string,
+	root: string,
+	cliRoot: string,
+	person: (string | false)?
+): PackForOptions
+	if locate.isSeat(targetFile) then
+		return { root = root, targetFile = targetFile, packs = `{root}/packs`, person = person }
+	end
+	local normFile = locate.absolute(targetFile)
+	local base = string.match(normFile, "^(.*)/targets/[^/]+$") or cliRoot
+	return { root = base, targetFile = targetFile, packs = `{root}/packs`, person = person }
+end
+
+export type LocatedTarget = {
+	file: string,
+	target: types.Target?,
+	checkout: string?,
+	issues: Issues?,
+}
+
+-- Resolves the single target for `cwd`: walks up to the nearest seated
+-- `.jig/jig.json`, else matches `cliRoot/targets/*.json` (sorted by name) by
+-- checkout containing `cwd`. Returns `(matched, candidates)` where `candidates`
+-- lists every valid central target under `cliRoot/targets/` when no seated
+-- target was found.
+function load.targetForDir(
+	cliRoot: string,
+	cwd: string
+): (LocatedTarget?, { { target: types.Target, file: string, checkout: string } })
+	local seated = locate.walkUp(cwd)
+	if seated then
+		local target, issues = load.target(seated)
+		local checkout = if target then locate.checkout(target, seated, cliRoot) else nil
+		return {
+			file = seated,
+			target = target,
+			checkout = checkout,
+			issues = if target then nil else issues,
+		}, {}
+	end
+	local targetsDir = `{cliRoot}/targets`
+	local candidates: { { target: types.Target, file: string, checkout: string } } = {}
+	if not runtime.isDir(targetsDir) then
+		return nil, candidates
+	end
+	local names = runtime.listDir(targetsDir)
+	table.sort(names)
+	local matched: LocatedTarget? = nil
+	for _, name in names do
+		if string.match(name, "%.json$") then
+			local file = `{targetsDir}/{name}`
+			local target = load.target(file)
+			if target then
+				local checkout = locate.checkout(target, file, cliRoot)
+				table.insert(candidates, {
+					target = target,
+					file = file,
+					checkout = checkout,
+				})
+				if not matched and locate.isInside(cwd, checkout) then
+					local hit: LocatedTarget = {
+						file = file,
+						target = target,
+						checkout = checkout,
+					}
+					matched = hit
+				end
+			end
+		end
+	end
+	return matched, candidates
 end
 
 -- Loads the pack a target names: either a `./` path resolved from the `.jig/`

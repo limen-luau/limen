@@ -100,108 +100,6 @@ local function makeDirs(tools: workflow.Tools, dir: string)
 	end
 end
 
-local function copyPackTree(tools: workflow.Tools, from: string, to: string)
-	makeDirs(tools, to)
-	for _, name in tools.listDir(from) do
-		if name == ".git" then
-			continue
-		end
-		local src = `{from}/{name}`
-		local dst = `{to}/{name}`
-		if tools.isDir(src) then
-			copyPackTree(tools, src, dst)
-		elseif tools.isFile(src) then
-			tools.writeFile(dst, tools.readFile(src))
-		end
-	end
-end
-
-local function ancestorLuaurc(tools: workflow.Tools, dir: string): string?
-	local current = string.gsub(schema.locate.absolute(dir), "/+$", "")
-	while current ~= "" do
-		local candidate = `{current}/.luaurc`
-		if tools.isFile(candidate) then
-			return candidate
-		end
-		local parent = string.match(current, "^(.*)/[^/]+$")
-		if not parent or parent == current then
-			break
-		end
-		current = parent
-	end
-	return nil
-end
-
-local function luaurcHasJig(tools: workflow.Tools, file: string): boolean
-	local ok, decoded = pcall(tools.jsonDecode, tools.readFile(file))
-	if not ok or typeof(decoded) ~= "table" then
-		return false
-	end
-	local aliases = (decoded :: { [string]: unknown }).aliases
-	return typeof(aliases) == "table" and typeof((aliases :: { [string]: unknown }).jig) == "string"
-end
-
-local function packMentionsJigAlias(tools: workflow.Tools, dir: string): boolean
-	local function scan(at: string): boolean
-		for _, name in tools.listDir(at) do
-			if name == ".git" then
-				continue
-			end
-			local full = `{at}/{name}`
-			if tools.isDir(full) then
-				if scan(full) then
-					return true
-				end
-			elseif (string.sub(name, -5) == ".luau" or string.sub(name, -4) == ".lua") and tools.isFile(full) then
-				if string.find(tools.readFile(full), "@jig", 1, true) ~= nil then
-					return true
-				end
-			end
-		end
-		return false
-	end
-	return tools.isDir(dir) and scan(dir)
-end
-
--- Ensures `@jig` resolves via `.luaurc` to an isolated copy of the published
--- API outside jig's tree without writing into the pack or authored project
--- folders: provisions `.jig/local/api/` for installed packs, and stages
--- bundled and other external packs into `stageRoot` beside `stageRoot/api/`.
-local function packDirForCheck(
-	tools: workflow.Tools,
-	targetFile: string,
-	seatSlug: string,
-	check: schema.LoadedCheck,
-	stageRoot: string,
-	staged: { [string]: string }
-): string
-	local jigDir = schema.install.jigDirFor(targetFile)
-	if schema.install.isInsideLocal(check.dir, jigDir) then
-		local localDir = `{jigDir}/{schema.install.LOCAL}`
-		schema.locate.provisionApi(localDir, tools)
-		return check.dir
-	end
-	if not schema.locate.isInside(check.dir, schema.locate.jigRoot()) then
-		local existingRc = ancestorLuaurc(tools, check.dir)
-		if existingRc and not luaurcHasJig(tools, existingRc) and not packMentionsJigAlias(tools, check.dir) then
-			return check.dir
-		end
-	end
-	local cacheKey = `{seatSlug}|{string.lower(schema.locate.absolute(check.dir))}`
-	if staged[cacheKey] then
-		return staged[cacheKey]
-	end
-	schema.locate.provisionApi(stageRoot, tools)
-	local packSlug = string.gsub(check.pack, "/", "-")
-	local dest = `{stageRoot}/{seatSlug}-{packSlug}`
-	if tools.isDir(dest) then
-		tools.removeDir(dest)
-	end
-	copyPackTree(tools, check.dir, dest)
-	staged[cacheKey] = dest
-	return dest
-end
-
 -- Validates a seated check's findings file when written; keeps valid documents
 -- beside the check's log and returns a one-line problem message when invalid.
 local function collectFindings(
@@ -766,7 +664,11 @@ function gates.commands(ctx: Ctx): Result
 		local stageRoot = if schema.locate.isInside(runPacksDir, schema.locate.jigRoot())
 			then `{ctx.tools.tempDir()}/jig/{ctx.run.id}/packs`
 			else runPacksDir
-		local stagedPacks: { [string]: string } = {}
+		local stagePack = schema.plugs.packStager({
+			targetFile = targetFile,
+			stageRoot = stageRoot,
+			fs = ctx.tools,
+		})
 		makeDirs(ctx.tools, snapDir)
 		for _, loadedSeat in loadedSeats do
 			local seatSlug = string.gsub(loadedSeat.key, "/", "-")
@@ -777,7 +679,7 @@ function gates.commands(ctx: Ctx): Result
 				if ctx.tools.isFile(findingsStagePath) then
 					pcall(ctx.tools.removeFile, findingsStagePath)
 				end
-				local packDir = packDirForCheck(ctx.tools, targetFile, seatSlug, check, stageRoot, stagedPacks)
+				local packDir = stagePack(check, seatSlug)
 				local usesFindings = schema.plugs.uses(check.run, "findings")
 				local argv = schema.plugs.expand(check.run, {
 					pack = packDir,

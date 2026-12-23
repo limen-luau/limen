@@ -60,69 +60,6 @@ local function firstNonEmptyLine(text: string): string
 	return nonEmptyLines(text)[1] or ""
 end
 
-local function copyPackTree(from: string, to: string)
-	workspace.makeDirs(runtime :: any, to)
-	for _, name in runtime.listDir(from) do
-		if name == ".git" then
-			continue
-		end
-		local src = `{from}/{name}`
-		local dst = `{to}/{name}`
-		if runtime.isDir(src) then
-			copyPackTree(src, dst)
-		elseif runtime.isFile(src) then
-			runtime.writeFile(dst, runtime.readFile(src))
-		end
-	end
-end
-
-local function ancestorLuaurc(dir: string): string?
-	local current = string.gsub(schema.locate.absolute(dir), "/+$", "")
-	while current ~= "" do
-		local candidate = `{current}/.luaurc`
-		if runtime.isFile(candidate) then
-			return candidate
-		end
-		local parent = string.match(current, "^(.*)/[^/]+$")
-		if not parent or parent == current then
-			break
-		end
-		current = parent
-	end
-	return nil
-end
-
-local function luaurcHasJig(file: string): boolean
-	local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(file))
-	if not ok or typeof(decoded) ~= "table" then
-		return false
-	end
-	local aliases = (decoded :: { [string]: unknown }).aliases
-	return typeof(aliases) == "table" and typeof((aliases :: { [string]: unknown }).jig) == "string"
-end
-
-local function packMentionsJigAlias(dir: string): boolean
-	local function scan(at: string): boolean
-		for _, name in runtime.listDir(at) do
-			if name == ".git" then
-				continue
-			end
-			local full = `{at}/{name}`
-			if runtime.isDir(full) then
-				if scan(full) then
-					return true
-				end
-			elseif (string.sub(name, -5) == ".luau" or string.sub(name, -4) == ".lua") and runtime.isFile(full) then
-				if string.find(runtime.readFile(full), "@jig", 1, true) ~= nil then
-					return true
-				end
-			end
-		end
-		return false
-	end
-	return runtime.isDir(dir) and scan(dir)
-end
-
 local function unknown(reason: string): schema.DocumentStatus
 	return { status = "unknown", detail = reason }
 end
@@ -165,22 +102,15 @@ local function parseOutput(stdout: string): schema.DocumentStatus
 	}
 end
 
-type PackSpec = {
-	dir: string,
-	pack: string,
-}
-
 type Provisioner = {
 	runOpts: runtime.SpawnOptions,
 	ensureTempDir: () -> string,
-	packDirFor: (spec: PackSpec) -> string,
+	packDirFor: schema.PlugPackStager,
 	cleanup: () -> (),
 }
 
 local function createProvisioner(target: schema.Target, targetFile: string, checkout: string, readOnly: boolean?): Provisioner
 	local tempDir: string? = nil
-	local stagedPacks: { [string]: string } = {}
-	local stageCount = 0
 
 	local env = workspace.envFor(target.env, checkout, {
 		bin = target.bin,
@@ -205,36 +135,13 @@ local function createProvisioner(target: schema.Target, targetFile: string, chec
 		return dir
 	end
 
-	local function packDirFor(spec: PackSpec): string
-		local absDir = schema.locate.absolute(spec.dir)
-		local jigDir = schema.install.jigDirFor(targetFile)
-		if not readOnly and schema.install.isInsideLocal(absDir, jigDir) then
-			local localDir = `{jigDir}/{schema.install.LOCAL}`
-			schema.locate.provisionApi(localDir)
-			return absDir
-		end
-		if not schema.locate.isInside(absDir, schema.locate.jigRoot()) then
-			local existingRc = ancestorLuaurc(absDir)
-			if existingRc and not luaurcHasJig(existingRc) and not packMentionsJigAlias(absDir) then
-				return absDir
-			end
-		end
-		local cacheKey = `{spec.pack}|{string.lower(absDir)}`
-		if stagedPacks[cacheKey] then
-			return stagedPacks[cacheKey]
-		end
-		local stageRoot = `{ensureTempDir()}/packs`
-		schema.locate.provisionApi(stageRoot)
-		stageCount += 1
-		local safePack = string.gsub(spec.pack, "/", "-")
-		local dest = `{stageRoot}/{safePack}-{stageCount}`
-		if runtime.isDir(dest) then
-			runtime.removeDir(dest)
-		end
-		copyPackTree(absDir, dest)
-		stagedPacks[cacheKey] = dest
-		return dest
-	end
+	local packDirFor = schema.plugs.packStager({
+		targetFile = targetFile,
+		stageRoot = function(): string
+			return `{ensureTempDir()}/packs`
+		end,
+		readOnly = readOnly,
+	})
 
 	local function cleanup()
 		if tempDir and runtime.isDir(tempDir) then

@@ -230,13 +230,7 @@ end
 
 -- Pack-loading options for a target loaded from `targetFile`.
 local function packOptions(targetFile: string): schema.PackForOptions
-	local own = absoluteRoot()
-	if schema.locate.isSeat(targetFile) then
-		return { root = own, targetFile = targetFile, packs = `{own}/packs` }
-	end
-	local normFile = schema.locate.absolute(targetFile)
-	local base = string.match(normFile, "^(.*)/targets/[^/]+$") or cliRoot()
-	return { root = base, targetFile = targetFile, packs = `{own}/packs` }
+	return schema.load.packOptionsFor(targetFile, absoluteRoot(), cliRoot())
 end
 
 -- A target's files: the `--files` list when given, else what git tracks.

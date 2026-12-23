@@ -51,32 +51,10 @@ local function refuse(message: string): number
 	return 2
 end
 
-local function pathKey(path: string): string
-	return string.lower((string.gsub(workspace.normalize(path), "/+$", "")))
-end
-
-local function shortRef(ref: string): string
-	local head = string.match(ref, "^refs/heads/(.+)$")
-	if head then
-		return head
-	end
-	local remote = string.match(ref, "^refs/remotes/(.+)$")
-	if remote then
-		return remote
-	end
-	return ref
-end
-
-local function git(checkout: string, args: { string }): runtime.RunResult
-	local full = { "-c", "core.longpaths=true", "-C", checkout }
-	table.move(args, 1, #args, 5, full)
-	return runtime.run("git", full)
-end
-
 -- All local branches under `jig/*`, sorted.
 local function jigBranches(checkout: string): { string }
 	local out: { string } = {}
-	local listed = git(checkout, { "for-each-ref", "--format=%(refname:short)", "refs/heads/jig" })
+	local listed = workspace.git(runtime :: any, checkout, { "for-each-ref", "--format=%(refname:short)", "refs/heads/jig" })
 	if not listed.ok then
 		return out
 	end
@@ -95,14 +73,14 @@ local function branchStats(checkout: string, branch: string, baseRef: string?): 
 		return nil, nil
 	end
 	local branchRef = `refs/heads/{branch}`
-	local countRes = git(checkout, { "rev-list", "--count", `{baseRef}..{branchRef}` })
+	local countRes = workspace.git(runtime :: any, checkout, { "rev-list", "--count", `{baseRef}..{branchRef}` })
 	local ahead = if countRes.ok then tonumber((string.gsub(countRes.stdout, "%s+", ""))) else nil
-	local ancRes = git(checkout, { "merge-base", "--is-ancestor", branchRef, baseRef })
+	local ancRes = workspace.git(runtime :: any, checkout, { "merge-base", "--is-ancestor", branchRef, baseRef })
 	return ahead, ancRes.ok
 end
 
--- Resolves a target from `--target`, else walks up from `cwd` for a seated
--- `.jig/jig.json`, else matches `cwd` against central targets under `cliRoot/targets/`.
+-- Resolves a target from `--target`, else via `schema.load.targetForDir`,
+-- falling back to a sole central target under `cliRoot/targets/`.
 local function resolveTarget(
 	cliRoot: string,
 	cwd: string,
@@ -116,37 +94,12 @@ local function resolveTarget(
 		end
 		return target, file, schema.locate.checkout(target, file, cliRoot), nil
 	end
-	local seated = schema.locate.walkUp(cwd)
-	if seated then
-		local target, issues = schema.load.target(seated)
-		if not target then
-			return nil, nil, nil, `target {seated}: {table.concat(issues, "; ")}`
+	local matched, found = schema.load.targetForDir(cliRoot, cwd)
+	if matched then
+		if not matched.target or not matched.checkout then
+			return nil, nil, nil, `target {matched.file}: {table.concat(matched.issues or {}, "; ")}`
 		end
-		return target, seated, schema.locate.checkout(target, seated, cliRoot), nil
-	end
-	local targetsDir = `{cliRoot}/targets`
-	local found: { { target: schema.Target, file: string, checkout: string } } = {}
-	if runtime.isDir(targetsDir) then
-		for _, name in runtime.listDir(targetsDir) do
-			if string.match(name, "%.json$") then
-				local file = `{targetsDir}/{name}`
-				local target = schema.load.target(file)
-				if target then
-					table.insert(found, {
-						target = target,
-						file = file,
-						checkout = schema.locate.checkout(target, file, cliRoot),
-					})
-				end
-			end
-		end
-	end
-	local here = pathKey(cwd)
-	for _, item in found do
-		local co = pathKey(item.checkout)
-		if here == co or string.sub(here, 1, #co + 1) == co .. "/" then
-			return item.target, item.file, item.checkout, nil
-		end
+		return matched.target, matched.file, matched.checkout, nil
 	end
 	if #found == 1 then
 		return found[1].target, found[1].file, found[1].checkout, nil
@@ -213,7 +166,7 @@ function runs.runsDirs(root: string, explicitRuns: string?): { string }
 	local seen: { [string]: boolean } = {}
 	local function add(dir: string)
 		local norm = workspace.normalize(dir)
-		local key = pathKey(norm)
+		local key = workspace.pathKey(norm)
 		if not seen[key] then
 			seen[key] = true
 			table.insert(dirs, norm)
@@ -237,40 +190,40 @@ function runs.runBelongsToTarget(
 	targetFile: string,
 	checkout: string
 ): boolean
-	local wantCheckout = pathKey(checkout)
-	local wantFile = pathKey(schema.locate.absolute(targetFile))
+	local wantCheckout = workspace.pathKey(checkout)
+	local wantFile = workspace.pathKey(schema.locate.absolute(targetFile))
 	local wt = view.checkpoint.state.worktree
 	if typeof(wt) == "table" and typeof(wt.checkout) == "string" and wt.checkout ~= "" then
-		return pathKey(wt.checkout) == wantCheckout
+		return workspace.pathKey(wt.checkout) == wantCheckout
 	end
 	local recordedFile = view.run.pins and view.run.pins.targetFile
 	if typeof(recordedFile) == "string" and recordedFile ~= "" then
-		if pathKey(schema.locate.absolute(recordedFile)) == wantFile then
+		if workspace.pathKey(schema.locate.absolute(recordedFile)) == wantFile then
 			return true
 		end
 		if runtime.isFile(recordedFile) then
 			local loaded = schema.load.target(recordedFile)
 			if loaded then
-				return pathKey(schema.locate.checkout(loaded, recordedFile, view.run.root)) == wantCheckout
+				return workspace.pathKey(schema.locate.checkout(loaded, recordedFile, view.run.root)) == wantCheckout
 			end
 		end
 		return false
 	end
 	local foundFile, foundId = schema.locate.forRun(view.run, view.checkpoint.state, nil, view.run.inputs)
 	if foundFile then
-		if pathKey(schema.locate.absolute(foundFile)) == wantFile then
+		if workspace.pathKey(schema.locate.absolute(foundFile)) == wantFile then
 			return true
 		end
 		if runtime.isFile(foundFile) then
 			local loaded = schema.load.target(foundFile)
 			if loaded then
-				return pathKey(schema.locate.checkout(loaded, foundFile, view.run.root)) == wantCheckout
+				return workspace.pathKey(schema.locate.checkout(loaded, foundFile, view.run.root)) == wantCheckout
 			end
 		end
 	end
 	return foundId == target.id
-		and pathKey(schema.locate.absolute(view.run.root))
-			== pathKey(schema.locate.parentDir(schema.locate.parentDir(wantFile)))
+		and workspace.pathKey(schema.locate.absolute(view.run.root))
+			== workspace.pathKey(schema.locate.parentDir(schema.locate.parentDir(wantFile)))
 end
 
 function runs.briefIdOf(view: workflow.View): string?
@@ -523,7 +476,7 @@ function runs.prune(
 					table.insert(actions, `removed worktree for {entry.id}: {entry.worktreeDir}`)
 				end
 				if retired.deletedBranch then
-					table.insert(actions, `deleted branch {entry.branch} (already in {shortRef(retired.base or entry.base)})`)
+					table.insert(actions, `deleted branch {entry.branch} (already in {workspace.shortRef(retired.base or entry.base)})`)
 				end
 				if retired.warning and not retired.leftoverDir then
 					table.insert(actions, `warning for {entry.id}: {retired.warning}`)
@@ -549,9 +502,9 @@ function runs.prune(
 			and not checkedOut[entry.branch]
 			and entry.inBase == true
 		then
-			local deleted = git(checkout, { "branch", "-D", entry.branch })
+			local deleted = workspace.git(runtime :: any, checkout, { "branch", "-D", entry.branch })
 			if deleted.ok then
-				table.insert(actions, `deleted branch {entry.branch} (already in {shortRef(entry.base)})`)
+				table.insert(actions, `deleted branch {entry.branch} (already in {workspace.shortRef(entry.base)})`)
 			else
 				table.insert(errors, `could not delete branch {entry.branch}: {(string.gsub(deleted.stderr .. deleted.stdout, "%s+$", ""))}`)
 			end
@@ -621,7 +574,7 @@ function runs.open(
 	local target, _, checkout, targetErr = resolveTarget(cliRoot, cwd, options and options.target)
 	if target and checkout then
 		local branch = `jig/{id}`
-		if git(checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }).ok then
+		if workspace.git(runtime :: any, checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }).ok then
 			local worktreesRoot, rootErr = workspace.worktreesOf(checkout, target, runtime.env)
 			if not worktreesRoot then
 				return nil, rootErr

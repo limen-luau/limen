@@ -106,10 +106,6 @@ local function normalizePath(path: string): string
 	return out
 end
 
-local function pathKey(path: string): string
-	return string.lower((string.gsub(workspace.normalize(path), "/+$", "")))
-end
-
 local function isScalarKey(value: unknown): boolean
 	if typeof(value) == "string" then
 		return value ~= ""
@@ -426,7 +422,7 @@ function index.analyze(
 		if runtime.isFile(full) or runtime.isDir(full) then
 			return true
 		end
-		return virtualFiles ~= nil and virtualFiles[pathKey(full)] == true
+		return virtualFiles ~= nil and virtualFiles[workspace.pathKey(full)] == true
 	end
 	for _, doc in allDocs do
 		local baseRoot = if doc.root then normalizePath(doc.root) else defaultRoot

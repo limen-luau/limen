@@ -360,16 +360,10 @@ end
 local function runGateCommand(d: Drive, node: Node, snapshotPath: string, state: { [string]: any }, attemptNumber: number): Result
 	local command = node.run :: { string }
 	local jigDir = jigRootFor(d.run.root)
-	local argv: { string } = {}
-	for _, part in command do
-		local expanded = string.gsub(part, "{jig}", function()
-			return jigDir
-		end)
-		expanded = string.gsub(expanded, "{snapshot}", function()
-			return snapshotPath
-		end)
-		table.insert(argv, expanded)
-	end
+	local argv = schema.plugs.expand(command, {
+		jig = jigDir,
+		snapshot = snapshotPath,
+	}, "workflow")
 	local program = argv[1]
 	local args: { string } = {}
 	table.move(argv, 2, #argv, 1, args)

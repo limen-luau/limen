@@ -45,28 +45,6 @@ local function sortedKeys(map: { [string]: any }): { string }
 	return keys
 end
 
-local function pathKey(path: string): string
-	return string.lower((string.gsub(workspace.normalize(path), "/+$", "")))
-end
-
-local function shortRef(ref: string): string
-	local head = string.match(ref, "^refs/heads/(.+)$")
-	if head then
-		return head
-	end
-	local remote = string.match(ref, "^refs/remotes/(.+)$")
-	if remote then
-		return remote
-	end
-	return ref
-end
-
-local function git(checkout: string, args: { string }): runtime.RunResult
-	local full = { "-c", "core.longpaths=true", "-C", checkout }
-	table.move(args, 1, #args, 5, full)
-	return runtime.run("git", full)
-end
-
 -- Classifies a target's runs into running, waiting, and accepted-not-landed.
 local function inspectRuns(
 	target: schema.Target,
@@ -184,7 +162,7 @@ local function inspectRuns(
 			end
 
 			local baseRef = workspace.baseRef(runtime :: any, checkout, baseName)
-			local baseDisplay = baseName or (if baseRef then shortRef(baseRef) else nil)
+			local baseDisplay = baseName or (if baseRef then workspace.shortRef(baseRef) else nil)
 			local displayBranch = if strategy == "fast-forward" then nil else branch
 			local mergeCmd: string? = how
 			if not mergeCmd and displayBranch then
@@ -207,10 +185,10 @@ local function inspectRuns(
 					note = note,
 				})
 			elseif baseRef then
-				local anc = git(checkout, { "merge-base", "--is-ancestor", head, baseRef })
+				local anc = workspace.git(runtime :: any, checkout, { "merge-base", "--is-ancestor", head, baseRef })
 				if not anc.ok then
 					local note = reason
-					local exists = git(checkout, { "cat-file", "-e", `{head}^\{commit}` })
+					local exists = workspace.git(runtime :: any, checkout, { "cat-file", "-e", `{head}^\{commit}` })
 					if not exists.ok then
 						local missing = "recorded head commit not found in repository"
 						note = if note then `{note}; {missing}` else missing
@@ -374,35 +352,6 @@ local function inspectTarget(entry: ws.LoadedTarget, runDirs: { string }): schem
 	}
 end
 
--- Resolves the single target `cwd` belongs to (seated `.jig/jig.json` upward,
--- or a central target in `cliRoot/targets/` whose checkout contains `cwd`).
-local function resolveSingleTarget(cliRoot: string, cwd: string): string?
-	local seated = schema.locate.walkUp(cwd)
-	if seated then
-		return seated
-	end
-	local targetsDir = `{cliRoot}/targets`
-	if not runtime.isDir(targetsDir) then
-		return nil
-	end
-	local here = pathKey(cwd)
-	local names = runtime.listDir(targetsDir)
-	table.sort(names)
-	for _, name in names do
-		if string.match(name, "%.json$") then
-			local file = `{targetsDir}/{name}`
-			local target = schema.load.target(file)
-			if target then
-				local co = pathKey(schema.locate.checkout(target, file, cliRoot))
-				if here == co or string.sub(here, 1, #co + 1) == co .. "/" then
-					return file
-				end
-			end
-		end
-	end
-	return nil
-end
-
 -- Builds the coordinate report for a workspace file or the single target at `cwd`.
 function coordinate.build(
 	workspaceArg: string?,
@@ -438,13 +387,13 @@ function coordinate.build(
 			wsDir = localDir
 			entries = config.targets
 		else
-			local single = resolveSingleTarget(cliRoot, cwd)
+			local single = schema.load.targetForDir(cliRoot, cwd)
 			if not single then
 				return nil,
 					`no {ws.FILENAME} in {localDir} and no target found for {localDir}; pass --workspace <dir>`,
 					2
 			end
-			entries = { { path = single } }
+			entries = { { path = single.file } }
 		end
 	end
 

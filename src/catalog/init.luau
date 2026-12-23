@@ -9,6 +9,7 @@ local glob = require("@scope/glob")
 local markdown = require("@markdown")
 local runtime = require("@runtime")
 local schema = require("@schema")
+local workspace = require("@workspace")
 
 local catalog = {}
 
@@ -62,10 +63,6 @@ local function sortedKeys(map: { [string]: any }): { string }
 	end
 	table.sort(keys)
 	return keys
-end
-
-local function pathKey(path: string): string
-	return string.lower((string.gsub(schema.locate.normalize(path), "/+$", "")))
 end
 
 local function displayPath(absPath: string, relBase: string?): string
@@ -328,7 +325,7 @@ local function resolveRoleLabel(
 	byId: { [string]: { Discovered } },
 	visited: { [string]: boolean }
 ): string?
-	local key = pathKey(packDir)
+	local key = workspace.pathKey(packDir)
 	if visited[key] then
 		return nil
 	end
@@ -389,7 +386,7 @@ local function lowerLayerHasFile(
 			if extId and extVersion then
 				local lowerDir = findExtendedDir(packDir, extId, extVersion, bundledDir, targetJigDir, byId)
 				if lowerDir then
-					local key = pathKey(lowerDir)
+					local key = workspace.pathKey(lowerDir)
 					if not visited[key] then
 						visited[key] = true
 						if runtime.isFile(`{lowerDir}/{relPath}`) then
@@ -520,7 +517,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	local seenDirs: { [string]: boolean } = {}
 	local function addCandidate(dir: string, origin: schema.CatalogOrigin)
 		local abs = schema.locate.absolute(dir)
-		local key = pathKey(abs)
+		local key = workspace.pathKey(abs)
 		if not seenDirs[key] then
 			seenDirs[key] = true
 			table.insert(candidates, { dir = abs, origin = origin })
@@ -548,7 +545,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	local resolvedKindsByDir: { [string]: { [string]: schema.LoadedKind } } = {}
 	local function recordResolvedPack(loadedPack: schema.LoadedPack, overwrite: boolean)
 		for _, rec in loadedPack.declaredKinds do
-			local dirKey = pathKey(rec.entry.dir)
+			local dirKey = workspace.pathKey(rec.entry.dir)
 			local kindBucket = resolvedKindsByDir[dirKey]
 			if not kindBucket then
 				kindBucket = {}
@@ -698,7 +695,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	local extraLoaded: { schema.LoadedPack } = {}
 	local fallbackPacksDir = bundledDir or `{jigRoot}/packs`
 	for _, item in discovered do
-		local dirKey = pathKey(item.dir)
+		local dirKey = workspace.pathKey(item.dir)
 		if
 			resolvedKindsByDir[dirKey] == nil
 			and typeof(item.manifest.kinds) == "table"
@@ -744,7 +741,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 
 	local rawKindsByDir: { [string]: { [string]: schema.Kind } } = {}
 	for _, item in discovered do
-		local dirKey = pathKey(item.dir)
+		local dirKey = workspace.pathKey(item.dir)
 		local manifestKinds = item.manifest.kinds
 		if typeof(manifestKinds) == "table" then
 			local resolvedBucket = resolvedKindsByDir[dirKey]
@@ -904,7 +901,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 
 		local kindIds = mapIds(manifest.kinds)
 		local kindBases: { [string]: string } = {}
-		local resolvedForDir = resolvedKindBasesByDir[pathKey(item.dir)]
+		local resolvedForDir = resolvedKindBasesByDir[workspace.pathKey(item.dir)]
 		if typeof(manifest.kinds) == "table" then
 			local manifestKinds = manifest.kinds :: { [string]: unknown }
 			for _, kindId in kindIds do
@@ -936,8 +933,8 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		end
 
 		local location = displayPath(item.dir, displayBase)
-		local resolvedKinds = resolvedKindsByDir[pathKey(item.dir)]
-		local rawKinds = rawKindsByDir[pathKey(item.dir)]
+		local resolvedKinds = resolvedKindsByDir[workspace.pathKey(item.dir)]
+		local rawKinds = rawKindsByDir[workspace.pathKey(item.dir)]
 		for _, kindId in kindIds do
 			local resolved = if resolvedKinds then resolvedKinds[kindId] else nil
 			local kindVersion: string

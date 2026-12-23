@@ -2,6 +2,7 @@
 -- A workflow checked against its shape and its rules, before any node runs.
 
 local check = require("@schema/check")
+local plugs = require("@schema/plugs")
 local runtime = require("@runtime")
 
 local types = require("./types")
@@ -267,6 +268,10 @@ function validate.workflow(value: unknown, implementations: types.Implementation
 		end
 		if typeof(node.run) == "table" and kind ~= "gate" then
 			issue(`{path}.run`, `a {kind} node names a registered implementation; only a gate node may run a command list`)
+		elseif typeof(node.run) == "table" and kind == "gate" then
+			for _, problem in plugs.validate("workflow", node.run :: { string }, `{path}.run`) do
+				table.insert(issues, problem)
+			end
 		end
 		if node.next and not byId[node.next] then
 			issue(`{path}.next`, `no node is called {node.next}`)

@@ -292,6 +292,35 @@ end
 
 workspace.normalize = normalize
 
+-- Lowercased, normalized path key with trailing slashes stripped.
+function workspace.pathKey(path: string): string
+	return string.lower((string.gsub(normalize(path), "/+$", "")))
+end
+
+-- Strips `refs/heads/` or `refs/remotes/` from a full git ref name.
+function workspace.shortRef(ref: string): string
+	local head = string.match(ref, "^refs/heads/(.+)$")
+	if head then
+		return head
+	end
+	local remote = string.match(ref, "^refs/remotes/(.+)$")
+	if remote then
+		return remote
+	end
+	return ref
+end
+
+-- Runs `git -c core.longpaths=true -C <dir> ...` through `tools`.
+function workspace.git(
+	tools: Tools,
+	dir: string,
+	args: { string }
+): { ok: boolean, stdout: string, stderr: string }
+	local full = { "-c", "core.longpaths=true", "-C", dir }
+	table.move(args, 1, #args, 5, full)
+	return tools.run("git", full)
+end
+
 -- Where a target's worktrees go: its `worktrees` relative to its checkout
 -- (with `{id}` the target's id) when set, else `~/.jig/worktrees/<id>` under
 -- the home folder (`USERPROFILE`, then `HOME`).
@@ -381,7 +410,7 @@ export type Worktree = {
 	env: { [string]: string },
 }
 
-local function git(tools: Tools, dir: string, args: { string }): (string?, string?)
+local function gitOut(tools: Tools, dir: string, args: { string }): (string?, string?)
 	local full = { "-C", dir }
 	table.move(args, 1, #args, 3, full)
 	local result = tools.run("git", full)
@@ -396,7 +425,7 @@ function workspace.addWorktree(
 	tools: Tools,
 	options: { checkout: string, base: string, dir: string, branch: string, env: { [string]: string }?, bin: { string }? }
 ): (Worktree?, string?)
-	local commit, problem = git(tools, options.checkout, { "rev-parse", "--verify", `{options.base}^\{commit}` })
+	local commit, problem = gitOut(tools, options.checkout, { "rev-parse", "--verify", `{options.base}^\{commit}` })
 	if not commit then
 		return nil, `{options.checkout} has no commit {options.base}: {problem}`
 	end
@@ -407,7 +436,7 @@ function workspace.addWorktree(
 	if parent then
 		makeDirs(tools, parent)
 	end
-	local _, added = git(tools, options.checkout, { "worktree", "add", "-b", options.branch, options.dir, commit :: string })
+	local _, added = gitOut(tools, options.checkout, { "worktree", "add", "-b", options.branch, options.dir, commit :: string })
 	if added then
 		return nil, `git worktree add failed: {added}`
 	end
@@ -428,7 +457,7 @@ end
 
 -- The commits on `branch` that no other ref holds: what removing it would lose.
 function workspace.unique(tools: Tools, checkout: string, branch: string): ({ string }?, string?)
-	local refs, problem = git(tools, checkout, { "for-each-ref", "--format=%(refname)" })
+	local refs, problem = gitOut(tools, checkout, { "for-each-ref", "--format=%(refname)" })
 	if not refs then
 		return nil, problem
 	end
@@ -438,7 +467,7 @@ function workspace.unique(tools: Tools, checkout: string, branch: string): ({ st
 			table.insert(args, ref)
 		end
 	end
-	local listed, listProblem = git(tools, checkout, args)
+	local listed, listProblem = gitOut(tools, checkout, args)
 	if not listed then
 		return nil, listProblem
 	end
@@ -465,11 +494,11 @@ function workspace.removeWorktree(tools: Tools, worktree: { checkout: string, di
 	if force then
 		table.insert(args, "--force")
 	end
-	local _, removed = git(tools, worktree.checkout, args)
+	local _, removed = gitOut(tools, worktree.checkout, args)
 	if removed then
 		return false, `git worktree remove failed: {removed}`
 	end
-	local _, deleted = git(tools, worktree.checkout, { "branch", "-D", worktree.branch })
+	local _, deleted = gitOut(tools, worktree.checkout, { "branch", "-D", worktree.branch })
 	if deleted then
 		return false, `git branch -D failed: {deleted}`
 	end
@@ -483,9 +512,7 @@ local function isOwn(path: string): boolean
 end
 
 local function gitLong(tools: Tools, dir: string, args: { string }): (string?, string?)
-	local full = { "-c", "core.longpaths=true", "-C", dir }
-	table.move(args, 1, #args, 5, full)
-	local result = tools.run("git", full)
+	local result = workspace.git(tools, dir, args)
 	if not result.ok then
 		return nil, (string.gsub(result.stderr .. result.stdout, "%s+$", ""))
 	end
@@ -534,7 +561,7 @@ end
 -- ref in `checkout`, falling back to the checkout's default branch.
 function workspace.baseRef(tools: Tools, checkout: string, base: string?): string?
 	local function resolves(ref: string): boolean
-		return git(tools, checkout, { "rev-parse", "--verify", "--quiet", `{ref}^\{commit}` }) ~= nil
+		return gitOut(tools, checkout, { "rev-parse", "--verify", "--quiet", `{ref}^\{commit}` }) ~= nil
 	end
 	if base and base ~= "" and base ~= "HEAD" then
 		if string.sub(base, 1, 5) == "refs/" then
@@ -551,7 +578,7 @@ function workspace.baseRef(tools: Tools, checkout: string, base: string?): strin
 			end
 		end
 	end
-	local sym = git(tools, checkout, { "symbolic-ref", "--quiet", "HEAD" })
+	local sym = gitOut(tools, checkout, { "symbolic-ref", "--quiet", "HEAD" })
 	if sym and sym ~= "" and resolves(sym) then
 		return sym
 	end
@@ -720,9 +747,9 @@ function workspace.retireWorktree(
 	local deletedBranch = false
 	local baseRef = workspace.baseRef(tools, checkout, options.base)
 	local branchRef = `refs/heads/{branch}`
-	if git(tools, checkout, { "show-ref", "--verify", "--quiet", branchRef }) ~= nil then
-		if baseRef and baseRef ~= branchRef and git(tools, checkout, { "merge-base", "--is-ancestor", branchRef, baseRef }) ~= nil then
-			local _, delErr = git(tools, checkout, { "branch", "-D", branch })
+	if gitOut(tools, checkout, { "show-ref", "--verify", "--quiet", branchRef }) ~= nil then
+		if baseRef and baseRef ~= branchRef and gitOut(tools, checkout, { "merge-base", "--is-ancestor", branchRef, baseRef }) ~= nil then
+			local _, delErr = gitOut(tools, checkout, { "branch", "-D", branch })
 			if delErr then
 				table.insert(warnings, `branch {branch} is already in {baseRef} but could not be deleted: {delErr}`)
 			else
@@ -747,7 +774,7 @@ function workspace.openWorktree(tools: Tools, options: { checkout: string, dir: 
 	local checkout = normalize(options.checkout)
 	local dir = normalize(options.dir)
 	local branch = options.branch
-	if git(tools, checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }) == nil then
+	if gitOut(tools, checkout, { "show-ref", "--verify", "--quiet", `refs/heads/{branch}` }) == nil then
 		return false, `branch {branch} does not exist in {checkout}`
 	end
 	if tools.isDir(dir) or tools.isFile(dir) then
