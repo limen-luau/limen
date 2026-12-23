@@ -36,6 +36,7 @@ type SeatedResult = {
 	command: string?,
 	summary: string,
 	findings: { any },
+	findingsFile: string?,
 	settings: string,
 	log: string?,
 }
@@ -198,6 +199,41 @@ local function packDirForCheck(
 	copyPackTree(tools, check.dir, dest)
 	staged[cacheKey] = dest
 	return dest
+end
+
+-- Validates a seated check's findings file when written; keeps valid documents
+-- beside the check's log and returns a one-line problem message when invalid.
+local function collectFindings(
+	tools: workflow.Tools,
+	stagePath: string,
+	runDir: string,
+	nodeId: string,
+	attemptNumber: number,
+	seatSlug: string,
+	checkId: string
+): (string?, string?)
+	if not tools.isFile(stagePath) then
+		return nil, nil
+	end
+	local raw = tools.readFile(stagePath)
+	pcall(tools.removeFile, stagePath)
+	local decOk, decoded = pcall(tools.jsonDecode, raw)
+	if not decOk then
+		local firstLine = string.match(tostring(decoded), "^([^\r\n]+)") or tostring(decoded)
+		return nil, `invalid findings document: not valid JSON ({firstLine})`
+	end
+	local doc, issues = schema.validate.finding(decoded, "findings")
+	if not doc or #issues > 0 then
+		return nil, `invalid findings document: {table.concat(issues, "; ")}`
+	end
+	local normRun = string.gsub(string.gsub(runDir, "\\", "/"), "/+$", "")
+	makeDirs(tools, `{normRun}/logs`)
+	local rel = `logs/{nodeId}-{attemptNumber}-{checkId}.findings.json`
+	if tools.isFile(`{normRun}/{rel}`) then
+		rel = `logs/{nodeId}-{attemptNumber}-{seatSlug}-{checkId}.findings.json`
+	end
+	tools.writeFile(`{normRun}/{rel}`, raw)
+	return rel, nil
 end
 
 -- Returns an absolute snapshot path for seated checks, writing a minimal
@@ -712,6 +748,9 @@ function gates.commands(ctx: Ctx): Result
 		local snapDir = schema.locate.parentDir(snapshotPath)
 		local snapName = string.match(snapshotPath, "([^/]+)$") or `{ctx.node.id}.json`
 		local snapStem = string.gsub(snapName, "%.json$", "")
+		local findingsRunDir = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= ""
+			then schema.locate.absolute(ctx.run.dir)
+			else schema.locate.parentDir(snapDir)
 		local runPacksDir = `{schema.locate.parentDir(snapDir)}/packs`
 		local stageRoot = if schema.locate.isInside(runPacksDir, schema.locate.jigRoot())
 			then `{ctx.tools.tempDir()}/jig/{ctx.run.id}/packs`
@@ -722,10 +761,18 @@ function gates.commands(ctx: Ctx): Result
 			local seatSlug = string.gsub(loadedSeat.key, "/", "-")
 			for _, check in loadedSeat.pack.checks do
 				local settingsPath = `{snapDir}/{snapStem}-{seatSlug}-{check.id}.settings.json`
+				local findingsStagePath = `{snapDir}/{snapStem}-{seatSlug}-{check.id}.findings.json`
 				ctx.tools.writeFile(settingsPath, ctx.tools.jsonEncode(loadedSeat.seat.settings) .. "\n")
+				if ctx.tools.isFile(findingsStagePath) then
+					pcall(ctx.tools.removeFile, findingsStagePath)
+				end
 				local packDir = packDirForCheck(ctx.tools, targetFile, seatSlug, check, stageRoot, stagedPacks)
+				local usesFindings = false
 				local argv: { string } = {}
 				for _, part in check.run do
+					if string.find(part, "{findings}", 1, true) ~= nil then
+						usesFindings = true
+					end
 					local expanded = string.gsub(part, "{pack}", function()
 						return packDir
 					end)
@@ -735,6 +782,9 @@ function gates.commands(ctx: Ctx): Result
 					expanded = string.gsub(expanded, "{settings}", function()
 						return settingsPath
 					end)
+					expanded = string.gsub(expanded, "{findings}", function()
+						return findingsStagePath
+					end)
 					table.insert(argv, expanded)
 				end
 				local program = argv[1]
@@ -743,6 +793,9 @@ function gates.commands(ctx: Ctx): Result
 				local commandLine = table.concat(argv, " ")
 				local runOk, ranResult = pcall(ctx.tools.run, program, args, checkRun)
 				if not runOk then
+					if usesFindings and ctx.tools.isFile(findingsStagePath) then
+						pcall(ctx.tools.removeFile, findingsStagePath)
+					end
 					local why = tostring(ranResult)
 					local logPath = if writeLog then writeLog(commandLine, nil, "", why) else nil
 					local logPart = if logPath then ` (log: {logPath})` else ""
@@ -766,25 +819,63 @@ function gates.commands(ctx: Ctx): Result
 					local outcome = ranResult :: { ok: boolean, code: number, stdout: string, stderr: string }
 					local logPath = if writeLog then writeLog(commandLine, outcome.code, outcome.stdout, outcome.stderr) else nil
 					local logPart = if logPath then ` (log: {logPath})` else ""
+					local findingsFile: string? = nil
+					local findingsError: string? = nil
+					if usesFindings then
+						findingsFile, findingsError = collectFindings(
+							ctx.tools,
+							findingsStagePath,
+							findingsRunDir,
+							ctx.node.id,
+							attemptNumber,
+							seatSlug,
+							check.id
+						)
+					end
 					if outcome.code == 0 then
 						local first, findings = parseStdout(outcome.stdout)
-						local summary = if first ~= "" then first else `{check.id} passed`
-						table.insert(seatedResults, {
-							seat = loadedSeat.key,
-							id = check.id,
-							claim = check.claim,
-							ok = true,
-							status = "passed",
-							code = 0,
-							command = commandLine,
-							summary = summary,
-							findings = ctx.tools.jsonArray(findings),
-							settings = settingsPath,
-							log = logPath,
-						})
+						if findingsError then
+							table.insert(findings, findingsError)
+							seatedFailed += 1
+							table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
+							table.insert(seatedResults, {
+								seat = loadedSeat.key,
+								id = check.id,
+								claim = check.claim,
+								ok = false,
+								status = "failed",
+								code = 0,
+								command = commandLine,
+								summary = findingsError,
+								findings = ctx.tools.jsonArray(findings),
+								settings = settingsPath,
+								log = logPath,
+							})
+							local body = if #findings > 0 then `\n{table.concat(findings, "\n")}` else ""
+							table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id} failed: {findingsError}{logPart}{body}`)
+						else
+							local summary = if first ~= "" then first else `{check.id} passed`
+							table.insert(seatedResults, {
+								seat = loadedSeat.key,
+								id = check.id,
+								claim = check.claim,
+								ok = true,
+								status = "passed",
+								code = 0,
+								command = commandLine,
+								summary = summary,
+								findings = ctx.tools.jsonArray(findings),
+								findingsFile = findingsFile,
+								settings = settingsPath,
+								log = logPath,
+							})
+						end
 					elseif outcome.code == 1 then
 						local first, findings = parseStdout(outcome.stdout)
-						local summary = if first ~= "" then first else `{check.id} failed`
+						if findingsError then
+							table.insert(findings, findingsError)
+						end
+						local summary = if first ~= "" then first elseif findingsError then findingsError else `{check.id} failed`
 						seatedFailed += 1
 						table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
 						table.insert(seatedResults, {
@@ -797,6 +888,7 @@ function gates.commands(ctx: Ctx): Result
 							command = commandLine,
 							summary = summary,
 							findings = ctx.tools.jsonArray(findings),
+							findingsFile = findingsFile,
 							settings = settingsPath,
 							log = logPath,
 						})
@@ -804,6 +896,9 @@ function gates.commands(ctx: Ctx): Result
 						table.insert(seatedFeedback, `seated check {loadedSeat.key} {check.id} failed: {summary}{logPart}{body}`)
 					else
 						local stderrLines = nonEmptyLines(outcome.stderr)
+						if findingsError then
+							table.insert(stderrLines, findingsError)
+						end
 						local summary = "the check could not run"
 						seatedFailed += 1
 						table.insert(seatedFailedNames, `{loadedSeat.key}:{check.id}`)
@@ -817,6 +912,7 @@ function gates.commands(ctx: Ctx): Result
 							command = commandLine,
 							summary = summary,
 							findings = ctx.tools.jsonArray(stderrLines),
+							findingsFile = findingsFile,
 							settings = settingsPath,
 							log = logPath,
 						})

@@ -87,6 +87,7 @@ local CORE: { string } = {
 	"places",
 	"seats",
 	"pack-api",
+	"findings",
 	"versions",
 	"versions-units",
 	"pins",
