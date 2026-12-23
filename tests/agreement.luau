@@ -471,6 +471,7 @@ local EVERY_ROLE: schema.Role = {
 local EVERY_LAUNCHER: schema.Launcher = {
 	id = "example-client",
 	description = "Example client launcher holding every declared field.",
+	protocol = "acp",
 	command = { "client", "-p", "{prompt}", { "--model", "{model}" } },
 	hardening = { "--restricted", { "--timeout", "{seconds}s" } },
 	unhardened = { "--skip-checks" },
@@ -2585,6 +2586,9 @@ local function launcherEdgeCases(): { Case }
 		{ label = "edge:empty-allow", value = { id = "bad", command = { "tool" }, allow = {}, spend = false } },
 		{ label = "edge:allow-no-placeholder", value = { id = "bad", command = { "tool" }, allow = { "Bash(cmd)" }, spend = false } },
 		{ label = "edge:bad-matches", value = { id = "bad", command = { "tool" }, matches = "exact", spend = false } },
+		{ label = "edge:protocol-stream", value = { id = "ok", protocol = "stream", command = { "tool" }, spend = false } },
+		{ label = "edge:protocol-acp", value = { id = "ok", protocol = "acp", command = { "tool" }, spend = false } },
+		{ label = "edge:bad-protocol", value = { id = "bad", protocol = "http", command = { "tool" }, spend = false } },
 		{ label = "edge:bad-slashes", value = { id = "bad", command = { "tool" }, slashes = "posix", spend = false } },
 		{ label = "edge:missing-spend", value = { id = "bad", command = { "tool" } } },
 		{ label = "edge:empty-reader", value = { id = "bad", command = { "tool" }, spend = false, reader = {} } },
@@ -2826,6 +2830,54 @@ local EVERY_SESSION_EVENTS: { Case } = {
 		} :: schema.SessionEvent,
 	},
 	{
+		label = "session-event:thought",
+		value = {
+			at = "2026-12-22T11:20:42Z",
+			seq = 5,
+			kind = "thought",
+			text = "Checking the changes first.",
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:plan",
+		value = {
+			at = "2026-12-22T11:20:42Z",
+			seq = 6,
+			kind = "plan",
+			entries = {
+				{ content = "Read packet", status = "completed", priority = "high" },
+				{ content = "Run tests", status = "in_progress" },
+			},
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:usage",
+		value = {
+			at = "2026-12-22T11:20:42Z",
+			seq = 7,
+			kind = "usage",
+			used = 12000,
+			size = 200000,
+			cost = { amount = 0.025, currency = "USD" },
+		} :: schema.SessionEvent,
+	},
+	{
+		label = "session-event:permission",
+		value = {
+			at = "2026-12-22T11:20:42Z",
+			seq = 8,
+			kind = "permission",
+			id = "call-2",
+			tool = "run_command",
+			toolKind = "execute",
+			command = "lune run tests/only acp",
+			paths = { "src/main.luau" },
+			decision = "allow",
+			optionId = "allow_once",
+			reason = "matches allowed command",
+		} :: schema.SessionEvent,
+	},
+	{
 		label = "session-event:scratch",
 		value = {
 			at = "2026-12-22T11:20:43Z",
@@ -2950,6 +3002,38 @@ local function sessionEventEdgeCases(): { Case }
 		{
 			label = "edge:text-empty-allowed",
 			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "text", text = "" },
+		},
+		{
+			label = "edge:thought-empty-allowed",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "thought", text = "" },
+		},
+		{
+			label = "edge:plan-empty-entries-allowed",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "plan", entries = {} },
+		},
+		{
+			label = "edge:plan-empty-status-refused",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "plan", entries = { { content = "a", status = "" } } },
+		},
+		{
+			label = "edge:usage-without-cost",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "usage", used = 0, size = 100000 },
+		},
+		{
+			label = "edge:usage-negative-used-refused",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "usage", used = -1, size = 100000 },
+		},
+		{
+			label = "edge:usage-fractional-size-refused",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "usage", used = 10, size = 100.5 },
+		},
+		{
+			label = "edge:permission-minimal-reject",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "permission", paths = {}, decision = "reject" },
+		},
+		{
+			label = "edge:permission-bad-decision-refused",
+			value = { at = "2026-12-22T11:20:39Z", seq = 1, kind = "permission", paths = {}, decision = "maybe" },
 		},
 	}
 end

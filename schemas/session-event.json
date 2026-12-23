@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/session-event.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Session event",
 	"description": "One line of a session's append-only neutral event log (sessions/<node>-<attempt>-<n>.events.jsonl), holding one client stream reader event with its UTC timestamp and session-local sequence number.",
@@ -11,6 +11,10 @@
 		{ "$ref": "#/$defs/callEvent" },
 		{ "$ref": "#/$defs/resultEvent" },
 		{ "$ref": "#/$defs/textEvent" },
+		{ "$ref": "#/$defs/thoughtEvent" },
+		{ "$ref": "#/$defs/planEvent" },
+		{ "$ref": "#/$defs/usageEvent" },
+		{ "$ref": "#/$defs/permissionEvent" },
 		{ "$ref": "#/$defs/scratchEvent" },
 		{ "$ref": "#/$defs/doneEvent" }
 	],
@@ -135,6 +139,90 @@
 				"seq": { "$ref": "#/$defs/seq" },
 				"kind": { "type": "string", "const": "text" },
 				"text": { "type": "string" }
+			}
+		},
+		"thoughtEvent": {
+			"description": "Emitted when the agent produces internal reasoning text.",
+			"type": "object",
+			"required": ["at", "seq", "kind", "text"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "schema:/run-event.json#/$defs/timestamp" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "thought" },
+				"text": { "type": "string" }
+			}
+		},
+		"planEntry": {
+			"description": "One entry of an agent's plan with its current status.",
+			"type": "object",
+			"required": ["content", "status"],
+			"additionalProperties": false,
+			"properties": {
+				"content": { "type": "string" },
+				"status": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"priority": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+			}
+		},
+		"planEvent": {
+			"description": "Emitted when the agent reports or updates its plan.",
+			"type": "object",
+			"required": ["at", "seq", "kind", "entries"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "schema:/run-event.json#/$defs/timestamp" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "plan" },
+				"entries": {
+					"type": "array",
+					"items": { "$ref": "#/$defs/planEntry" }
+				}
+			}
+		},
+		"usageCost": {
+			"description": "Cumulative monetary cost reported with a usage update.",
+			"type": "object",
+			"required": ["amount", "currency"],
+			"additionalProperties": false,
+			"properties": {
+				"amount": { "$ref": "schema:/common.json#/$defs/nonNegativeNumber" },
+				"currency": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+			}
+		},
+		"usageEvent": {
+			"description": "Emitted when the client reports context window or token usage.",
+			"type": "object",
+			"required": ["at", "seq", "kind", "used", "size"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "schema:/run-event.json#/$defs/timestamp" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "usage" },
+				"used": { "type": "integer", "minimum": 0 },
+				"size": { "type": "integer", "minimum": 0 },
+				"cost": { "$ref": "#/$defs/usageCost" }
+			}
+		},
+		"permissionEvent": {
+			"description": "Emitted when the client asks permission for a tool call and jig answers.",
+			"type": "object",
+			"required": ["at", "seq", "kind", "paths", "decision"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "schema:/run-event.json#/$defs/timestamp" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "permission" },
+				"id": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"tool": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"toolKind": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"command": { "type": "string" },
+				"paths": {
+					"type": "array",
+					"items": { "type": "string" }
+				},
+				"decision": { "type": "string", "enum": ["allow", "reject"] },
+				"optionId": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"reason": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 			}
 		},
 		"scratchEvent": {

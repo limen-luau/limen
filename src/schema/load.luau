@@ -1203,21 +1203,48 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 	return loadPackFor(target, opts, false)
 end
 
--- Loads the launcher declared by a client pack `<packsDir>/<id>`, if one
--- exists there. Returns (nil, {}, nil) when no client pack exists for `id`.
+-- Loads the launcher `id` declared by a client pack under `packsDir`: first
+-- checking `<packsDir>/<id>`, then scanning client packs under `packsDir`
+-- whose manifest declares `launchers[id]`. Returns (nil, {}, nil) when none
+-- exists.
 function load.clientLauncher(packsDir: string, id: string): (types.Launcher?, Issues, FileOrigin?)
-	local dir = `{string.gsub(string.gsub(packsDir, "\\", "/"), "/+$", "")}/{id}`
-	if not runtime.isFile(`{dir}/pack.json`) then
+	local base = string.gsub(string.gsub(packsDir, "\\", "/"), "/+$", "")
+	local direct = `{base}/{id}`
+	if runtime.isFile(`{direct}/pack.json`) then
+		local loaded, issues = load.pack(direct, { person = false, packs = packsDir })
+		if not loaded then
+			return nil, issues, nil
+		end
+		if loaded.launchers[id] then
+			return loaded.launchers[id], {}, loaded.launcherOrigins[id]
+		end
+	end
+	if not runtime.isDir(base) then
 		return nil, {}, nil
 	end
-	local loaded, issues = load.pack(dir, { person = false, packs = packsDir })
-	if not loaded then
-		return nil, issues, nil
+	for _, name in runtime.listDir(base) do
+		local manifest = `{base}/{name}/pack.json`
+		if runtime.isFile(manifest) then
+			local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(manifest))
+			if
+				ok
+				and typeof(decoded) == "table"
+				and typeof((decoded :: any).launchers) == "table"
+				and (decoded :: any).launchers[name] ~= nil
+				and (decoded :: any).launchers[id] ~= nil
+			then
+				local loaded, issues = load.pack(`{base}/{name}`, { person = false, packs = packsDir })
+				if not loaded then
+					return nil, issues, nil
+				end
+				return loaded.launchers[id], {}, loaded.launcherOrigins[id]
+			end
+		end
 	end
-	return loaded.launchers[id], {}, loaded.launcherOrigins[id]
+	return nil, {}, nil
 end
 
--- Every launcher declared by a client pack directly under `packsDir`.
+-- Every launcher declared by any client pack directly under `packsDir`.
 function load.clientLaunchers(packsDir: string): { [string]: types.Launcher }
 	local out: { [string]: types.Launcher } = {}
 	local base = string.gsub(string.gsub(packsDir, "\\", "/"), "/+$", "")
@@ -1229,9 +1256,11 @@ function load.clientLaunchers(packsDir: string): { [string]: types.Launcher }
 		if runtime.isFile(manifest) then
 			local ok, decoded = pcall(runtime.jsonDecode, runtime.readFile(manifest))
 			if ok and typeof(decoded) == "table" and typeof((decoded :: any).launchers) == "table" and (decoded :: any).launchers[name] ~= nil then
-				local launcher = load.clientLauncher(base, name)
-				if launcher then
-					out[name] = launcher
+				local loaded = load.pack(`{base}/{name}`, { person = false, packs = packsDir })
+				if loaded then
+					for launcherId, launcher in loaded.launchers do
+						out[launcherId] = launcher
+					end
 				end
 			end
 		end

@@ -79,19 +79,18 @@ return function(report: Report)
 	local packsOk = #ids > 0
 	local packSummary = {}
 	for _, id in ids do
-		local loaded, issues = schema.load.pack(`{ROOT}/packs/{id}`, { person = false })
-		local launcher = if loaded then loaded.launchers[id] else nil
-		local readerOk = if launcher and launcher.reader
+		local launcher, issues, origin = schema.load.clientLauncher(schema.locate.jigPacks(), id)
+		local readerOk = if launcher and launcher.reader and origin
 			then launcher.reader[1] == "lune"
 				and launcher.reader[2] == "run"
-				and string.find(launcher.reader[3] or "", `/packs/{id}/reader.luau`, 1, true) ~= nil
+				and string.find(launcher.reader[3] or "", `/packs/{origin.pack}/reader.luau`, 1, true) ~= nil
 				and string.find(launcher.reader[3] or "", "{pack}", 1, true) == nil
 			else launcher ~= nil
-		if not (loaded and launcher and readerOk) then
+		if not (launcher and #issues == 0 and readerOk) then
 			packsOk = false
 			table.insert(packSummary, `{id}: failed ({table.concat(issues, "; ")})`)
 		else
-			table.insert(packSummary, `{id} ({if launcher.reader then "reader" else "unread"})`)
+			table.insert(packSummary, `{id} ({if launcher.reader then "reader" elseif launcher.protocol == "acp" then "acp" else "unread"})`)
 		end
 	end
 	report(

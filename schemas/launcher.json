@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/launcher.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Launcher",
 	"description": "How to start an agent client in a workspace: command template, hardening and unhardened argument lists, allowed-command formatting, spend, reader and post-session report capabilities, upward instruction files, and configuration directory.",
@@ -16,6 +16,11 @@
 		"description": {
 			"$ref": "schema:/common.json#/$defs/nonEmptyString",
 			"description": "Human-readable explanation of how this launcher starts and confines the client."
+		},
+		"protocol": {
+			"type": "string",
+			"description": "How jig speaks to the client: stream (the default) reads output lines, while acp drives the client over JSON-RPC 2.0 on stdio.",
+			"enum": ["stream", "acp"]
 		},
 		"command": {
 			"type": "array",

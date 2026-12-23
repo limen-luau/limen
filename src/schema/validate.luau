@@ -410,6 +410,7 @@ end
 local Launcher = check.record({
 	id = { check = Id },
 	description = { check = Text, optional = true },
+	protocol = { check = check.oneOf({ "stream", "acp" }), optional = true },
 	command = { check = check.array(LauncherArg, true) },
 	hardening = { check = check.array(LauncherArg), optional = true },
 	unhardened = { check = check.array(LauncherArg), optional = true },
@@ -775,6 +776,19 @@ local SessionInit = check.record({
 	cwd = { check = AnyString },
 })
 
+local SessionPlanEntry = check.record({
+	content = { check = AnyString },
+	status = { check = Text },
+	priority = { check = Text, optional = true },
+})
+
+local SessionUsageCost = check.record({
+	amount = { check = check.number(0) },
+	currency = { check = Text },
+})
+
+local SessionPermissionDecision = check.oneOf({ "allow", "reject" })
+
 local function sessionEventRecord(kind: string, extra: { [string]: check.Field }): check.Check
 	local fields: { [string]: check.Field } = {
 		at = { check = Timestamp },
@@ -805,6 +819,27 @@ local SESSION_EVENT_CHECKS: { [string]: check.Check } = {
 	}),
 	text = sessionEventRecord("text", {
 		text = { check = AnyString },
+	}),
+	thought = sessionEventRecord("thought", {
+		text = { check = AnyString },
+	}),
+	plan = sessionEventRecord("plan", {
+		entries = { check = check.array(SessionPlanEntry) },
+	}),
+	usage = sessionEventRecord("usage", {
+		used = { check = integer(0) },
+		size = { check = integer(0) },
+		cost = { check = SessionUsageCost, optional = true },
+	}),
+	permission = sessionEventRecord("permission", {
+		id = { check = Text, optional = true },
+		tool = { check = Text, optional = true },
+		toolKind = { check = Text, optional = true },
+		command = { check = AnyString, optional = true },
+		paths = { check = check.array(AnyString) },
+		decision = { check = SessionPermissionDecision },
+		optionId = { check = Text, optional = true },
+		reason = { check = Text, optional = true },
 	}),
 	scratch = sessionEventRecord("scratch", {
 		path = { check = Text },

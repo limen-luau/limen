@@ -78,9 +78,14 @@ export type LauncherArg = string | { string }
 -- {workspace}, {run} (the run's directory), {model}, {usd} and {turns} (the
 -- node's budget), and {allow}, a word by itself that becomes one word per
 -- command the packet allows in each form `allow` gives.
+export type LauncherProtocol = "stream" | "acp"
+
 export type Launcher = {
 	id: string,
 	description: string?,
+	-- How jig speaks to the client: "stream" (the default) reads output lines,
+	-- while "acp" drives the client over JSON-RPC 2.0 on stdio.
+	protocol: LauncherProtocol?,
 	command: { LauncherArg },
 	-- Arguments that confine the client, after the command. A client works
 	-- without them; they only narrow what it can reach.
@@ -463,7 +468,20 @@ export type ActiveRuns = {
 	runs: { ActiveRun },
 }
 
-export type SessionEventKind = "init" | "call" | "result" | "text" | "scratch" | "done"
+export type SessionEventKind = "init" | "call" | "result" | "text" | "thought" | "plan" | "usage" | "permission" | "scratch" | "done"
+
+export type SessionPlanEntry = {
+	content: string,
+	status: string,
+	priority: string?,
+}
+
+export type SessionUsageCost = {
+	amount: number,
+	currency: string,
+}
+
+export type SessionPermissionDecision = "allow" | "reject"
 
 export type SessionTool = {
 	name: string,
@@ -502,10 +520,17 @@ export type SessionEvent = {
 	paths: { string }?,
 	text: string?,
 	isError: boolean?,
+	entries: { SessionPlanEntry }?,
+	used: number?,
+	size: number?,
+	toolKind: string?,
+	command: string?,
+	decision: SessionPermissionDecision?,
+	optionId: string?,
 	path: string?,
 	ok: boolean?,
 	output: string?,
-	cost: number?,
+	cost: (number | SessionUsageCost)?,
 	turns: number?,
 	reason: string?,
 	timedOut: boolean?,
