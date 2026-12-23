@@ -264,14 +264,19 @@ the index even when the command filters output with `--kind`.
 | `target` | Target identifier |
 | `root` | Normalized planning root path |
 | `documents` | All discovered typed documents, each carrying `path`, `file`, `kind`, `version`, `title`, `key`, `fields` (with empty front matter arrays serialized as JSON arrays `[]`), and resolved `references` |
-| `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, brief front matter, `started`, `outcome`, `integration`, and `closed` |
+| `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, flattened brief front matter (core fields alongside top-level `Brief.extra` entries, with the `extra` container key omitted and core fields taking precedence on collisions), `started`, `outcome`, `integration`, and `closed` |
 
 Target runs included in `runs` are filtered to the current target by checkout
 path, target configuration location, or target identifier and root, excluding
-unrelated targets. Setting the optional `JIG_HOME` environment variable directs
-status-plug index run collection exclusively to its `runs` subdirectory; when
-`JIG_HOME` is unset, jig scans both the user profile configuration `runs`
-directory and the tool root `runs` directory.
+unrelated targets. Each run's brief front matter flattens custom fields from
+`Brief.extra` to the top level alongside the core brief fields while omitting
+the internal `extra` container key, letting planning packs inspect and validate
+custom brief attributes directly at top level with core properties taking
+precedence over any identically named key in `extra`. Setting the optional
+`JIG_HOME` environment variable directs status-plug index run collection
+exclusively to its `runs` subdirectory; when `JIG_HOME` is unset, jig scans
+both the user profile configuration `runs` directory and the tool root `runs`
+directory.
 
 A formally published JSON schema for the version-1 status plug index payload is
 not built yet. Because the index carries metadata and run summaries rather than

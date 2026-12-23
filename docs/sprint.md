@@ -25,16 +25,35 @@ base: main
 workflow: sprint
 budget: { "usd": 1, "turns": 20 }
 allow: ["npm test"]
-milestone: 1_kitchen_tools
 ---
 
 # Scale recipe servings automatically
 ```
 
 The `# title` comes first after the front matter, and every brief requires one.
-`id` uniquely names one unit of work; a brief whose id already has a record is
-refused. Optional `milestone` groups completed records into a folder of that
-name.
+`id` uniquely names one unit of work; a brief whose `id` already matches a
+record anywhere under the target's records directory (at the top level or
+inside a nested subdirectory) is refused.
+
+Core brief parsing validates only the seven fields needed to run work
+(`allow`, `base`, `budget`, `id`, `role`, `target`, and `workflow`) so
+execution stays independent of any planning methodology. Malformed core fields
+fail parsing and report the offending field. Every other front matter entry
+passes through without core validation and is preserved as string data in
+`Brief.extra`, letting planning packs attach and validate custom metadata
+fields on briefs. The brief Markdown parser (`markdown.parse`) accepts front
+matter keys containing letters, digits, underscores, hyphens, and periods,
+trims surrounding single or double quotation marks from single-line values, and
+joins indented continuation lines into one newline-separated string so
+hyphenated, dotted, and multiline pack metadata survives parsing intact.
+Parsing indented multiline front matter values into structured arrays or nested
+objects for extra brief fields is not built yet.
+
+| Interface / Field | Signature / Shape | Default and behavior |
+| :--- | :--- | :--- |
+| `brief.parse` | Accepts a brief Markdown string and returns an optional parsed `Brief` plus a list of validation issue strings | No defaults for the seven required core fields (`allow`, `base`, `budget`, `id`, `role`, `target`, and `workflow`); stores every unowned front matter entry untouched in `Brief.extra` (empty map when none appear) |
+| `Brief.extra` | Read-only string-to-string map on a parsed brief | Empty map when a brief contains only core-owned front matter fields; holds every non-core front matter entry as string data without core validation |
+| `markdown.parse` | Accepts a Markdown source string and returns a parsed `Page` holding title, front matter map, ordered blocks, and code fences | Front matter map defaults to empty when no front matter block is present; captures keys containing letters, digits, underscores, hyphens, and periods, trims surrounding single or double quotes on single-line values, and strips leading and trailing whitespace on indented continuation lines before joining them with newline characters (stopping at blank or unindented lines) |
 
 Every brief has six sections: `Read`, `Scope`, `Deferred`, `Traps`,
 `Done when`, and `Flag`. Every fenced `sh` block under `Done when` is a command
@@ -87,10 +106,11 @@ resolve from the working directory, matching `jig run` and `jig work start`. It
 fails when the brief names a different target, a role absent from the target's
 pack or owning nothing in the target, a base commit missing from the checkout,
 an invalid workflow, an empty or git-writing `Done when` block, or an `id`
-that already has a record. It also prints non-failing notices when a brief is
-not in `queued/` or `active/`, when a `Done when` command is absent from
-`allow`, when `budget` equals or exceeds the workflow ceiling, or when `base`
-will be fetched from a remote first.
+that already matches a record anywhere under the target's records directory
+(whether at the top level or inside a nested subdirectory). It also prints
+non-failing notices when a brief is not in `queued/` or `active/`, when a
+`Done when` command is absent from `allow`, when `budget` equals or exceeds the
+workflow ceiling, or when `base` will be fetched from a remote first.
 
 ## Where briefs and records live
 
@@ -101,20 +121,36 @@ its target manifest with these defaults.
 | :--- | :--- | :--- |
 | `planning.root` | `.artifacts` | Root planning directory, relative to the checkout |
 | `planning.briefs` | `briefs` | `queued/` and `active/`, each holding briefs named `<id>.md` |
-| `planning.records` | `records` | Completed records as `<milestone>/<id>.md`, or `<id>.md` without a milestone |
+| `planning.records` | `records` | Completed records written flat as `<id>.md` at the top level (lookup, enumeration, and duplicate checks also scan nested subdirectories) |
 
 A brief starts in `queued/` and moves to `active/` when its run begins. A run
-that integrates consumes the brief and writes its record into `records/`,
-holding the brief verbatim. Any run that stops, fails, or is answered `stop`
-returns the brief unchanged to `queued/` and leaves its record in the run
-directory as `record.md` so the brief can run again. Projects should have git
-ignore their planning root.
+that integrates consumes the brief and writes its record directly inside
+`records/` as `<id>.md`, holding the brief verbatim. Keeping newly written
+records flat avoids methodology-specific folder grouping in core storage, while
+recursive lookup and enumeration keep existing records organized in
+subdirectories discoverable for listing and duplicate-identifier checks without
+requiring migration. Any run that stops, fails, or is answered `stop` returns
+the brief unchanged to `queued/` and leaves its record in the run directory as
+`record.md` so the brief can run again. Projects should have git ignore their
+planning root.
+
+Record lookup and enumeration operate over a minimal read-only directory lookup
+interface (`planning.LookupTools`) and require only a brief identifier rather
+than a full parsed brief or write-capable filesystem tools.
+
+| Interface | Signature | Default and behavior |
+| :--- | :--- | :--- |
+| `planning.LookupTools` | Read-only capability interface requiring `isFile(path) -> boolean`, `isDir(path) -> boolean`, and `listDir(path) -> string[]` | No default; callers must supply all three callbacks |
+| `planning.recordsDir` | Accepts a checkout path string and a planning `Layout` | No default; returns the normalized path string to the target's records directory |
+| `planning.record` | Accepts a checkout path string, a planning `Layout`, and any object providing a read-only `id` string | No default; always returns the flat Markdown record path directly inside the records directory |
+| `planning.records` | Accepts `LookupTools`, a checkout path string, and a planning `Layout` | Returns an empty list when the records directory does not exist; otherwise returns lexicographically sorted path strings for every flat and nested Markdown record, matching the `.md` extension case-insensitively |
+| `planning.findRecord` | Accepts `LookupTools`, a checkout path string, a planning `Layout`, and a brief identifier string | Returns `nil` when no matching record exists; checks the flat top-level location first before scanning subdirectories in sorted order (inspecting each directory's direct children before recursing deeper) and returns the first matching record path |
 
 ## The run
 
 | Node | Does |
 | :--- | :--- |
-| `brief` | Reads the brief, resolves the target (walking upward from the brief for the closest `.jig/jig.json` and falling back to `targets/` by id), verifies that the target `id` matches the brief's `target`, records the resolved target location on the run, and moves the brief to `active/` |
+| `brief` | Reads the brief, resolves the target (walking upward from the brief for the closest `.jig/jig.json` and falling back to `targets/` by id), verifies that the target `id` matches the brief's `target`, rejects any brief `id` that already matches a record at the top level or inside a nested subdirectory of the target's records directory, records the resolved target location on the run, and moves the brief to `active/` |
 | `worktree` | Resolves the target worktrees root via the environment lookup (`~/.jig/worktrees/<target-id>/<run-id>` by default using `USERPROFILE` then `HOME`, or checkout-relative `target.worktrees` with `{id}` expanded), creates missing parent folders, and creates a git worktree of the target at the brief's base on a `jig/<id>` branch (failing without creating anything when both home variables are unset or blank and `target.worktrees` is omitted); if the target declares a `fetch` remote, fetches first and branches from the remote's commit for `base` |
 | `setup` | Runs the target's setup steps in the worktree (filtering `paths` steps by tracked files owned by the brief's role) and records git-ignored outputs in the run's setup pin for reuse in role workspaces |
 | `preflight` | Runs each `Done when` command on the unchanged base in the brief role's workspace and stops before any client starts if expectations fail (target standing checks do not run during preflight) |
@@ -1241,24 +1277,27 @@ override (see [plugs.md](plugs.md)).
 
 ## The record
 
-`record` builds `record.json` in the run directory strictly from the run's
-files: the brief, inputs, pins, every visit, each gate's last result, agent
-claims extracted from final answers beside those results, handoffs, setup steps
-and preflight commands with results, brief flags paired with answers captured
-from the commit plan at write-profile session close, every human answer with
-its note, `interruptions` (a list of objects holding `node`, `attempt`,
-`launcher`, `reason`, and `wait` description, defaulting to an empty list), and
-failed command logs gathered from recorded visits in visit order and
-deduplicated by relative log location (unlike `report.md`, which also includes
-failed checks from an active in-progress node). When gathering interruptions,
-`record` reads dedicated interruption lists from closed agent node details when
-present and falls back to scanning session records for interrupted entries so
-open or legacy runs remain visible. It then renders `record.json` through the
-template named in `target.record` (defaulting to `record`) and writes the
-Markdown record into the target's planning directory on integration, or the run
+`record` builds `record.json` through `record.build` (accepting a workflow
+`View` and self path string) strictly from the run's files: a core brief
+summary free of planning-methodology fields, inputs, pins, every visit, each
+gate's last result, agent claims extracted from final answers beside those
+results, handoffs, setup steps and preflight commands with results, brief flags
+paired with answers captured from the commit plan at write-profile session
+close, every human answer with its note, `interruptions` (a list of objects
+holding `node`, `attempt`, `launcher`, `reason`, and `wait` description,
+defaulting to an empty list), and failed command logs gathered from recorded
+visits in visit order and deduplicated by relative log location (unlike
+`report.md`, which also includes failed checks from an active in-progress
+node). When gathering interruptions, `record` reads dedicated interruption
+lists from closed agent node details when present and falls back to scanning
+session records for interrupted entries so open or legacy runs remain visible.
+It then renders `record.json` through the template named in `target.record`
+(defaulting to `record`) and writes the Markdown record directly into the
+target's `records/` directory as `<id>.md` on integration, or into the run
 directory otherwise.
 
-`base`'s default template displays the outcome, inputs, work and commits,
+`base`'s default template opens with the brief identifier summary line and
+displays the outcome, inputs, work and commits,
 checks, flags and answers (or unanswered markers), claims, steps, launched
 clients (with `Requested` and `Reported` model columns placed between
 `Launcher` and `MCP servers`, displaying each session's requested model or
