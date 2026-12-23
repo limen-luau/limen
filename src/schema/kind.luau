@@ -508,12 +508,12 @@ local function checkSubschemaNarrowing(
 	-- String bounds and pattern.
 	if b.minLength ~= nil then
 		if c.minLength == nil or c.minLength < b.minLength then
-			table.insert(issues, `{path}: widens minLength from {b.minLength} to {tostring(c.minLength)}`)
+			table.insert(issues, `{path}: widens minLength from {b.minLength} to {tostring(c.minLength)} (base {baseLabel})`)
 		end
 	end
 	if b.maxLength ~= nil then
 		if c.maxLength == nil or c.maxLength > b.maxLength then
-			table.insert(issues, `{path}: widens maxLength from {b.maxLength} to {tostring(c.maxLength)}`)
+			table.insert(issues, `{path}: widens maxLength from {b.maxLength} to {tostring(c.maxLength)} (base {baseLabel})`)
 		end
 	end
 	if b.pattern ~= nil and c.pattern ~= b.pattern then
@@ -539,12 +539,12 @@ local function checkSubschemaNarrowing(
 	-- Array constraints.
 	if b.minItems ~= nil then
 		if c.minItems == nil or c.minItems < b.minItems then
-			table.insert(issues, `{path}: widens minItems from {b.minItems} to {tostring(c.minItems)}`)
+			table.insert(issues, `{path}: widens minItems from {b.minItems} to {tostring(c.minItems)} (base {baseLabel})`)
 		end
 	end
 	if b.maxItems ~= nil then
 		if c.maxItems == nil or c.maxItems > b.maxItems then
-			table.insert(issues, `{path}: widens maxItems from {b.maxItems} to {tostring(c.maxItems)}`)
+			table.insert(issues, `{path}: widens maxItems from {b.maxItems} to {tostring(c.maxItems)} (base {baseLabel})`)
 		end
 	end
 	if b.uniqueItems == true and c.uniqueItems ~= true then
@@ -633,12 +633,12 @@ local function checkSubschemaNarrowing(
 
 	if b.minProperties ~= nil then
 		if c.minProperties == nil or c.minProperties < b.minProperties then
-			table.insert(issues, `{path}: widens minProperties from {b.minProperties} to {tostring(c.minProperties)}`)
+			table.insert(issues, `{path}: widens minProperties from {b.minProperties} to {tostring(c.minProperties)} (base {baseLabel})`)
 		end
 	end
 	if b.maxProperties ~= nil then
 		if c.maxProperties == nil or c.maxProperties > b.maxProperties then
-			table.insert(issues, `{path}: widens maxProperties from {b.maxProperties} to {tostring(c.maxProperties)}`)
+			table.insert(issues, `{path}: widens maxProperties from {b.maxProperties} to {tostring(c.maxProperties)} (base {baseLabel})`)
 		end
 	end
 	if b.propertyNames ~= nil then

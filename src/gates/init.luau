@@ -549,19 +549,19 @@ function gates.commands(ctx: Ctx): Result
 	local target, targetFile = targetOf(ctx)
 	local loadedSeats: { schema.LoadedSeat } = {}
 	if target.seats and next(target.seats) ~= nil then
-		local seats, seatIssues = schema.load.seats(target, {
+		local active, activeIssues = schema.load.activePacks(target, {
 			root = ctx.run.root,
 			packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.jigPacks(),
 			targetFile = targetFile,
 		})
-		if not seats then
+		if not active then
 			return fail(
-				table.concat(seatIssues, "; "),
-				{ issues = seatIssues, seated = ctx.tools.jsonArray({}) } :: any,
-				seatIssues
+				table.concat(activeIssues, "; "),
+				{ issues = activeIssues, seated = ctx.tools.jsonArray({}) } :: any,
+				activeIssues
 			)
 		end
-		loadedSeats = seats
+		loadedSeats = active.seats
 	end
 	local setupSteps = target.setup or {}
 	local hasChecks = target.checks ~= nil and #target.checks > 0

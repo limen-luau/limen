@@ -136,6 +136,12 @@ export type LoadedKind = {
 	origin: FileOrigin,
 }
 
+-- One declared kind record before or after specialization resolution.
+export type DeclaredKind = {
+	entry: LoadedKind,
+	label: string,
+}
+
 export type LoadedPack = {
 	-- The pack itself, the top layer, as its pack.json says.
 	pack: types.Pack,
@@ -160,6 +166,8 @@ export type LoadedPack = {
 	kinds: { [string]: LoadedKind },
 	-- Where each document kind came from, by kind id.
 	kindOrigins: { [string]: FileOrigin },
+	-- Every document kind declared across all layers of this pack, for cross-pack resolution.
+	declaredKinds: { DeclaredKind },
 	-- Each guide declared by the pack, in order.
 	guides: { LoadedGuide },
 	-- Each check declared by the pack, in order.
@@ -488,6 +496,9 @@ export type Options = {
 	resolve: SourcedResolver?,
 	-- Provenance for the top layer when loaded from an installed source.
 	origin: LayerOrigin?,
+	-- When true, skips kind `extends` resolution so the caller can resolve kinds
+	-- once every active pack on a target has been loaded.
+	deferKinds: boolean?,
 }
 
 export type PackForOptions = {
@@ -501,6 +512,8 @@ export type PackForOptions = {
 	packs: string?,
 	-- Forwarded to `load.pack`.
 	person: (string | false)?,
+	-- Forwarded to `load.pack`; skips cross-pack kind resolution when true.
+	deferKinds: boolean?,
 }
 
 -- The file and sha256 for a pack check: the script named under `{pack}/` when
@@ -517,6 +530,177 @@ local function checkOrigin(dir: string, run: { string }, manifestSha: string): (
 		end
 	end
 	return "pack.json", manifestSha
+end
+
+-- Resolves kind specialization chains and verifies narrowing across every
+-- loaded pack in `packs` (the target's pack and layers plus all seated packs
+-- and their layers). Fails naming both sides on inactive base packs, missing
+-- versions, conflicting definitions, cycles, and widened specializations.
+function load.resolveKinds(packs: { LoadedPack }): Issues
+	local issues: Issues = {}
+	local activePackIds: { [string]: boolean } = {}
+	local declaredByRef: { [string]: DeclaredKind } = {}
+	local declaredByQualified: { [string]: DeclaredKind } = {}
+	local canonicalList: { DeclaredKind } = {}
+	local duplicates: { [DeclaredKind]: { DeclaredKind } } = {}
+
+	for _, loaded in packs do
+		for _, layer in loaded.layers do
+			activePackIds[layer.id] = true
+		end
+		for _, rec in loaded.declaredKinds do
+			local ref = `{rec.entry.qualified}@{rec.entry.version}`
+			local existing = declaredByQualified[rec.entry.qualified]
+			if existing then
+				if existing.entry.version ~= rec.entry.version or existing.entry.origin.sha256 ~= rec.entry.origin.sha256 then
+					table.insert(
+						issues,
+						`conflicting definitions for kind {rec.entry.qualified}: {existing.entry.version} vs {rec.entry.version}`
+					)
+				else
+					local list = duplicates[existing]
+					if not list then
+						list = {}
+						duplicates[existing] = list
+					end
+					table.insert(list, rec)
+				end
+			else
+				declaredByQualified[rec.entry.qualified] = rec
+				declaredByRef[ref] = rec
+				table.insert(canonicalList, rec)
+			end
+		end
+	end
+
+	-- 1 = visiting (on stack), 2 = resolved cleanly, 3 = failed or cyclic.
+	local visitState: { [DeclaredKind]: number } = {}
+	local stack: { DeclaredKind } = {}
+
+	local function resolveKind(record: DeclaredKind): boolean
+		local st = visitState[record]
+		if st == 2 then
+			return true
+		end
+		if st == 1 or st == 3 then
+			return false
+		end
+		visitState[record] = 1
+		table.insert(stack, record)
+
+		local ok = true
+		local ext = record.entry.extends
+		if ext then
+			local baseRec = declaredByRef[ext]
+			if not baseRec then
+				ok = false
+				local basePack, baseId = kindMod.parseRef(ext)
+				if basePack and not activePackIds[basePack] then
+					table.insert(
+						issues,
+						`{record.label}: kind {record.entry.qualified}: kind.extends: {ext}: pack {basePack} is not active`
+					)
+				else
+					local other = if basePack and baseId then declaredByQualified[`{basePack}/{baseId}`] else nil
+					if other then
+						table.insert(
+							issues,
+							`{record.label}: kind {record.entry.qualified}: kind.extends: {ext}, but {basePack}/{baseId} is at {other.entry.version}`
+						)
+					elseif basePack and baseId then
+						table.insert(
+							issues,
+							`{record.label}: kind {record.entry.qualified}: kind.extends: unknown kind {ext} (active pack {basePack} declares no kind {baseId})`
+						)
+					else
+						table.insert(issues, `{record.label}: kind {record.entry.qualified}: kind.extends: unknown kind {ext}`)
+					end
+				end
+			elseif visitState[baseRec] == 1 then
+				ok = false
+				local cycleNames: { string } = {}
+				local startIdx = table.find(stack, baseRec) or 1
+				for i = startIdx, #stack do
+					table.insert(cycleNames, stack[i].entry.qualified)
+				end
+				table.insert(cycleNames, baseRec.entry.qualified)
+				table.insert(
+					issues,
+					`{record.label}: kind {record.entry.qualified}: kind.extends: {ext}: cyclic kind extension ({table.concat(cycleNames, " -> ")})`
+				)
+			else
+				local baseOk = resolveKind(baseRec)
+				if not baseOk then
+					ok = false
+				else
+					local seenAnc: { [string]: boolean } = {}
+					local ancestors: { string } = {}
+					local function addAnc(name: string)
+						if not seenAnc[name] then
+							seenAnc[name] = true
+							table.insert(ancestors, name)
+						end
+					end
+					addAnc(baseRec.entry.qualified)
+					for _, anc in baseRec.entry.ancestors do
+						addAnc(anc)
+					end
+					record.entry.ancestors = ancestors
+
+					local effectiveBase = table.clone(baseRec.entry.kind)
+					effectiveBase.key = baseRec.entry.key
+					effectiveBase.references = baseRec.entry.references
+					local function isSubtype(sub: string, super: string): boolean
+						if sub == super then
+							return true
+						end
+						local rec = declaredByQualified[sub]
+						if not rec then
+							return false
+						end
+						resolveKind(rec)
+						return table.find(rec.entry.ancestors, super) ~= nil
+					end
+					local specIssues = kindMod.checkSpecialization(effectiveBase, record.entry.kind, ext, isSubtype)
+					for _, problem in specIssues do
+						table.insert(issues, `{record.label}: kind {record.entry.qualified}: {problem}`)
+					end
+					if record.entry.key == nil then
+						record.entry.key = baseRec.entry.key
+					end
+					local mergedRefs: { [string]: types.KindReference } = {}
+					for field, ref in baseRec.entry.references do
+						mergedRefs[field] = merge.copy(ref)
+					end
+					for field, ref in record.entry.references do
+						mergedRefs[field] = merge.copy(ref)
+					end
+					record.entry.references = mergedRefs
+					if record.entry.status == nil then
+						record.entry.status = baseRec.entry.status
+					end
+				end
+			end
+		end
+
+		table.remove(stack)
+		visitState[record] = if ok then 2 else 3
+		local dupes = duplicates[record]
+		if dupes then
+			for _, dupe in dupes do
+				dupe.entry.ancestors = table.clone(record.entry.ancestors)
+				dupe.entry.key = record.entry.key
+				dupe.entry.references = merge.copy(record.entry.references)
+				dupe.entry.status = record.entry.status
+			end
+		end
+		return ok
+	end
+
+	for _, record in canonicalList do
+		resolveKind(record)
+	end
+	return issues
 end
 
 function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
@@ -541,11 +725,8 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local workflows: { [string]: string } = {}
 	local launchers: { [string]: types.Launcher } = {}
 	local launcherOrigins: { [string]: FileOrigin } = {}
-	type KindRecord = { entry: LoadedKind, label: string }
-	local loadedKinds: ById<KindRecord> = { order = {}, byId = {} }
-	local declaredByRef: { [string]: KindRecord } = {}
-	local declaredByQualified: { [string]: KindRecord } = {}
-	local declaredList: { KindRecord } = {}
+	local loadedKinds: ById<DeclaredKind> = { order = {}, byId = {} }
+	local declaredList: { DeclaredKind } = {}
 	local guides: ById<LoadedGuide> = { order = {}, byId = {} }
 	local checks: ById<LoadedCheck> = { order = {}, byId = {} }
 
@@ -722,9 +903,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 							dir = locate.absolute(read.layer.dir),
 							origin = origin,
 						}
-						local record: KindRecord = { entry = entry, label = label }
-						declaredByRef[`{qualified}@{kindDef.version}`] = record
-						declaredByQualified[qualified] = record
+						local record: DeclaredKind = { entry = entry, label = label }
 						table.insert(declaredList, record)
 
 						local prev = loadedKinds.byId[id]
@@ -797,88 +976,6 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		end
 	end
 
-	-- Resolve kind specialization chains and verify narrowing against base kinds.
-	local visitState: { [KindRecord]: number } = {}
-	local function resolveKind(record: KindRecord)
-		local st = visitState[record]
-		if st == 2 then
-			return
-		end
-		if st == 1 then
-			return
-		end
-		visitState[record] = 1
-		local ext = record.entry.extends
-		if ext then
-			local baseRec = declaredByRef[ext]
-			if not baseRec then
-				local basePack, baseId = kindMod.parseRef(ext)
-				local other = if basePack and baseId then declaredByQualified[`{basePack}/{baseId}`] else nil
-				if other then
-					table.insert(
-						issues,
-						`{record.label}: kind.extends: {ext}, but {basePack}/{baseId} is at {other.entry.version}`
-					)
-				else
-					table.insert(issues, `{record.label}: kind.extends: unknown kind {ext}`)
-				end
-			elseif visitState[baseRec] == 1 then
-				table.insert(issues, `{record.label}: kind.extends: {ext}: cyclic kind extension`)
-			else
-				resolveKind(baseRec)
-				local effectiveBase = table.clone(baseRec.entry.kind)
-				effectiveBase.key = baseRec.entry.key
-				effectiveBase.references = baseRec.entry.references
-				local function isSubtype(sub: string, super: string): boolean
-					if sub == super then
-						return true
-					end
-					local rec = declaredByQualified[sub]
-					if not rec then
-						return false
-					end
-					resolveKind(rec)
-					return table.find(rec.entry.ancestors, super) ~= nil
-				end
-				local specIssues = kindMod.checkSpecialization(effectiveBase, record.entry.kind, ext, isSubtype)
-				for _, problem in specIssues do
-					table.insert(issues, `{record.label}: {problem}`)
-				end
-				if record.entry.key == nil then
-					record.entry.key = baseRec.entry.key
-				end
-				local mergedRefs: { [string]: types.KindReference } = {}
-				for field, ref in baseRec.entry.references do
-					mergedRefs[field] = merge.copy(ref)
-				end
-				for field, ref in record.entry.references do
-					mergedRefs[field] = merge.copy(ref)
-				end
-				record.entry.references = mergedRefs
-				if record.entry.status == nil then
-					record.entry.status = baseRec.entry.status
-				end
-				local seenAnc: { [string]: boolean } = {}
-				local ancestors: { string } = {}
-				local function addAnc(name: string)
-					if not seenAnc[name] then
-						seenAnc[name] = true
-						table.insert(ancestors, name)
-					end
-				end
-				addAnc(baseRec.entry.qualified)
-				for _, anc in baseRec.entry.ancestors do
-					addAnc(anc)
-				end
-				record.entry.ancestors = ancestors
-			end
-		end
-		visitState[record] = 2
-	end
-	for _, record in declaredList do
-		resolveKind(record)
-	end
-
 	-- Each role whole once every layer has been laid over it.
 	local composed: { types.Role } = {}
 	local roleOrigins: { [string]: RoleOrigin } = {}
@@ -903,9 +1000,6 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		policies[kind].rules = on
 	end
 
-	if #issues > 0 then
-		return nil, issues
-	end
 	local layers = {}
 	for _, read in reads do
 		table.insert(layers, read.layer)
@@ -925,7 +1019,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		composedKinds[id] = rec.entry
 		kindOrigins[id] = rec.entry.origin
 	end
-	return {
+	local result: LoadedPack = {
 		pack = top.pack,
 		layers = layers,
 		person = personLayer,
@@ -938,17 +1032,22 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		launcherOrigins = launcherOrigins,
 		kinds = composedKinds,
 		kindOrigins = kindOrigins,
+		declaredKinds = declaredList,
 		guides = composedGuides,
 		checks = composedChecks,
-	},
-		issues
+	}
+	if not (options and options.deferKinds) then
+		for _, problem in load.resolveKinds({ result }) do
+			table.insert(issues, problem)
+		end
+	end
+	if #issues > 0 then
+		return nil, issues
+	end
+	return result, issues
 end
 
--- Loads the pack a target names: either a `./` path resolved from the `.jig/`
--- directory (never inside `.jig/local/`, its `extends` resolving sourced packs
--- from `.jig/local/packs/<id>` and bundled packs from `packsDir`), or
--- `id@version` from `.jig/local/packs/<id>` when sourced, else `packs/<id>`.
-function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPack?, Issues)
+local function loadPackFor(target: types.Target, options: PackForOptions?, deferKinds: boolean): (LoadedPack?, Issues)
 	local opts = options or ({} :: PackForOptions)
 	local rootPacks = if opts.root then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs` else nil
 	local packsDir = opts.packs or rootPacks
@@ -970,7 +1069,12 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 		else
 			return nil, { `target {target.id}: target.pack: {target.pack} requires the target file to resolve from` }
 		end
-		return load.pack(packDir, { person = opts.person, packs = packsDir or "packs", resolve = resolve })
+		return load.pack(packDir, {
+			person = opts.person,
+			packs = packsDir or "packs",
+			resolve = resolve,
+			deferKinds = deferKinds,
+		})
 	end
 
 	local id, version = string.match(target.pack, "^([^@]+)@(.+)$")
@@ -1011,6 +1115,7 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 		packs = packsDir,
 		resolve = resolve,
 		origin = origin,
+		deferKinds = deferKinds,
 	})
 	if loaded and (loaded.pack.id ~= id or loaded.pack.version ~= version) then
 		if origin and opts.targetFile then
@@ -1025,6 +1130,27 @@ function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPa
 		return nil, issues
 	end
 	return loaded, issues
+end
+
+-- Loads the pack a target names: either a `./` path resolved from the `.jig/`
+-- directory (never inside `.jig/local/`, its `extends` resolving sourced packs
+-- from `.jig/local/packs/<id>` and bundled packs from `packsDir`), or
+-- `id@version` from `.jig/local/packs/<id>` when sourced, else `packs/<id>`.
+-- When the target seats packs and `deferKinds` is not set, loads every active
+-- pack before resolving kind specializations so cross-pack `extends` resolves.
+function load.packFor(target: types.Target, options: PackForOptions?): (LoadedPack?, Issues)
+	local opts = options or ({} :: PackForOptions)
+	if opts.deferKinds then
+		return loadPackFor(target, opts, true)
+	end
+	if target.seats and next(target.seats) ~= nil then
+		local active, issues = load.activePacks(target, opts)
+		if not active then
+			return nil, issues
+		end
+		return active.pack, {}
+	end
+	return loadPackFor(target, opts, false)
 end
 
 -- Loads the launcher declared by a client pack `<packsDir>/<id>`, if one
@@ -1086,6 +1212,8 @@ export type SeatOptions = {
 	packs: string?,
 	-- Target file `target` was loaded from, for resolving sourced seats.
 	targetFile: string?,
+	-- When true, skips kind resolution so the caller resolves across all active packs.
+	deferKinds: boolean?,
 }
 
 export type LoadedSeat = {
@@ -1097,6 +1225,14 @@ export type LoadedSeat = {
 		guides: { string },
 		checks: { string },
 	},
+}
+
+-- Every pack active on a target: its primary pack (and layers) plus every
+-- seated pack (and its layers), with kinds resolved across the whole set.
+export type ActivePacks = {
+	pack: LoadedPack,
+	seats: { LoadedSeat },
+	packs: { LoadedPack },
 }
 
 -- Loads every pack seated by `target`, in key order, refusing any seat whose
@@ -1156,6 +1292,7 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 			packs = packsDir,
 			resolve = if origin then resolve else nil,
 			origin = origin,
+			deferKinds = true,
 		})
 		if not loaded then
 			for _, problem in packIssues do
@@ -1236,7 +1373,58 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 	if #issues > 0 then
 		return nil, issues
 	end
+	if not opts.deferKinds and #out > 0 then
+		local seatPacks: { LoadedPack } = {}
+		for _, item in out do
+			table.insert(seatPacks, item.pack)
+		end
+		local kindIssues = load.resolveKinds(seatPacks)
+		if #kindIssues > 0 then
+			return nil, kindIssues
+		end
+	end
 	return out, issues
+end
+
+-- Gathers every pack active on `target` (the target's pack with its layers and
+-- every seated pack with its layers) before resolving kind specializations
+-- across the combined set.
+function load.activePacks(target: types.Target, options: PackForOptions?): (ActivePacks?, Issues)
+	local opts = options or ({} :: PackForOptions)
+	local loadedPack, packIssues = loadPackFor(target, opts, true)
+	if not loadedPack then
+		return nil, packIssues
+	end
+	local rootPacks = if opts.root and opts.root ~= ""
+		then `{string.gsub(string.gsub(opts.root, "\\", "/"), "/+$", "")}/packs`
+		else nil
+	local seatPacks = if opts.packs ~= nil
+		then opts.packs
+		elseif rootPacks and runtime.isDir(rootPacks) then nil
+		else locate.jigPacks()
+	local seats, seatIssues = load.seats(target, {
+		root = opts.root,
+		packs = seatPacks,
+		targetFile = opts.targetFile,
+		deferKinds = true,
+	})
+	if not seats then
+		return nil, seatIssues
+	end
+	local allPacks: { LoadedPack } = { loadedPack }
+	for _, seat in seats do
+		table.insert(allPacks, seat.pack)
+	end
+	local kindIssues = load.resolveKinds(allPacks)
+	if #kindIssues > 0 then
+		return nil, kindIssues
+	end
+	return {
+		pack = loadedPack,
+		seats = seats,
+		packs = allPacks,
+	},
+		{}
 end
 
 function load.target(file: string): (types.Target?, Issues, string?)

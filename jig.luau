@@ -374,17 +374,12 @@ local function validateTarget(subject: string)
 		fail(issues, file)
 		return
 	end
-	local loaded, packIssues = scope.packFor(target, nil, packOptions(file))
-	if not loaded then
-		fail(packIssues, file)
+	local active, activeIssues = schema.load.activePacks(target, packOptions(file))
+	if not active then
+		fail(activeIssues, file)
 		return
 	end
-	local opts = packOptions(file)
-	local seats, seatIssues = schema.load.seats(target, { root = opts.root, packs = opts.packs, targetFile = file })
-	if not seats then
-		fail(seatIssues, file)
-		return
-	end
+	local loaded = active.pack
 	local found, lines = boundaries(loaded.roles, { target }, file)
 	if #found > 0 then
 		fail(found, file)

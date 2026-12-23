@@ -139,6 +139,18 @@ local function targetOf(ctx: Ctx): (schema.Target?, string?, string?, string?, s
 	return target, target.id, targetFile, nil, sha
 end
 
+local function activePacksOf(ctx: Ctx, target: schema.Target, targetFile: string): (schema.ActivePacks?, string?)
+	local active, issues = schema.load.activePacks(target, {
+		root = ctx.run.root,
+		packs = if ctx.tools.isDir(`{ctx.run.root}/packs`) then nil else schema.locate.jigPacks(),
+		targetFile = targetFile,
+	})
+	if not active then
+		return nil, `pack for {target.id}: {table.concat(issues, "; ")}`
+	end
+	return active, nil
+end
+
 local function packOf(ctx: Ctx, target: schema.Target, targetFile: string): (schema.LoadedPack?, string?)
 	local loaded, issues = scope.packFor(target, nil, { root = ctx.run.root, targetFile = targetFile })
 	if not loaded then
@@ -1008,10 +1020,11 @@ function session.open(ctx: Ctx): Opened
 	if not node.budget then
 		return { ok = false, summary = `{node.id} has no budget, and a session never runs without one` }
 	end
-	local loaded, problem = packOf(ctx, target, targetFile)
-	if not loaded then
-		return { ok = false, summary = problem :: string }
+	local active, activeProblem = activePacksOf(ctx, target, targetFile)
+	if not active then
+		return { ok = false, summary = activeProblem :: string }
 	end
+	local loaded, loadedSeats = active.pack, active.seats
 	local role = roleOf(loaded, node.role)
 	if not role then
 		return { ok = false, summary = `pack {loaded.pack.id} has no role {tostring(node.role)}` }
@@ -1019,10 +1032,6 @@ function session.open(ctx: Ctx): Opened
 	local guides, guideOrigins, guidesProblem = guidesOf(ctx, loaded, role)
 	if not guides then
 		return { ok = false, summary = guidesProblem :: string }
-	end
-	local loadedSeats, seatsProblem = seatsOf(ctx, target, targetFile)
-	if not loadedSeats then
-		return { ok = false, summary = seatsProblem :: string }
 	end
 	local seatedGuides, seatedGuideOrigins, seatedGuidesBytes = seatedGuidesOf(loadedSeats)
 	local allGuideOrigins: { GuideOriginEntry } = {}
@@ -1663,12 +1672,24 @@ function handoff.open(ctx: Ctx): Opened
 	end
 	local target, _, targetFile, targetProblem, targetSha = targetOf(ctx)
 	local loaded: schema.LoadedPack? = nil
+	local loadedSeats: { schema.LoadedSeat } = {}
 	if target and targetFile and not targetProblem then
-		loaded = packOf(ctx, target, targetFile)
-	end
-	local loadedSeats, seatsProblem = seatsOf(ctx, target, targetFile)
-	if not loadedSeats then
-		return { ok = false, summary = seatsProblem :: string }
+		if target.seats and next(target.seats) ~= nil then
+			local active, activeProblem = activePacksOf(ctx, target, targetFile)
+			if not active then
+				return { ok = false, summary = activeProblem :: string }
+			end
+			loaded = active.pack
+			loadedSeats = active.seats
+		else
+			loaded = packOf(ctx, target, targetFile)
+		end
+	else
+		local seats, seatsProblem = seatsOf(ctx, target, targetFile)
+		if not seats then
+			return { ok = false, summary = seatsProblem :: string }
+		end
+		loadedSeats = seats
 	end
 	local seatedGuides, seatedGuideOrigins, seatedGuidesBytes = seatedGuidesOf(loadedSeats)
 	local packet = common(ctx, folder)
