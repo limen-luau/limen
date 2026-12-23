@@ -25,7 +25,7 @@ Later layers win by identifier.
 | A pack file in `reads.pack` | Replaced by a later layer's file at the same pack-relative path |
 | A pack check | A higher layer declaring the same check `id` replaces the lower entry in place, and `{pack}` resolves to the execution directory of whichever layer declared that check |
 | A pack guide | A higher layer declaring the same guide `id` replaces the lower entry in place, and guides share one identifier namespace with pack checks |
-| A document kind | A higher layer may override a lower-layer kind identifier only by specializing that exact `<pack>/<kind>@<version>` reference (preserving base fields, required keys, headings, ordering, and constraints) or by raising its semantic version |
+| A document kind | A higher layer may override a lower-layer kind identifier only by specializing that exact `<pack>/<kind>@<version>` reference (preserving base fields, required keys, inherited key field name, reference cardinalities and target subtypes, headings, ordering, and constraints) or by raising its semantic version |
 
 A layer can also remove items from lower layers. In `pack.json`,
 `"remove": { "roles": ["engineer"] }` removes a role; in a policy file,
@@ -407,7 +407,10 @@ entire helper directory and removes obsolete files.
   temporary folder instead so upward traversal still reaches no private files.
   Multiple checks belonging to one seat and pack layer share a single staged
   copy within one gate execution, and `{pack}` expands to that staged
-  directory.
+  directory. Document kind status plugs follow the same model: installed packs
+  use the helper copy provisioned in place inside `.jig/local/`, while local or
+  bundled packs requiring `@jig` are staged in a temporary directory removed
+  when the command finishes.
 - **Exempt non-`@jig` external packs** residing outside both jig's tree and
   `.jig/local/` execute directly in place without staging whenever an
   enclosing Luau alias configuration already exists without a `jig` mapping
@@ -1002,31 +1005,37 @@ implementation comment block may run to at most `max` consecutive lines.
 
 A pack manifest (schema `0.5.0`) can declare an optional `kinds` socket mapping
 lowercase hyphenated kind identifiers to pack-relative JSON kind definitions
-(kind schema `0.1.0`), omitted when a pack defines no document kinds. Core
+(kind schema `0.2.0`), omitted when a pack defines no document kinds. Core
 tooling defines no built-in document kinds or planning methodology terminology;
 every kind comes exclusively from packs.
 
 Each kind sets a semantic `version`, an optional `extends` parent reference
 (`<pack>/<kind>@<version>`), a Draft 2020-12 front matter JSON `schema` (whose
 root must be an object), ordered level-2 Markdown `sections` (`heading`,
-boolean `required`, and optional `description`), and optional `description`,
-`template`, and `guide` assets. Pack loading and `jig validate` audit every
-kind eagerly rather than waiting for documents to be checked, rejecting
-malformed JSON, invalid front matter schemas (including keywords unsupported by
-the built-in checker, such as `format`), non-object root schemas, duplicate
-section headings, missing `template` or `guide` assets, cyclic inheritance, and
-invalid specializations.
+boolean `required`, and optional `description`), optional scalar identity `key`,
+optional cross-document `references` (`kind` and optional boolean `many`), an
+optional `status` plug command array, and optional `description`, `template`,
+and `guide` assets. Pack loading and `jig validate` audit every kind eagerly
+rather than waiting for documents to be checked, rejecting malformed JSON,
+invalid front matter schemas (including keywords unsupported by the built-in
+checker, such as `format`), non-object root schemas, duplicate section
+headings, missing `template` or `guide` assets, cyclic inheritance, and invalid
+specializations.
 
 Across inherited layers of one pack, a higher layer may override an existing
 kind identifier only by specializing that exact lower-layer
-`<pack>/<kind>@<version>` reference (narrowing its front matter schema and
-preserving its headings and order) or by raising its semantic version, which
-skips specialization checks. When a target loads, kinds from its primary pack
-and all seated packs merge into one registry, deduplicating identical
-definitions by version and content hash while failing target loading on
-conflicting definitions for the same qualified `<pack>/<kind>`. See
-[documents.md](documents.md) for the kind definition format, narrowing rules,
-typed Markdown document authoring, and `jig docs` commands.
+`<pack>/<kind>@<version>` reference (narrowing its front matter schema,
+preserving its inherited key field name, reference cardinalities, headings, and
+order, and retargeting inherited references only to subtypes of the base
+target) or by raising its semantic version, which skips specialization checks.
+When a target loads, kinds from its primary pack and all seated packs merge
+into one registry, deduplicating identical definitions by version and content
+hash while failing target loading on conflicting definitions for the same
+qualified `<pack>/<kind>`, and allowing cross-document references to resolve
+across every active pack. See [documents.md](documents.md) for the kind
+definition format, specialization rules, identity keys, references, relative
+link checks, status plugs, typed Markdown document authoring, and `jig docs`
+commands.
 
 ## Pack catalog
 

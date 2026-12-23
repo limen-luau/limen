@@ -58,12 +58,12 @@ lune run jig init ../project          # draft .jig/jig.json and a local pack ins
 lune run jig install ../project       # fetch sourced external packs into .jig/local/packs/ and write .jig/jig.lock
 lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
                                       # read-only overview of pack sockets, packs, matrix, and optional target view
-lune run jig docs list <target> [--kind <id>]
-                                      # typed Markdown documents under the target's planning directory; see documents.md
-lune run jig docs show <target> <document>
-                                      # front matter fields and level-2 headings of one typed document
-lune run jig docs check <target> [--kind <id>]
-                                      # validate typed documents against their pack-defined kinds
+lune run jig docs list <target> [--kind <id>] [--format text | json]
+                                      # typed Markdown documents and derived statuses under the target's planning directory; see documents.md
+lune run jig docs show <target> <document> [--format text | json]
+                                      # fields, key, derived status, resolved references, and level-2 headings of one typed document
+lune run jig docs check <target> [--kind <id>] [--format text | json]
+                                      # validate typed documents, keys, references, relative links, and status rules against pack-defined kinds
 lune run jig notes for jig <path>     # the notes anchored to a file, each naming its anchor
 lune run jig notes check jig          # every note's anchors name something
 lune run jig notes baseline jig       # planning references in the target's comments, and block lengths,
@@ -173,7 +173,7 @@ inferred or multiple central targets exist without `--target` (see
 | `src/gates/` | The built-in gate library (`commands`, `ownership`, and `paths`), together with their built-in gate claims table (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
 | `src/imports/` | Analysis of what a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts are verified to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, driving one brief's work from its worktree to its record. |
-| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, document kinds, complete and partial roles, client launchers, policies, and standalone or override workflows), the catalog schema, the findings schema, live run progress and session event schemas (`run-event`, `active-runs`, and `session-event`), and handoff schemas under `handoffs/`, such as `change-facts`. |
+| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, document kinds, complete and partial roles, client launchers, policies, and standalone or override workflows), the catalog schema, the documents output schema, the findings schema, live run progress and session event schemas (`run-event`, `active-runs`, and `session-event`), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher, optional stream reader and post-session report plug, pack-owned tests, and recorded stream fixtures; seatable check packs such as `versions` and `pins`; and `jig`, this repository's own pack holding the roles that own files in `jig`, its sprint workflow override, and its guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository: `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |

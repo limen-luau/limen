@@ -1,10 +1,11 @@
 # Typed documents
 
 Context packs can define typed Markdown document kinds so a repository can
-validate structured documents beneath its target planning directory without
-building any planning methodology into jig. Core tooling defines no built-in
-document kinds and no planning methodology terminology; every kind comes
-exclusively from packs.
+validate structured documents, cross-document references, relative body links,
+and derived statuses beneath its target planning directory without building any
+planning methodology into jig. Core tooling defines no built-in document kinds
+and no planning methodology terminology; every kind comes exclusively from
+packs.
 
 ## Defining document kinds
 
@@ -19,24 +20,36 @@ identifiers to pack-relative JSON files:
   "extends": ["base@0.2.0"],
   "roles": ["roles/engineer.json", "roles/technical-writer.json"],
   "kinds": {
+    "recipe": "kinds/recipe.json",
     "proposal": "kinds/proposal.json"
   }
 }
 ```
 
 Each referenced JSON file holds one document kind definition conforming to kind
-schema `0.1.0`:
+schema `0.2.0`:
 
 ```json
 {
   "version": "0.1.0",
   "description": "A short design proposal for the project",
+  "key": "id",
+  "references": {
+    "recipe": { "kind": "recipe-box/recipe" },
+    "related": { "kind": "recipe-box/proposal", "many": true }
+  },
+  "status": ["lune", "run", "{pack}/status/proposal.luau", "{document}", "{index}"],
   "schema": {
     "type": "object",
-    "required": ["status"],
+    "required": ["id", "recipe"],
     "additionalProperties": false,
     "properties": {
-      "status": { "type": "string", "enum": ["draft", "accepted", "archived"] }
+      "id": { "type": "string", "minLength": 1 },
+      "recipe": { "type": "string", "minLength": 1 },
+      "related": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      }
     }
   },
   "sections": [
@@ -54,6 +67,9 @@ schema `0.1.0`:
 | `schema` | Yes | JSON Schema Draft 2020-12 object whose root describes an object, validating kind-specific front matter fields |
 | `sections` | Yes | Ordered array of section objects, each requiring `heading` (level-2 heading text) and boolean `required` with optional `description`; duplicate headings are rejected |
 | `extends` | No | Pinned parent kind reference formatted as `<pack>/<kind>@<version>` (omitted when the kind does not specialize another) |
+| `key` | No | Non-empty string naming the front matter field holding each document's scalar identity key (inherited from the parent kind when extending; omitted when the kind has no key) |
+| `references` | No | Map from front matter field name to `{ "kind": "<pack>/<kind>", "many"?: boolean }` where `kind` is a qualified kind identifier and optional boolean `many` defaults to `false` for single-key references (merged with inherited parent references when extending) |
+| `status` | No | Non-empty array of non-empty command strings defining a status plug with `{pack}`, `{document}`, and `{index}` placeholders (inherited from the parent kind preserving the declaring pack folder when extending; omitted when no status plug applies) |
 | `description` | No | Optional summary of the kind (omitted when absent) |
 | `template` | No | Optional pack-relative path to a template asset (omitted when absent; checked for existence at pack load time) |
 | `guide` | No | Optional pack-relative path to a guide asset (omitted when absent; checked for existence at pack load time) |
@@ -73,10 +89,11 @@ a fuller validator supporting those keywords is not built yet.
 A kind can specialize a parent kind by setting `extends` to a pinned
 `<pack>/<kind>@<version>` reference. Specialization establishes a true subtype
 relationship so every document satisfying the child kind also satisfies its
-parent, and CLI filters targeting the parent kind automatically include
-documents of any descendant kind. A kind's `extends` reference resolves within
-the pack's own inheritance chain; extending a kind declared exclusively in a
-separate seated pack is not built yet.
+parent, CLI filters targeting the parent kind automatically include documents
+of any descendant kind, and cross-document references targeting the parent kind
+accept documents of any specialized descendant kind. A kind's `extends`
+reference resolves within the pack's own inheritance chain; extending a kind
+declared exclusively in a separate seated pack is not built yet.
 
 | Aspect | Specialization narrowing rule |
 | :--- | :--- |
@@ -84,11 +101,20 @@ separate seated pack is not built yet.
 | Value constraints | Cannot widen `type`, `enum`, `const`, string length bounds, numeric bounds, array rules, object bounds, or logical combinators |
 | Structural predicates | Verifies finite `const` and `enum` values against the base schema and requires exact equality for base regex `pattern`, `oneOf`, `not`, and `if` predicates rather than attempting semantic equivalence proofs |
 | Sections | Must preserve every base section heading in the same relative order and cannot make a required base section optional |
+| Identity key | Inherited from the parent kind when omitted; cannot change an inherited `key` field name |
+| References | Merges with inherited parent references; may add new reference fields or narrow an inherited reference target kind to a subtype of the base target, and cannot flip `many` between single and list cardinality |
+| Status plug | Inherited from the parent kind when omitted, keeping `{pack}` bound to the pack layer that originally declared the plug, or replaced by the child kind's own `status` command |
 
-Requiring exact equality on base `pattern`, `oneOf`, `not`, and `if` clauses
-guarantees subtype safety without a general schema subsumption solver, though
-altered predicates are rejected even when a human could verify the specialized
-rule is strictly tighter.
+Allowing a specialized child kind to narrow an inherited reference's target
+kind to a subtype while forbidding key field changes and cardinality flips
+preserves Liskov substitutability so every specialized document stays valid
+wherever a base kind is accepted. Binding `{pack}` to the pack layer that
+originally declared an inherited status plug keeps script arguments relative to
+the declaring pack working after specialization. Requiring exact equality on
+base `pattern`, `oneOf`, `not`, and `if` clauses guarantees subtype safety
+without a general schema subsumption solver, though altered predicates are
+rejected even when a human could verify the specialized rule is strictly
+tighter.
 
 Across inherited layers of one pack, a higher layer may override an existing
 kind identifier only by extending that exact lower-layer
@@ -104,6 +130,131 @@ into one registry. Identical kind definitions deduplicate by version and
 content hash so shared pack dependencies work cleanly across seats, whereas
 conflicting definitions for the same qualified `<pack>/<kind>` fail target
 loading rather than creating silent ambiguity.
+
+## Identity keys, references, and body links
+
+Typed documents can declare stable identity keys and link to one another
+through structured front matter references as well as relative Markdown links.
+Discovery and cross-document analysis always inspect the full document corpus
+even when a command filters output by `--kind`, keeping cross-kind references
+resolvable.
+
+### Identity keys
+
+Setting `key` on a kind designates one front matter field as each document's
+scalar identity key. A scalar key must be either a non-empty string or a finite
+number. Numeric keys and string keys occupy separate namespaces and never
+collide or match across types, so `1` and `"1"` are distinct values.
+
+Key uniqueness spans the highest ancestor kind declaring a key together with
+all descendants specializing it, rather than isolating each specialized kind.
+Because references targeting a base kind match documents of specialized
+descendant kinds, sharing one keyspace across an inheritance family guarantees
+unambiguous target resolution and ensures base and specialized documents cannot
+reuse the same key.
+
+### Cross-document references
+
+Setting `references` on a kind maps front matter field names to target kinds
+with single (`many: false`, the default) or list (`many: true`) cardinality.
+References resolve across the target's primary pack and every active seated
+pack, and a reference targeting a base kind accepts documents of any
+specialized descendant kind.
+
+Validation verifies that every referenced target kind exists in the active
+registry and declares a `key`. Unknown target kinds, keyless target kinds,
+missing keys, ambiguous duplicate keys in the target keyspace, and mismatched
+cardinality (such as a list where a single key is expected, or a scalar where a
+list is expected) all fail validation. Renaming or renumbering a referenced
+document breaks key references and relative body links pointing to it until
+referencing documents are updated. When a multi-key reference field contains
+both valid and missing keys, only resolved paths appear in the document's
+`references` map while missing entries emit validation errors, so consumers
+reading failing `jig docs check --format json` output must handle partial
+lists.
+
+### Relative Markdown body links
+
+Validation inspects relative Markdown links inside each typed document's body
+to catch broken links inside the target planning directory. It checks inline
+links (`[label](target)`), image links (`![alt](target)`), and reference-style
+link definitions (`[id]: target`) while ignoring fenced code blocks, HTML
+comments, and inline code spans.
+
+External URLs, fragment-only anchors (`#heading`), root-absolute targets
+(`/path`), and relative links traversing above the document root are ignored.
+Before checking file existence, jig strips query strings and fragments from
+each target path and retries the percent-decoded path when the literal path is
+absent.
+
+## Status plugs
+
+A kind can declare a `status` plug so document status is derived dynamically
+from the document corpus and target run history rather than hand-edited in
+front matter. Whenever a document's kind directly or via inheritance declares a
+status plug, any `status` entry in front matter (including `null`) fails
+validation with an error naming the plug. Jig strips that forbidden `status`
+field before running front matter schema validation so the kind's schema does
+not emit redundant rejection messages.
+
+A status plug is a command array whose entries may contain three placeholders:
+
+| Placeholder | Expands to |
+| :--- | :--- |
+| `{pack}` | Directory of the pack layer that originally declared the status plug, even when inherited by a specialized kind |
+| `{document}` | Path to the matched document being evaluated |
+| `{index}` | Path to the temporary per-command JSON index file |
+
+Jig executes a status plug once per matched document per command in the target
+checkout with the target's environment variables, running synchronously without
+an execution timeout. Installed packs under `.jig/local/packs/` use `@jig`
+helper API files provisioned in place inside the target's `.jig/local/` area,
+while local or bundled packs requiring the `@jig` helper API are staged in a
+temporary directory removed after the command so local pack source trees stay
+untouched (see
+[packs.md#provisioning-jig-across-pack-locations](packs.md#provisioning-jig-across-pack-locations)).
+
+Each status plug must print one strict JSON object to standard output with no
+additional properties:
+
+| Field | Required | Rules |
+| :--- | :--- | :--- |
+| `status` | Yes | Non-empty, whitespace-free single-word status string |
+| `detail` | No | Optional explanatory string (omitted when absent) |
+
+Any spawn error, non-zero exit status, or malformed stdout payload degrades to
+status `unknown` with an explanatory `detail` without failing the command.
+Degrading plug failures keeps document inspection and validation resilient when
+an external script errors or misbehaves.
+
+### Status plug index
+
+To avoid repeating document discovery and run-history collection for every
+document, jig builds and writes the `{index}` JSON file lazily at most once per
+command (only when at least one status plug executes) and deletes it when the
+command completes. Every discovered document across the full corpus appears in
+the index even when the command filters output with `--kind`.
+
+| Index field | Rules and contents |
+| :--- | :--- |
+| `version` | Payload format integer `1` |
+| `target` | Target identifier |
+| `root` | Normalized planning root path |
+| `documents` | All discovered typed documents, each carrying `path`, `file`, `kind`, `version`, `title`, `key`, `fields` (with empty front matter arrays serialized as JSON arrays `[]`), and resolved `references` |
+| `runs` | Target runs sorted by `id` (empty array when no runs match the target), each holding `id`, `briefId`, `briefPath`, brief front matter, `started`, `outcome`, `integration`, and `closed` |
+
+Target runs included in `runs` are filtered to the current target by checkout
+path, target configuration location, or target identifier and root, excluding
+unrelated targets. Setting the optional `JIG_HOME` environment variable directs
+status-plug index run collection exclusively to its `runs` subdirectory; when
+`JIG_HOME` is unset, jig scans both the user profile configuration `runs`
+directory and the tool root `runs` directory.
+
+A formally published JSON schema for the version-1 status plug index payload is
+not built yet. Because the index carries metadata and run summaries rather than
+full documents or histories, status plugs cannot inspect document body text,
+level-2 section headings, validation problems, detailed per-node run records or
+event streams, or git commit history beyond recorded integration fields.
 
 ## Authoring typed documents
 
@@ -123,14 +274,17 @@ typed documents incrementally without disrupting legacy Markdown files.
 kind: recipe-box/proposal
 version: 0.1.0
 title: Quarter-cup rounding rule
-status: draft
+id: prop-1
+recipe: sourdough-loaf
+related: []
 ---
 
 # Quarter-cup rounding rule
 
 ## Summary
 
-Round scaled ingredient quantities to quarter-cup increments.
+Round scaled ingredient quantities for [sourdough-loaf](recipes/sourdough-loaf.md)
+to quarter-cup increments.
 
 ## Tradeoffs
 
@@ -143,7 +297,8 @@ precision.
 | `kind` | Yes | Qualified `<pack>/<kind>` identifier active on the target; stored documents require the qualified form to stay resilient to multi-pack collisions |
 | `version` | Yes | Exact semantic version string matching the active kind's `version` |
 | `title` | No | Display title; when absent from front matter, the first level-1 Markdown heading supplies the display title if present |
-| Kind-specific fields | Per kind `schema` | Validated against the active kind's front matter JSON Schema |
+| `status` | Forbidden with status plug | Rejected (including `null`) whenever the kind directly or via inheritance declares a status plug; allowed as a regular field only on kinds without a status plug |
+| Kind-specific fields | Per kind `schema` | Validated against the active kind's front matter JSON Schema, including any field named by `key` or `references` |
 
 Jig verifies the envelope keys (`kind` and `version`) separately and strips
 them before front matter schema checking unless the kind's schema explicitly
@@ -154,8 +309,10 @@ schema.
 
 Typed documents use a built-in YAML-subset front matter parser supporting
 scalars, quoted strings, numbers, booleans, `null` or tilde (`~`), and flow or
-indented block lists and mappings. Multiline YAML block scalars, anchors or
-aliases, and trailing comments after unquoted scalars are not supported.
+indented block lists and mappings. Empty front matter arrays serialize as JSON
+arrays (`[]`) rather than empty objects in both the status plug index and JSON
+command output. Multiline YAML block scalars, anchors or aliases, and trailing
+comments after unquoted scalars are not supported.
 
 Section checking scans only level-2 Markdown headings (`##`) outside backtick
 or tilde fenced code blocks and HTML comments, so headings inside code examples
@@ -166,26 +323,39 @@ Disallowing undeclared level-2 headings in a kind definition is not built yet.
 
 ## Checking and inspecting documents
 
-Three CLI subcommands list, inspect, and validate typed documents for a target:
+Three CLI subcommands list, inspect, and validate typed documents for a target,
+each accepting `--format text` (the default) or `--format json`:
 
 ```sh
-lune run jig docs list <target> [--kind <id>]
-lune run jig docs show <target> <document>
-lune run jig docs check <target> [--kind <id>]
+lune run jig docs list <target> [--kind <id>] [--format text | json]
+lune run jig docs show <target> <document> [--format text | json]
+lune run jig docs check <target> [--kind <id>] [--format text | json]
 ```
 
 | Command | Arguments | Default and behavior |
 | :--- | :--- | :--- |
-| `jig docs list` | `<target> [--kind <id>]` | Without `--kind`, lists every typed document beneath the target planning directory as tab-separated relative location, kind, version, and optional title |
-| `jig docs show` | `<target> <document>` | No defaults; requires a target and a document location resolved relative to the planning root, checkout root, or as a full location, showing that document's fields and headings |
-| `jig docs check` | `<target> [--kind <id>]` | Without `--kind`, validates every typed document beneath the target planning directory; exits `0` with a summary count or exits `1` printing one diagnostic line per problem |
+| `jig docs list` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter. Text mode lists matched typed documents beneath the target planning directory as tab-separated relative location, kind, version, optional derived status word (omitted for kinds without a status plug), and optional title. JSON mode prints version-1 JSON matching the published documents output schema with `problems` omitted |
+| `jig docs show` | `<target> <document> [--format text \| json]` | Defaults to `text`; requires a target and a document location resolved relative to the planning root, checkout root, or as a full location. Text mode displays path, kind, version, optional title, optional key, optional derived status with parenthesized detail, fields, optional resolved references, and sections (omitting key, status, and references when absent). JSON mode prints version-1 JSON matching the published documents output schema with `problems` omitted |
+| `jig docs check` | `<target> [--kind <id>] [--format text \| json]` | Defaults to `text` with no kind filter and skips running status plugs in text mode so routine checks stay fast and structural. Validates schemas, sections, key uniqueness, references, relative body links, and forbidden written `status` fields; exits `0` when clean or `1` when problems exist. JSON mode runs status plugs and prints version-1 JSON matching the published documents output schema with top-level and per-document `problems` arrays |
+
+Because default text-mode `jig docs check` skips status plugs, broken status
+plugs surface through `jig docs list`, `jig docs show`, or
+`jig docs check --format json`.
 
 Kind filtering via `--kind <id>` is polymorphic: listing or checking a base
-kind automatically includes documents of any descendant kind specializing it.
+kind automatically includes documents of any descendant kind specializing it,
+while discovery still indexes the full corpus so cross-kind references resolve.
 CLI filters accept either a qualified `<pack>/<kind>` name or a bare `<kind>`
 identifier. A bare name succeeds only when it is unique across all packs active
 on the target; when multiple active packs define the same bare name, the
 command exits with status `1` and prints every matching qualified candidate.
 
-Concrete planning kinds, cross-document links, status hooks, schema version
-migrations, and legacy document import are not built yet.
+Passing `--format json` to `list`, `show`, or `check` emits a version-1 JSON
+document conforming to the published socket-layer documents output schema
+(version `0.1.0`; see
+[schemas.md#documents-output-schema](schemas.md#documents-output-schema)).
+Top-level and per-document `problems` arrays appear only for `check` and are
+omitted for `list` and `show`.
+
+Concrete planning kinds, kind schema version conversions, per-seat planning
+directories, and importing existing planning document sets are not built yet.
