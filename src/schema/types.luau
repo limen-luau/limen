@@ -127,11 +127,20 @@ export type KindSection = {
 	description: string?,
 }
 
+-- Target kind and cardinality for a front matter reference field.
+export type KindReference = {
+	kind: string,
+	many: boolean?,
+}
+
 -- One document kind declared by a pack.
 export type Kind = {
 	version: string,
 	extends: string?,
 	description: string?,
+	key: string?,
+	references: { [string]: KindReference }?,
+	status: { string }?,
 	schema: { [string]: any },
 	sections: { KindSection },
 	template: string?,
@@ -601,6 +610,41 @@ export type FindingsDocument = {
 	version: number,
 	check: string,
 	findings: { Finding },
+}
+
+export type DocumentStatus = {
+	status: string,
+	detail: string?,
+}
+
+export type DocumentSection = {
+	heading: string,
+	line: number,
+}
+
+export type DocumentKey = string | number
+
+export type DocumentReferenceTarget = string | { string }
+
+export type DocumentRecord = {
+	path: string,
+	kind: string?,
+	version: string?,
+	title: string?,
+	key: DocumentKey?,
+	fields: { [string]: unknown },
+	references: { [string]: DocumentReferenceTarget },
+	sections: { DocumentSection },
+	status: DocumentStatus?,
+	problems: { string }?,
+}
+
+-- JSON output of `jig docs list | show | check --format json` (`schemas/documents.json`).
+export type DocumentsOutput = {
+	version: number,
+	target: string,
+	documents: { DocumentRecord },
+	problems: { string }?,
 }
 
 return nil

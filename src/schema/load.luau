@@ -111,6 +111,14 @@ export type LoadedCheck = {
 	commit: string?,
 }
 
+-- Status plug command bound to the pack layer that declared it so `{pack}`
+-- resolves to that pack's folder even when inherited by a specialized kind.
+export type LoadedStatusPlug = {
+	run: { string },
+	dir: string,
+	pack: string,
+}
+
 -- One document kind declared by a pack layer, composed across layers and
 -- checked against any base kind it extends.
 export type LoadedKind = {
@@ -120,6 +128,9 @@ export type LoadedKind = {
 	version: string,
 	extends: string?,
 	ancestors: { string },
+	key: string?,
+	references: { [string]: types.KindReference },
+	status: LoadedStatusPlug?,
 	kind: types.Kind,
 	dir: string,
 	origin: FileOrigin,
@@ -698,8 +709,17 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 							version = kindDef.version,
 							extends = kindDef.extends,
 							ancestors = {},
+							key = kindDef.key,
+							references = if kindDef.references then merge.copy(kindDef.references) else {},
+							status = if kindDef.status
+								then {
+									run = merge.copy(kindDef.status),
+									dir = locate.absolute(read.layer.dir),
+									pack = read.layer.id,
+								}
+								else nil,
 							kind = kindDef,
-							dir = read.layer.dir,
+							dir = locate.absolute(read.layer.dir),
 							origin = origin,
 						}
 						local record: KindRecord = { entry = entry, label = label }
@@ -806,9 +826,37 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				table.insert(issues, `{record.label}: kind.extends: {ext}: cyclic kind extension`)
 			else
 				resolveKind(baseRec)
-				local specIssues = kindMod.checkSpecialization(baseRec.entry.kind, record.entry.kind, ext)
+				local effectiveBase = table.clone(baseRec.entry.kind)
+				effectiveBase.key = baseRec.entry.key
+				effectiveBase.references = baseRec.entry.references
+				local function isSubtype(sub: string, super: string): boolean
+					if sub == super then
+						return true
+					end
+					local rec = declaredByQualified[sub]
+					if not rec then
+						return false
+					end
+					resolveKind(rec)
+					return table.find(rec.entry.ancestors, super) ~= nil
+				end
+				local specIssues = kindMod.checkSpecialization(effectiveBase, record.entry.kind, ext, isSubtype)
 				for _, problem in specIssues do
 					table.insert(issues, `{record.label}: {problem}`)
+				end
+				if record.entry.key == nil then
+					record.entry.key = baseRec.entry.key
+				end
+				local mergedRefs: { [string]: types.KindReference } = {}
+				for field, ref in baseRec.entry.references do
+					mergedRefs[field] = merge.copy(ref)
+				end
+				for field, ref in record.entry.references do
+					mergedRefs[field] = merge.copy(ref)
+				end
+				record.entry.references = mergedRefs
+				if record.entry.status == nil then
+					record.entry.status = baseRec.entry.status
 				end
 				local seenAnc: { [string]: boolean } = {}
 				local ancestors: { string } = {}

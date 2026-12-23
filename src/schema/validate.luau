@@ -321,6 +321,19 @@ local function kindRef(value: string): string?
 	return nil
 end
 
+local function qualifiedKind(value: string): string?
+	local pack, name = string.match(value, "^([^/]+)/([^/]+)$")
+	if not pack or not name or id(pack) or id(name) then
+		return "is not a qualified kind id: use <pack>/<kind>, like example/report"
+	end
+	return nil
+end
+
+local KindReference = check.record({
+	kind = { check = check.stringWhere(qualifiedKind) },
+	many = { check = check.boolean(), optional = true },
+})
+
 local KindSection = check.record({
 	heading = { check = Text },
 	required = { check = check.boolean() },
@@ -331,6 +344,9 @@ local Kind = check.record({
 	version = { check = check.stringWhere(version) },
 	extends = { check = check.stringWhere(kindRef), optional = true },
 	description = { check = Text, optional = true },
+	key = { check = Text, optional = true },
+	references = { check = check.map(Text, KindReference), optional = true },
+	status = { check = check.array(Text, true), optional = true },
 	schema = { check = jsonObject },
 	sections = { check = check.array(KindSection) },
 	template = { check = check.stringWhere(fileIn("")), optional = true },
@@ -968,6 +984,67 @@ local FindingsDocument = check.record({
 	findings = { check = check.array(FindingItem) },
 })
 
+local StatusWord = check.stringWhere(function(value: string): string?
+	if string.find(value, "%s") ~= nil then
+		return "must be a single word with no whitespace"
+	end
+	return nil
+end)
+
+local DocumentStatus = check.record({
+	status = { check = StatusWord },
+	detail = { check = Text, optional = true },
+})
+
+local DocumentSection = check.record({
+	heading = { check = Text },
+	line = { check = integer(1) },
+})
+
+local function DocumentKey(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) == "string" then
+		if value == "" then
+			check.issue(issues, path, "must not be empty")
+		end
+	elseif typeof(value) == "number" then
+		if value ~= value or value == math.huge or value == -math.huge then
+			check.issue(issues, path, "expected a finite number")
+		end
+	else
+		check.issue(issues, path, `expected a non-empty string or number, got {typeof(value)}`)
+	end
+end
+
+local function ReferenceTarget(value: unknown, path: string, issues: check.Issues)
+	if typeof(value) == "string" then
+		Text(value, path, issues)
+	elseif typeof(value) == "table" then
+		check.array(Text)(value, path, issues)
+	else
+		check.issue(issues, path, `expected a path string or list of path strings, got {typeof(value)}`)
+	end
+end
+
+local DocumentRecord = check.record({
+	path = { check = Text },
+	kind = { check = Text, optional = true },
+	version = { check = Text, optional = true },
+	title = { check = Text, optional = true },
+	key = { check = DocumentKey, optional = true },
+	fields = { check = jsonObject },
+	references = { check = check.map(Text, ReferenceTarget) },
+	sections = { check = check.array(DocumentSection) },
+	status = { check = DocumentStatus, optional = true },
+	problems = { check = check.array(Text), optional = true },
+})
+
+local DocumentsOutput = check.record({
+	version = { check = versionOne },
+	target = { check = Id },
+	documents = { check = check.array(DocumentRecord) },
+	problems = { check = check.array(Text), optional = true },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -994,4 +1071,5 @@ return table.freeze({
 	activeRuns = run(ActiveRuns, "activeRuns") :: (value: unknown, path: string?) -> (types.ActiveRuns?, Issues),
 	catalog = run(Catalog, "catalog") :: (value: unknown, path: string?) -> (types.Catalog?, Issues),
 	finding = run(FindingsDocument, "finding") :: (value: unknown, path: string?) -> (types.FindingsDocument?, Issues),
+	documents = run(DocumentsOutput, "documents") :: (value: unknown, path: string?) -> (types.DocumentsOutput?, Issues),
 })

@@ -763,12 +763,45 @@ end
 
 -- Verifies that `child` is a valid specialization of `base`: it may add front
 -- matter fields and sections and narrow schemas, but may not remove any field
--- or section, reorder base sections, relax a required section, or widen any
--- schema constraint.
-function kind.checkSpecialization(base: types.Kind, child: types.Kind, baseLabel: string): { string }
+-- or section, reorder base sections, relax a required section, change a base
+-- key or reference contract, or widen any schema constraint.
+function kind.checkSpecialization(
+	base: types.Kind,
+	child: types.Kind,
+	baseLabel: string,
+	isSubtype: ((sub: string, super: string) -> boolean)?
+): { string }
 	local issues: { string } = {}
 
 	checkSubschemaNarrowing(base.schema, child.schema, base.schema, child.schema, "kind.schema", baseLabel, issues)
+
+	if base.key ~= nil and child.key ~= nil and child.key ~= base.key then
+		table.insert(issues, `kind.key: changes key field "{base.key}" to "{child.key}" (base {baseLabel})`)
+	end
+
+	if base.references ~= nil and child.references ~= nil then
+		for _, field in sortedKeys(base.references) do
+			local baseRef = base.references[field]
+			local childRef = child.references[field]
+			if childRef ~= nil then
+				if (childRef.many == true) ~= (baseRef.many == true) then
+					table.insert(
+						issues,
+						`kind.references.{field}.many: changes reference cardinality from {baseLabel}`
+					)
+				end
+				if childRef.kind ~= baseRef.kind then
+					local narrows = isSubtype ~= nil and isSubtype(childRef.kind, baseRef.kind)
+					if not narrows then
+						table.insert(
+							issues,
+							`kind.references.{field}.kind: changes referenced kind "{baseRef.kind}" to "{childRef.kind}" (base {baseLabel})`
+						)
+					end
+				end
+			end
+		end
+	end
 
 	local childPos: { [string]: number } = {}
 	local childByHeading: { [string]: types.KindSection } = {}

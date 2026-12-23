@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/kind.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Document kind",
-	"description": "One document kind declared by a pack: its version, optional base kind it specializes, JSON Schema for document front matter, ordered section headings, and optional template and guide file paths.",
+	"description": "One document kind declared by a pack: its version, optional base kind it specializes, optional key field, reference declarations, status plug command, JSON Schema for document front matter, ordered section headings, and optional template and guide file paths.",
 	"type": "object",
 	"required": ["version", "schema", "sections"],
 	"additionalProperties": false,
@@ -20,6 +20,22 @@
 		"description": {
 			"$ref": "schema:/common.json#/$defs/nonEmptyString",
 			"description": "Optional human-readable summary of this document kind."
+		},
+		"key": {
+			"$ref": "schema:/common.json#/$defs/nonEmptyString",
+			"description": "Optional front matter field name that uniquely identifies a document within this kind and its descendants."
+		},
+		"references": {
+			"type": "object",
+			"description": "Optional map from front matter field names to the qualified target kind each points at and whether it holds one key or a list.",
+			"propertyNames": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+			"additionalProperties": { "$ref": "#/$defs/reference" }
+		},
+		"status": {
+			"type": "array",
+			"description": "Optional command (program and arguments) that derives a document's status; {pack} expands to the declaring pack's folder, {document} to the document's path, and {index} to the JSON index file.",
+			"minItems": 1,
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		},
 		"schema": {
 			"type": "object",
@@ -44,6 +60,27 @@
 			"description": "Qualified pinned kind reference in <pack>/<kind>@<version> form.",
 			"type": "string",
 			"pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[0-9]+\\.[0-9]+\\.[0-9]+$"
+		},
+		"qualifiedKind": {
+			"description": "Qualified kind identifier in <pack>/<kind> form.",
+			"type": "string",
+			"pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+		},
+		"reference": {
+			"type": "object",
+			"description": "Target kind and cardinality for a front matter reference field.",
+			"required": ["kind"],
+			"additionalProperties": false,
+			"properties": {
+				"kind": {
+					"$ref": "#/$defs/qualifiedKind",
+					"description": "Qualified <pack>/<kind> identifier of the referenced kind; descendants specializing it are accepted."
+				},
+				"many": {
+					"type": "boolean",
+					"description": "True when the front matter field holds a list of keys, false (default) when it holds a single key."
+				}
+			}
 		},
 		"section": {
 			"type": "object",
