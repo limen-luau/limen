@@ -1004,6 +1004,19 @@ local EVERY_CATALOG: schema.Catalog = {
 			},
 		},
 	},
+	kinds = {
+		{
+			id = "example-pack/report",
+			version = "0.1.0",
+			key = { field = "number", inherited = true },
+			extends = "shared/report@0.1.0",
+			plugs = {
+				status = "inherited",
+				import = "declared",
+			},
+			description = "Specialized report kind.",
+		},
+	},
 	matrix = {
 		{
 			id = "example-pack",
@@ -1405,11 +1418,11 @@ local function catalogEdgeCases(): { Case }
 	return {
 		{
 			label = "edge:empty-catalog-allowed",
-			value = { version = 1, sockets = {}, packs = {}, matrix = {} },
+			value = { version = 1, sockets = {}, packs = {}, kinds = {}, matrix = {} },
 		},
 		{
 			label = "edge:version-2-refused",
-			value = { version = 2, sockets = {}, packs = {}, matrix = {} },
+			value = { version = 2, sockets = {}, packs = {}, kinds = {}, matrix = {} },
 		},
 		{
 			label = "edge:empty-socket-description-allowed",
@@ -1417,6 +1430,7 @@ local function catalogEdgeCases(): { Case }
 				version = 1,
 				sockets = { { id = "custom", description = "" } },
 				packs = {},
+				kinds = {},
 				matrix = {},
 			},
 		},
@@ -1444,6 +1458,7 @@ local function catalogEdgeCases(): { Case }
 						},
 					},
 				},
+				kinds = {},
 				matrix = {},
 			},
 		},
@@ -1472,6 +1487,7 @@ local function catalogEdgeCases(): { Case }
 						},
 					},
 				},
+				kinds = {},
 				matrix = {},
 			},
 		},
@@ -1481,6 +1497,7 @@ local function catalogEdgeCases(): { Case }
 				version = 1,
 				sockets = {},
 				packs = {},
+				kinds = {},
 				matrix = {
 					{
 						id = "demo",
@@ -1516,6 +1533,7 @@ local function catalogEdgeCases(): { Case }
 						},
 					},
 				},
+				kinds = {},
 				matrix = {},
 			},
 		},
@@ -1560,10 +1578,95 @@ local function catalogEdgeCases(): { Case }
 						},
 					},
 				},
+				kinds = {},
 				matrix = {
 					{ id = "shared", version = "0.1.0", location = "/repos/shared", sockets = { roles = false } },
 					{ id = "shared", version = "0.2.0", location = "/proj/.jig/packs/shared", sockets = { roles = false } },
 				},
+			},
+		},
+		{
+			label = "edge:minimal-kind-entry-allowed",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "demo/note", version = "0.1.0", plugs = {} },
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:unqualified-kind-id-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "note", version = "0.1.0", plugs = {} },
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:bad-kind-plug-origin-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "demo/note", version = "0.1.0", plugs = { status = "own" } },
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:unknown-kind-plug-key-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "demo/note", version = "0.1.0", plugs = { check = "declared" } },
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:bad-kind-extends-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "demo/note", version = "0.1.0", extends = "base/note", plugs = {} },
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:empty-kind-key-field-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "demo/note", version = "0.1.0", key = { field = "", inherited = false }, plugs = {} },
+				},
+				matrix = {},
+			},
+		},
+		{
+			label = "edge:empty-kind-description-refused",
+			value = {
+				version = 1,
+				sockets = {},
+				packs = {},
+				kinds = {
+					{ id = "demo/note", version = "0.1.0", plugs = {}, description = "" },
+				},
+				matrix = {},
 			},
 		},
 	}

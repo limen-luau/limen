@@ -90,6 +90,15 @@ local function findMatrixRow(matrix: { schema.CatalogMatrixRow }, id: string, ve
 	return nil
 end
 
+local function findKind(kinds: { schema.CatalogKind }, id: string): schema.CatalogKind?
+	for _, entry in kinds do
+		if entry.id == id then
+			return entry
+		end
+	end
+	return nil
+end
+
 local function joined(lines: { string }?): string
 	if not lines or #lines == 0 then
 		return "none"
@@ -560,23 +569,323 @@ return function(report: Report)
 			`seats={runtime.jsonEncode(seats)}`
 		)
 
-		-- Markdown output includes sockets, packs, matrix, target layers with person layer label, and seats.
+		-- Markdown output includes sockets, packs, kinds, matrix, target layers with person layer label, and seats.
 		local md = cliMd.stdout
 		local mdOk = cliMd.ok
 			and string.find(md, "## Sockets", 1, true) ~= nil
 			and string.find(md, "## Packs", 1, true) ~= nil
+			and string.find(md, "## Kinds", 1, true) ~= nil
 			and string.find(md, "## Matrix", 1, true) ~= nil
 			and string.find(md, "## Target: `sample-app`", 1, true) ~= nil
 			and string.find(md, "| 2 | `maintainer` | 0.1.0 | person layer |", 1, true) ~= nil
 			and string.find(md, "| `jig/versions` | 0.1.0 | `declared`, `scheme` |", 1, true) ~= nil
 		report(
 			mdOk,
-			"CLI --format markdown renders sockets, packs, matrix, labelled person layer, and seats",
+			"CLI --format markdown renders sockets, packs, kinds, matrix, labelled person layer, and seats",
 			`exit={cliMd.code}`
 		)
 	end
 
-	-- 4. CLI argument validation: invalid --format or unknown flag exits 2.
+	-- 4. Kinds section and JSON array: cross-pack inheritance resolves inherited key and plugs,
+	--    seated and target-installed packs appear with --target, and packs with no kinds add no rows.
+	do
+		local kindsTargetDir = `{base}/kinds-target`
+		local installedLib = `{kindsTargetDir}/.jig/local/packs/kind-lib`
+		write(`{installedLib}/pack.json`, {
+			id = "kind-lib",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+			kinds = {
+				["base-doc"] = "kinds/base-doc.json",
+			},
+		})
+		write(`{installedLib}/kinds/base-doc.json`, {
+			version = "0.1.0",
+			description = "Base document kind from seated library.",
+			key = "code",
+			status = { "lune", "run", "{pack}/status.luau", "{document}", "{index}" },
+			import = { "lune", "run", "{pack}/import.luau", "{source}", "{output}" },
+			schema = {
+				type = "object",
+				required = { "code", "title" },
+				additionalProperties = false,
+				properties = {
+					code = { type = "string", minLength = 1 },
+					title = { type = "string", minLength = 1 },
+				},
+			},
+			sections = {
+				{ heading = "Summary", required = true },
+			},
+		})
+		local libSha = schema.install.hashTree(installedLib)
+		local libSource = schema.install.normalizeSource(`{base}/src-kind-lib`)
+		write(`{kindsTargetDir}/.jig/jig.lock`, {
+			version = 1,
+			packs = {
+				["kind-lib"] = {
+					id = "kind-lib",
+					version = "0.1.0",
+					source = libSource,
+					commit = "0123456789abcdef0123456789abcdef01234567",
+					sha256 = libSha,
+				},
+			},
+		})
+
+		local localKindsPack = `{kindsTargetDir}/.jig/packs/kind-app`
+		write(`{localKindsPack}/pack.json`, {
+			id = "kind-app",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+			kinds = {
+				["child-doc"] = "kinds/child-doc.json",
+				["local-note"] = "kinds/local-note.json",
+			},
+		})
+		write(`{localKindsPack}/kinds/child-doc.json`, {
+			version = "0.2.0",
+			extends = "kind-lib/base-doc@0.1.0",
+			description = "Specialized child kind extending seated base.",
+			schema = {
+				type = "object",
+				required = { "code", "title", "tag" },
+				additionalProperties = false,
+				properties = {
+					code = { type = "string", minLength = 1 },
+					title = { type = "string", minLength = 1 },
+					tag = { type = "string", minLength = 1 },
+				},
+			},
+			sections = {
+				{ heading = "Summary", required = true },
+				{ heading = "Details", required = false },
+			},
+		})
+		write(`{localKindsPack}/kinds/local-note.json`, {
+			version = "0.3.0",
+			description = "Standalone note with its own key and status plug.",
+			key = "slug",
+			status = { "lune", "run", "{pack}/note-status.luau", "{document}", "{index}" },
+			schema = {
+				type = "object",
+				required = { "slug" },
+				additionalProperties = false,
+				properties = {
+					slug = { type = "string", minLength = 1 },
+				},
+			},
+			sections = runtime.jsonArray({}),
+		})
+
+		local kindlessDir = `{base}/kindless-packs/empty-pack`
+		write(`{kindlessDir}/pack.json`, {
+			id = "empty-pack",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+		})
+
+		write(`{kindsTargetDir}/.jig/jig.json`, {
+			id = "kinds-target",
+			pack = "./packs/kind-app",
+			sources = {
+				["kind-lib"] = libSource,
+			},
+			seats = {
+				["kind-lib"] = {
+					version = "0.1.0",
+					settings = {},
+				},
+			},
+		})
+
+		local cliKindsJson = runJig({
+			"catalog",
+			"--packs",
+			`{base}/kindless-packs`,
+			"--target",
+			kindsTargetDir,
+			"--format",
+			"json",
+		})
+		local cliKindsMd = runJig({
+			"catalog",
+			"--packs",
+			`{base}/kindless-packs`,
+			"--target",
+			kindsTargetDir,
+			"--format",
+			"markdown",
+		})
+
+		local okDec, decodedKinds = pcall(runtime.jsonDecode, cliKindsJson.stdout)
+		local kindsDoc = if okDec and typeof(decodedKinds) == "table" then decodedKinds :: schema.Catalog else nil
+		local kindsSchemaIssues: { string }? = nil
+		local kindsSchemaErrs: { string } = { "decode failed" }
+		local kindsLuauVal: schema.Catalog? = nil
+		local kindsLuauIssues: { string } = { "decode failed" }
+		if kindsDoc then
+			kindsSchemaIssues, kindsSchemaErrs = schema.checker.check(catalogSchema, kindsDoc, {
+				root = "catalog",
+				glossary = glossary,
+				schemas = schemasLoaded,
+			})
+			kindsLuauVal, kindsLuauIssues = schema.validate.catalog(kindsDoc)
+		end
+
+		local kindIds: { string } = {}
+		for _, entry in if kindsDoc then kindsDoc.kinds else {} do
+			table.insert(kindIds, entry.id)
+		end
+		local childKind = if kindsDoc then findKind(kindsDoc.kinds, "kind-app/child-doc") else nil
+		local noteKind = if kindsDoc then findKind(kindsDoc.kinds, "kind-app/local-note") else nil
+		local baseKind = if kindsDoc then findKind(kindsDoc.kinds, "kind-lib/base-doc") else nil
+		local emptyPackInCatalog = if kindsDoc then findPacks(kindsDoc.packs, "empty-pack")[1] else nil
+
+		local jsonKindsOk = cliKindsJson.ok
+			and okDec
+			and #kindsSchemaErrs == 0
+			and kindsSchemaIssues ~= nil
+			and #kindsSchemaIssues == 0
+			and kindsLuauVal ~= nil
+			and #kindsLuauIssues == 0
+			and emptyPackInCatalog ~= nil
+			and table.concat(kindIds, ",") == "kind-app/child-doc,kind-app/local-note,kind-lib/base-doc"
+			and childKind ~= nil
+			and childKind.version == "0.2.0"
+			and childKind.extends == "kind-lib/base-doc@0.1.0"
+			and childKind.key ~= nil
+			and childKind.key.field == "code"
+			and childKind.key.inherited == true
+			and childKind.plugs.status == "inherited"
+			and childKind.plugs.import == "inherited"
+			and childKind.description == "Specialized child kind extending seated base."
+			and noteKind ~= nil
+			and noteKind.version == "0.3.0"
+			and noteKind.extends == nil
+			and noteKind.key ~= nil
+			and noteKind.key.field == "slug"
+			and noteKind.key.inherited == false
+			and noteKind.plugs.status == "declared"
+			and noteKind.plugs.import == nil
+			and noteKind.description == "Standalone note with its own key and status plug."
+			and baseKind ~= nil
+			and baseKind.version == "0.1.0"
+			and baseKind.extends == nil
+			and baseKind.key ~= nil
+			and baseKind.key.field == "code"
+			and baseKind.key.inherited == false
+			and baseKind.plugs.status == "declared"
+			and baseKind.plugs.import == "declared"
+			and baseKind.description == "Base document kind from seated library."
+
+		report(
+			jsonKindsOk,
+			"JSON kinds array lists sorted cross-pack kinds with resolved inherited key and plugs, validates against bumped schema, and adds no rows for kindless packs",
+			`ids={table.concat(kindIds, ",")}; schema={joined(kindsSchemaIssues)}; luau={joined(kindsLuauIssues)}`
+		)
+
+		local md = cliKindsMd.stdout
+		local packsPos = string.find(md, "## Packs", 1, true)
+		local kindsPos = string.find(md, "## Kinds", 1, true)
+		local matrixPos = string.find(md, "## Matrix", 1, true)
+		local kindsSection = if kindsPos and matrixPos then string.sub(md, kindsPos, matrixPos - 1) else ""
+		local rowChild = "| `kind-app/child-doc` | 0.2.0 | `code` (inherited) | `kind-lib/base-doc@0.1.0` | `status` (inherited), `import` (inherited) | Specialized child kind extending seated base. |"
+		local rowNote = "| `kind-app/local-note` | 0.3.0 | `slug` |  | `status` | Standalone note with its own key and status plug. |"
+		local rowBase = "| `kind-lib/base-doc` | 0.1.0 | `code` |  | `status`, `import` | Base document kind from seated library. |"
+		local childPos = string.find(kindsSection, rowChild, 1, true)
+		local notePos = string.find(kindsSection, rowNote, 1, true)
+		local basePos = string.find(kindsSection, rowBase, 1, true)
+
+		report(
+			cliKindsMd.ok
+				and packsPos ~= nil
+				and kindsPos ~= nil
+				and matrixPos ~= nil
+				and packsPos < kindsPos
+				and kindsPos < matrixPos
+				and childPos ~= nil
+				and notePos ~= nil
+				and basePos ~= nil
+				and childPos < notePos
+				and notePos < basePos
+				and string.find(kindsSection, "empty-pack", 1, true) == nil,
+			"Markdown Kinds section appears after Packs with sorted rows, inherited key and plugs marked inherited, descriptions, and no rows for kindless packs",
+			`exit={cliKindsMd.code}; section={kindsSection}`
+		)
+
+		-- Also verify cross-pack inheritance without --target (via --packs) and direct plug override.
+		local packsOnlyDir = `{base}/packs-only-kinds`
+		write(`{packsOnlyDir}/parent-pack/pack.json`, {
+			id = "parent-pack",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+			kinds = { item = "kinds/item.json" },
+		})
+		write(`{packsOnlyDir}/parent-pack/kinds/item.json`, {
+			version = "0.1.0",
+			description = "Parent item.",
+			key = "id",
+			status = { "echo", "status" },
+			import = { "echo", "import" },
+			schema = { type = "object", properties = { id = { type = "string" } } },
+			sections = runtime.jsonArray({}),
+		})
+		write(`{packsOnlyDir}/child-pack/pack.json`, {
+			id = "child-pack",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+			kinds = { ["special-item"] = "kinds/special-item.json" },
+		})
+		write(`{packsOnlyDir}/child-pack/kinds/special-item.json`, {
+			version = "0.1.0",
+			extends = "parent-pack/item@0.1.0",
+			description = "Overrides import while inheriting key and status.",
+			import = { "echo", "custom-import" },
+			schema = { type = "object", properties = { id = { type = "string" } } },
+			sections = runtime.jsonArray({}),
+		})
+		write(`{packsOnlyDir}/no-kinds/pack.json`, {
+			id = "no-kinds",
+			version = "0.1.0",
+			extends = runtime.jsonArray({}),
+			roles = runtime.jsonArray({}),
+		})
+
+		local packsOnlyDoc, packsOnlyErrs = catalog.build({
+			root = ROOT,
+			bundled = false,
+			packs = { packsOnlyDir },
+		})
+		local special = if packsOnlyDoc then findKind(packsOnlyDoc.kinds, "child-pack/special-item") else nil
+		local parent = if packsOnlyDoc then findKind(packsOnlyDoc.kinds, "parent-pack/item") else nil
+		local packsOnlyMd = if packsOnlyDoc then catalog.renderMarkdown(packsOnlyDoc) else ""
+		report(
+			packsOnlyDoc ~= nil
+				and #packsOnlyErrs == 0
+				and #packsOnlyDoc.kinds == 2
+				and special ~= nil
+				and special.key ~= nil
+				and special.key.field == "id"
+				and special.key.inherited == true
+				and special.plugs.status == "inherited"
+				and special.plugs.import == "declared"
+				and parent ~= nil
+				and parent.key ~= nil
+				and parent.key.inherited == false
+				and string.find(packsOnlyMd, "| `child-pack/special-item` | 0.1.0 | `id` (inherited) | `parent-pack/item@0.1.0` | `status` (inherited), `import` | Overrides import while inheriting key and status. |", 1, true) ~= nil
+				and string.find(packsOnlyMd, "no-kinds/", 1, true) == nil,
+			"non-target --packs catalog resolves cross-pack inherited key/plugs and marks direct plug overrides as declared",
+			`errs={joined(packsOnlyErrs)}; count={if packsOnlyDoc then #packsOnlyDoc.kinds else -1}`
+		)
+	end
+
+	-- 5. CLI argument validation: invalid --format or unknown flag exits 2.
 	do
 		local badFmt = runJig({ "catalog", "--format", "yaml" })
 		local badFlag = runJig({ "catalog", "--unknown" })

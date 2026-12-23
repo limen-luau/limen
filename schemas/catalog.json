@@ -1,12 +1,12 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/catalog.json",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"layer": "socket",
 	"title": "Pack catalog",
-	"description": "Generated catalog of pack sockets, discovered packs and their socket contributions, a pack-by-socket matrix, and optional target composition layers and seats.",
+	"description": "Generated catalog of pack sockets, discovered packs and their socket contributions, declared document kinds, a pack-by-socket matrix, and optional target composition layers and seats.",
 	"type": "object",
-	"required": ["version", "sockets", "packs", "matrix"],
+	"required": ["version", "sockets", "packs", "kinds", "matrix"],
 	"additionalProperties": false,
 	"properties": {
 		"version": {
@@ -23,6 +23,11 @@
 			"description": "Discovered packs across bundled, searched, and target locations, never merged by identifier.",
 			"type": "array",
 			"items": { "$ref": "#/$defs/packEntry" }
+		},
+		"kinds": {
+			"description": "Document kinds declared across discovered packs, sorted by qualified identifier.",
+			"type": "array",
+			"items": { "$ref": "#/$defs/kindEntry" }
 		},
 		"matrix": {
 			"description": "Rows marking which sockets each discovered pack fills.",
@@ -181,6 +186,74 @@
 					"type": "object",
 					"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
 					"additionalProperties": { "$ref": "schema:/kind.json#/$defs/qualifiedKind" }
+				}
+			}
+		},
+		"plugOrigin": {
+			"description": "Whether a kind declares a plug itself or inherits it from a base kind.",
+			"type": "string",
+			"enum": ["declared", "inherited"]
+		},
+		"kindKey": {
+			"description": "Resolved scalar identity key field for a kind and whether it is inherited from a base kind.",
+			"type": "object",
+			"required": ["field", "inherited"],
+			"additionalProperties": false,
+			"properties": {
+				"field": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"description": "Front matter field name holding the document's identity key."
+				},
+				"inherited": {
+					"type": "boolean",
+					"description": "True when the key field is inherited from a base kind rather than declared directly."
+				}
+			}
+		},
+		"kindPlugs": {
+			"description": "Status and import plugs active on a kind, each marked declared or inherited.",
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"status": {
+					"$ref": "#/$defs/plugOrigin",
+					"description": "Present when the kind has a status plug, either declared directly or inherited."
+				},
+				"import": {
+					"$ref": "#/$defs/plugOrigin",
+					"description": "Present when the kind has an import plug, either declared directly or inherited."
+				}
+			}
+		},
+		"kindEntry": {
+			"description": "One document kind across the discovered packs, with resolved key and plugs.",
+			"type": "object",
+			"required": ["id", "version", "plugs"],
+			"additionalProperties": false,
+			"properties": {
+				"id": {
+					"$ref": "schema:/kind.json#/$defs/qualifiedKind",
+					"description": "Qualified kind identifier in <pack>/<kind> form."
+				},
+				"version": {
+					"$ref": "schema:/common.json#/$defs/version",
+					"description": "Kind version in major.minor.patch form."
+				},
+				"key": {
+					"$ref": "#/$defs/kindKey",
+					"description": "Resolved identity key field and whether it is inherited, omitted when keyless."
+				},
+				"extends": {
+					"$ref": "schema:/kind.json#/$defs/kindRef",
+					"description": "Pinned base kind reference in <pack>/<kind>@<version> form, omitted when not specializing another kind."
+				},
+				"plugs": {
+					"$ref": "#/$defs/kindPlugs",
+					"description": "Active status and import plugs for this kind, each marked declared or inherited."
+				},
+				"description": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"description": "Human-readable summary of this kind, omitted when absent."
 				}
 			}
 		},

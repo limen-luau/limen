@@ -557,6 +557,27 @@ export type CatalogPack = {
 	kindBases: { [string]: string }?,
 }
 
+export type CatalogPlugOrigin = "declared" | "inherited"
+
+export type CatalogKindKey = {
+	field: string,
+	inherited: boolean,
+}
+
+export type CatalogKindPlugs = {
+	status: CatalogPlugOrigin?,
+	import: CatalogPlugOrigin?,
+}
+
+export type CatalogKind = {
+	id: string,
+	version: string,
+	key: CatalogKindKey?,
+	extends: string?,
+	plugs: CatalogKindPlugs,
+	description: string?,
+}
+
 export type CatalogMatrixRow = {
 	id: string,
 	version: string,
@@ -590,6 +611,7 @@ export type Catalog = {
 	version: number,
 	sockets: { CatalogSocket },
 	packs: { CatalogPack },
+	kinds: { CatalogKind },
 	matrix: { CatalogMatrixRow },
 	target: CatalogTarget?,
 }

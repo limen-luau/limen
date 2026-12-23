@@ -1,7 +1,7 @@
 --!strict
 -- Generates a read-only catalog of pack sockets, discovered packs with their
--- socket contributions, a pack-by-socket matrix, and optional target layer
--- composition and seats. Writes nothing to disk.
+-- socket contributions, declared document kinds, a pack-by-socket matrix, and
+-- optional target layer composition and seats. Writes nothing to disk.
 --
 --   lune run jig catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
 
@@ -535,6 +535,34 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 	local targetView: schema.CatalogTarget? = nil
 	local targetJigDir: string? = nil
 	local resolvedKindBasesByDir: { [string]: { [string]: string } } = {}
+	local resolvedKindsByDir: { [string]: { [string]: schema.LoadedKind } } = {}
+	local function recordResolvedPack(loadedPack: schema.LoadedPack, overwrite: boolean)
+		for _, rec in loadedPack.declaredKinds do
+			local dirKey = pathKey(rec.entry.dir)
+			local kindBucket = resolvedKindsByDir[dirKey]
+			if not kindBucket then
+				kindBucket = {}
+				resolvedKindsByDir[dirKey] = kindBucket
+			end
+			if overwrite or kindBucket[rec.entry.id] == nil then
+				kindBucket[rec.entry.id] = rec.entry
+			end
+			for _, anc in rec.entry.ancestors do
+				local ancPack = schema.kind.parseQualified(anc)
+				if ancPack and ancPack ~= rec.entry.pack then
+					local bucket = resolvedKindBasesByDir[dirKey]
+					if not bucket then
+						bucket = {}
+						resolvedKindBasesByDir[dirKey] = bucket
+					end
+					if overwrite or bucket[rec.entry.id] == nil then
+						bucket[rec.entry.id] = anc
+					end
+					break
+				end
+			end
+		end
+	end
 	if opts.target then
 		local targetFile = schema.locate.target(cliRoot, opts.target)
 		local target, targetIssues = schema.load.target(targetFile)
@@ -556,21 +584,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		end
 		local loaded = active.pack
 		for _, activePack in active.packs do
-			for _, rec in activePack.declaredKinds do
-				for _, anc in rec.entry.ancestors do
-					local ancPack = schema.kind.parseQualified(anc)
-					if ancPack and ancPack ~= rec.entry.pack then
-						local dirKey = pathKey(rec.entry.dir)
-						local bucket = resolvedKindBasesByDir[dirKey]
-						if not bucket then
-							bucket = {}
-							resolvedKindBasesByDir[dirKey] = bucket
-						end
-						bucket[rec.entry.id] = anc
-						break
-					end
-				end
-			end
+			recordResolvedPack(activePack, true)
 		end
 
 		local jigDir = schema.locate.parentDir(schema.locate.absolute(targetFile))
@@ -668,7 +682,140 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		return nil, issues
 	end
 
+	-- Load and resolve kinds for non-target packs so cross-pack inheritance works without --target.
+	local extraLoaded: { schema.LoadedPack } = {}
+	local fallbackPacksDir = bundledDir or `{jigRoot}/packs`
+	for _, item in discovered do
+		local dirKey = pathKey(item.dir)
+		if
+			resolvedKindsByDir[dirKey] == nil
+			and typeof(item.manifest.kinds) == "table"
+			and next(item.manifest.kinds :: { [string]: unknown }) ~= nil
+		then
+			local loadedExtra = schema.load.pack(item.dir, {
+				person = false,
+				packs = fallbackPacksDir,
+				deferKinds = true,
+			})
+			if loadedExtra then
+				table.insert(extraLoaded, loadedExtra)
+			end
+		end
+	end
+	if #extraLoaded > 0 then
+		schema.load.resolveKinds(extraLoaded)
+		for _, loadedExtra in extraLoaded do
+			recordResolvedPack(loadedExtra, false)
+		end
+	end
+
+	type KindSummary = {
+		key: string?,
+		hasStatus: boolean,
+		hasImport: boolean,
+		extends: string?,
+	}
+	local byKindRef: { [string]: KindSummary } = {}
+	for _, bucket in resolvedKindsByDir do
+		for _, entry in bucket do
+			local ref = `{entry.qualified}@{entry.version}`
+			if byKindRef[ref] == nil then
+				byKindRef[ref] = {
+					key = entry.key,
+					hasStatus = entry.status ~= nil,
+					hasImport = entry.import ~= nil,
+					extends = entry.extends,
+				}
+			end
+		end
+	end
+
+	local rawKindsByDir: { [string]: { [string]: schema.Kind } } = {}
+	for _, item in discovered do
+		local dirKey = pathKey(item.dir)
+		local manifestKinds = item.manifest.kinds
+		if typeof(manifestKinds) == "table" then
+			local resolvedBucket = resolvedKindsByDir[dirKey]
+			for _, kindId in sortedKeys(manifestKinds :: { [string]: any }) do
+				if resolvedBucket == nil or resolvedBucket[kindId] == nil then
+					local rel = (manifestKinds :: { [string]: unknown })[kindId]
+					if typeof(rel) ~= "string" then
+						table.insert(issues, `{item.dir}/pack.json: pack.kinds.{kindId}: expected a relative JSON file path`)
+						continue
+					end
+					local kindPath = `{item.dir}/{rel}`
+					local okKind, decodedKind, kindErr = readJsonFile(kindPath)
+					if not okKind then
+						table.insert(issues, kindErr or `could not read {kindPath}`)
+						continue
+					end
+					local kindDef, kindProblems = schema.validate.kind(decodedKind)
+					if not kindDef then
+						for _, problem in kindProblems do
+							table.insert(issues, `{kindPath}: {problem}`)
+						end
+						continue
+					end
+					local bucket = rawKindsByDir[dirKey]
+					if not bucket then
+						bucket = {}
+						rawKindsByDir[dirKey] = bucket
+					end
+					bucket[kindId] = kindDef
+					local ref = `{item.manifest.id}/{kindId}@{kindDef.version}`
+					if byKindRef[ref] == nil then
+						byKindRef[ref] = {
+							key = kindDef.key,
+							hasStatus = kindDef.status ~= nil,
+							hasImport = kindDef.import ~= nil,
+							extends = kindDef.extends,
+						}
+					end
+				end
+			end
+		end
+	end
+	if #issues > 0 then
+		return nil, issues
+	end
+
+	local function resolveInherited(
+		extendsRef: string?,
+		keyField: string?,
+		keyInherited: boolean,
+		hasStatus: boolean,
+		statusInherited: boolean,
+		hasImport: boolean,
+		importInherited: boolean
+	): (string?, boolean, boolean, boolean, boolean, boolean)
+		local visited: { [string]: boolean } = {}
+		local current = extendsRef
+		while current ~= nil and not visited[current] do
+			visited[current] = true
+			local parent = byKindRef[current]
+			if not parent then
+				break
+			end
+			if keyField == nil and parent.key ~= nil then
+				keyField = parent.key
+				keyInherited = true
+			end
+			if not hasStatus and parent.hasStatus then
+				hasStatus = true
+				statusInherited = true
+			end
+			if not hasImport and parent.hasImport then
+				hasImport = true
+				importInherited = true
+			end
+			current = parent.extends
+		end
+		return keyField, keyInherited, hasStatus, statusInherited, hasImport, importInherited
+	end
+
+	type KindRow = { entry: schema.CatalogKind, location: string }
 	local packs: { schema.CatalogPack } = {}
+	local kindRows: { KindRow } = {}
 	for _, item in discovered do
 		local manifest = item.manifest
 		local roleFiles = readRoleFiles(item.dir, manifest)
@@ -776,10 +923,93 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			end
 		end
 
+		local location = displayPath(item.dir, displayBase)
+		local resolvedKinds = resolvedKindsByDir[pathKey(item.dir)]
+		local rawKinds = rawKindsByDir[pathKey(item.dir)]
+		for _, kindId in kindIds do
+			local resolved = if resolvedKinds then resolvedKinds[kindId] else nil
+			local kindVersion: string
+			local kindExtends: string?
+			local kindDescription: string?
+			local keyField: string?
+			local keyInherited = false
+			local hasStatus = false
+			local statusInherited = false
+			local hasImport = false
+			local importInherited = false
+
+			if resolved then
+				kindVersion = resolved.version
+				kindExtends = resolved.extends
+				kindDescription = resolved.kind.description
+				keyField = resolved.key
+				keyInherited = resolved.key ~= nil and resolved.kind.key == nil
+				hasStatus = resolved.status ~= nil
+				statusInherited = resolved.status ~= nil and resolved.kind.status == nil
+				hasImport = resolved.import ~= nil
+				importInherited = resolved.import ~= nil and resolved.kind.import == nil
+				if resolved.extends ~= nil and #resolved.ancestors == 0 then
+					keyField, keyInherited, hasStatus, statusInherited, hasImport, importInherited = resolveInherited(
+						resolved.extends,
+						keyField,
+						keyInherited,
+						hasStatus,
+						statusInherited,
+						hasImport,
+						importInherited
+					)
+				end
+			else
+				local rawKind = if rawKinds then rawKinds[kindId] else nil
+				if not rawKind then
+					continue
+				end
+				kindVersion = rawKind.version
+				kindExtends = rawKind.extends
+				kindDescription = rawKind.description
+				keyField = rawKind.key
+				hasStatus = rawKind.status ~= nil
+				hasImport = rawKind.import ~= nil
+				if rawKind.extends ~= nil then
+					keyField, keyInherited, hasStatus, statusInherited, hasImport, importInherited = resolveInherited(
+						rawKind.extends,
+						keyField,
+						false,
+						hasStatus,
+						false,
+						hasImport,
+						false
+					)
+				end
+			end
+
+			local plugs: schema.CatalogKindPlugs = {}
+			if hasStatus then
+				plugs.status = if statusInherited then "inherited" else "declared"
+			end
+			if hasImport then
+				plugs.import = if importInherited then "inherited" else "declared"
+			end
+			local kindKey: schema.CatalogKindKey? = if keyField ~= nil
+				then { field = keyField, inherited = keyInherited }
+				else nil
+			table.insert(kindRows, {
+				location = location,
+				entry = {
+					id = `{manifest.id}/{kindId}`,
+					version = kindVersion,
+					key = kindKey,
+					extends = kindExtends,
+					plugs = plugs,
+					description = kindDescription,
+				},
+			})
+		end
+
 		table.insert(packs, {
 			id = manifest.id,
 			version = manifest.version,
-			location = displayPath(item.dir, displayBase),
+			location = location,
 			origin = item.origin,
 			summary = catalog.summary(item.dir),
 			extends = runtime.jsonArray(extends),
@@ -797,6 +1027,20 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		end
 		return a.location < b.location
 	end)
+
+	table.sort(kindRows, function(a: KindRow, b: KindRow): boolean
+		if a.entry.id ~= b.entry.id then
+			return a.entry.id < b.entry.id
+		end
+		if a.entry.version ~= b.entry.version then
+			return a.entry.version < b.entry.version
+		end
+		return a.location < b.location
+	end)
+	local kinds: { schema.CatalogKind } = {}
+	for _, row in kindRows do
+		table.insert(kinds, row.entry)
+	end
 
 	local matrix: { schema.CatalogMatrixRow } = {}
 	for _, entry in packs do
@@ -817,6 +1061,7 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 		version = 1,
 		sockets = sockets,
 		packs = runtime.jsonArray(packs),
+		kinds = runtime.jsonArray(kinds),
 		matrix = runtime.jsonArray(matrix),
 		target = targetView,
 	},
@@ -917,6 +1162,47 @@ function catalog.renderMarkdown(doc: schema.Catalog): string
 					end
 				end
 			end
+		end
+	end
+
+	table.insert(lines, "")
+	table.insert(lines, "## Kinds")
+	table.insert(lines, "")
+	if #doc.kinds == 0 then
+		table.insert(lines, "No kinds found.")
+	else
+		table.insert(lines, "| Kind | Version | Key | Extends | Plugs | Description |")
+		table.insert(lines, "| :--- | :--- | :--- | :--- | :--- | :--- |")
+		for _, entry in doc.kinds do
+			local keyText = ""
+			if entry.key then
+				keyText = `\`{cell(entry.key.field)}\``
+				if entry.key.inherited then
+					keyText ..= " (inherited)"
+				end
+			end
+			local extendsText = if entry.extends then `\`{cell(entry.extends)}\`` else ""
+			local plugParts: { string } = {}
+			if entry.plugs.status then
+				local label = "`status`"
+				if entry.plugs.status == "inherited" then
+					label ..= " (inherited)"
+				end
+				table.insert(plugParts, label)
+			end
+			if entry.plugs.import then
+				local label = "`import`"
+				if entry.plugs.import == "inherited" then
+					label ..= " (inherited)"
+				end
+				table.insert(plugParts, label)
+			end
+			local plugsText = table.concat(plugParts, ", ")
+			local descText = if entry.description then cell(entry.description) else ""
+			table.insert(
+				lines,
+				`| \`{cell(entry.id)}\` | {cell(entry.version)} | {keyText} | {extendsText} | {plugsText} | {descText} |`
+			)
 		end
 	end
 

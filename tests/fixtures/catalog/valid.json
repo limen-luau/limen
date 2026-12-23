@@ -30,6 +30,15 @@
 			}
 		}
 	],
+	"kinds": [
+		{
+			"id": "example-pack/report",
+			"version": "0.1.0",
+			"key": { "field": "number", "inherited": false },
+			"plugs": { "status": "declared", "import": "inherited" },
+			"description": "Structured report kind."
+		}
+	],
 	"matrix": [
 		{
 			"id": "example-pack",

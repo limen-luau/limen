@@ -919,6 +919,27 @@ local CatalogPack = check.record({
 	kindBases = { check = check.map(Id, check.stringWhere(qualifiedKind)), optional = true },
 })
 
+local CatalogPlugOrigin = check.oneOf({ "declared", "inherited" })
+
+local CatalogKindKey = check.record({
+	field = { check = Text },
+	inherited = { check = check.boolean() },
+})
+
+local CatalogKindPlugs = check.record({
+	status = { check = CatalogPlugOrigin, optional = true },
+	import = { check = CatalogPlugOrigin, optional = true },
+})
+
+local CatalogKind = check.record({
+	id = { check = check.stringWhere(qualifiedKind) },
+	version = { check = check.stringWhere(version) },
+	key = { check = CatalogKindKey, optional = true },
+	extends = { check = check.stringWhere(kindRef), optional = true },
+	plugs = { check = CatalogKindPlugs },
+	description = { check = Text, optional = true },
+})
+
 local CatalogMatrixRow = check.record({
 	id = { check = Id },
 	version = { check = check.stringWhere(version) },
@@ -951,6 +972,7 @@ local Catalog = check.record({
 	version = { check = versionOne },
 	sockets = { check = check.array(CatalogSocket) },
 	packs = { check = check.array(CatalogPack) },
+	kinds = { check = check.array(CatalogKind) },
 	matrix = { check = check.array(CatalogMatrixRow) },
 	target = { check = CatalogTarget, optional = true },
 })
