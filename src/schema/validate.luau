@@ -5,30 +5,28 @@
 
 local check = require("./check")
 local compat = require("./compat")
+local kindMod = require("./kind")
+local packid = require("./packid")
 local types = require("./types")
 
 export type Issues = check.Issues
 
 local function id(value: string): string?
-	if not string.match(value, "^[a-z][a-z0-9%-]*$") or string.find(value, "--", 1, true) or string.sub(value, -1) == "-" then
+	if not packid.isId(value) then
 		return "is not an id: use lowercase words joined by single hyphens, like technical-writer"
 	end
 	return nil
 end
 
 local function version(value: string): string?
-	if not string.match(value, "^%d+%.%d+%.%d+$") then
+	if not packid.isVersion(value) then
 		return "is not a version: use major.minor.patch, like 0.1.0"
 	end
 	return nil
 end
 
 local function packRef(value: string): string?
-	local name, at = string.match(value, "^([^@]+)@(.+)$")
-	if not name or not at or id(name) or version(at) then
-		return "is not a pack reference: use id@version, like base@0.2.0"
-	end
-	return nil
+	return packid.validateRef(value)
 end
 
 -- Shared by globs and plain paths: relative, `/`-separated, no step outside.
@@ -83,6 +81,8 @@ local function fileIn(extension: string): (string) -> string?
 end
 
 local Id = check.stringWhere(id)
+local PackId = check.stringWhere(packid.validate)
+local SourceKey = check.stringWhere(packid.validateSourceKey)
 local Text = check.string()
 local Glob = check.stringWhere(glob)
 local TargetGlobs = check.map(Id, check.array(Glob, true))
@@ -171,7 +171,7 @@ local PackCheck = check.record({
 })
 
 local Pack = check.record({
-	id = { check = Id },
+	id = { check = PackId },
 	version = { check = check.stringWhere(version) },
 	extends = { check = check.array(PackRef) },
 	roles = { check = check.array(check.stringWhere(fileIn(".json"))) },
@@ -277,17 +277,16 @@ local function targetPack(value: string): string?
 	end
 	local reason = packRef(value)
 	if reason then
-		return "is not a pack reference or local path: use id@version, like base@0.2.0, or a path starting ./"
+		if string.match(value, "^@jig/") then
+			return reason
+		end
+		return "is not a pack reference or local path: use <id>@<version>, @<library>/<pack>@<version>, or a path starting ./"
 	end
 	return nil
 end
 
 local function seatKey(value: string): string?
-	local name = string.match(value, "^jig/(.+)$") or value
-	if string.find(name, "/", 1, true) or id(name) then
-		return "is not a seat key: use jig/<name> or a pack id, like jig/layers"
-	end
-	return nil
+	return packid.validateSeatKey(value)
 end
 
 local PackSource = check.stringWhere(function(value: string): string?
@@ -314,17 +313,23 @@ local function jsonObject(value: unknown, path: string, issues: check.Issues)
 end
 
 local function kindRef(value: string): string?
-	local pack, name, at = string.match(value, "^([^/@]+)/([^/@]+)@(.+)$")
-	if not pack or not name or not at or id(pack) or id(name) or version(at) then
-		return "is not a kind reference: use <pack>/<kind>@<version>, like example/report@1.0.0"
+	if string.match(value, "^@jig/") then
+		return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+	end
+	local pack, name, at = kindMod.parseRef(value)
+	if not pack or not name or not at then
+		return "is not a kind reference: use <pack>/<kind>@<version> or @<library>/<pack>/<kind>@<version>"
 	end
 	return nil
 end
 
 local function qualifiedKind(value: string): string?
-	local pack, name = string.match(value, "^([^/]+)/([^/]+)$")
-	if not pack or not name or id(pack) or id(name) then
-		return "is not a qualified kind id: use <pack>/<kind>, like example/report"
+	if string.match(value, "^@jig/") then
+		return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+	end
+	local pack, name = kindMod.parseQualified(value)
+	if not pack or not name then
+		return "is not a qualified kind id: use <pack>/<kind> or @<library>/<pack>/<kind>"
 	end
 	return nil
 end
@@ -388,7 +393,7 @@ local Target = check.record({
 	record = { check = Id, optional = true },
 	review = { check = check.array(Text, true), optional = true },
 	checks = { check = check.array(Check, true), optional = true },
-	sources = { check = check.map(Id, PackSource), optional = true },
+	sources = { check = check.map(SourceKey, PackSource), optional = true },
 	seats = { check = check.map(check.stringWhere(seatKey), PackSeat), optional = true },
 })
 
@@ -480,7 +485,7 @@ local SnapshotRole = check.record({
 })
 
 local PolicyLayer = check.record({
-	pack = { check = Id },
+	pack = { check = PackId },
 	source = { check = Text },
 })
 
@@ -909,7 +914,7 @@ local function CatalogContributions(value: unknown, path: string, issues: check.
 end
 
 local CatalogPack = check.record({
-	id = { check = Id },
+	id = { check = PackId },
 	version = { check = check.stringWhere(version) },
 	location = { check = Text },
 	origin = { check = CatalogOrigin },
@@ -941,14 +946,14 @@ local CatalogKind = check.record({
 })
 
 local CatalogMatrixRow = check.record({
-	id = { check = Id },
+	id = { check = PackId },
 	version = { check = check.stringWhere(version) },
 	location = { check = Text },
 	sockets = { check = check.map(Text, check.boolean()) },
 })
 
 local CatalogLayer = check.record({
-	id = { check = Id },
+	id = { check = PackId },
 	version = { check = check.stringWhere(version) },
 	location = { check = Text },
 	person = { check = check.boolean() },
@@ -978,15 +983,29 @@ local Catalog = check.record({
 })
 
 local function qualifiedCheckId(value: string): string?
+	local rest = value
+	if string.sub(value, 1, 1) == "@" then
+		local lib, tail = string.match(value, "^@([^/]+)/(.+)$")
+		if not lib or not tail then
+			return "is not a qualified check id: use <pack>/<check>, <namespace>/<pack>/<check>, or @<library>/<pack>/<check>"
+		end
+		if lib == packid.RESERVED_LIBRARY then
+			return 'uses reserved library name "jig", which belongs to the @jig pack helper API'
+		end
+		if id(lib) ~= nil then
+			return "is not a qualified check id: use <pack>/<check>, <namespace>/<pack>/<check>, or @<library>/<pack>/<check>"
+		end
+		rest = tail
+	end
 	local count = 0
-	for segment in string.gmatch(value .. "/", "([^/]*)/") do
+	for segment in string.gmatch(rest .. "/", "([^/]*)/") do
 		count += 1
 		if id(segment) ~= nil then
-			return "is not a qualified check id: use <pack>/<check> or <namespace>/<pack>/<check>"
+			return "is not a qualified check id: use <pack>/<check>, <namespace>/<pack>/<check>, or @<library>/<pack>/<check>"
 		end
 	end
 	if count < 2 then
-		return "is not a qualified check id: use <pack>/<check> or <namespace>/<pack>/<check>"
+		return "is not a qualified check id: use <pack>/<check>, <namespace>/<pack>/<check>, or @<library>/<pack>/<check>"
 	end
 	return nil
 end

@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/pack.json",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"layer": "socket",
 	"title": "Pack manifest",
 	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides, launchers and document kinds, optional guides and checks declared for seated runs, plus entries removed from lower layers.",
@@ -10,8 +10,8 @@
 	"additionalProperties": false,
 	"properties": {
 		"id": {
-			"$ref": "schema:/common.json#/$defs/id",
-			"description": "Unique identifier for this pack."
+			"$ref": "schema:/common.json#/$defs/packId",
+			"description": "Unique identifier for this pack, flat or @<library>/<pack>."
 		},
 		"version": {
 			"$ref": "schema:/common.json#/$defs/version",

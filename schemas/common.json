@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/common.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Common format primitives",
 	"description": "Shared value shapes referenced by published format schemas: non-empty strings, non-negative numbers, identifiers, identifier lists, versions, pack references, relative paths, directories, sibling paths, globs, and per-target glob maps.",
@@ -37,10 +37,31 @@
 			"type": "string",
 			"pattern": "^(?:>=|<=|>|<|=|\\^|~)?[0-9]+\\.[0-9]+\\.[0-9]+(?: +(?:>=|<=|>|<|=|\\^|~)?[0-9]+\\.[0-9]+\\.[0-9]+)*(?: *\\|\\| *(?:>=|<=|>|<|=|\\^|~)?[0-9]+\\.[0-9]+\\.[0-9]+(?: +(?:>=|<=|>|<|=|\\^|~)?[0-9]+\\.[0-9]+\\.[0-9]+)*)*$"
 		},
-		"packRef": {
-			"description": "Pinned pack reference in id@version form.",
+		"packId": {
+			"description": "Pack identifier: either a flat lowercase hyphenated id or a library-qualified @<library>/<pack> id (library name jig is reserved).",
 			"type": "string",
-			"pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[0-9]+\\.[0-9]+\\.[0-9]+$"
+			"pattern": "^(?:@[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+			"not": {
+				"type": "string",
+				"pattern": "^@jig/"
+			}
+		},
+		"sourceKey": {
+			"description": "Key in target.sources: a flat pack id or a @<library> name (library name jig is reserved).",
+			"type": "string",
+			"pattern": "^@?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+			"not": {
+				"const": "@jig"
+			}
+		},
+		"packRef": {
+			"description": "Pinned pack reference in <id>@<version> or @<library>/<pack>@<version> form.",
+			"type": "string",
+			"pattern": "^(?:@[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[0-9]+\\.[0-9]+\\.[0-9]+$",
+			"not": {
+				"type": "string",
+				"pattern": "^@jig/"
+			}
 		},
 		"relativePath": {
 			"description": "A /-separated path relative to its root, with no drive prefix, backslashes, empty segments, or . / .. segments.",

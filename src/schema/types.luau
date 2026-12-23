@@ -9,7 +9,7 @@ export type Glob = string
 -- Globs per target, keyed by target id.
 export type TargetGlobs = { [string]: { Glob } }
 
--- "id@1.2.3" (a pack in jig's repository) or "./..." (resolved from .jig/).
+-- "<id>@1.2.3", "@<library>/<pack>@1.2.3", or "./..." (resolved from .jig/).
 export type PackRef = string
 
 export type Role = {
@@ -249,11 +249,11 @@ export type Target = {
 	environment: { Glob }?,
 	-- Standing commands that must pass on any change to the target.
 	checks: { Check }?,
-	-- Pack repositories keyed by pack id: a git URL, or a path to a repository
-	-- (absolute, or relative to `.jig/`).
+	-- Pack and library repositories keyed by flat pack id or `@<library>`: a
+	-- git URL, or a path to a repository (absolute, or relative to `.jig/`).
 	sources: { [string]: string }?,
-	-- Seated packs keyed by `jig/<name>` (bundled) or `<id>` (sourced), whose
-	-- checks run after the target's.
+	-- Seated packs keyed by `jig/<name>` (bundled), `<id>` (flat sourced), or
+	-- `@<library>/<pack>` (library sourced), whose checks run after the target's.
 	seats: { [string]: PackSeat }?,
 	-- Where a run's worktrees of the target go, relative to its checkout;
 	-- `{id}` is the target's id. "../{id}-runs" when absent.

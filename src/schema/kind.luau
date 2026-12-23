@@ -5,6 +5,7 @@
 -- any schema constraint of its base kind. Pure Luau.
 
 local checker = require("./checker")
+local packid = require("./packid")
 local types = require("./types")
 
 local kind = {}
@@ -28,33 +29,43 @@ local function sortedKeys(map: { [string]: any }): { string }
 	return keys
 end
 
-local function isId(value: string): boolean
-	if not string.match(value, "^[a-z][a-z0-9%-]*$") or string.find(value, "--", 1, true) or string.sub(value, -1) == "-" then
-		return false
-	end
-	return true
-end
-
-local function isVersion(value: string): boolean
-	return string.match(value, "^%d+%.%d+%.%d+$") ~= nil
-end
-
--- Splits `<pack>/<kind>@<version>` into pack, id, version, or nil when malformed.
-function kind.parseRef(ref: string): (string?, string?, string?)
-	local pack, id, ver = string.match(ref, "^([^/@]+)/([^/@]+)@(.+)$")
-	if not pack or not id or not ver or not isId(pack) or not isId(id) or not isVersion(ver) then
-		return nil, nil, nil
-	end
-	return pack, id, ver
-end
-
--- Splits `<pack>/<kind>` into pack, id, or nil when malformed.
+-- Splits `<pack>/<kind>` or `@<library>/<pack>/<kind>` into pack id and kind
+-- id, or nil when malformed.
 function kind.parseQualified(name: string): (string?, string?)
-	local pack, id = string.match(name, "^([^/]+)/([^/]+)$")
-	if not pack or not id or not isId(pack) or not isId(id) then
+	if string.sub(name, 1, 1) == "@" then
+		local lib, pack, id = string.match(name, "^@([^/@]+)/([^/@]+)/([^/@]+)$")
+		if
+			not lib
+			or not pack
+			or not id
+			or lib == packid.RESERVED_LIBRARY
+			or not packid.isId(lib)
+			or not packid.isId(pack)
+			or not packid.isId(id)
+		then
+			return nil, nil
+		end
+		return `@{lib}/{pack}`, id
+	end
+	local pack, id = string.match(name, "^([^/@]+)/([^/@]+)$")
+	if not pack or not id or not packid.isId(pack) or not packid.isId(id) then
 		return nil, nil
 	end
 	return pack, id
+end
+
+-- Splits `<pack>/<kind>@<version>` or `@<library>/<pack>/<kind>@<version>` into
+-- pack id, kind id, and version, or nil when malformed.
+function kind.parseRef(ref: string): (string?, string?, string?)
+	local qualified, ver = string.match(ref, "^(.+)@([^@]+)$")
+	if not qualified or not ver or not packid.isVersion(ver) then
+		return nil, nil, nil
+	end
+	local pack, id = kind.parseQualified(qualified)
+	if not pack or not id then
+		return nil, nil, nil
+	end
+	return pack, id, ver
 end
 
 -- Compares two `major.minor.patch` versions: -1 if a < b, 0 if equal, 1 if a > b.

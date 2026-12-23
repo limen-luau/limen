@@ -7,6 +7,7 @@ local install = require("@self/install")
 local kind = require("@self/kind")
 local load = require("@self/load")
 local locate = require("@self/locate")
+local packid = require("@self/packid")
 local regex = require("@self/regex")
 local types = require("@self/types")
 local validate = require("@self/validate")
@@ -126,5 +127,6 @@ return table.freeze({
 	load = load,
 	locate = locate,
 	merge = merge,
+	packid = packid,
 	person = person,
 })
