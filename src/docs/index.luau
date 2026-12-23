@@ -536,6 +536,7 @@ local INTERNAL_BRIEF_KEYS: { [string]: boolean } = {
 	task = true,
 	path = true,
 	frontmatter = true,
+	extra = true,
 }
 
 local function briefFrontmatterOf(view: workflow.View): { [string]: unknown }?
@@ -576,6 +577,14 @@ local function briefFrontmatterOf(view: workflow.View): { [string]: unknown }?
 			if typeof(key) == "string" and not INTERNAL_BRIEF_KEYS[key] then
 				extracted[key] = value
 				anyField = true
+			end
+		end
+		if typeof(stateBrief.extra) == "table" then
+			for key, value in stateBrief.extra :: { [string]: unknown } do
+				if typeof(key) == "string" and extracted[key] == nil then
+					extracted[key] = value
+					anyField = true
+				end
 			end
 		end
 		if anyField then

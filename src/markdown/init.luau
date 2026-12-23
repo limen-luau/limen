@@ -107,10 +107,18 @@ function markdown.parse(source: string): Page
 	if lines[1] == "---" then
 		for index = 2, #lines do
 			if lines[index] == "---" then
+				local currentKey: string? = nil
 				for at = 2, index - 1 do
-					local key, value = string.match(lines[at], "^(%w+):%s*(.-)%s*$")
+					local key, value = string.match(lines[at], "^([%w_%-%.]+):%s*(.-)%s*$")
 					if key and value then
 						frontmatter[key] = (string.gsub(string.gsub(value, '^["\']', ""), '["\']$', ""))
+						currentKey = key
+					elseif currentKey and string.match(lines[at], "^%s+%S") then
+						local line = string.match(lines[at], "^%s*(.-)%s*$") :: string
+						local existing = frontmatter[currentKey]
+						frontmatter[currentKey] = if existing == "" then line else `{existing}\n{line}`
+					else
+						currentKey = nil
 					end
 				end
 				first = index + 1

@@ -11,15 +11,15 @@
 --   workflow: sprint
 --   budget: { "usd": 3, "turns": 80 }
 --   allow: ["make test"]
---   milestone: storage
 --   ---
 --
 --   # A title
 --
 --   ## Read, ## Scope, ## Deferred, ## Traps, ## Done when, ## Flag
 --
--- `id` names the one unit of work, and its record. `milestone`, optional,
--- groups records. The `# title` comes first after the front matter. `budget`
+-- `id` names the one unit of work, and its record. Front matter fields the
+-- core does not own pass through untouched in `extra`. The `# title` comes
+-- first after the front matter. `budget`
 -- and `allow` are JSON: an object of numbers and a list of strings. A budget
 -- names the most a session may spend, `usd`, and may cap its `turns`. Every
 -- fenced `sh` block under `Done when` is a command the work must pass, run in
@@ -59,8 +59,8 @@ export type Brief = {
 	budget: { usd: number, turns: number? },
 	-- The commands a session may run.
 	allow: { string },
-	-- What the brief's record is grouped under, when it is grouped.
-	milestone: string?,
+	-- Front matter fields the core does not own, kept untouched.
+	extra: { [string]: string },
 	title: string,
 	-- Each section's text, by its heading, as written.
 	sections: { [string]: string },
@@ -77,6 +77,10 @@ export type Brief = {
 }
 
 local FIELDS = { "id", "target", "role", "base", "workflow", "budget", "allow" }
+local OWNED: { [string]: boolean } = {}
+for _, field in FIELDS do
+	OWNED[field] = true
+end
 local HEADINGS = { "Read", "Scope", "Deferred", "Traps", "Done when", "Flag" }
 local SHELLS = { sh = true, bash = true, shell = true }
 
@@ -252,9 +256,11 @@ function brief.parse(text: string): (Brief?, { string })
 	if fm.id and not string.match(fm.id, "^[a-z0-9][a-z0-9%-]*$") then
 		table.insert(issues, `brief.id: "{fm.id}" is not an id: use lowercase words joined by hyphens`)
 	end
-	-- Records are grouped in a folder named for the milestone, so it is one name.
-	if fm.milestone and fm.milestone ~= "" and not string.match(fm.milestone, "^[%w][%w_%.%-]*$") then
-		table.insert(issues, `brief.milestone: "{fm.milestone}" is not a folder name: use letters, digits, _, . and -`)
+	local extra: { [string]: string } = {}
+	for key, value in fm do
+		if not OWNED[key] then
+			extra[key] = value
+		end
 	end
 	-- The title is the brief's first line after its front matter, as an H1.
 	local afterFrontMatter = string.gsub(normalized, "^%-%-%-\n.-\n%-%-%-\n", "") :: string
@@ -363,7 +369,7 @@ function brief.parse(text: string): (Brief?, { string })
 		workflow = fm.workflow,
 		budget = budget :: { usd: number, turns: number? },
 		allow = allow :: { string },
-		milestone = if fm.milestone and fm.milestone ~= "" then fm.milestone :: string else nil,
+		extra = extra,
 		title = title :: string,
 		sections = sections,
 		commands = commands,
