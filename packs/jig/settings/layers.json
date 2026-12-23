@@ -1,5 +1,5 @@
 {
-	"skip": [".git", ".jig", "scratch", "runs"],
+	"skip": [".git", ".jig", "scratch", "runs", "local"],
 	"extensions": [".luau", ".lua"],
 	"rules": [
 		{
