@@ -252,12 +252,12 @@ path-boundary checks, creating or reading `.jig/local/run/packet.md` keeps the
 working tree clean and never registers as work output.
 
 The packet is plain Markdown containing the role, workspace, brief sections,
-notes anchored to readable files, embedded Markdown guides from `reads.pack`,
-any incoming handoff, any active reviewer send-back, retry, or client resume
-note, allowed commands, checks with their claims (using a gate node's declared `claim`,
-built-in claims for built-in gates, or a generic exit-zero fallback for script
-gates without `claim`), output file locations for the commit plan or handoff,
-and the finishing command. It names no client and
+notes anchored to readable files, embedded Markdown guides from `reads.pack`
+and seated packs, any incoming handoff, any active reviewer send-back, retry,
+or client resume note, allowed commands, checks with their claims (using a gate
+node's declared `claim`, built-in claims for built-in gates, or a generic
+exit-zero fallback for script gates without `claim`), output file locations for
+the commit plan or handoff, and the finishing command. It names no client and
 no client-specific tools. Rendering deterministically from `packets/*.json`,
 `.jig/local/run/packet.md` and `jig work show` emit identical bytes matching
 the hash in `awaiting.json`, and `jig work show` prints the packet verbatim for
@@ -296,33 +296,54 @@ forward a note also resolve and attach the operator's sender identity.
 ### Embedded guides
 
 Because agents work inside isolated workspaces where external pack folders may
-be inaccessible, packets embed Markdown guides listed in a role's `reads.pack`
-directly into context:
+be inaccessible, packets embed both role Markdown guides listed in a role's
+`reads.pack` and active Markdown guides declared in `guides` by packs seated
+for the target directly into context:
 
-- **Layer resolution and wildcards:** Before opening a packet or session, each
+- **Role guides (`reads.pack`):** Before opening a packet or session, each
   entry in `reads.pack` (defaulting to empty) resolves across active pack
   layers, including project-local packs with higher layers overriding lower
   ones at the same pack-relative path. Both literal paths and `*` / `?`
   wildcards are supported. Matches within a wildcard sort lexicographically,
-  and duplicates across entries appear once in encounter order.
-- **Existence checks and Markdown filtering:** Every literal path must exist in
-  at least one active pack layer, and every wildcard must match at least one
-  file. Missing entries or unmatched wildcards fail node opening before writing
-  a packet or starting a session, naming the role, pack, and unresolved entry.
-  Only files ending in `.md` or `.markdown` (case-insensitive) are embedded;
-  non-Markdown entries are checked for existence and excluded from rendering.
-- **Rendering and normalization:** Each resolved Markdown guide is embedded
-  whole with no truncation. Line endings convert from CRLF to LF and trailing
-  blank lines are stripped. Guides appear under a level-2 `Guides` heading
-  between the task section and the handed-over section, each under a level-3
-  heading naming its pack-relative path. When zero Markdown files resolve, both
-  the `Guides` section and the packet's `guides` field are omitted.
+  and duplicates across entries appear once in encounter order. Every literal
+  path must exist in at least one active pack layer, and every wildcard must
+  match at least one file; missing entries or unmatched wildcards fail node
+  opening before writing a packet or starting a session, naming the role, pack,
+  and unresolved entry. Only files ending in `.md` or `.markdown`
+  (case-insensitive) are embedded; non-Markdown entries are checked for
+  existence and excluded from rendering.
+- **Seated pack guides:** Every agent step (coding sessions, siloed writing,
+  and handoffs) receives all active guides from each pack seated for that
+  target, loaded without personal user layers so individual overrides cannot
+  leak into project-seated guidance (see
+  [packs.md#seated-packs](packs.md#seated-packs)). Extending layers reusing a
+  guide identifier override the earlier entry in place, and seat `off`
+  exclusions filter after layer composition so disabling an identifier
+  suppresses whichever layer's definition prevailed without exposing shadowed
+  lower-layer text. Because opening an agent packet loads seated packs
+  immediately, seat errors such as pinned version mismatches, missing guides,
+  or unknown `off` exclusions abort before the agent session begins; version
+  drift occurring after packet creation is still rejected during post-work
+  command checks.
+- **Rendering and normalization:** Both role guides and seated guides are
+  embedded verbatim with no truncation, converting CRLF line endings to LF and
+  stripping trailing newlines. Embedded guides appear under a level-2 `Guides`
+  heading between the task section and the handed-over section. Role guides
+  render first, each under a level-3 heading naming its pack-relative path;
+  seated guides follow, sorted by seat key and composed order, each under a
+  level-3 heading combining the owning layer pack identifier, a slash, and the
+  guide identifier (`<pack>/<id>`). Combined seated guide byte size appears
+  only in structured packet provenance (`sources.seatedGuidesBytes`) and never
+  inside rendered Markdown. When zero role guides and zero active seated guides
+  exist, the `Guides` section is omitted.
 - **Clearance interaction:** Embedding a guide in a receiver role's packet does
   not cause `clearance` to reject a handoff that avoids repeating restricted
   terms from that guide.
 
-On-demand guide loading and enforcing a byte or token budget on embedded guides
-are not built yet.
+On-demand guide loading, enforcing a byte or token budget on embedded guides,
+scoping seated guides to specific agent roles, parameterizing seated guide text
+from seat settings, and printing combined seated guide byte totals inline in
+rendered Markdown are not built yet.
 
 ### Packet rules and versioning
 
@@ -350,10 +371,10 @@ which is `8` words):
   for `clearance`, storing `false` explicitly when absent so workflow overrides
   that remove `clearance` suppress the rule cleanly; fallback rendering checks
   by check identifier and claim text.
-- **Exact-form command invocation:** Packets at version `10` or with an
-  unspecified version print each brief-permitted command verbatim on its own
-  indented line without bullets or backticks for direct copying, alongside a
-  client-neutral notice instructing agents to invoke commands strictly as
+- **Exact-form command invocation:** Packets at version `10` or later, or with
+  an unspecified version, print each brief-permitted command verbatim on its
+  own indented line without bullets or backticks for direct copying, alongside
+  a client-neutral notice instructing agents to invoke commands strictly as
   printed from the workspace root because alternate slash styles, invocation
   operators, or directory changes are rejected. The exact-form notice appears
   even on packets that list only built-in workflow commands because built-in
@@ -362,14 +383,16 @@ which is `8` words):
   stored packets pinned to version `9` or earlier keep bulleted command
   formatting and omit the exact-form directive.
 
-The packet format version (`nodes.PACKET`) is `10`. Opened packets record
+The packet format version (`nodes.PACKET`) is `11`. Opened packets record
 `noteForbids` (the active `launch.ANYTHING` pattern), `handoff.clearance` on
 handoff nodes (`clearance.RUN` when guarded by `clearance`, or `false` when
-absent), optional `guides` when Markdown guides resolve, optional `told` when
+absent), optional `guides` when role Markdown guides resolve, optional
+`seatedGuides` when active seated guides apply, optional `told` when
 an active send-back, retry, or client resume note applies (carrying sender
 identity `by`, message text `note`, optional target node id `to`, and optional
 originating review id `from`), and a top-level `sources` object holding provenance for
-every assembled part (see [Packet provenance](#packet-provenance)). When `told`
+every assembled part (see [Packet provenance](#packet-provenance)). Stored
+version `10` packets render identically without seated guides. When `told`
 is absent, `nodes.render` omits the reviewer-note section. When `told` is
 present, `nodes.render` formats the reviewer-note line with both target node
 and originating review when both `to` and `from` are set, with target node
@@ -394,17 +417,18 @@ unversioned packets fall back to active defaults (`launch.ANYTHING`, and
 | `jig work show` | CLI subcommand (`jig work show [<run>]`) | Writes the active attempt's rendered packet verbatim to stdout for manual sessions and serves as the fallback command when the workspace packet file is unreadable |
 | `launch.forbids` | `(pattern?: string) -> string[]` | Defaults to `launch.ANYTHING`; converts a negated bracketed character class into readable English labels |
 | `clearance.copyRule` | `(run?: number) -> string` | Defaults to `clearance.RUN` (`8`); emits singular wording for `1` and plural for any other count |
-| `nodes.PACKET` | `number` | Integer packet format version (`10`), controlling whether verbatim indented brief commands and the exact-form invocation notice are emitted |
-| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources`. At version `10` or when the packet version is omitted, prints each brief-permitted command verbatim on its own indented line without bullets or backticks and emits the client-neutral exact-form invocation notice (even when only built-in workflow commands are present); packets pinned to version `9` or earlier keep bulleted command formatting and omit the exact-form notice. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or later or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
+| `nodes.PACKET` | `number` | Integer packet format version (`11`), supporting embedded seated guides while keeping stored version `10` rendering unchanged |
+| `nodes.render` | `(packet: Packet) -> string` | Renders packet data to Markdown with version-gated fallback defaults, excluding all provenance fields from `sources` (including `seatedGuidesBytes`). Renders role guides from `guides` first under level-3 path headings and seated guides from `seatedGuides` after them under level-3 `<pack>/<id>` headings. At version `10` or later, or when the packet version is omitted, prints each brief-permitted command verbatim on its own indented line without bullets or backticks and emits the client-neutral exact-form invocation notice (even when only built-in workflow commands are present); packets pinned to version `9` or earlier keep bulleted command formatting and omit the exact-form notice. Omits the reviewer-note section when `told` is absent, formatting it with target node and originating review when both are set, target node alone when `from` is absent, or single-stage wording when neither is present. Appends one client-rejection guidance sentence beneath the commands listing on reopened non-handoff packets at version `9` or later or when packet version is unspecified, leaving initial packets, handoff packets, and version `8` or earlier packets unchanged |
 | `Packet.noteForbids` | optional `string` | Set to `launch.ANYTHING` on opened packets and as fallback on version 5+ and unversioned packets; omitted on versions 1 through 4 unless explicitly set |
 | `Packet.handoff.clearance` | optional `number` or `false` | Set to `clearance.RUN` when `clearance` applies and `false` when absent; version 5+ and unversioned packets default to `clearance.RUN` unless checks are listed without `clearance` |
-| `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero Markdown guides resolve |
+| `Packet.guides` | optional array of guide records | Present when Markdown guides resolve from `reads.pack`, each holding a pack-relative path and text; omitted when zero role Markdown guides resolve |
+| `Packet.seatedGuides` | optional array of seated guide records | Present when active seated guides apply to the target, ordered by seat key and composed order; each entry holds seat key, owning layer pack identifier, guide identifier, pack-relative path, claim, and full guide text; omitted when no active seated guides exist |
 | `Packet.told` | optional reviewer-note record | Absent when no active send-back, retry, or client resume message applies; holds sender identity (`by`), message text (`note`), optional target node id (`to`, set to the agent node identifier for client resume notes), and optional originating review id (`from`) |
-| `Packet.sources` | provenance object | Always present on version 7 and later packets; holds provenance for workflow, target, layers, role, policies, guides, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
+| `Packet.sources` | provenance object | Always present on version 7 and later packets; holds provenance for workflow, target, layers, role, policies, guides, seated guide byte total, checks, seats, schema, and launcher (see [Packet provenance](#packet-provenance)) |
 
 ### Packet provenance
 
-Packet data records (`packets/<node>-<attempt>.json`, format version `10`)
+Packet data records (`packets/<node>-<attempt>.json`, format version `11`)
 include a top-level `sources` object recording where every assembled part of
 the packet came from. Rendered Markdown packets (`packets/<node>-<attempt>.md`,
 `.jig/local/run/packet.md`, and `jig work show`) omit all provenance fields so
@@ -426,16 +450,17 @@ cross-machine viewers need local path mapping when re-hashing files outside a
 pack layer.
 
 Session packets record the workflow, target, composed pack layers, active role,
-applied policies, embedded Markdown guides, node checks, seated packs, and
-client launcher. Handoff packets include the same shared provenance plus the
-handoff output schema under `sources.schema`, omitting unused `policies` and
-`guides`. Whenever a layer, role, role layer, policy, guide, launcher, seated
-pack, or seated check comes from an installed external pack declared in
-`target.sources`, its provenance entry also records the normalized `source`
-string and full git `commit` SHA from `.jig/jig.lock`; entries from bundled and
-local packs omit both fields. Repository-sourced packet inputs that originate
-outside pack layers, such as project notes and run briefs, are not cataloged
-under `sources`.
+applied policies, embedded Markdown guides (both role and seated), node checks,
+seated packs, and client launcher. Handoff packets include the same shared
+provenance plus the handoff output schema under `sources.schema`, omitting
+unused `policies` (and omitting `guides` and `seatedGuidesBytes` when no active
+seated guides apply). Whenever a layer, role, role layer, policy, guide,
+launcher, seated pack, or seated check comes from an installed external pack
+declared in `target.sources`, its provenance entry also records the normalized
+`source` string and full git `commit` SHA from `.jig/jig.lock`; entries from
+bundled and local packs omit both fields. Repository-sourced packet inputs that
+originate outside pack layers, such as project notes and run briefs, are not
+cataloged under `sources`.
 
 - **Roles and policies:** Because roles and policies can be patched across
   multiple pack layers, `sources.role` records both the winning layer and the
@@ -446,9 +471,16 @@ under `sources`.
   appear on write-profile session nodes, and comment rules (`comments`) appear
   when the node carries the `comments` check.
 - **Guides:** `sources.guides` lists embedded Markdown guides in resolution
-  order with each guide's winning layer. Non-Markdown files listed in
-  `reads.pack` are verified for existence without being embedded, so their
-  origins and hashes do not appear in `sources.guides`.
+  order, covering both role guides (with each guide's winning layer) and seated
+  guides (each recording seat key, guide identifier, owning layer pack
+  identifier, version, layer-relative file, SHA-256 digest, byte length, and
+  optional `source` and `commit` when drawn from an installed pack).
+  Non-Markdown files listed in `reads.pack` are verified for existence without
+  being embedded, so their origins and hashes do not appear in
+  `sources.guides`. When seated guides are embedded,
+  `sources.seatedGuidesBytes` sums the byte lengths of all embedded seated
+  guide texts in structured provenance metadata alone, keeping rendered
+  Markdown untouched.
 - **Checks and seated packs:** Because different checks resolve against
   different roots, `sources.checks` classifies every node check as `builtin`,
   `workflow`, `target`, or `seated`. Built-in checks and target-declared
@@ -456,9 +488,11 @@ under `sources`.
   record only `id` and `kind`, with target checks covered indirectly by
   `sources.target.sha256`. Workflow command-list checks record a root-relative
   `file` and `sha256` only when their command invokes a script via the `{jig}`
-  placeholder; arbitrary external commands record only `id` and `kind`. Seated
-  pack summaries (`sources.seats`) and target or seated check entries are
-  populated only when the node carries the `commands` check. Each seated check
+  placeholder; arbitrary external commands record only `id` and `kind`. Target
+  and seated check entries in `sources.checks` are populated only when the node
+  carries the `commands` check, whereas seated pack summaries
+  (`sources.seats`) are populated whenever seated checks or seated guides apply
+  and carry each seat's configured `off` list when set. Each seated check
   hashes the first script referenced inside its layer directory via `{pack}`,
   falling back to the layer manifest digest when no bundled script is
   referenced.
@@ -474,16 +508,17 @@ under `sources`.
 
 | Field | Presence | Shape and rules |
 | :--- | :--- | :--- |
-| `packet` | Always present | Integer packet format version (`10`) |
+| `packet` | Always present | Integer packet format version (`11`) |
 | `sources` | Always present on version 7 and later packets | Top-level provenance object on packet data records |
 | `sources.workflow` | Always present | Object with `id` (string) and `version` (string) naming the active workflow |
 | `sources.target` | Omitted when the run resolves no target | Object with normalized target manifest location `file` (string) and hex digest `sha256` (string) |
 | `sources.layers` | Omitted when no pack composition is loaded | Array of composed layer objects ordered lowest to highest, each with `id` (string), `version` (string), absolute directory `folder` (string), optional `person` (`true` for the personal layer), and optional `source` (normalized string) and `commit` (full git SHA) when drawn from an installed external pack |
 | `sources.role` | Omitted when no role is resolved from the loaded pack | Object with `id` (string), winning layer `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), optional `source` and `commit` when the winning layer is an installed pack, and `layers` (array of contributing layer origin objects in composition order, each with optional `source` and `commit` for installed packs) |
 | `sources.policies` | Omitted when the packet carries no policies, including handoff packets | Map from policy kind string (such as `commits` or `comments`) to an array of contributing layer entries ordered lowest to highest, each with `pack`, `version`, layer-relative `file`, `sha256`, and optional `source` and `commit` when drawn from an installed pack |
-| `sources.guides` | Omitted when no Markdown guides are embedded, including handoff packets | Array of embedded Markdown guide origins in resolution order, each with `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), and optional `source` and `commit` when drawn from an installed pack |
+| `sources.guides` | Omitted when no guides are embedded | Array of embedded Markdown guide origins covering both role and seated guides; role entries hold `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), and optional `source` and `commit`, while seated entries include seat key, guide identifier, owning pack identifier, `version`, layer-relative `file`, `sha256`, byte length, and optional `source` and `commit` when drawn from an installed pack |
+| `sources.seatedGuidesBytes` | Omitted when no seated guides are embedded | Integer summing the byte lengths of all embedded seated guide texts; recorded only in structured provenance and never inside rendered Markdown |
 | `sources.checks` | Always present (empty array when a node has no checks) | Array of check provenance objects, each with `id` (string) and `kind` (`builtin`, `workflow`, `target`, or `seated`); `workflow` entries add optional root-relative `file` and `sha256`, and `seated` entries add `seat`, `pack`, `version`, layer-relative `file`, `sha256`, and optional `source` and `commit` when drawn from an installed pack |
-| `sources.seats` | Omitted when no target seats are loaded for the node | Array of seated pack objects loaded when `commands` checking loads target seats, each with `seat` (string), `pack` (string), `version` (string), absolute directory `folder` (string), optional `source` and `commit` for installed packs, and `layers` (lowest-first layer array, with optional `source` and `commit` on installed layers) |
+| `sources.seats` | Omitted when no seated checks or seated guides apply | Array of loaded seat summary objects populated whenever seated checks or seated guides are present, each with `seat` (string), `pack` (string), `version` (string), absolute directory `folder` (string), optional configured `off` list, optional `source` and `commit` for installed packs, and `layers` (lowest-first layer array, with optional `source` and `commit` on installed layers) |
 | `sources.schema` | Present on handoff packets; omitted on session packets | Object with root-relative `file` (string) and hex digest `sha256` (string) for the handoff output schema |
 | `sources.launcher` | Omitted when the run has no client harness metadata | Object with client `id` (string) and optional declaring-pack `pack` (string), `version` (string), layer-relative `file` (string), `sha256` (string), and optional `source` and `commit` when declared by an installed pack |
 | `run.json` `harness` | Optional fields omitted when started without a pack-declared launcher | Run client metadata object carrying optional `pack` (string), `packVersion` (string), layer-relative `file` (string), and `sha256` (string) pinned at run creation |
@@ -1181,7 +1216,7 @@ field so packets never name specific clients.
 
 | Gate | Fails when |
 | :--- | :--- |
-| `commands` | Before running verification commands, re-executes in the worktree (using the worktree environment) every target `setup` step declaring `paths` globs that match a file edited during the attempt (uncommitted worktree edits or attempt commits), in declared order while preserving each step's original positional identifier; setup steps without `paths` run only during initial setup and never re-execute here. Halts on the first non-zero exit (failing immediately with the step identifier and captured output) or on any non-ignored worktree modification left behind by re-execution (tracked edits, new untracked non-ignored files, or deletions outside `.jig/`, failing immediately and listing the sorted paths), skipping all verification commands and checks in either case. When a rerun finishes cleanly, merges new git-ignored paths into the run's pinned setup `outputs`, supplies them to silo construction, and persists them immediately on the run for retries and later siloed nodes even if silo construction or verification fails (failed or dirty reruns do not update pins, and disappeared paths are not pruned). Next runs brief `Done when` commands in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Then runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every check declared by packs in `seats` in alphabetical seat-key order in the same worktree and environment. When a simple `Done when` command matches an applicable target standing check identically in executable, arguments, and normalized working directory (compared case-insensitively on Windows), the gate executes it once and surfaces that single pass or failure under both; commands containing shell operators, redirections, globs, variable or command expansions, comments, tilde prefixes, or leading environment assignments are never deduplicated, and restricted-role `Done when` commands inside a silo run independently because their working folder differs from the worktree. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Non-concurrent target standing checks run sequentially first in declared order, then eligible `concurrent: true` checks launch together when at least two exist and the runtime supports spawning child processes with cooperative scheduling (otherwise running sequentially), with each check writing an isolated command log, sibling concurrent checks finishing even when one fails, and outcomes reported by identifier in declared order. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure (scanned backward from the end of each stream). Seated checks resolve strictly offline without personal layers from jig's bundled `packs/` catalog (for `jig/` keys) or from `.jig/local/packs/<id>/` via `.jig/jig.lock` (for bare keys declared in `target.sources`), enforce `requires.jig` helper API compatibility, reject missing packs, lockfile mismatches, undeclared bare seat keys, or id/version mismatches naming both versions, provision `@jig` alias resolution on both Lune and Lute without editing pack or authored files (restoring or refreshing the stamped local isolated helper API copy and Luau alias configuration inside `.jig/local/` for installed packs, and staging bundled and non-exempt external packs without nested git metadata beside an isolated helper copy outside jig's tree in a run-scoped staging folder or a run-keyed OS temporary folder when the run directory sits inside jig's tree, sharing one staged copy across checks from one seat and pack layer within a gate run), and run unconditionally using a settings JSON file written beside the snapshot outside the worktree; when a seated check includes `{findings}` in its run arguments, jig stages a run-directory path outside the worktree, treats a missing file as a no-op, validates any written file against the findings schema after exit (discarding malformed JSON or schema violations, emitting a one-line diagnostic in `findings` and feedback, and failing the check even on exit `0`), retains valid reports in `logs/` beside the check log across both passing and failing exits using node id, attempt number, and check id (adding the seat slug on collision), and records the run-relative path in optional `findingsFile` on the seated check result (see [packs.md#seated-packs](packs.md#seated-packs)). When a run directory is configured, every executed setup rerun step, `Done when` command, target standing check, and seated check writes full verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run directory (skipped setup steps and standing checks produce no log file), records its relative log location in details alongside executed command text and exit code on setup steps and seated checks, and appends a parenthesized log location note to failing summaries and feedback while keeping bounded failure excerpts (2000 bytes for `Done when`, 40 lines for setup reruns and standing checks; see [workflows.md#command-logs](workflows.md#command-logs)). Fails on any failing or dirty setup rerun, failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries report each re-executed setup step (omitting rerun messaging when none matched) and tally brief commands, target checks, and seated checks separately (omitting seated totals when none run); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `setup` (empty array when no setup step matched), optional `setupOutputs` (omitted when no new git-ignored paths appear), optional `changed` (omitted unless a setup rerun fails cleanliness), `checks` array, and `seated` array (empty when none run) |
+| `commands` | Before running verification commands, re-executes in the worktree (using the worktree environment) every target `setup` step declaring `paths` globs that match a file edited during the attempt (uncommitted worktree edits or attempt commits), in declared order while preserving each step's original positional identifier; setup steps without `paths` run only during initial setup and never re-execute here. Halts on the first non-zero exit (failing immediately with the step identifier and captured output) or on any non-ignored worktree modification left behind by re-execution (tracked edits, new untracked non-ignored files, or deletions outside `.jig/`, failing immediately and listing the sorted paths), skipping all verification commands and checks in either case. When a rerun finishes cleanly, merges new git-ignored paths into the run's pinned setup `outputs`, supplies them to silo construction, and persists them immediately on the run for retries and later siloed nodes even if silo construction or verification fails (failed or dirty reruns do not update pins, and disappeared paths are not pruned). Next runs brief `Done when` commands in the role's workspace (mandatory even when target `checks` or `seats` exist; a brief with zero `Done when` commands fails immediately): directly in the worktree for unrestricted roles and roleless runs, or inside a temporary silo of readable files for restricted roles (deleted immediately after `Done when` finishes). Then runs all applicable target standing `checks` in the full worktree with worktree environment variables, followed by every active check declared by packs in `seats` (after applying any seat `off` exclusions) in alphabetical seat-key order in the same worktree and environment. When a simple `Done when` command matches an applicable target standing check identically in executable, arguments, and normalized working directory (compared case-insensitively on Windows), the gate executes it once and surfaces that single pass or failure under both; commands containing shell operators, redirections, globs, variable or command expansions, comments, tilde prefixes, or leading environment assignments are never deduplicated, and restricted-role `Done when` commands inside a silo run independently because their working folder differs from the worktree. Target checks with `paths` globs run only when the attempt modified a matching file; checks without `paths` always run. Non-concurrent target standing checks run sequentially first in declared order, then eligible `concurrent: true` checks launch together when at least two exist and the runtime supports spawning child processes with cooperative scheduling (otherwise running sequentially), with each check writing an isolated command log, sibling concurrent checks finishing even when one fails, and outcomes reported by identifier in declared order. Applicable target checks run to completion, pass strictly on exit `0` (baseline-relative modes are unsupported), and capture at most the trailing 40 lines of combined stdout and stderr on failure (scanned backward from the end of each stream). Seated checks resolve strictly offline without personal layers from jig's bundled `packs/` catalog (for `jig/` keys) or from `.jig/local/packs/<id>/` via `.jig/jig.lock` (for bare keys declared in `target.sources`), enforce `requires.jig` helper API compatibility, reject missing packs, lockfile mismatches, undeclared bare seat keys, unknown `off` exclusions, or id/version mismatches naming both versions, provision `@jig` alias resolution on both Lune and Lute without editing pack or authored files (restoring or refreshing the stamped local isolated helper API copy and Luau alias configuration inside `.jig/local/` for installed packs, and staging bundled and non-exempt external packs without nested git metadata beside an isolated helper copy outside jig's tree in a run-scoped staging folder or a run-keyed OS temporary folder when the run directory sits inside jig's tree, sharing one staged copy across checks from one seat and pack layer within a gate run), and run active checks (omitting any check whose identifier appears in the seat's `off` list) using a settings JSON file written beside the snapshot outside the worktree; when a seated check includes `{findings}` in its run arguments, jig stages a run-directory path outside the worktree, treats a missing file as a no-op, validates any written file against the findings schema after exit (discarding malformed JSON or schema violations, emitting a one-line diagnostic in `findings` and feedback, and failing the check even on exit `0`), retains valid reports in `logs/` beside the check log across both passing and failing exits using node id, attempt number, and check id (adding the seat slug on collision), and records the run-relative path in optional `findingsFile` on the seated check result (see [packs.md#seated-packs](packs.md#seated-packs)). When a run directory is configured, every executed setup rerun step, `Done when` command, target standing check, and seated check writes full verbatim stdout and stderr to `logs/<node>-<attempt>-<n>.log` inside the run directory (skipped setup steps and standing checks produce no log file), records its relative log location in details alongside executed command text and exit code on setup steps and seated checks, and appends a parenthesized log location note to failing summaries and feedback while keeping bounded failure excerpts (2000 bytes for `Done when`, 40 lines for setup reruns and standing checks; see [workflows.md#command-logs](workflows.md#command-logs)). Fails on any failing or dirty setup rerun, failing `Done when` command, non-zero target check, or non-zero/unstarted seated check, blocking commits and routing to `review`. Summaries report each re-executed setup step (omitting rerun messaging when none matched) and tally brief commands, target checks, and seated checks separately (omitting seated execution totals when none run), appending total and per-seat excluded check counts whenever any seated check is disabled through `off`, even when zero seated checks execute (excluding guide-only parts adds no excluded-check count); for siloed roles, summaries label `Done when` with the silo and target/seated checks with the worktree, separating failed clauses with semicolons, while unrestricted roles omit location labels. Details record `workspace` (`"silo"` or `"worktree"`), `checksWorkspace` (`"worktree"`), `setup` (empty array when no setup step matched), optional `setupOutputs` (omitted when no new git-ignored paths appear), optional `changed` (omitted unless a setup rerun fails cleanliness), `checks` array, `seated` array (empty when none run), and optional `seatedOff` array pairing each seat key with its excluded check identifiers (omitted when no seated checks are excluded) |
 | `ownership` | Any file changed ahead of base lies outside the role's `owns` globs |
 | `commit-rules` | External command-list gate script in `workflows/sprint.json` (accepting one version-1 snapshot argument; exiting `0` when all non-merge commits ahead of base satisfy the composed commit policy, `1` with findings on stdout when violated, or `2` with stderr diagnostics on execution error). Shares the pure commit evaluator with `jig commits check` and `commit` |
 | `paths` | Any tool call reported by a client's stream reader (allowed or refused) named a path outside its worktree or workspace. Because allow-list wildcards over commands taking path flags (such as `-F <path>`, `--pathspec-from-file`, or `--manifest-path`) cannot block external reads on their own, `paths` inspects file tools, redirects, existing files or folders, new paths inside existing folders, wildcards reaching existing folders, flag values, quoted and unquoted command substitutions, and unresolvable paths. Null devices (`/dev/null`, `NUL`) and search patterns naming nothing in any existing folder do not fail. Calling a project tool declared through target `bin` by its bare name passes cleanly, whereas invoking the same binary through an explicit external absolute path fails as a workspace escape (see [targets.md#tool-directories](targets.md#tool-directories)) |

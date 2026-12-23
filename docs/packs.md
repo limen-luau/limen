@@ -24,6 +24,7 @@ Later layers win by identifier.
 | A template, workflow override, or launcher | Replaced whole by a later layer's entry of the same name |
 | A pack file in `reads.pack` | Replaced by a later layer's file at the same pack-relative path |
 | A pack check | A higher layer declaring the same check `id` replaces the lower entry in place, and `{pack}` resolves to the execution directory of whichever layer declared that check |
+| A pack guide | A higher layer declaring the same guide `id` replaces the lower entry in place, and guides share one identifier namespace with pack checks |
 | A document kind | A higher layer may override a lower-layer kind identifier only by specializing that exact `<pack>/<kind>@<version>` reference (preserving base fields, required keys, headings, ordering, and constraints) or by raising its semantic version |
 
 A layer can also remove items from lower layers. In `pack.json`,
@@ -148,7 +149,7 @@ without an actual tag ref are rejected, and only exact version pins are
 accepted.
 
 To pull external packs into a target, declare an optional `sources` map in
-`.jig/jig.json` (target schema `0.8.0`) mapping each external pack identifier
+`.jig/jig.json` (target schema `0.9.0`) mapping each external pack identifier
 to its git URL or repository path, and reference the topmost packs from the
 target's `pack` pin, its local pack's `extends` list, or its `seats` map.
 Every unbundled pack reachable directly or transitively must appear in the
@@ -279,7 +280,7 @@ installed and bundled packs.
 | Programmatic install bundled packs option | Jig's built-in bundled packs directory when omitted | Optional string parameter on the programmatic install entry point overriding the bundled packs directory used when distinguishing bundled extensions from unbundled sourced packs |
 | `jig validate` | None (`<target dir>` required) | `lune run jig validate <target dir>`; composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/<id>/` against `.jig/jig.lock` digests and recorded commits without falling back to `.jig/packs/<id>/`, checks `requires.jig` host API compatibility across all loaded layers and seats, and reports any missing, partial, tampered, or mismatched install with one error advising `jig install` |
 | `target.pack` | Required; no default | Reference to a local `./`-prefixed relative pack directory under `.jig` outside `.jig/local/` (checked case-insensitively on normalized paths during installation and loading even without `sources`) or a pinned `id@version` pack; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
-| `target.sources` | Empty when omitted (all referenced packs resolve as bundled or local packs) | Optional map in `jig.json` (schema `0.8.0`) from pack `id` to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
+| `target.sources` | Empty when omitted (all referenced packs resolve as bundled or local packs) | Optional map in `jig.json` (schema `0.9.0`) from pack `id` to a non-empty single-line git URL or filesystem path without outer whitespace, required for every unbundled pack reached directly or transitively. Non-URL filesystem paths normalize Windows backslashes to forward slashes, while git URLs stay verbatim; relative paths resolve from the target's `.jig` directory |
 | `target.seats` | Empty when omitted | Optional map of seat entries pinned to pack versions; sourced seat packs resolve transitive sourced extensions during install and offline loading |
 | `pack.extends` | Empty list when a pack extends no parent pack | Pack manifest list of parent references formatted as `<id>@<version>` with exact semantic versions, listed lowest first |
 | Release tag | None (exact tag required per pinned version) | Genuine git tag `v<X.Y.Z>` on a pack repository pointing to a valid commit whose root `pack.json` passes validation and declares matching `id` and `version` `X.Y.Z` |
@@ -436,15 +437,16 @@ host-supplied `@jig` utilities and declaring host compatibility keys in
 
 ## Seated packs
 
-A target manifest or `.jig/jig.json` can seat reusable check packs through an
-optional `seats` map without copying pack files into the repository. Bundled
-seats use keys prefixed with `jig/` followed by a lowercase hyphenated pack
-identifier and resolve from jig's bundled `packs/` catalog; external sourced
-seats use a bare pack identifier declared in `target.sources` and resolve
-offline from `.jig/local/packs/<id>/` via `.jig/jig.lock`. Using a bare pack
-identifier not declared in `target.sources` is refused during loading,
-directing you to the bundled `jig/`-prefixed key form. External namespaces
-beyond `jig/` and local seat paths are not built yet.
+A target manifest or `.jig/jig.json` (target schema `0.9.0`) can seat reusable
+packs declaring checks, Markdown guides, or both through an optional `seats`
+map without copying pack files into the repository. Bundled seats use keys
+prefixed with `jig/` followed by a lowercase hyphenated pack identifier and
+resolve from jig's bundled `packs/` catalog; external sourced seats use a bare
+pack identifier declared in `target.sources` and resolve offline from
+`.jig/local/packs/<id>/` via `.jig/jig.lock`. Using a bare pack identifier not
+declared in `target.sources` is refused during loading, directing you to the
+bundled `jig/`-prefixed key form. External namespaces beyond `jig/` and local
+seat paths are not built yet.
 
 ```json
 {
@@ -452,6 +454,7 @@ beyond `jig/` and local seat paths are not built yet.
     "jig/example-pack": {
       "version": "0.1.0",
       "settings": { "strict": true },
+      "off": ["optional-part"],
       "notes": "Enforce repository rules from the bundled pack"
     }
   }
@@ -463,32 +466,62 @@ beyond `jig/` and local seat paths are not built yet.
 | Seat key | Yes | `jig/<pack-id>` for a bundled pack, or bare `<pack-id>` when `<pack-id>` is declared in `target.sources`, where `<pack-id>` is a lowercase hyphenated identifier; other namespaces, invalid identifiers, or undeclared bare keys fail validation or loading |
 | `version` | Yes | Exact three-part semantic version matching the seated pack manifest |
 | `settings` | Yes | JSON object passed to the pack's checks; empty objects are allowed, while arrays and primitives are rejected |
+| `off` | No | Optional non-empty list of valid identifiers naming guides, checks, or paired guide-and-check parts of the composed seated pack to exclude (omitted keeps all guides and checks active); any identifier absent from the composed pack aborts seat loading while citing the target, seat key, and unknown identifier |
 | `notes` | No | Non-empty string when supplied |
 
 Omitting `seats` or supplying an empty object seats no packs. Exact version
 pinning keeps upgrades explicit and prevents silent drift. Seated packs always
-load without personal user layers so checks behave consistently across
-machines. Both `jig validate` and the `commands` gate resolve every declared seat and any
-transitive sourced or bundled layers it extends strictly offline from jig's
-bundled `packs/` catalog or from `.jig/local/packs/<id>/` via `.jig/jig.lock`,
-rejecting missing packs, unsupported namespaces, undeclared bare seat keys,
-lockfile mismatches, tampered nested packs, manifest identifier mismatches, and
-version mismatches while naming both expected and actual versions.
+load without personal user layers so checks behave consistently across machines
+and individual user guides never leak into or override project-seated guidance.
+`jig validate`, agent packet creation, and the `commands` gate resolve every
+declared seat and any transitive sourced or bundled layers it extends strictly
+offline from jig's bundled `packs/` catalog or from `.jig/local/packs/<id>/`
+via `.jig/jig.lock`, rejecting missing packs, unsupported namespaces,
+undeclared bare seat keys, lockfile mismatches, tampered nested packs, manifest
+identifier mismatches, missing guides, unknown `off` exclusions, and version
+mismatches while naming both expected and actual versions. Because opening an
+agent packet loads seated packs immediately, seat errors abort before the agent
+session begins; version drift occurring after packet creation is still rejected
+during post-work command checks.
 
-A pack manifest (schema `0.4.0`) can declare an optional ordered `checks` list
-that runs whenever a target seats that pack. When present, `checks` must be
-non-empty and contain unique check identifiers within the manifest.
+A pack manifest (schema `0.5.0`) can declare optional ordered `guides` and
+`checks` lists that take effect whenever a target seats that pack. When
+present, each list must be non-empty, forbid unrecognized keys on its entries,
+and contain unique identifiers within the manifest (repeating an identifier
+within the same manifest fails validation while citing the pack or seat and
+duplicated identifier).
 
-| Field | Required | Rules |
+Guides and checks share one identifier namespace per pack, so a guide and a
+check with the same identifier form one pack part. A convention that instructs
+agents beforehand and verifies results afterward can use one shared name,
+letting a seat suppress both together with a single entry in `off`. Extending
+layers that reuse a guide or check `id` override the earlier entry in place,
+and seat `off` exclusions filter after layer composition so disabling an
+identifier suppresses whichever layer's definition prevailed without exposing
+shadowed lower-layer text. Loaded packs expose composed guides with their
+content and origin metadata, and loaded seats expose filtered active guides and
+checks alongside an `off` record splitting excluded guide and check
+identifiers.
+
+| `guides` field | Required | Rules |
+| :--- | :--- | :--- |
+| `id` | Yes | Lowercase hyphenated identifier, unique within one manifest |
+| `path` | Yes | Pack-relative Markdown path resolving inside the pack folder with no wildcards or parent-directory traversal and a case-insensitive `.md` or `.markdown` suffix; missing files or unsupported suffixes abort loading while citing the pack or seat and path |
+| `claim` | Yes | Non-empty single-line string containing no line breaks stating what following the guide establishes |
+
+Every agent step (coding sessions, siloed writing, and handoffs) receives all
+active guides from each pack seated for that target, embedded verbatim without
+truncation in the packet's `Guides` section after any role guides (see
+[sprint.md#embedded-guides](sprint.md#embedded-guides)).
+
+| `checks` field | Required | Rules |
 | :--- | :--- | :--- |
 | `id` | Yes | Lowercase hyphenated identifier, unique within one manifest |
 | `claim` | Yes | Non-empty string stating what passing guarantees |
 | `run` | Yes | Non-empty array of non-empty command argument strings |
 
-When a seated pack extends lower pack layers, a higher layer declaring the same
-check `id` replaces the lower entry in place. Before launching a check, jig
-expands four placeholders anywhere inside each argument in `run`, leaving
-arguments without placeholders unchanged.
+Before launching a seated check, jig expands four placeholders anywhere inside
+each argument in `run`, leaving arguments without placeholders unchanged.
 
 | Placeholder | Expands to |
 | :--- | :--- |
@@ -497,16 +530,19 @@ arguments without placeholders unchanged.
 | `{settings}` | Absolute path to the per-check JSON settings file written beside the run snapshot outside the worktree |
 | `{findings}` | Optional. Absolute staging path inside the run directory outside the worktree where the check may write a structured JSON findings report |
 
-In a sprint's `commands` gate, seated checks run after brief `Done when`
-commands and applicable target standing `checks`, ordered alphabetically by
-seat key for determinism. Every check declared by a seated pack runs
-unconditionally; selecting or skipping individual checks inside a seated pack
-is not built yet. Seated checks share the full worktree directory and worktree
-environment variables with target standing checks and never run inside a
-read-restricted role silo. Because worktrees hold no project seat
-configuration, jig writes each check's `settings` object to a dedicated JSON
-file beside the run snapshot outside the worktree, keeping the worktree clean
-and preventing scripts from reading untracked project folders.
+In a sprint's `commands` gate, active seated checks (every check declared by a
+seated pack whose identifier is not listed in its seat `off` list) run after
+brief `Done when` commands and applicable target standing `checks`, ordered
+alphabetically by seat key for determinism. Seated checks share the full
+worktree directory and worktree environment variables with target standing
+checks and never run inside a read-restricted role silo. Because worktrees hold
+no project seat configuration, jig writes each check's `settings` object to a
+dedicated JSON file beside the run snapshot outside the worktree, keeping the
+worktree clean and preventing scripts from reading untracked project folders.
+Scoping seated guides to specific agent roles, parameterizing seated guide text
+from seat settings, and disabling an individual extended-layer entry
+independently of the composed pack's winning identifier from a seat are not
+built yet.
 
 Findings collection activates only when `{findings}` appears in a seated
 check's `run` arguments. Staging the file inside the run directory outside the
@@ -542,14 +578,19 @@ seated check writes full verbatim standard output and standard error to
 parenthesized log location note to failing summaries and feedback (see
 [workflows.md#command-logs](workflows.md#command-logs)). Gate summaries tally
 seated checks separately from brief commands and target standing checks
-(omitting seated totals when none run and naming failed seat and check
-identifiers on failure). Gate details record every result in a `seated` array
-(empty when none run) carrying `seat`, `id`, `claim`, `ok`, `status`, optional
-`code`, `summary`, `findings`, the executed command text, the settings file
-path, the optional relative log location, and optional `findingsFile` (giving
-the run-relative path in the run `logs/` directory where a validated findings
+(omitting seated execution totals when none run and naming failed seat and
+check identifiers on failure), and append total and per-seat excluded check
+counts whenever any seated check is disabled through `off`, even when zero
+seated checks execute; excluding guide-only parts adds no excluded-check count.
+Gate details record every executed result in a `seated` array (empty when none
+run) carrying `seat`, `id`, `claim`, `ok`, `status`, optional `code`,
+`summary`, `findings`, the executed command text, the settings file path, the
+optional relative log location, and optional `findingsFile` (giving the
+run-relative path in the run `logs/` directory where a validated findings
 report was kept, omitted when `{findings}` is unused, no file is written, or
-validation fails).
+validation fails), plus an optional `seatedOff` array of objects pairing each
+seat key with its excluded check identifiers (omitted when no seated checks are
+excluded).
 
 ### The versions pack
 
@@ -959,7 +1000,7 @@ implementation comment block may run to at most `max` consecutive lines.
 
 ## Document kinds
 
-A pack manifest (schema `0.4.0`) can declare an optional `kinds` socket mapping
+A pack manifest (schema `0.5.0`) can declare an optional `kinds` socket mapping
 lowercase hyphenated kind identifiers to pack-relative JSON kind definitions
 (kind schema `0.1.0`), omitted when a pack defines no document kinds. Core
 tooling defines no built-in document kinds or planning methodology terminology;
@@ -1025,11 +1066,9 @@ Sockets come dynamically from the published pack schema rather than a fixed
 table, so any fillable property added to the pack manifest schema appears
 automatically in socket listings, coverage matrix columns, and JSON output.
 Pack metadata and layering properties (`id`, `version`, `extends`, `remove`,
-`requires`, and `review`) are filtered out through a fixed exclusion list; every remaining
-property in the pack schema becomes a fillable socket, alongside a built-in
-`guides` socket. Guides are supplied separately with a built-in description
-because they are referenced through role definitions rather than a dedicated
-pack manifest property. Sockets are sorted alphabetically by identifier.
+`requires`, and `review`) are filtered out through a fixed exclusion list;
+every remaining property in the pack schema, including `guides`, becomes a
+fillable socket. Sockets are sorted alphabetically by identifier.
 
 Discovery recursively scans bundled packs, every extra directory passed with
 `--packs`, and a target's authored local and installed packs when `--target` is
@@ -1070,9 +1109,10 @@ partial role overlays often customize ownership or reading rules without
 repeating a human-readable label, `jig catalog` reads each role definition and
 walks extended lower layers to inherit omitted role labels, falling back to the
 raw role identifier if an extended layer is unreachable. Guide contributions
-are inferred from each pack's role reading rules and pack Markdown files:
-wildcard patterns match Markdown files inside that pack, and literal references
-are included when present locally or absent from extended lower layers. Custom
+are indexed from declared manifest `guides` paths alongside guides inferred
+from each pack's role reading rules and pack Markdown files: wildcard patterns
+match Markdown files inside that pack, and literal references are included when
+present locally or absent from extended lower layers. Custom
 sockets added to the pack schema outside the eight built-in sockets are
 summarized generically from manifest values (such as array entries or object
 keys) rather than interpreting referenced external files automatically.

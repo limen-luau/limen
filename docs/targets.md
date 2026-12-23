@@ -65,9 +65,10 @@ can be versioned as its own repository with `.jig/local/` as the sole
 disposable, rebuildable directory to git-ignore; authored configuration
 (`.jig/jig.json`), project packs (including `.jig/packs/`), and `.jig/jig.lock`
 stay outside `.jig/local/` so teams version them together. Target schema
-version `0.8.0` supports optional `path`, `./`-prefixed local pack paths,
-external pack `sources`, per-launcher `models`, bundled and sourced `seats`,
-project tool directories in `bin`, and concurrent standing `checks`:
+version `0.9.0` supports optional `path`, `./`-prefixed local pack paths,
+external pack `sources`, per-launcher `models`, bundled and sourced `seats`
+(with per-seat `off` exclusions), project tool directories in `bin`, and
+concurrent standing `checks`:
 
 - **`target.path`:** Optional inside `.jig/jig.json` (defaulting to the
   directory enclosing `.jig`, and resolved relative to that directory when
@@ -113,7 +114,9 @@ project tool directories in `bin`, and concurrent standing `checks`:
   rejected, while an empty `models` map is permitted.
 - **`target.seats`:** Optional map seating bundled packs (`jig/<pack-id>`) or
   externally sourced packs (bare `<pack-id>` declared in `target.sources`)
-  without copying pack files into tracked repository directories; sourced seat
+  without copying pack files into tracked repository directories; each seat may
+  include an optional `off` list naming guides, checks, or paired
+  guide-and-check parts to exclude after layer composition, and sourced seat
   packs also resolve transitive sourced and bundled extensions during
   `jig install` and offline loading (see
   [packs.md#seated-packs](packs.md#seated-packs)). Document kinds declared by
@@ -151,16 +154,16 @@ CLI commands run without a brief accept a project directory containing
 
 | Interface | Signature | Default and behavior |
 | :--- | :--- | :--- |
-| `.jig/jig.json` | Project-local target JSON document (schema `0.8.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
+| `.jig/jig.json` | Project-local target JSON document (schema `0.9.0`) in a checkout's `.jig` folder | Optional; when absent upward, falls back to jig's `targets/` folder by id |
 | `target.path` | Relative path string; optional inside `.jig/jig.json` (relative to enclosing folder), required in standalone target files | Directory enclosing `.jig` when omitted inside `.jig/jig.json` |
 | `target.pack` | `id@version` pack reference (bundled or sourced via `target.sources`) or `./`-prefixed relative path under `.jig` outside `.jig/local/` | Required; no default. Relative `./` paths pointing inside `.jig/local/` are refused case-insensitively during installation and pack loading even when `sources` is omitted; both local and direct sourced target packs resolve transitive sourced extensions during install and offline loading |
 | `target.sources` | Optional map from pack `id` to a non-empty single-line git URL or repository path trimmed of outer whitespace | Empty when omitted (referenced packs resolve as bundled or local packs); required for every unbundled pack reached directly or transitively. Non-URL backslashes normalize to forward slashes and relative paths resolve from `.jig` |
 | `target.models` | Optional map from valid launcher identifier keys to non-empty model name strings | Absent by default (falls back to client default unless overridden by a resume override or matching run `model` input); empty maps are permitted, while empty string values are rejected |
-| `target.seats` | Optional map keyed by `jig/<pack-id>` (bundled) or bare `<pack-id>` (declared in `target.sources`) to `{ version, settings, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers |
+| `target.seats` | Optional map keyed by `jig/<pack-id>` (bundled) or bare `<pack-id>` (declared in `target.sources`) to `{ version, settings, off?, notes? }` | Omitted or empty seats no packs; bundled and sourced seats, including transitive sourced extensions, resolve strictly offline without personal layers, and optional non-empty `off` lists exclude named guides, checks, or paired parts after composition |
 | `jig init` | `init <repository> [--id <identifier>]` | Identifier defaults to a lowercase hyphenated slug of the repository folder name; writes `.jig/jig.json` and a local pack extending `base` inside `.jig/`, appends `.jig/` to local git exclude without touching tracked ignore files, and refuses to overwrite existing files |
 | `jig install` | `install <target dir>` | No default; requires a target directory. Recursively fetches direct and transitive sourced packs reached from `pack`, local pack `extends`, or `seats` from pinned `v<version>` tags using `target.sources` and jig's built-in bundled packs, rejects missing sources, version conflicts, relative `./` pack paths inside `.jig/local/`, path overlaps (identical, ancestor, or descendant, case-insensitively) between `.jig/local/packs/<id>/` and the target's own relative pack directory, and cycles without altering disk state, deduplicates matching diamonds, validates and hashes atomically in a staging folder, unpacks into `.jig/local/packs/<id>/` without git metadata, writes an isolated `@jig` helper API copy beside a host-managed Luau alias configuration inside `.jig/local/`, writes `.jig/jig.lock` directly inside `.jig/` sorted by pack id (or leaves a missing lock absent and clears an existing lock to an empty `packs` object when no sourced packs are referenced), and prunes matching folders in `.jig/packs/<id>/` only when a locked entry matches their `pack.json` identifier without overlapping the target's own pack |
 | `jig catalog` | `catalog [--packs <directory>]... [--target <directory-or-id>] [--format markdown \| json]` | Defaults to Markdown covering bundled packs with no target section; `--packs` is repeatable to scan extra directories, `--target` adds the target's authored local packs (including `.jig/packs/`, tagged `target-local`) and lock-verified installed packs inside `.jig/local/packs/<id>/` (tagged `target-installed`, omitting unlocked, partial, or tampered folders) plus its validation-order layers and seats, and `--format` selects `markdown` or `json` (see [packs.md#pack-catalog](packs.md#pack-catalog)) |
-| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/<id>/` against `.jig/jig.lock` digests and recorded commits without falling back to `.jig/packs/<id>/`, refusing absent, wiped, partial, outdated, or altered direct or nested installs (including copies kept in `.jig/packs/<id>/`) with a single error prompting `jig install`, and rejects missing packs, relative `./` pack paths inside `.jig/local/`, unsupported namespaces, undeclared bare seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.jig` helper API ranges across direct, extended, personal, and seated packs |
+| `jig validate` | `validate <pack-folder \| target-json \| project-folder> [--files <list>]` | Validates a directory as a target only when `.jig/jig.json` sits directly inside it; otherwise validates it as a pack without walking upward. Pack validation eagerly audits every declared document kind (front matter schemas, referenced assets, and specialization chains), resolves central targets from jig's installation root and tolerates a missing central `targets/`. Target validation composes and verifies direct and transitive sourced pack layers and seats strictly offline from `.jig/local/packs/<id>/` against `.jig/jig.lock` digests and recorded commits without falling back to `.jig/packs/<id>/`, refusing absent, wiped, partial, outdated, or altered direct or nested installs (including copies kept in `.jig/packs/<id>/`) with a single error prompting `jig install`, and rejects missing packs, missing guides, unknown seat `off` exclusions, relative `./` pack paths inside `.jig/local/`, unsupported namespaces, undeclared bare seat keys, id mismatches, version mismatches naming both versions, and incompatible `requires.jig` helper API ranges across direct, extended, personal, and seated packs |
 | `jig scope check` | `scope check [id \| target-json \| project-folder] [--files <list>] [--pack <folder>]` | Without a target argument, checks only central targets in jig's `targets/` folder (`targets/jig.json`) and skips external project checkouts |
 | `jig brief check` | `brief check <brief-file> --target <id, target file, or project directory>` | No default; `--target` is required |
 | `jig commits check` | `commits check <git-range> --target <id, target file, or project directory>` | No default; `--target` is required |
@@ -350,8 +353,9 @@ outcomes report by identifier in declared order.
   built with the refreshed pinned setup outputs, matching preflight and agent
   work, and jig deletes that silo immediately afterward. Target standing
   `checks` then run against the complete worktree with worktree environment
-  variables, followed by every check declared by seated packs in alphabetical
-  seat-key order (see [packs.md#seated-packs](packs.md#seated-packs)).
+  variables, followed by every active check declared by seated packs (after
+  applying any seat `off` exclusions) in alphabetical seat-key order (see
+  [packs.md#seated-packs](packs.md#seated-packs)).
   Unrestricted roles and roleless runs execute both stages directly in the
   worktree. When a simple `Done when` command matches an applicable target
   standing check identically in executable, arguments, and normalized working
@@ -395,7 +399,10 @@ outcomes report by identifier in declared order.
 
 When setup steps re-execute at the `commands` gate, the gate summary reports
 each re-executed step by its original positional identifier; when no setup step
-matches the attempt's edits, the summary omits rerun messaging. For siloed
+matches the attempt's edits, the summary omits rerun messaging. Whenever any
+seated check is disabled through a seat's `off` list, the summary appends total
+and per-seat excluded check counts even when zero seated checks execute, while
+excluding guide-only parts adds no excluded-check count. For siloed
 roles, `commands` gate summaries label `Done when` outcomes with the silo and
 target and seated check outcomes with the worktree, separating failed clauses
 with semicolons so callers and reviewers can distinguish stages without comma
@@ -404,7 +411,7 @@ ambiguity. Unrestricted roles and roleless runs omit location labels.
 | Interface / Field | Default | Role |
 | :--- | :--- | :--- |
 | `setup[].paths` | Omitted | Optional glob list on a target setup step; omitted steps run only during initial setup and never re-execute at `commands`, while steps with `paths` match role-owned tracked files at initial setup and attempt-edited files at `commands`. Setup entries always run sequentially and reject `concurrent` |
-| `checks[].concurrent` | `false` | Optional boolean property on a target standing check entry under target schema `0.8.0` (non-boolean values fail validation). Sequential checks finish first in declared order, then eligible concurrent checks launch together when at least two exist and the runtime supports spawning with cooperative scheduling, keeping isolated logs and declared-order reporting |
+| `checks[].concurrent` | `false` | Optional boolean property on a target standing check entry under target schema `0.9.0` (non-boolean values fail validation). Sequential checks finish first in declared order, then eligible concurrent checks launch together when at least two exist and the runtime supports spawning with cooperative scheduling, keeping isolated logs and declared-order reporting |
 | Standing checks `reused` option | Omitted (all applicable checks execute) | Optional map from check identifier to a precomputed step outcome accepted by the standing checks runner so the `commands` gate reuses results from matching simple `Done when` commands |
 | `gates.commands` | None | Accepts a gate context and returns `{ ok, summary, details, feedback }` (plus updated setup pins when a clean rerun creates new git-ignored paths), re-executing matching `paths`-filtered setup steps in the worktree before evaluating `Done when` in the role workspace and target standing checks plus seated pack checks in the full worktree |
 | `details.workspace` | `"worktree"` | Records where `Done when` commands ran (`"silo"` or `"worktree"`) |

@@ -9,7 +9,7 @@ exclusively from packs.
 ## Defining document kinds
 
 A pack declares document kinds through the optional `kinds` socket in
-`pack.json` (pack manifest schema `0.4.0`), mapping lowercase hyphenated kind
+`pack.json` (pack manifest schema `0.5.0`), mapping lowercase hyphenated kind
 identifiers to pack-relative JSON files:
 
 ```json
