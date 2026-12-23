@@ -128,8 +128,9 @@ pack manifests (version `0.5.0`), document kinds (version `0.3.0`), roles
 `0.2.0`), policies, and workflows (standalone graphs and override documents,
 version `0.2.0`), the gate snapshot schema (version `0.2.0`), the findings
 document schema for seated pack checks, the documents output schema (version
-`0.3.0`) describing version-1 `jig docs --format json` output, three live run
-and session observability schemas covering per-run event logs (`run-event`,
+`0.3.0`) describing version-1 `jig docs --format json` output, the workspace
+manifest schema and coordinate report schema (each version `0.1.0`), three live
+run and session observability schemas covering per-run event logs (`run-event`,
 version `0.7.0`), the runs-level active index (`active-runs`), and per-session
 neutral event logs (`session-event`, version `0.2.0`), and the catalog schema
 (version `0.3.0`) describing version-1 `jig catalog` JSON output. Among the
@@ -351,6 +352,26 @@ directly.
 | :--- | :--- | :--- |
 | Documents root | `version` (integer `1`), `target`, `documents` (array of document entries) | `problems` (top-level array of problem diagnostics, included only for `jig docs check` and omitted for `list` and `show`) and `notices` (optional top-level array of non-empty notice strings emitted only by `jig docs check` when at least one notice applies; omitted when empty and never emitted by `list` or `show`) |
 | Document entry | `path` (non-empty slash-separated logical identifier relative to the document's own root, prepended with `<seat-key>/` for seat-folder documents) | Carries optional `kind`, `baseKind` (string formatted as `<pack>/<kind>` identifying the nearest ancestor declared outside the kind's own pack; omitted for root kinds and same-pack specializations), `version`, `title`, and `key` (non-empty string or finite number when present), `fields` (with empty front matter arrays serialized as JSON arrays `[]` rather than empty objects), `references` (map of resolved cross-root logical document identifiers; when a multi-key reference field contains both valid and missing keys, only resolved paths appear while missing entries emit validation errors), level-2 `sections` with `line`, optional derived `status` (see [documents.md#status-plugs](documents.md#status-plugs)), and optional per-document `problems` (included only for `jig docs check` and omitted for `list` and `show`) |
+
+## Workspace and coordinate schemas
+
+Two JSON Schema Draft 2020-12 definitions specify multi-target workspaces and
+coordination output: the workspace manifest schema (version `0.1.0`) for
+`jig-workspace.json`, and the coordinate report schema (version `0.1.0`) for
+version-1 `jig coordinate --format json` output (see
+[workspaces.md](workspaces.md)). Keeping both contracts closed and modeling
+each target entry in coordinate output as an `ok`-discriminated union lets
+coordinators inspect per-target health directly even when one target fails to
+load.
+
+| Schema / shape | Required fields | Optional fields and rules |
+| :--- | :--- | :--- |
+| Workspace manifest (v`0.1.0`) | `targets` (non-empty array of target entry objects) | Extra properties are forbidden at top and entry levels |
+| Workspace target entry | `path` (non-empty string naming a project folder or direct target manifest) | `id` (expected target identifier string, checked against each target's declared `id`); relative paths resolve from the workspace folder |
+| Coordinate report root (v`0.1.0`) | `version` (integer `1`), `targets` (array of loaded or failed target records preserving workspace entry order) | `workspace` path string (omitted in single-target mode); emitted as a single-line JSON object |
+| Coordinate loaded target | `ok` (`true`), `id`, `path`, `checkout`, `running`, `waiting`, `unlanded`, `queued` | `documents` array (omitted when active packs declare no kinds; empty array when kinds exist without documents); `running`, `waiting`, `unlanded`, and `queued` are empty arrays when no items exist |
+| Coordinate failed target | `ok` (`false`), `path` (configured path), `error` (reason string) | `id` (omitted unless declared in the workspace entry or parsed from the target manifest prior to failure) |
+| Coordinate run and document entries | `running`: `id`, `standing` (`unfinished` or `client`); `waiting`: `id`, `node`, `question`, `resume`; `unlanded`: `id`; `documents`: `kind`, `total` | `running` optional `node`, `brief`, `attempt`, `started`; `waiting` defaults `node` to `unknown` and `question` to `awaiting answer` with optional `options`, `brief`, `started`; `unlanded` optional `brief`, `branch`, `base`, `head`, `merge` (defaulting to recorded command or fast-forward `git merge`), `note`; `documents` optional `byStatus` map (omitted when no statuses derive) |
 
 ## Handoff schemas
 

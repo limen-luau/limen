@@ -220,19 +220,26 @@ branch with `lune run jig runs open <id>`, or clean up retired worktrees and
 merged branches with `lune run jig runs prune` (see
 [docs/sprint.md#worktree-retirement-and-managing-runs](docs/sprint.md#worktree-retirement-and-managing-runs)).
 
+To track multiple repositories together without modifying any checkout, list
+them in `jig-workspace.json`, validate the workspace with
+`lune run jig workspace check`, and inspect active runs, waiting reviews,
+accepted unlanded branches, queued briefs, and typed document totals with
+`lune run jig coordinate` (see [docs/workspaces.md](docs/workspaces.md)).
+
 ## Reference
 
 | Page | Covers |
 | :--- | :--- |
 | [docs/commands.md](docs/commands.md) | Complete CLI reference, option rules, and repository layout |
 | [docs/workflows.md](docs/workflows.md) | Node kinds, external gate commands and snapshots, overrides, run directories, command logs, live run and session events, and queues |
-| [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas (including document kinds, documents output, catalog, findings, and session-event schemas), and agreement tests |
+| [docs/schemas.md](docs/schemas.md) | JSON Schema Draft 2020-12 validator, ECMA-262 regex engine, published schemas (including document kinds, documents output, catalog, findings, workspace, coordinate, and session-event schemas), and agreement tests |
 | [docs/packs.md](docs/packs.md) | Pack layering, document kinds, the read-only pack catalog (`jig catalog`), external pack sources and `jig install`, the `@jig` pack helper API and `requires.jig`, role scope rules, person layers, seated packs, the `versions` and `pins` packs, and commit/comment policies |
 | [docs/sprint.md](docs/sprint.md) | Brief format, sprint nodes, recheck/retry/send-back, packets, embedded guides, launchers, stream readers, post-session reporting, commit plans, gates, records, and worktree retirement |
 | [docs/plugs.md](docs/plugs.md) | Reusable guardrail plugs (`layers`, `neutrality`, `schema-conventions`, `ownership-coverage`) and wrapper scripts |
 | [docs/notes.md](docs/notes.md) | Anchored notes, sprint-generated rationale notes, Rust and Luau symbol lookups, comment baselines, and doc comment rules |
 | [docs/documents.md](docs/documents.md) | Pack-defined document kinds, per-seat document folders, identity keys, cross-document references, relative link checking, status and import plugs, specialization and narrowing rules, typed Markdown documents, legacy document import, and `jig docs` commands |
 | [docs/targets.md](docs/targets.md) | `jig init`, `jig install`, project-local `.jig/jig.json` targets, discovery, `sources`, `worktrees`, `models`, setup, `bin`, `environment`, `fetch`, and standing `checks` |
+| [docs/workspaces.md](docs/workspaces.md) | Multi-target `jig-workspace.json` manifests, read-only validation with `jig workspace check`, and text or JSON coordination reporting with `jig coordinate` |
 | [docs/tests.md](docs/tests.md) | Test runners, fixture isolation, pack tests, and live integration canaries |
 | [docs/runtimes.md](docs/runtimes.md) | Measured Lune and Lute runtime capability matrix and adapter differences |
 | [docs/conformance.md](docs/conformance.md) | Conformance table against frontier standards |

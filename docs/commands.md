@@ -56,6 +56,9 @@ lune run jig commits check <range> --target jig
                                       # each commit in the range against the target's commit policy
 lune run jig init ../project          # draft .jig/jig.json and a local pack inside a git repository
 lune run jig install ../project       # fetch sourced external packs into .jig/local/packs/ and write .jig/jig.lock
+lune run jig workspace check [<path>] # read-only validation of jig-workspace.json and every listed target
+lune run jig coordinate [--format text | json] [--workspace <path>]
+                                      # read-only report of runs, waiting reviews, unlanded branches, queued briefs, and documents
 lune run jig catalog [--packs <dir>]... [--target <target>] [--format markdown | json]
                                       # read-only overview of pack sockets, packs, matrix, and optional target view
 lune run jig docs list <target> [--kind <id>] [--format text | json]
@@ -103,8 +106,11 @@ lune run scripts/check-neutrality [<dir>] [--against <ref>] [--prune]
 The CLI is invoked as `lune run jig`. Top-level CLI commands accept only six
 single-value named options (`--checkout`, `--files`, `--id`, `--notes`,
 `--pack`, and `--target`). Switch flags without values, additional command options, and repeated option
-keys are handled inside `run`, `work`, `queue`, `catalog`, and `docs`. Unknown
-commands and options exit with usage guidance.
+keys are handled inside `run`, `work`, `queue`, `catalog`, `docs`,
+`workspace`, and `coordinate`. Unknown
+commands and options exit with usage guidance (`workspace` and `coordinate`
+reject unknown options, repeated options, and unexpected positional arguments
+with exit code `2` and usage text on stderr).
 
 `scripts/check-imports` and `scripts/check-neutrality` are thin wrappers over
 the reusable `layers` and `neutrality` guardrail plugs using jig's settings
@@ -155,6 +161,11 @@ above the working directory, a matching central target checkout, or the sole
 central target when omitted, exiting with status `2` when no target can be
 inferred or multiple central targets exist without `--target` (see
 [sprint.md#worktree-retirement-and-managing-runs](sprint.md#worktree-retirement-and-managing-runs)).
+`jig workspace check` inspects `jig-workspace.json` in the current working
+directory or at `<path>` (folder or direct manifest file), while
+`jig coordinate` inspects `--workspace <path>`, a `jig-workspace.json` in the
+current working directory without walking upward, or the single target
+enclosing the working directory (see [workspaces.md](workspaces.md)).
 
 ## Repository layout
 
@@ -175,9 +186,9 @@ inferred or multiple central targets exist without `--target` (see
 | `src/gates/` | The built-in gate library (`commands`, `ownership`, and `paths`), together with their built-in gate claims table (`comments`, `plan`, `commit-rules`, and `clearance` run as external check scripts backed by shared libraries). None reaches a harness. |
 | `src/imports/` | Analysis of what a Luau file's requires reach, so deterministic nodes, gate nodes, and external check scripts are verified to reach no harness (and pure shared commit convention logic reaches neither runtime helpers nor any harness). |
 | `workflows/` | `sprint.json`, driving one brief's work from its worktree to its record. |
-| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, document kinds, complete and partial roles, client launchers, policies, and standalone or override workflows), the catalog schema, the documents output schema, the findings schema, live run progress and session event schemas (`run-event`, `active-runs`, and `session-event`), and handoff schemas under `handoffs/`, such as `change-facts`. |
+| `schemas/` | Published JSON Schema Draft 2020-12 documents: the canonical glossary, the shared primitives schema, authoring and configuration format schemas (targets, pack manifests, document kinds, complete and partial roles, client launchers, policies, and standalone or override workflows), the catalog schema, the documents output schema, the findings schema, the workspace manifest and coordinate report schemas, live run progress and session event schemas (`run-event`, `active-runs`, and `session-event`), and handoff schemas under `handoffs/`, such as `change-facts`. |
 | `packs/` | Context packs hosted centrally: `base`, the shared pack every project's pack can extend; standalone client packs (`antigravity`, `claude-code`, `codex`, and `gemini`), each declaring its own launcher, optional stream reader and post-session report plug, pack-owned tests, and recorded stream fixtures; seatable check packs such as `versions` and `pins`; and `jig`, this repository's own pack holding the roles that own files in `jig`, its sprint workflow override, and its guardrail plug settings. External projects keep their own local packs inside their repositories' `.jig/` folders. |
 | `examples/person/` | A person's layer: the voice one maintainer holds their commits to, and the length they hold an implementation comment to, in every repository. Nothing composes it unless asked; the tests compose it with neutral fixture packs. |
 | `targets/` | Central target manifests hosted in this repository: `targets/jig.json`, describing jig's checkout, pinned pack version, setup, standing checks, and integration strategy. External projects declare themselves inside their own checkout at `.jig/jig.json` beside a local pack. |
 | `tests/` | Schema, schema-validator agreement, guardrails (`guards`), static analysis (`analyze-warnings`), markdown, glob, scope, workflow, work, silo, notes, and pull tests, `tests/only`, the confinement and handoff canaries, and their fixtures, including a scripted client in `fixtures/pull/`. |
-| `docs/` | Reference documentation (`commands.md`, `workflows.md`, `schemas.md`, `packs.md`, `sprint.md`, `plugs.md`, `notes.md`, `documents.md`, `targets.md`, `tests.md`), `runtimes.md` (the measured runtime matrix), and `conformance.md` (each frontier standard and its evidence). |
+| `docs/` | Reference documentation (`commands.md`, `workflows.md`, `schemas.md`, `packs.md`, `sprint.md`, `plugs.md`, `notes.md`, `documents.md`, `targets.md`, `workspaces.md`, `tests.md`), `runtimes.md` (the measured runtime matrix), and `conformance.md` (each frontier standard and its evidence). |

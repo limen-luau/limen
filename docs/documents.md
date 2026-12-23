@@ -253,6 +253,13 @@ temporary directory removed after the command so local pack source trees stay
 untouched (see
 [packs.md#provisioning-jig-across-pack-locations](packs.md#provisioning-jig-across-pack-locations)).
 
+Strictly read-only commands such as `jig coordinate` run status plugs in
+read-only mode so no local runtime helpers are written inside a target
+directory, instantiating the status plug runner only when discovered documents
+actually use a status plug. In read-only mode, local status plugs whose target
+has not yet provisioned local runtime helpers cannot derive statuses until a
+writable command provisions them (see [workspaces.md](workspaces.md)).
+
 Each status plug must print one strict JSON object to standard output with no
 additional properties:
 
