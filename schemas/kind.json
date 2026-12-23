@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/kind.json",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"layer": "socket",
 	"title": "Document kind",
-	"description": "One document kind declared by a pack: its version, optional base kind it specializes, optional key field, reference declarations, status plug command, JSON Schema for document front matter, ordered section headings, and optional template and guide file paths.",
+	"description": "One document kind declared by a pack: its version, optional base kind it specializes, optional key field, reference declarations, status and import plug commands, JSON Schema for document front matter, ordered section headings, and optional template and guide file paths.",
 	"type": "object",
 	"required": ["version", "schema", "sections"],
 	"additionalProperties": false,
@@ -34,6 +34,12 @@
 		"status": {
 			"type": "array",
 			"description": "Optional command (program and arguments) that derives a document's status; {pack} expands to the declaring pack's folder, {document} to the document's path, and {index} to the JSON index file.",
+			"minItems": 1,
+			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+		},
+		"import": {
+			"type": "array",
+			"description": "Optional command (program and arguments) that converts an existing Markdown file into this kind's form; {pack} expands to the declaring pack's folder, {source} to the source file path, and {output} to where the converted document should be written.",
 			"minItems": 1,
 			"items": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
 		},

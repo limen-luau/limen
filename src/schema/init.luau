@@ -81,6 +81,7 @@ export type LoadedPack = load.LoadedPack
 export type LoadedGuide = load.LoadedGuide
 export type LoadedCheck = load.LoadedCheck
 export type LoadedStatusPlug = load.LoadedStatusPlug
+export type LoadedImportPlug = load.LoadedImportPlug
 export type LoadedKind = load.LoadedKind
 export type DeclaredKind = load.DeclaredKind
 export type LoadedSeat = load.LoadedSeat

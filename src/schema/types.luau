@@ -141,6 +141,7 @@ export type Kind = {
 	key: string?,
 	references: { [string]: KindReference }?,
 	status: { string }?,
+	import: { string }?,
 	schema: { [string]: any },
 	sections: { KindSection },
 	template: string?,

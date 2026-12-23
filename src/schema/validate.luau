@@ -347,6 +347,7 @@ local Kind = check.record({
 	key = { check = Text, optional = true },
 	references = { check = check.map(Text, KindReference), optional = true },
 	status = { check = check.array(Text, true), optional = true },
+	import = { check = check.array(Text, true), optional = true },
 	schema = { check = jsonObject },
 	sections = { check = check.array(KindSection) },
 	template = { check = check.stringWhere(fileIn("")), optional = true },

@@ -301,6 +301,7 @@ local EVERY_KIND: schema.Kind = {
 		related = { kind = "example/base-report", many = true },
 	},
 	status = { "lune", "run", "{pack}/status.luau", "{document}", "{index}" },
+	import = { "lune", "run", "{pack}/import.luau", "{source}", "{output}" },
 	schema = {
 		type = "object",
 		required = { "title", "number" },
@@ -2038,6 +2039,14 @@ local function kindEdgeCases(): { Case }
 		{
 			label = "edge:status-empty-arg-refused",
 			value = { version = "0.1.0", status = { "lune", "" }, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:import-empty-command-refused",
+			value = { version = "0.1.0", import = {}, schema = {}, sections = {} },
+		},
+		{
+			label = "edge:import-empty-arg-refused",
+			value = { version = "0.1.0", import = { "lune", "" }, schema = {}, sections = {} },
 		},
 	}
 end

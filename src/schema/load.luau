@@ -119,6 +119,14 @@ export type LoadedStatusPlug = {
 	pack: string,
 }
 
+-- Import plug command bound to the pack layer that declared it so `{pack}`
+-- resolves to that pack's folder even when inherited by a specialized kind.
+export type LoadedImportPlug = {
+	run: { string },
+	dir: string,
+	pack: string,
+}
+
 -- One document kind declared by a pack layer, composed across layers and
 -- checked against any base kind it extends.
 export type LoadedKind = {
@@ -131,6 +139,7 @@ export type LoadedKind = {
 	key: string?,
 	references: { [string]: types.KindReference },
 	status: LoadedStatusPlug?,
+	import: LoadedImportPlug?,
 	kind: types.Kind,
 	dir: string,
 	origin: FileOrigin,
@@ -679,6 +688,9 @@ function load.resolveKinds(packs: { LoadedPack }): Issues
 					if record.entry.status == nil then
 						record.entry.status = baseRec.entry.status
 					end
+					if record.entry.import == nil then
+						record.entry.import = baseRec.entry.import
+					end
 				end
 			end
 		end
@@ -692,6 +704,7 @@ function load.resolveKinds(packs: { LoadedPack }): Issues
 				dupe.entry.key = record.entry.key
 				dupe.entry.references = merge.copy(record.entry.references)
 				dupe.entry.status = record.entry.status
+				dupe.entry.import = record.entry.import
 			end
 		end
 		return ok
@@ -895,6 +908,13 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 							status = if kindDef.status
 								then {
 									run = merge.copy(kindDef.status),
+									dir = locate.absolute(read.layer.dir),
+									pack = read.layer.id,
+								}
+								else nil,
+							import = if kindDef.import
+								then {
+									run = merge.copy(kindDef.import),
 									dir = locate.absolute(read.layer.dir),
 									pack = read.layer.id,
 								}
