@@ -40,6 +40,19 @@ export type Init = {
 	cwd: string,
 }
 
+export type PlanEntry = {
+	content: string,
+	status: string,
+	priority: string?,
+}
+
+export type UsageCost = {
+	amount: number,
+	currency: string,
+}
+
+export type PermissionDecision = "allow" | "reject"
+
 export type Event =
 	{ kind: "init", init: Init }
 	-- A tool call. `server` is the MCP server's name for a server's tool, nil
@@ -47,6 +60,20 @@ export type Event =
 	| { kind: "call", id: string, server: string?, tool: string, input: { [string]: unknown }, paths: { string } }
 	| { kind: "result", id: string, text: string, isError: boolean }
 	| { kind: "text", text: string }
+	| { kind: "thought", text: string }
+	| { kind: "plan", entries: { PlanEntry } }
+	| { kind: "usage", used: number, size: number, cost: UsageCost? }
+	| {
+		kind: "permission",
+		id: string?,
+		tool: string?,
+		toolKind: string?,
+		command: string?,
+		paths: { string },
+		decision: PermissionDecision,
+		optionId: string?,
+		reason: string?,
+	}
 	-- A folder the client keeps this session's own working files in, such as
 	-- a tool's output it saved rather than returned; `~` is the user's home.
 	| { kind: "scratch", path: string }

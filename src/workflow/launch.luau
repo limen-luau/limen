@@ -286,6 +286,28 @@ local function quotings(command: string): { string }
 	return forms
 end
 
+-- Compiles a whole-command matcher for `allow` using the same regular
+-- expression rules stream launchers' settings use.
+function launch.commandMatcher(allow: { string }, either: boolean?): (command: string) -> boolean
+	local matchers: { (text: string) -> boolean } = {}
+	local allowEither = either == true
+	for _, command in allow do
+		local pattern = `^(& )?{regexOf(command, allowEither)}$`
+		local compiled = schema.regex.compile(pattern)
+		if compiled then
+			table.insert(matchers, compiled)
+		end
+	end
+	return function(command: string): boolean
+		for _, matcher in matchers do
+			if matcher(command) then
+				return true
+			end
+		end
+		return false
+	end
+end
+
 -- Each allowed command in each of the launcher's forms.
 local function allowed(launcher: schema.Launcher, given: { string }): { string }
 	local either = launcher.slashes == "either"
@@ -478,6 +500,10 @@ local function sessionEventRecord(event: harness.Event, at: string, seq: number)
 		record.init = initCopy
 	elseif raw.kind == "call" and typeof(raw.paths) == "table" then
 		record.paths = runtime.jsonArray(raw.paths)
+	elseif raw.kind == "plan" and typeof(raw.entries) == "table" then
+		record.entries = runtime.jsonArray(raw.entries)
+	elseif raw.kind == "permission" and typeof(raw.paths) == "table" then
+		record.paths = runtime.jsonArray(raw.paths)
 	elseif raw.kind == "done" then
 		if typeof(raw.refusedCommands) == "table" then
 			record.refusedCommands = runtime.jsonArray(raw.refusedCommands)
@@ -509,6 +535,10 @@ export type Options = {
 	readerTimeout: number?,
 	-- Maximum seconds to wait for a report plug to finish after the session ends.
 	reportTimeout: number?,
+	-- Maximum seconds to wait for ACP initialize and session/new.
+	acpStartupTimeout: number?,
+	-- Grace seconds after ACP session/cancel before stopping the process.
+	acpCancelGrace: number?,
 	-- Environment lookup for expanding `{home}` in a report plug; defaults to `runtime.env`.
 	env: ((name: string) -> string?)?,
 	-- Seconds to wait before each retry of an interrupted session; defaults
@@ -556,8 +586,9 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	end
 	local workspace = awaiting.workspace or packet.workspace
 	local model, modelWhy = launch.model(view.run, launcher, options.model, targetOf(view))
+	local promptText = launch.prompt(packet.show)
 	local program, args, stdin = launch.argv(launcher, {
-		prompt = launch.prompt(packet.show),
+		prompt = promptText,
 		workspace = workspace,
 		run = options.dir,
 		model = model,
@@ -567,6 +598,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		allow = allow,
 	}, options.bare)
 
+	local isAcp = launcher.protocol == "acp"
 	local sessions = `{options.dir}/sessions`
 	if not runtime.isDir(sessions) then
 		runtime.makeDir(sessions)
@@ -582,10 +614,90 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	if runtime.isFile(transcriptPath) then
 		return nil, `{transcriptPath} already exists, and an attempt never replaces another's files`
 	end
-	local eventsFile: string? = if launcher.reader then string.format("sessions/%s-%d-%d.events.jsonl", working.node, working.attempt, count) else nil
+	local eventsFile: string? = if launcher.reader or isAcp then string.format("sessions/%s-%d-%d.events.jsonl", working.node, working.attempt, count) else nil
 	local eventsPath: string? = if eventsFile then `{options.dir}/{eventsFile}` else nil
 	if eventsPath and runtime.isFile(eventsPath) then
 		return nil, `{eventsPath} already exists, and an attempt never replaces another's files`
+	end
+	-- The commands the packet named, whose paths the system gave the client.
+	local named = { packet.show, packet.done }
+	for _, command in { packet.notesFor, packet.files } do
+		table.insert(named, command)
+	end
+	if packet.remove then
+		table.insert(named, packet.remove)
+	end
+	local limit = launch.limit(budget)
+	if isAcp then
+		runtime.writeFile(
+			transcriptPath,
+			runtime.jsonEncode({ launcher = launcher.id, bare = options.bare == true, program = program, args = runtime.jsonArray(args), workspace = workspace })
+				.. "\n"
+		)
+		runtime.writeFile(eventsPath :: string, "")
+		workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt, transcript = transcript, model = model }, say)
+		say(`  {working.node}: attempt {working.attempt}, {launcher.id}{if options.bare then " without its hardening" else ""}, for at most {limit} seconds`)
+		say(`  {working.node}: model {model or "the client's default"}: {modelWhy}`)
+		local acpResult = harness.runAcp({
+			program = program,
+			args = args,
+			workspace = workspace,
+			env = packet.env,
+			prompt = promptText,
+			transcriptPath = transcriptPath,
+			eventsPath = eventsPath :: string,
+			timestamp = runEvents.timestamp,
+			limit = limit,
+			startupTimeout = options.acpStartupTimeout,
+			cancelGrace = options.acpCancelGrace,
+			bare = options.bare,
+			matchCommand = launch.commandMatcher(allow, launcher.slashes == "either"),
+		})
+		local reported: harness.Reported? = nil
+		local reportError: string? = nil
+		if launcher.report then
+			local foundReport, err = harness.runReport(launcher.report, acpResult.events, {
+				name = launcher.id,
+				timeout = options.reportTimeout,
+				env = options.env,
+			})
+			if err then
+				reportError = err
+				say(`  {working.node}: report failed: {err}`)
+			elseif foundReport and foundReport.models and #foundReport.models > 0 then
+				reported = { models = foundReport.models } :: harness.Reported
+			end
+		end
+		local session: workflow.ClientSession = {
+			launcher = launcher.id,
+			attempt = working.attempt,
+			workspace = workspace,
+			commands = named,
+			transcript = transcript,
+			cost = if launcher.spend then acpResult.cost else nil,
+			free = if launcher.spend == false then true else nil,
+			turns = acpResult.turns,
+			init = acpResult.init,
+			events = acpResult.events,
+			output = acpResult.output,
+			seconds = acpResult.seconds,
+			ok = acpResult.ok,
+			reason = acpResult.reason,
+			timedOut = acpResult.timedOut,
+			exhausted = acpResult.exhausted,
+			unstarted = acpResult.unstarted,
+			interrupted = acpResult.interrupted,
+			refused = acpResult.refused,
+			refusedCommands = acpResult.refusedCommands,
+			refusedPaths = acpResult.refusedPaths,
+			wait = if acpResult.interrupted then retryWait else nil,
+			model = model,
+			modelWhy = modelWhy,
+			reported = reported,
+			reportError = reportError,
+		}
+		workflow.client(options.dir, session, say)
+		return session, nil
 	end
 	local reader: harness.Reader? = nil
 	if launcher.reader then
@@ -608,7 +720,6 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		runtime.writeFile(eventsPath, "")
 	end
 	workflow.launch(options.dir, { launcher = launcher.id, attempt = working.attempt, transcript = transcript, model = model }, say)
-	local limit = launch.limit(budget)
 	-- A client told its own limit is given time to stop at it and say so.
 	local deadline = if budget and budget.seconds and timesItself(launcher) then limit + launch.GRACE else limit
 	say(`  {working.node}: attempt {working.attempt}, {launcher.id}{if options.bare then " without its hardening" else ""}, for at most {limit} seconds`)
@@ -715,14 +826,6 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		reason = done.reason
 	elseif not done and not status.ok then
 		reason = `exited with {status.code}`
-	end
-	-- The commands the packet named, whose paths the system gave the client.
-	local named = { packet.show, packet.done }
-	for _, command in { packet.notesFor, packet.files } do
-		table.insert(named, command)
-	end
-	if packet.remove then
-		table.insert(named, packet.remove)
 	end
 	local reported: harness.Reported? = nil
 	local reportError: string? = nil

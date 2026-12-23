@@ -80,6 +80,10 @@ local function encodeEvent(event: types.Event): string
 		copy.init = initCopy
 	elseif raw.kind == "call" and typeof(raw.paths) == "table" then
 		copy.paths = runtime.jsonArray(raw.paths)
+	elseif raw.kind == "plan" and typeof(raw.entries) == "table" then
+		copy.entries = runtime.jsonArray(raw.entries)
+	elseif raw.kind == "permission" and typeof(raw.paths) == "table" then
+		copy.paths = runtime.jsonArray(raw.paths)
 	elseif raw.kind == "done" then
 		if typeof(raw.refusedCommands) == "table" then
 			copy.refusedCommands = runtime.jsonArray(raw.refusedCommands)

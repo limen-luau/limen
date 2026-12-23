@@ -2,6 +2,7 @@
 -- Event and session types, reader process runner, and the client programs
 -- read from client packs.
 
+local acp = require("@self/acp")
 local reader = require("@self/reader")
 local report = require("@self/report")
 local schema = require("@schema")
@@ -9,16 +10,24 @@ local types = require("@self/types")
 
 export type Event = types.Event
 export type Init = types.Init
+export type PlanEntry = types.PlanEntry
+export type UsageCost = types.UsageCost
+export type PermissionDecision = types.PermissionDecision
 export type Reported = types.Reported
 export type Upward = types.Upward
 export type Tool = types.Tool
 export type Budget = types.Budget
+export type AcpOptions = acp.AcpOptions
+export type AcpResult = acp.AcpResult
 export type Reader = reader.Reader
 export type ReaderOptions = reader.ReaderOptions
 export type ReportOptions = report.ReportOptions
 
 local harness = {}
 
+harness.ACP_STARTUP_TIMEOUT = acp.DEFAULT_STARTUP_TIMEOUT
+harness.ACP_CANCEL_GRACE = acp.DEFAULT_CANCEL_GRACE
+harness.runAcp = acp.run
 harness.READER_TIMEOUT = reader.DEFAULT_TIMEOUT
 harness.openReader = reader.open
 harness.REPORT_TIMEOUT = report.DEFAULT_TIMEOUT

@@ -123,7 +123,7 @@ return function(report: Report)
 	local harnessTable: any = harness
 	local harnessFiles = runtime.listDir(`{ROOT}/src/harness`)
 	table.sort(harnessFiles)
-	local onlyCore = table.concat(harnessFiles, ",") == "init.luau,reader.luau,report.luau,types.luau"
+	local onlyCore = table.concat(harnessFiles, ",") == "acp.luau,init.luau,reader.luau,report.luau,types.luau"
 	report(
 		onlyCore and harnessTable.get == nil and harnessTable.ids == nil,
 		"src/harness/ holds no built-in client module, and harness.get and harness.ids are gone",
