@@ -146,7 +146,8 @@ export type PackRequires = {
 
 -- One check declared by a pack, run when a target seats the pack.
 -- Placeholders in `run`: `{pack}` (the pack's directory), `{snapshot}`
--- (the run's snapshot) and `{settings}` (the seat's settings JSON file).
+-- (the run's snapshot), `{settings}` (the seat's settings JSON file) and
+-- `{findings}` (the findings JSON file path in the run directory).
 export type PackCheck = {
 	id: string,
 	claim: string,
@@ -569,6 +570,25 @@ export type Catalog = {
 	packs: { CatalogPack },
 	matrix: { CatalogMatrixRow },
 	target: CatalogTarget?,
+}
+
+export type FindingSeverity = "error" | "warning" | "info"
+
+-- One structured finding reported by a check.
+export type Finding = {
+	path: string,
+	line: number?,
+	rule: string,
+	message: string,
+	severity: FindingSeverity,
+	added: boolean,
+}
+
+-- Structured findings document written by a check (`schemas/finding.json`).
+export type FindingsDocument = {
+	version: number,
+	check: string,
+	findings: { Finding },
 }
 
 return nil

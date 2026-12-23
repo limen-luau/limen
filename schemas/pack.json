@@ -92,7 +92,7 @@
 	"$defs": {
 		"packCheck": {
 			"type": "object",
-			"description": "One check declared by a pack; run arguments may contain {pack}, {snapshot}, and {settings}.",
+			"description": "One check declared by a pack; run arguments may contain {pack}, {snapshot}, {settings}, and {findings}.",
 			"required": ["id", "claim", "run"],
 			"additionalProperties": false,
 			"properties": {

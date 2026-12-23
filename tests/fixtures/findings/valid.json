@@ -1,0 +1,21 @@
+{
+	"version": 1,
+	"check": "example-pack/example-check",
+	"findings": [
+		{
+			"path": "src/main.luau",
+			"line": 12,
+			"rule": "example-rule",
+			"message": "Added line breaks the example rule.",
+			"severity": "error",
+			"added": true
+		},
+		{
+			"path": "README.md",
+			"rule": "file-rule",
+			"message": "Document omits a required heading.",
+			"severity": "warning",
+			"added": false
+		}
+	]
+}

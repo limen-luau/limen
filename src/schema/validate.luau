@@ -910,6 +910,37 @@ local Catalog = check.record({
 	target = { check = CatalogTarget, optional = true },
 })
 
+local function qualifiedCheckId(value: string): string?
+	local count = 0
+	for segment in string.gmatch(value .. "/", "([^/]*)/") do
+		count += 1
+		if id(segment) ~= nil then
+			return "is not a qualified check id: use <pack>/<check> or <namespace>/<pack>/<check>"
+		end
+	end
+	if count < 2 then
+		return "is not a qualified check id: use <pack>/<check> or <namespace>/<pack>/<check>"
+	end
+	return nil
+end
+
+local FindingSeverity = check.oneOf({ "error", "warning", "info" })
+
+local FindingItem = check.record({
+	path = { check = Text },
+	line = { check = integer(1), optional = true },
+	rule = { check = Id },
+	message = { check = Text },
+	severity = { check = FindingSeverity },
+	added = { check = check.boolean() },
+})
+
+local FindingsDocument = check.record({
+	version = { check = versionOne },
+	check = { check = check.stringWhere(qualifiedCheckId) },
+	findings = { check = check.array(FindingItem) },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -935,4 +966,5 @@ return table.freeze({
 	sessionEvent = run(SessionEvent, "sessionEvent") :: (value: unknown, path: string?) -> (types.SessionEvent?, Issues),
 	activeRuns = run(ActiveRuns, "activeRuns") :: (value: unknown, path: string?) -> (types.ActiveRuns?, Issues),
 	catalog = run(Catalog, "catalog") :: (value: unknown, path: string?) -> (types.Catalog?, Issues),
+	finding = run(FindingsDocument, "finding") :: (value: unknown, path: string?) -> (types.FindingsDocument?, Issues),
 })

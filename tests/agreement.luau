@@ -197,6 +197,10 @@ local function kindFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/kinds")
 end
 
+local function findingFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/findings")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -876,6 +880,201 @@ local EVERY_CATALOG: schema.Catalog = {
 		},
 	},
 }
+
+local EVERY_FINDING: schema.FindingsDocument = {
+	version = 1,
+	check = "example-ns/example-pack/example-check",
+	findings = {
+		{
+			path = "src/example.luau",
+			line = 4,
+			rule = "example-rule",
+			message = "Added line breaks example-rule.",
+			severity = "error",
+			added = true,
+		},
+		{
+			path = "docs/guide.md",
+			rule = "existing-rule",
+			message = "Existing text has a notice.",
+			severity = "info",
+			added = false,
+		},
+	},
+}
+
+local function findingEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:empty-findings-array",
+			value = { version = 1, check = "pack-a/check-a", findings = {} },
+		},
+		{
+			label = "edge:warning-severity",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						line = 1,
+						rule = "warn-rule",
+						message = "Check this line.",
+						severity = "warning",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:version-two-refused",
+			value = { version = 2, check = "pack-a/check-a", findings = {} },
+		},
+		{
+			label = "edge:unqualified-check-id-refused",
+			value = { version = 1, check = "check-only", findings = {} },
+		},
+		{
+			label = "edge:check-id-double-slash-refused",
+			value = { version = 1, check = "pack-a//check-a", findings = {} },
+		},
+		{
+			label = "edge:check-id-uppercase-refused",
+			value = { version = 1, check = "Pack/check", findings = {} },
+		},
+		{
+			label = "edge:line-zero-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						line = 0,
+						rule = "r",
+						message = "bad line",
+						severity = "error",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:line-float-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						line = 2.5,
+						rule = "r",
+						message = "bad line",
+						severity = "error",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:invalid-severity-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						rule = "r",
+						message = "bad severity",
+						severity = "critical",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:invalid-rule-id-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						rule = "Bad_Rule",
+						message = "bad rule",
+						severity = "error",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:empty-path-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "",
+						rule = "r",
+						message = "bad path",
+						severity = "error",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:empty-message-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						rule = "r",
+						message = "",
+						severity = "error",
+						added = true,
+					},
+				},
+			},
+		},
+		{
+			label = "edge:non-boolean-added-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						rule = "r",
+						message = "bad added",
+						severity = "error",
+						added = "yes",
+					},
+				},
+			},
+		},
+		{
+			label = "edge:extra-finding-property-refused",
+			value = {
+				version = 1,
+				check = "pack-a/check-a",
+				findings = {
+					{
+						path = "src/a.luau",
+						rule = "r",
+						message = "extra",
+						severity = "info",
+						added = false,
+						extra = true,
+					},
+				},
+			},
+		},
+	}
+end
 
 local function runEventEdgeCases(): { Case }
 	return {
@@ -2576,6 +2775,17 @@ local FORMATS: { Format } = {
 		cases = catalogEdgeCases,
 		everyFields = {
 			{ label = "catalog", value = EVERY_CATALOG },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "finding",
+		schema = "finding.json",
+		validate = schema.validate.finding,
+		files = findingFiles,
+		cases = findingEdgeCases,
+		everyFields = {
+			{ label = "finding", value = EVERY_FINDING },
 		},
 		luauOnly = {},
 	},
