@@ -139,6 +139,31 @@ local function Role(value: unknown, path: string, issues: check.Issues)
 	end
 end
 
+local function markdownFile(value: string): string?
+	local reason = fileIn("")(value)
+	if reason then
+		return reason
+	end
+	local lower = string.lower(value)
+	if string.sub(lower, -3) ~= ".md" and string.sub(lower, -9) ~= ".markdown" then
+		return "is not a Markdown file: use .md or .markdown"
+	end
+	return nil
+end
+
+local SingleLine = check.stringWhere(function(value: string): string?
+	if string.find(value, "[\r\n]") then
+		return "must be a single line"
+	end
+	return nil
+end)
+
+local PackGuide = check.record({
+	id = { check = Id },
+	path = { check = check.stringWhere(markdownFile) },
+	claim = { check = SingleLine },
+})
+
 local PackCheck = check.record({
 	id = { check = Id },
 	claim = { check = Text },
@@ -155,6 +180,7 @@ local Pack = check.record({
 	workflows = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	launchers = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
 	kinds = { check = check.map(Id, check.stringWhere(fileIn(".json"))), optional = true },
+	guides = { check = check.array(PackGuide, true), optional = true },
 	checks = { check = check.array(PackCheck, true), optional = true },
 	requires = {
 		optional = true,
@@ -314,6 +340,7 @@ local Kind = check.record({
 local PackSeat = check.record({
 	version = { check = check.stringWhere(version) },
 	settings = { check = jsonObject },
+	off = { check = check.array(Id, true), optional = true },
 	notes = { check = Text, optional = true },
 })
 

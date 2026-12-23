@@ -56,6 +56,8 @@ export type Pack = {
 	launchers: { [string]: string }?,
 	-- Document kinds by id, each a path inside the pack.
 	kinds: { [string]: string }?,
+	-- Guides declared by this pack to embed in agent packets whenever a target seats it.
+	guides: { PackGuide }?,
 	-- Checks declared by this pack to run whenever a target seats it.
 	checks: { PackCheck }?,
 	-- Compatible host API version ranges required by this pack.
@@ -144,6 +146,14 @@ export type PackRequires = {
 	jig: string?,
 }
 
+-- One guide declared by a pack, embedded in agent packets when a target seats
+-- the pack. Shares one id namespace with `PackCheck`.
+export type PackGuide = {
+	id: string,
+	path: string,
+	claim: string,
+}
+
 -- One check declared by a pack, run when a target seats the pack.
 -- Placeholders in `run`: `{pack}` (the pack's directory), `{snapshot}`
 -- (the run's snapshot), `{settings}` (the seat's settings JSON file) and
@@ -155,10 +165,12 @@ export type PackCheck = {
 }
 
 -- One pack seated by a target: the version it was written for, its settings
--- object passed to the pack's checks as JSON, and optional notes on why.
+-- object passed to the pack's checks as JSON, optional part ids switched off,
+-- and optional notes on why.
 export type PackSeat = {
 	version: string,
 	settings: { [string]: any },
+	off: { string }?,
 	notes: string?,
 }
 

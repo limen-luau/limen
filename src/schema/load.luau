@@ -79,6 +79,22 @@ export type RoleOrigin = {
 	layers: { FileOrigin },
 }
 
+-- One guide declared by a pack layer, with the layer's id, version, directory,
+-- pack-relative file path, bytes read, sha256, and source/commit when installed.
+export type LoadedGuide = {
+	id: string,
+	path: string,
+	claim: string,
+	text: string,
+	dir: string,
+	pack: string,
+	version: string,
+	file: string,
+	sha256: string,
+	source: string?,
+	commit: string?,
+}
+
 -- One check declared by a pack layer, with the layer's id, version, directory
 -- (so `{pack}` resolves to where its files live), file below that folder,
 -- sha256 of the bytes read, and its source and commit when installed.
@@ -133,6 +149,8 @@ export type LoadedPack = {
 	kinds: { [string]: LoadedKind },
 	-- Where each document kind came from, by kind id.
 	kindOrigins: { [string]: FileOrigin },
+	-- Each guide declared by the pack, in order.
+	guides: { LoadedGuide },
 	-- Each check declared by the pack, in order.
 	checks: { LoadedCheck },
 }
@@ -517,6 +535,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	local declaredByRef: { [string]: KindRecord } = {}
 	local declaredByQualified: { [string]: KindRecord } = {}
 	local declaredList: { KindRecord } = {}
+	local guides: ById<LoadedGuide> = { order = {}, byId = {} }
 	local checks: ById<LoadedCheck> = { order = {}, byId = {} }
 
 	for _, read in reads do
@@ -708,10 +727,37 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 				end
 			end
 		end
+		local seenGuides: { [string]: boolean } = {}
+		for index, item in pack.guides or {} do
+			if seenGuides[item.id] then
+				table.insert(issues, `{read.prefix}pack.json: pack {read.layer.id}: two guides have the id {item.id}`)
+			else
+				seenGuides[item.id] = true
+				local full = `{read.layer.dir}/{item.path}`
+				if not runtime.isFile(full) then
+					table.insert(issues, `{read.prefix}pack.json: pack.guides[{index}]: pack {read.layer.id}: {item.path} does not exist`)
+				else
+					local bytes = runtime.readFile(full)
+					put(guides, item.id, {
+						id = item.id,
+						path = item.path,
+						claim = item.claim,
+						text = bytes,
+						dir = read.layer.dir,
+						pack = read.layer.id,
+						version = read.layer.version,
+						file = item.path,
+						sha256 = runtime.sha256(bytes),
+						source = read.layer.source,
+						commit = read.layer.commit,
+					})
+				end
+			end
+		end
 		local seenChecks: { [string]: boolean } = {}
 		for _, item in pack.checks or {} do
 			if seenChecks[item.id] then
-				table.insert(issues, `{read.prefix}pack.json: two checks have the id {item.id}`)
+				table.insert(issues, `{read.prefix}pack.json: pack {read.layer.id}: two checks have the id {item.id}`)
 			else
 				seenChecks[item.id] = true
 				local checkFile, checkSha = checkOrigin(read.layer.dir, item.run, read.sha256)
@@ -816,6 +862,10 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 	for _, read in reads do
 		table.insert(layers, read.layer)
 	end
+	local composedGuides: { LoadedGuide } = {}
+	for _, id in guides.order do
+		table.insert(composedGuides, guides.byId[id])
+	end
 	local composedChecks: { LoadedCheck } = {}
 	for _, id in checks.order do
 		table.insert(composedChecks, checks.byId[id])
@@ -840,6 +890,7 @@ function load.pack(dir: string, options: Options?): (LoadedPack?, Issues)
 		launcherOrigins = launcherOrigins,
 		kinds = composedKinds,
 		kindOrigins = kindOrigins,
+		guides = composedGuides,
 		checks = composedChecks,
 	},
 		issues
@@ -994,6 +1045,10 @@ export type LoadedSeat = {
 	dir: string,
 	seat: types.PackSeat,
 	pack: LoadedPack,
+	off: {
+		guides: { string },
+		checks: { string },
+	},
 }
 
 -- Loads every pack seated by `target`, in key order, refusing any seat whose
@@ -1074,14 +1129,60 @@ function load.seats(target: types.Target, options: SeatOptions?): ({ LoadedSeat 
 			)
 			continue
 		end
+		local declared: { [string]: boolean } = {}
+		for _, item in loaded.guides do
+			declared[item.id] = true
+		end
+		for _, item in loaded.checks do
+			declared[item.id] = true
+		end
+		local offSet: { [string]: boolean } = {}
+		local badOff = false
+		for index, offId in seat.off or {} do
+			if not declared[offId] then
+				table.insert(
+					issues,
+					`target {target.id}: target.seats[{string.format("%q", key)}].off[{index}]: pack {loaded.pack.id} declares no guide or check with id {offId}`
+				)
+				badOff = true
+			else
+				offSet[offId] = true
+			end
+		end
+		if badOff then
+			continue
+		end
+		local activeGuides: { LoadedGuide } = {}
+		local offGuides: { string } = {}
+		for _, item in loaded.guides do
+			item.dir = locate.absolute(item.dir)
+			if offSet[item.id] then
+				table.insert(offGuides, item.id)
+			else
+				table.insert(activeGuides, item)
+			end
+		end
+		local activeChecks: { LoadedCheck } = {}
+		local offChecks: { string } = {}
 		for _, item in loaded.checks do
 			item.dir = locate.absolute(item.dir)
+			if offSet[item.id] then
+				table.insert(offChecks, item.id)
+			else
+				table.insert(activeChecks, item)
+			end
 		end
+		loaded.guides = activeGuides
+		loaded.checks = activeChecks
 		table.insert(out, {
 			key = key,
 			dir = resolvedDir,
 			seat = seat,
 			pack = loaded,
+			off = {
+				guides = offGuides,
+				checks = offChecks,
+			},
 		})
 	end
 	if #issues > 0 then

@@ -654,6 +654,17 @@ function catalog.build(options: BuildOptions?): (schema.Catalog?, { string })
 			end
 		end
 
+		if typeof(manifest.guides) == "table" then
+			for _, entry in manifest.guides :: { unknown } do
+				if typeof(entry) == "table" then
+					local e = entry :: { [string]: any }
+					if typeof(e.path) == "string" and e.path ~= "" then
+						guideSet[e.path] = true
+					end
+				end
+			end
+		end
+
 		local guides = runtime.jsonArray(sortedKeys(guideSet))
 
 		local checks: { schema.CatalogCheck } = {}

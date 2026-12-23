@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/pack.json",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"layer": "socket",
 	"title": "Pack manifest",
-	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides, launchers and document kinds, optional checks declared for seated runs, plus entries removed from lower layers.",
+	"description": "Manifest of one context pack layer: its identity, version, lower layers it extends, relative paths to its roles, policies, templates, workflow overrides, launchers and document kinds, optional guides and checks declared for seated runs, plus entries removed from lower layers.",
 	"type": "object",
 	"required": ["id", "version", "extends", "roles"],
 	"additionalProperties": false,
@@ -57,6 +57,12 @@
 			"propertyNames": { "$ref": "schema:/common.json#/$defs/id" },
 			"additionalProperties": { "$ref": "schema:/common.json#/$defs/jsonFile" }
 		},
+		"guides": {
+			"type": "array",
+			"description": "Ordered Markdown guides declared by this pack to embed in agent packets whenever a target seats it.",
+			"minItems": 1,
+			"items": { "$ref": "#/$defs/packGuide" }
+		},
 		"checks": {
 			"type": "array",
 			"description": "Ordered checks declared by this pack to run whenever a target seats it.",
@@ -90,6 +96,25 @@
 		}
 	},
 	"$defs": {
+		"packGuide": {
+			"type": "object",
+			"description": "One guide declared by a pack: a unique id sharing a namespace with pack checks, a pack-relative Markdown file path, and a one-line claim saying what the guide asks of the writer.",
+			"required": ["id", "path", "claim"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "$ref": "schema:/common.json#/$defs/id" },
+				"path": {
+					"$ref": "schema:/common.json#/$defs/relativeFile",
+					"pattern": "\\.(?:[Mm][Dd]|[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn])$",
+					"description": "Pack-relative path to a Markdown (.md or .markdown) file."
+				},
+				"claim": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"pattern": "^[^\\r\\n]+$",
+					"description": "One line saying what the guide asks of the writer."
+				}
+			}
+		},
 		"packCheck": {
 			"type": "object",
 			"description": "One check declared by a pack; run arguments may contain {pack}, {snapshot}, {settings}, and {findings}.",
