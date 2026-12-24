@@ -299,4 +299,40 @@ return function(report: Report)
 			`interrupted={tostring(interruptedDone and interruptedDone.interrupted)} ({tostring(interruptedDone and interruptedDone.reason)}); refused={tostring(refusedDone and refusedDone.interrupted)}`
 		)
 	end
+
+	-- Claude's own usage limit: a rejected rate-limit event names the epoch
+	-- second it resets; a warning below the limit is not a refusal.
+	do
+		local dir = `{runtime.tempDir()}/limen-claude-limit-{os.time()}`
+		runtime.makeDir(dir)
+		local function readThrough(lines: { string }): any
+			local file = `{dir}/stream.jsonl`
+			runtime.writeFile(file, table.concat(lines, "\n") .. "\n")
+			local result = runtime.run("sh", { "-c", `"{runtime.executable}" run "{ROOT}/packs/claude-code/reader.luau" < "{file}"` })
+			local last = nil
+			for line in string.gmatch(result.stdout, "[^\r\n]+") do
+				last = line
+			end
+			local decoded = if last then runtime.jsonDecode(last) :: any else {}
+			return decoded[1]
+		end
+		local resets = os.time() + 600
+		local warned = readThrough({
+			`\{"type":"rate_limit_event","rate_limit_info":\{"status":"allowed_warning","resetsAt":{resets}\}\}`,
+			'{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.5,"result":"done"}',
+		})
+		local refused = readThrough({
+			`\{"type":"rate_limit_event","rate_limit_info":\{"status":"rejected","resetsAt":{resets}\}\}`,
+			'{"type":"result","subtype":"success","is_error":true,"num_turns":0,"total_cost_usd":0,"result":"You have hit your session limit"}',
+		})
+		report(
+			warned ~= nil and warned.ok == true and warned.quota == nil
+				and refused ~= nil and refused.ok == false and refused.interrupted == true
+				and typeof(refused.quota) == "number" and refused.quota > 500 and refused.quota <= 600,
+			"the Claude Code reader reads its usage limit as quota with its reset, and a warning below it is not",
+			`warned={runtime.jsonEncode(warned or {})}; refused={runtime.jsonEncode(refused or {})}`
+		)
+		runtime.removeFile(`{dir}/stream.jsonl`)
+		runtime.removeDir(dir)
+	end
 end
