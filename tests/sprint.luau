@@ -229,6 +229,7 @@ return function(report: Report)
 			{ "a brief whose base is no commit", variant("no-base", "\nbase: main", "\nbase: no-such-branch"), "", "brief.base: no-such-branch is no commit" },
 			{ "a brief with a Done when block that writes to git", variant("git-write", "```sh\r?\n", "```sh\ngit commit -am done\n```\n\n```sh\n"), "", "writes to git" },
 			{ "a brief naming no workflow there is", variant("no-workflow", "\nworkflow: sprint", "\nworkflow: sprnt"), "", "brief.workflow: there is no workflow sprnt" },
+			{ "a brief with a section no session receives", variant("extra-section", "\n## Scope", "\n## The format\n\nNever reaches a packet.\n\n## Scope"), "", '"## The format" is not a section a session receives' },
 		}
 	do
 		-- An empty target means the fixture's own.

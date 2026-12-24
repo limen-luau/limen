@@ -318,6 +318,20 @@ function brief.parse(text: string): (Brief?, { string })
 			table.insert(issues, `brief.sections: there is no "## {heading}" section`)
 		end
 	end
+	-- A session receives only the sections above, so any other one would be
+	-- dropped from its packet without a word.
+	local known: { [string]: boolean } = {}
+	for _, heading in HEADINGS do
+		known[heading] = true
+	end
+	for _, heading in starts do
+		if not known[heading.name] then
+			table.insert(
+				issues,
+				`brief.sections: "## {heading.name}" is not a section a session receives; put its text under one of {table.concat(HEADINGS, ", ")}`
+			)
+		end
+	end
 
 	-- Commands: every shell fence under Done when.
 	local commands: { string } = {}
