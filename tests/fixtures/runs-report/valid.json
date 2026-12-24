@@ -1,0 +1,57 @@
+{
+	"version": 1,
+	"filters": {
+		"target": "example",
+		"since": "2026-12-01"
+	},
+	"records": 3,
+	"unreadable": 0,
+	"rows": [
+		{
+			"role": "engineer",
+			"launcher": "client-a",
+			"model": "model-x",
+			"runs": 2,
+			"accepted": 1,
+			"firstAttemptPasses": 1,
+			"passedCount": 2,
+			"meanAttemptsToPass": 1.5,
+			"gateFailures": {
+				"commands": 1
+			},
+			"totalCost": 0.35,
+			"meanCost": 0.175,
+			"costCount": 2,
+			"meanTurns": 15,
+			"turnsCount": 2,
+			"meanImplementMinutes": 2.5,
+			"implementMinutesCount": 1
+		},
+		{
+			"role": "writer",
+			"launcher": "client-b",
+			"model": "default",
+			"runs": 1,
+			"accepted": 1,
+			"firstAttemptPasses": 1,
+			"passedCount": 1,
+			"meanAttemptsToPass": 1,
+			"gateFailures": {},
+			"costCount": 0,
+			"turnsCount": 0,
+			"implementMinutesCount": 0
+		}
+	],
+	"missingFields": [
+		{
+			"field": "clients.spent",
+			"records": 1,
+			"rows": 1
+		},
+		{
+			"field": "implement.seconds",
+			"records": 2,
+			"rows": 2
+		}
+	]
+}

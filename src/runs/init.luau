@@ -7,6 +7,7 @@
 --   lune run limen runs prune [--target <id | dir>]
 --   lune run limen runs open <id>
 
+local report = require("@self/report")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local summary = require("@queue/summary")
@@ -15,10 +16,13 @@ local workspace = require("@workspace")
 
 local runs = {}
 
+runs.report = report
+
 runs.USAGE = {
 	"lune run limen runs [--target <id | dir>]",
 	"lune run limen runs prune [--target <id | dir>]",
 	"lune run limen runs open <id>",
+	"lune run limen runs report [--target <id>] [--since <date>] [--json]",
 }
 
 export type Outcome = "accepted" | "stopped" | "waiting" | "client" | "unfinished" | "orphan"
@@ -596,38 +600,52 @@ function runs.open(
 	return nil, `no run {id} in {runsDir}`
 end
 
-local function parseArgs(args: { string }): ({ string }, string?, string?)
+local function parseArgs(args: { string }): ({ string }, string?, string?, boolean, string?)
 	local positional: { string } = {}
 	local targetArg: string? = nil
+	local sinceArg: string? = nil
+	local asJson = false
 	local index = 1
 	while index <= #args do
 		local arg = args[index]
 		if arg == "--target" then
 			if args[index + 1] == nil then
-				return positional, targetArg, "--target requires a value"
+				return positional, targetArg, sinceArg, asJson, "--target requires a value"
 			end
 			targetArg = args[index + 1]
 			index += 2
+		elseif arg == "--since" then
+			if args[index + 1] == nil then
+				return positional, targetArg, sinceArg, asJson, "--since requires a value"
+			end
+			sinceArg = args[index + 1]
+			index += 2
+		elseif arg == "--json" then
+			asJson = true
+			index += 1
 		elseif string.match(arg, "^%-%-") then
-			return positional, targetArg, `{arg} is not an option here`
+			return positional, targetArg, sinceArg, asJson, `{arg} is not an option here`
 		else
 			table.insert(positional, arg)
 			index += 1
 		end
 	end
-	return positional, targetArg, nil
+	return positional, targetArg, sinceArg, asJson, nil
 end
 
 function runs.command(args: { string }, root: string, options: Options?): number
 	local runsDir = workspace.normalize((options and options.runs) or `{root}/runs`)
 	local cliRoot = (options and options.cliRoot) or root
 	local cwd = (options and options.cwd) or runtime.cwd()
-	local positional, targetArg, problem = parseArgs(args)
+	local positional, targetArg, sinceArg, asJson, problem = parseArgs(args)
 	if problem then
 		return refuse(`limen runs: {problem}`)
 	end
 
 	local verb = positional[1]
+	if verb ~= "report" and (sinceArg ~= nil or asJson) then
+		return refuse("limen runs: --since and --json are only supported with `limen runs report`")
+	end
 	if verb == nil then
 		local target, targetFile, checkout, err = resolveTarget(cliRoot, cwd, targetArg)
 		if not target or not targetFile or not checkout then
@@ -635,6 +653,21 @@ function runs.command(args: { string }, root: string, options: Options?): number
 		end
 		local entries = runs.list(target, targetFile, checkout, runsDir)
 		runtime.print(runs.render(target.id, checkout, entries))
+		return 0
+	elseif verb == "report" and #positional == 1 then
+		if sinceArg ~= nil and report.normalizeDate(sinceArg) == nil then
+			return refuse(`limen runs report: invalid --since date "{sinceArg}" (use YYYY-MM-DD or ISO 8601)`)
+		end
+		local runDirs = runs.runsDirs(root, options and options.runs)
+		local data = report.collect(runDirs, {
+			target = targetArg,
+			since = sinceArg,
+		})
+		if asJson then
+			runtime.print(runtime.jsonEncode(data))
+		else
+			runtime.print(report.render(data))
+		end
 		return 0
 	elseif verb == "prune" and #positional == 1 then
 		local target, targetFile, checkout, err = resolveTarget(cliRoot, cwd, targetArg)

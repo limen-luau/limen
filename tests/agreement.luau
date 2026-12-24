@@ -217,6 +217,10 @@ local function coordinateFiles(): { string }
 	return sortedJsonFiles("tests/fixtures/coordinate")
 end
 
+local function runsReportFiles(): { string }
+	return sortedJsonFiles("tests/fixtures/runs-report")
+end
+
 local function composedRoleCases(): { Case }
 	local cases: { Case } = {}
 	local names = runtime.listDir("packs")
@@ -448,6 +452,45 @@ local EVERY_COORDINATE: schema.CoordinateReport = {
 			id = "example-missing",
 			path = "../example-missing",
 			error = "target path does not exist",
+		},
+	},
+}
+
+local EVERY_RUNS_REPORT: schema.RunsReport = {
+	version = 1,
+	filters = {
+		target = "example",
+		since = "2026-12-01",
+	},
+	records = 2,
+	unreadable = 0,
+	rows = {
+		{
+			role = "engineer",
+			launcher = "client-a",
+			model = "model-x",
+			runs = 2,
+			accepted = 1,
+			firstAttemptPasses = 1,
+			passedCount = 2,
+			meanAttemptsToPass = 1.5,
+			gateFailures = {
+				commands = 1,
+			},
+			totalCost = 0.25,
+			meanCost = 0.125,
+			costCount = 2,
+			meanTurns = 12,
+			turnsCount = 2,
+			meanImplementMinutes = 3.5,
+			implementMinutesCount = 1,
+		},
+	},
+	missingFields = {
+		{
+			field = "implement.seconds",
+			records = 1,
+			rows = 1,
 		},
 	},
 }
@@ -3075,6 +3118,116 @@ local function workspaceEdgeCases(): { Case }
 	}
 end
 
+local function runsReportEdgeCases(): { Case }
+	return {
+		{
+			label = "edge:empty-report-without-filters",
+			value = {
+				version = 1,
+				records = 0,
+				unreadable = 0,
+				rows = {},
+				missingFields = {},
+			},
+		},
+		{
+			label = "edge:row-with-unknown-optional-metrics",
+			value = {
+				version = 1,
+				records = 1,
+				unreadable = 0,
+				rows = {
+					{
+						role = "engineer",
+						launcher = "unknown",
+						model = "default",
+						runs = 1,
+						accepted = 0,
+						firstAttemptPasses = 0,
+						passedCount = 0,
+						gateFailures = {},
+						costCount = 0,
+						turnsCount = 0,
+						implementMinutesCount = 0,
+					},
+				},
+				missingFields = {},
+			},
+		},
+		{
+			label = "edge:wrong-version-refused",
+			value = {
+				version = 2,
+				records = 0,
+				unreadable = 0,
+				rows = {},
+				missingFields = {},
+			},
+		},
+		{
+			label = "edge:zero-runs-row-refused",
+			value = {
+				version = 1,
+				records = 1,
+				unreadable = 0,
+				rows = {
+					{
+						role = "engineer",
+						launcher = "client-a",
+						model = "default",
+						runs = 0,
+						accepted = 0,
+						firstAttemptPasses = 0,
+						passedCount = 0,
+						gateFailures = {},
+						costCount = 0,
+						turnsCount = 0,
+						implementMinutesCount = 0,
+					},
+				},
+				missingFields = {},
+			},
+		},
+		{
+			label = "edge:negative-cost-refused",
+			value = {
+				version = 1,
+				records = 1,
+				unreadable = 0,
+				rows = {
+					{
+						role = "engineer",
+						launcher = "client-a",
+						model = "default",
+						runs = 1,
+						accepted = 0,
+						firstAttemptPasses = 0,
+						passedCount = 0,
+						gateFailures = {},
+						totalCost = -0.1,
+						costCount = 1,
+						turnsCount = 0,
+						implementMinutesCount = 0,
+					},
+				},
+				missingFields = {},
+			},
+		},
+		{
+			label = "edge:zero-missing-field-count-refused",
+			value = {
+				version = 1,
+				records = 1,
+				unreadable = 0,
+				rows = {},
+				missingFields = {
+					{ field = "brief.role", records = 0, rows = 1 },
+				},
+			},
+		},
+	}
+end
+
 local function coordinateEdgeCases(): { Case }
 	return {
 		{
@@ -3742,6 +3895,17 @@ local FORMATS: { Format } = {
 		cases = coordinateEdgeCases,
 		everyFields = {
 			{ label = "coordinate", value = EVERY_COORDINATE },
+		},
+		luauOnly = {},
+	},
+	{
+		name = "runsReport",
+		schema = "runs-report.json",
+		validate = schema.validate.runsReport,
+		files = runsReportFiles,
+		cases = runsReportEdgeCases,
+		everyFields = {
+			{ label = "runsReport", value = EVERY_RUNS_REPORT },
 		},
 		luauOnly = {},
 	},

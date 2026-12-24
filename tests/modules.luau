@@ -58,6 +58,7 @@ local CORE: { string } = {
 	"docs-unchanged",
 	"queue",
 	"runs-tidy",
+	"runs-report",
 	"summary",
 	"resume-launcher",
 	"interrupted-sessions",

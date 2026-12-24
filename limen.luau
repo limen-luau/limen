@@ -70,6 +70,9 @@
 --   lune run limen runs prune [--target <id | dir>]
 --                                            remove ended worktrees and merged limen/* branches
 --   lune run limen runs open <id>              restore a run's worktree on its branch
+--   lune run limen runs report [--target <id>] [--since <date>] [--json]
+--                                            per role, launcher and model metrics
+--                                            read from every record.json
 --   lune run limen catalog [--packs <dir>]... [--target <dir>] [--format markdown | json]
 --                                            generated catalog of sockets, packs, matrix,
 --                                            and optional target layers and seats

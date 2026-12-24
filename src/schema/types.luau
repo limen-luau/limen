@@ -797,4 +797,44 @@ export type CoordinateReport = {
 	targets: { CoordinateTarget },
 }
 
+export type RunsReportFilters = {
+	target: string?,
+	since: string?,
+}
+
+export type RunsReportRow = {
+	role: string,
+	launcher: string,
+	model: string,
+	runs: number,
+	accepted: number,
+	firstAttemptPasses: number,
+	passedCount: number,
+	meanAttemptsToPass: number?,
+	gateFailures: { [string]: number },
+	totalCost: number?,
+	meanCost: number?,
+	costCount: number,
+	meanTurns: number?,
+	turnsCount: number,
+	meanImplementMinutes: number?,
+	implementMinutesCount: number,
+}
+
+export type RunsReportMissingField = {
+	field: string,
+	records: number,
+	rows: number,
+}
+
+-- JSON output of `limen runs report --json` (`schemas/runs-report.json`).
+export type RunsReport = {
+	version: number,
+	filters: RunsReportFilters?,
+	records: number,
+	unreadable: number,
+	rows: { RunsReportRow },
+	missingFields: { RunsReportMissingField },
+}
+
 return nil

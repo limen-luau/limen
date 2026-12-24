@@ -1297,6 +1297,45 @@ local CoordinateReport = check.record({
 	targets = { check = check.array(CoordinateTarget) },
 })
 
+local RunsReportFilters = check.record({
+	target = { check = Text, optional = true },
+	since = { check = Text, optional = true },
+})
+
+local RunsReportRow = check.record({
+	role = { check = Text },
+	launcher = { check = Text },
+	model = { check = Text },
+	runs = { check = integer(1) },
+	accepted = { check = integer(0) },
+	firstAttemptPasses = { check = integer(0) },
+	passedCount = { check = integer(0) },
+	meanAttemptsToPass = { check = check.number(1), optional = true },
+	gateFailures = { check = check.map(Text, integer(1)) },
+	totalCost = { check = check.number(0), optional = true },
+	meanCost = { check = check.number(0), optional = true },
+	costCount = { check = integer(0) },
+	meanTurns = { check = check.number(0), optional = true },
+	turnsCount = { check = integer(0) },
+	meanImplementMinutes = { check = check.number(0), optional = true },
+	implementMinutesCount = { check = integer(0) },
+})
+
+local RunsReportMissingField = check.record({
+	field = { check = Text },
+	records = { check = integer(1) },
+	rows = { check = integer(1) },
+})
+
+local RunsReport = check.record({
+	version = { check = versionOne },
+	filters = { check = RunsReportFilters, optional = true },
+	records = { check = integer(0) },
+	unreadable = { check = integer(0) },
+	rows = { check = check.array(RunsReportRow) },
+	missingFields = { check = check.array(RunsReportMissingField) },
+})
+
 local function run<T>(validator: check.Check, name: string): (value: unknown, path: string?) -> (T?, Issues)
 	return function(value: unknown, path: string?): (T?, Issues)
 		local issues = {}
@@ -1327,4 +1366,5 @@ return table.freeze({
 	changeFacts = run(ChangeFacts, "changeFacts") :: (value: unknown, path: string?) -> (types.ChangeFacts?, Issues),
 	workspace = run(WorkspaceConfig, "workspace") :: (value: unknown, path: string?) -> (types.WorkspaceConfig?, Issues),
 	coordinate = run(CoordinateReport, "coordinate") :: (value: unknown, path: string?) -> (types.CoordinateReport?, Issues),
+	runsReport = run(RunsReport, "runsReport") :: (value: unknown, path: string?) -> (types.RunsReport?, Issues),
 })
