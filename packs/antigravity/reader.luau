@@ -23,6 +23,19 @@ type Event = types.Event
 
 local PATH_FIELDS = { "Path" }
 local TIMED_OUT = "print_timeout"
+local QUOTA_PATTERN = "Individual quota reached.-[Rr]esets in (%d+)h(%d+)m(%d+)s"
+
+-- Seconds until reset, when `text` says the account's quota was reached.
+local function quotaSeconds(text: string?): number?
+	if not text or text == "" then
+		return nil
+	end
+	local h, m, s = string.match(text, QUOTA_PATTERN)
+	if not h then
+		return nil
+	end
+	return tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(s)
+end
 local COMMAND_REFUSAL = 'permission check failed for unsandboxed "'
 local READ_REFUSAL = 'permission check failed for read_file "'
 local MAX_NAMED_REFUSALS = 3
@@ -217,8 +230,17 @@ local function read(line: string): { Event }
 			end
 		end
 		local timedOut = r.finished_reason == TIMED_OUT
+		local replyText = table.concat(reply)
+		local quotaText = if typeof(r.error) == "string" and quotaSeconds(r.error) then r.error
+			elseif typeof(r.response) == "string" and quotaSeconds(r.response) then r.response
+			elseif quotaSeconds(replyText) then replyText
+			else nil
+		local quota = quotaSeconds(quotaText)
 		local reason: string? = nil
-		if not succeeded then
+		if quota then
+			succeeded = false
+			reason = quotaText
+		elseif not succeeded then
 			reason = if typeof(r.error) == "string" and r.error ~= "" then r.error else tostring(r.status)
 		elseif #denied > 0 then
 			succeeded = false
@@ -229,7 +251,7 @@ local function read(line: string): { Event }
 				reason = `it was refused a {table.concat(denied, ", ")} it was not allowed, which ended its turn`
 			end
 		end
-		local interrupted = not succeeded and #denied == 0 and not timedOut and isInterruption(reason)
+		local interrupted = not succeeded and #denied == 0 and not timedOut and (quota ~= nil or isInterruption(reason))
 		local unstarted = not succeeded and not timedOut and not interrupted and r.num_turns == 0 and not stepped
 		table.insert(found, {
 			kind = "done",
@@ -244,6 +266,7 @@ local function read(line: string): { Event }
 			refused = if #denied > 0 then true else nil,
 			refusedCommands = if #refusedCommands > 0 then runtime.jsonArray(refusedCommands) else nil,
 			refusedPaths = if #refusedPaths > 0 then runtime.jsonArray(refusedPaths) else nil,
+			quota = quota,
 		} :: Event)
 	end
 	return found

@@ -430,6 +430,12 @@ launch.DONE_GRACE = harness.ACP_DONE_GRACE
 -- the second wait longer than the first.
 launch.RETRY_WAITS = table.freeze({ 5, 15 })
 
+-- The ISO 8601 UTC timestamp `waitSeconds` from now, for a client's reported
+-- quota reset.
+local function resetAt(waitSeconds: number): string
+	return os.date("!%Y-%m-%dT%H:%M:%SZ", math.floor(runtime.now() + waitSeconds)) :: string
+end
+
 -- Reads `{workspace}/.limen/local/run/done.json` when it matches `attempt`.
 local function readDoneWord(workspace: string?, attempt: number): (boolean, string?)
 	if not workspace or workspace == "" then
@@ -657,7 +663,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	for _, command in packet.commands or {} do
 		table.insert(named, command)
 	end
-	local doneGrace = options.doneGrace or launch.DONE_GRACE
+	local doneGrace = options.doneGrace or launcher.doneGrace or launch.DONE_GRACE
 	local function hasDoneWord(): boolean
 		local ok = readDoneWord(workspace, working.attempt)
 		return ok
@@ -787,6 +793,9 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	local init: harness.Init? = nil
 	local done: any = nil
 	local readerFailed: string? = nil
+	-- The latest cumulative token count an assistant event reported, kept so a
+	-- client stopped before it reports a cost still has its spend estimated.
+	local tokens: number? = nil
 	local loopOk, loopErr = pcall(function(activeReader: harness.Reader?)
 		while true do
 			local line = child:readLine()
@@ -819,6 +828,8 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 						init = event.init
 					elseif event.kind == "done" then
 						done = event
+					elseif event.kind == "usage" and typeof((event :: any).used) == "number" then
+						tokens = (event :: any).used
 					end
 				end
 				-- A client that has reported its result may not exit by itself.
@@ -866,10 +877,16 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	local reason: string? = nil
 	-- A client that stopped itself at the limit it was given timed out too.
 	timedOut = not stoppedAfterDone and (timedOut or (done ~= nil and done.timedOut == true))
-	-- A session whose reader marked it interrupted, or whose client exited
-	-- without its reader reporting a done event, counts as interrupted, unless
-	-- its agent already ran `limen work done`.
-	local interrupted = not timedOut and not clientDone and readerFailed == nil and ((done ~= nil and done.interrupted == true) or (reader ~= nil and done == nil))
+	-- A client whose only output said its account's quota was reached.
+	local quotaSeconds = if done and typeof(done.quota) == "number" then done.quota :: number else nil
+	-- A session whose reader marked it interrupted, whose only output said its
+	-- quota was reached, or whose client exited without its reader reporting a
+	-- done event, counts as interrupted, unless its agent already ran `limen
+	-- work done`.
+	local interrupted = not timedOut
+		and not clientDone
+		and readerFailed == nil
+		and ((done ~= nil and (done.interrupted == true or quotaSeconds ~= nil)) or (reader ~= nil and done == nil))
 	if stoppedAfterDone then
 		say(`  {working.node}: client did not exit within {doneGrace}s of limen work done; stopping it and judging`)
 	end
@@ -907,13 +924,20 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 			reported = { models = foundReport.models } :: harness.Reported
 		end
 	end
+	local sessionCost = if launcher.spend and done then done.cost else nil
+	-- A client stopped before it reported a cost still has what it spent: its
+	-- tokens so far, estimated rather than lost as "not reported" or $0.
+	local costEstimated = launcher.spend and stoppedAfterDone and sessionCost == nil and tokens ~= nil
+	local quota = if quotaSeconds then { resets = resetAt(quotaSeconds), wait = quotaSeconds } else nil
 	local session: workflow.ClientSession = {
 		launcher = launcher.id,
 		attempt = working.attempt,
 		workspace = workspace,
 		commands = named,
 		transcript = transcript,
-		cost = if launcher.spend and done then done.cost else nil,
+		cost = sessionCost,
+		tokens = if costEstimated then tokens else nil,
+		costEstimated = if costEstimated then true else nil,
 		free = if launcher.spend == false then true else nil,
 		turns = if done then done.turns else nil,
 		init = init,
@@ -929,7 +953,8 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		refused = if done and done.refused and not timedOut and not interrupted and not done.exhausted and not done.unstarted then true else nil,
 		refusedCommands = if done and typeof(done.refusedCommands) == "table" and #done.refusedCommands > 0 then done.refusedCommands else nil,
 		refusedPaths = if done and typeof(done.refusedPaths) == "table" and #done.refusedPaths > 0 then done.refusedPaths else nil,
-		wait = if interrupted then retryWait else nil,
+		quota = quota,
+		wait = if interrupted and not quota then retryWait else nil,
 		model = model,
 		modelWhy = modelWhy,
 		reported = reported,
@@ -951,6 +976,9 @@ export type Outcome = {
 	unstarted: string?,
 	-- The node whose client was interrupted on every try, when one was.
 	interrupted: string?,
+	-- The node left open because its client's quota reset would pass its
+	-- remaining time, and when it resets.
+	quota: { node: string, resets: string }?,
 }
 
 -- Starts a client for each agent node the run waits on, in turn, closing
@@ -995,6 +1023,45 @@ function launch.drive(options: Options): (Outcome?, string?)
 			-- opens: the node waits on this one, for a person to resume it.
 			say(`  {working.node}: the client ended before taking a turn: {session.reason or "it gave no reason"}`)
 			return { view = workflow.read(options.dir), unstarted = working.node }, nil
+		end
+		if session.quota then
+			-- A client out of quota did no work, so nothing is judged and no
+			-- attempt is spent: wait for it to reset, bounded by the node's
+			-- remaining time, then retry the same attempt.
+			local declared: workflow.Node? = nil
+			for _, candidate in view.run.workflow.nodes do
+				if candidate.id == working.node then
+					declared = candidate
+				end
+			end
+			local resolved = resolve.node(declared, view.checkpoint.state, view.run.inputs)
+			local budget = if typeof(resolved.budget) == "table" then resolved.budget else nil
+			local remaining = if budget and budget.seconds then budget.seconds - (os.time() - working.began) else nil
+			runEvents.append(options.dir, view.run.id, {
+				kind = "client.quota",
+				node = working.node,
+				attempt = working.attempt,
+				launcher = options.launcher.id,
+				resets = session.quota.resets,
+				wait = session.quota.wait,
+			}, { say = say })
+			if session.workspace then
+				local stale = `{session.workspace}/.limen/local/run/done.json`
+				if runtime.isFile(stale) then
+					runtime.removeFile(stale)
+				end
+			end
+			local after = workflow.read(options.dir)
+			writeReport(after)
+			if remaining ~= nil and session.quota.wait > remaining then
+				say(`  {working.node}: quota reached; resets {session.quota.resets}, past the node's remaining time; leaving the node open`)
+				return { view = after, quota = { node = working.node, resets = session.quota.resets } }, nil
+			end
+			say(`  {working.node}: quota reached; waiting {session.quota.wait}s for it to reset ({session.quota.resets})`)
+			if session.quota.wait > 0 then
+				runtime.sleep(session.quota.wait)
+			end
+			continue
 		end
 		if session.interrupted then
 			-- Nothing an interrupted session left is judged, and no attempt is spent.

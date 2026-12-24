@@ -99,6 +99,9 @@ export type Event =
 		refused: boolean?,
 		refusedCommands: { string }?,
 		refusedPaths: { string }?,
+		-- Seconds until the client's account quota resets, when it ended
+		-- because its only output said the quota was reached.
+		quota: number?,
 	}
 
 -- Post-session facts reported by a launcher's report plug.

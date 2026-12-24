@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/launcher.json",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"layer": "socket",
 	"title": "Launcher",
 	"description": "How to start an agent client in a workspace: command template, hardening and unhardened argument lists, allowed-command formatting, spend, reader and post-session report capabilities, upward instruction files, and configuration directory.",
@@ -85,6 +85,11 @@
 		"config": {
 			"$ref": "schema:/common.json#/$defs/nonEmptyString",
 			"description": "Client configuration folder path; may start with ~ for the home directory."
+		},
+		"doneGrace": {
+			"type": "number",
+			"exclusiveMinimum": 0,
+			"description": "Seconds to wait after the agent runs `limen work done` for this launcher's client to exit before stopping it and judging what it left; overrides the runner's default grace."
 		}
 	},
 	"$defs": {

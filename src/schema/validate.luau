@@ -427,6 +427,7 @@ local Launcher = check.record({
 		optional = true,
 	},
 	config = { check = Text, optional = true },
+	doneGrace = { check = check.number(0), optional = true },
 })
 
 local WorkflowId = check.stringWhere(function(value: string): string?
@@ -710,6 +711,13 @@ local EVENT_CHECKS: { [string]: check.Check } = {
 		node = { check = Text, optional = true },
 		reason = { check = Text, optional = true },
 	}),
+	["client.quota"] = eventRecord("client.quota", {
+		node = { check = WorkflowId },
+		attempt = { check = integer(1) },
+		launcher = { check = Text, optional = true },
+		resets = { check = Timestamp },
+		wait = { check = check.number(0) },
+	}),
 }
 
 local function RunEvent(value: unknown, path: string, issues: check.Issues)
@@ -858,6 +866,7 @@ local SESSION_EVENT_CHECKS: { [string]: check.Check } = {
 		refused = { check = check.boolean(), optional = true },
 		refusedCommands = { check = check.array(Text, true), optional = true },
 		refusedPaths = { check = check.array(Text, true), optional = true },
+		quota = { check = check.number(0), optional = true },
 	}),
 }
 

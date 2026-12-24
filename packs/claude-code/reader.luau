@@ -102,6 +102,29 @@ local function initOf(e: any): Init
 	}
 end
 
+-- Tokens its own usage reports so far this session, kept across lines so a
+-- client stopped before its final `result` event still has its spend estimated.
+local totalTokens = 0
+-- When the account's usage limit refused the session: the epoch second it
+-- resets, from the client's rate-limit event.
+local refusedUntil: number? = nil
+
+local function tokensOf(usage: unknown): number?
+	if typeof(usage) ~= "table" then
+		return nil
+	end
+	local u = usage :: any
+	local sum, any = 0, false
+	for _, field in { "input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens" } do
+		local value = tonumber(u[field])
+		if value then
+			sum += value
+			any = true
+		end
+	end
+	return if any then sum else nil
+end
+
 local function textOf(content: unknown): string
 	if typeof(content) == "string" then
 		return content
@@ -146,14 +169,24 @@ local function read(line: string): { Event }
 				table.insert(found, { kind = "text", text = block.text } :: Event)
 			end
 		end
+		local messageTokens = tokensOf(e.message.usage)
+		if messageTokens then
+			totalTokens += messageTokens
+			table.insert(found, { kind = "usage", used = totalTokens, size = messageTokens } :: Event)
+		end
 	elseif e.type == "user" and typeof(e.message) == "table" and typeof(e.message.content) == "table" then
 		for _, block in e.message.content do
 			if block.type == "tool_result" then
 				table.insert(found, { kind = "result", id = tostring(block.tool_use_id), text = textOf(block.content), isError = block.is_error == true } :: Event)
 			end
 		end
+	elseif e.type == "rate_limit_event" and typeof(e.rate_limit_info) == "table" then
+		local info = e.rate_limit_info
+		if info.status == "rejected" and tonumber(info.resetsAt) then
+			refusedUntil = tonumber(info.resetsAt)
+		end
 	elseif e.type == "result" then
-		local succeeded = e.subtype == "success" and e.is_error ~= true
+		local succeeded = e.subtype == "success" and e.is_error ~= true and refusedUntil == nil
 		local exhausted = typeof(e.subtype) == "string" and string.match(e.subtype, "^error_max_") ~= nil
 		local said: string? = if typeof(e.result) == "string" and e.result ~= "" then e.result else nil
 		if not said and typeof(e.errors) == "table" then
@@ -167,7 +200,11 @@ local function read(line: string): { Event }
 				said = table.concat(parts, "; ")
 			end
 		end
-		local interrupted = not succeeded and not exhausted and isInterruption(said)
+		local quota: number? = if refusedUntil then math.max(1, refusedUntil - os.time()) else nil
+		if quota then
+			said = `the account's usage limit refused the session until {os.date("!%Y-%m-%dT%H:%M:%SZ", refusedUntil :: number)}`
+		end
+		local interrupted = not succeeded and not exhausted and (quota ~= nil or isInterruption(said))
 		local unstarted = not succeeded and not exhausted and not interrupted and tonumber(e.num_turns) == 0
 		table.insert(found, {
 			kind = "done",
@@ -179,6 +216,7 @@ local function read(line: string): { Event }
 			exhausted = if exhausted then true else nil,
 			unstarted = if unstarted then true else nil,
 			interrupted = if interrupted then true else nil,
+			quota = quota,
 		} :: Event)
 	end
 	return found

@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/run-event.json",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"layer": "socket",
 	"title": "Run event",
 	"description": "One line of a run's append-only event log (events.jsonl), recording lifecycle transitions for the run, its nodes, pins, agent attempts, client resume notes, client sessions, checks, human answers, and review-note command warnings.",
@@ -23,7 +23,8 @@
 		{ "$ref": "#/$defs/runPinned" },
 		{ "$ref": "#/$defs/nodeClosed" },
 		{ "$ref": "#/$defs/runFinished" },
-		{ "$ref": "#/$defs/runStopped" }
+		{ "$ref": "#/$defs/runStopped" },
+		{ "$ref": "#/$defs/clientQuota" }
 	],
 	"$defs": {
 		"timestamp": {
@@ -176,6 +177,23 @@
 				"reason": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
 				"reported": { "$ref": "#/$defs/sessionReported" },
 				"reportError": { "$ref": "schema:/common.json#/$defs/nonEmptyString" }
+			}
+		},
+		"clientQuota": {
+			"description": "Emitted when a client reports its account's quota is reached; the same attempt is retried once it resets, or the node is left open when the wait would pass its remaining time.",
+			"type": "object",
+			"required": ["at", "run", "seq", "kind", "node", "attempt", "resets", "wait"],
+			"additionalProperties": false,
+			"properties": {
+				"at": { "$ref": "#/$defs/timestamp" },
+				"run": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"seq": { "$ref": "#/$defs/seq" },
+				"kind": { "type": "string", "const": "client.quota" },
+				"node": { "$ref": "schema:/workflow.json#/$defs/workflowId" },
+				"attempt": { "type": "integer", "minimum": 1 },
+				"launcher": { "$ref": "schema:/common.json#/$defs/nonEmptyString" },
+				"resets": { "$ref": "#/$defs/timestamp" },
+				"wait": { "type": "number", "minimum": 0 }
 			}
 		},
 		"checksStarted": {

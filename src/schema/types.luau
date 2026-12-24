@@ -123,6 +123,10 @@ export type Launcher = {
 	upward: { { name: string, what: string } }?,
 	-- The client's own configuration folder, `~` for the home directory.
 	config: string?,
+	-- Seconds to wait after the agent runs `limen work done` for this
+	-- launcher's client to exit before stopping it and judging what it left;
+	-- overrides the runner's default grace.
+	doneGrace: number?,
 }
 
 -- One ordered level-2 section heading declared by a document kind.
@@ -410,6 +414,7 @@ export type RunEventKind =
 	| "node.closed"
 	| "run.finished"
 	| "run.stopped"
+	| "client.quota"
 
 export type SessionReported = {
 	models: { string }?,
@@ -450,6 +455,8 @@ export type RunEvent = {
 	allowed: { string }?,
 	pins: { [string]: PinValue }?,
 	status: ("passed" | "failed")?,
+	resets: string?,
+	wait: number?,
 }
 
 -- Summary entry for one active run in runs/active.json.
@@ -544,6 +551,9 @@ export type SessionEvent = {
 	refused: boolean?,
 	refusedCommands: { string }?,
 	refusedPaths: { string }?,
+	-- Seconds until the client's account quota resets, when a done event ended
+	-- the session because it reported the quota reached.
+	quota: number?,
 }
 
 export type CatalogOrigin = "bundled" | "packs" | "target-local" | "target-installed"

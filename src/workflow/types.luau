@@ -329,6 +329,12 @@ export type ClientSession = {
 	-- than unknown; nil in a session recorded before sessions said.
 	free: boolean?,
 	turns: number?,
+	-- Tokens its assistant events reported so far, when the client was stopped
+	-- before it reported a cost; set together with `costEstimated`.
+	tokens: number?,
+	-- `cost` is nil and `tokens` stands in for it, estimated from tokens
+	-- because the client was stopped before it reported a cost.
+	costEstimated: boolean?,
 	init: harnessTypes.Init?,
 	events: { harnessTypes.Event }?,
 	output: string?,
@@ -351,6 +357,10 @@ export type ClientSession = {
 	refusedCommands: { string }?,
 	-- File paths the client refused to read during the session, in order.
 	refusedPaths: { string }?,
+	-- Set when the session ended because the client's only output said its
+	-- account's quota was reached: when it resets, and how long that is from
+	-- when the session ended.
+	quota: { resets: string, wait: number }?,
 	-- Seconds the launcher waited after this interrupted session before trying
 	-- the same attempt again; nil when no retry followed.
 	wait: number?,

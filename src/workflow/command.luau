@@ -214,7 +214,7 @@ local function showOf(view: workflow.View): string?
 end
 
 -- What the run waits on, or how it ended, for a person running `limen run`.
-local function finish(view: workflow.View, timedOut: string?, unstarted: string?, interrupted: string?): number
+local function finish(view: workflow.View, timedOut: string?, unstarted: string?, interrupted: string?, quota: { node: string, resets: string }?): number
 	local cp, id = view.checkpoint, view.run.id
 	if cp.status == "awaiting" and view.awaiting then
 		local awaiting = view.awaiting
@@ -228,10 +228,13 @@ local function finish(view: workflow.View, timedOut: string?, unstarted: string?
 			if interrupted then
 				runtime.print(`{interrupted}: its client was interrupted on every try, so nothing was judged, and the run waits on the same attempt`)
 			end
+			if quota then
+				runtime.print(`{quota.node}: its client's quota resets {quota.resets}, past the node's remaining time, so nothing was judged, and the run waits on the same attempt`)
+			end
 			runtime.print(`awaiting {awaiting.node}: attempt {awaiting.attempt} waits for a client, working in {awaiting.workspace}`)
 			runtime.print(`a client starts with the prompt: {launch.prompt(showOf(view) or "")}`)
 			runtime.print(`or launch one:  lune run limen run --resume {id} --launcher <id>`)
-			return if timedOut or unstarted or interrupted then 1 else 0
+			return if timedOut or unstarted or interrupted or quota then 1 else 0
 		end
 		runtime.print(`awaiting {awaiting.node}: {awaiting.question}`)
 		runtime.print(`answers: {table.concat(awaiting.options :: { string }, ", ")}`)
@@ -295,7 +298,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		if not outcome then
 			return refuse(failed :: string)
 		end
-		return finish(outcome.view, outcome.timedOut, outcome.unstarted, outcome.interrupted)
+		return finish(outcome.view, outcome.timedOut, outcome.unstarted, outcome.interrupted, outcome.quota)
 	end
 
 	if positional[1] == "show" and #positional == 2 then

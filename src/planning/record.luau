@@ -396,6 +396,7 @@ function record.build(view: View, self: string): { [string]: any }
 				local servers = session.mcpServers
 				local ended = if session.timedOut
 					then `stopped: {session.reason}`
+					elseif typeof(session.quota) == "table" then `quota reached: resets {session.quota.resets}`
 					elseif session.interrupted then `interrupted: {session.reason or "no reason reported"}{if typeof(session.wait) == "number" then ` (waited {session.wait}s before next try)` else " (left open)"}`
 					elseif session.reason then session.reason
 					else "exited"
@@ -437,7 +438,10 @@ function record.build(view: View, self: string): { [string]: any }
 					reportedModels = if #reportedModels > 0 then reportedModels else nil,
 					reportError = if typeof(session.reportError) == "string" and session.reportError ~= "" then session.reportError else nil,
 					servers = if typeof(servers) ~= "table" then "not reported" elseif #servers == 0 then "none" else table.concat(servers, ", "),
-					spent = if typeof(session.cost) == "number" then string.format("$%.4f", session.cost) else "not reported",
+					spent = if typeof(session.cost) == "number"
+						then string.format("$%.4f", session.cost)
+						elseif typeof(session.tokens) == "number" then string.format("~%d tokens (estimated)", session.tokens)
+						else "not reported",
 					turns = if typeof(session.turns) == "number" then tostring(session.turns) else "not reported",
 					ended = ended,
 				})

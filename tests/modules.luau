@@ -62,6 +62,7 @@ local CORE: { string } = {
 	"summary",
 	"resume-launcher",
 	"interrupted-sessions",
+	"client-accounting",
 	"flags",
 	"noworse",
 	"neutrality",

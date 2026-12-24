@@ -29,6 +29,7 @@
 	],
 	"spend": true,
 	"reader": ["lune", "run", "{pack}/reader.luau"],
+	"doneGrace": 45,
 	"upward": [
 		{ "name": "CLAUDE.md", "what": "an instruction file Claude Code reads from every parent" },
 		{ "name": "CLAUDE.local.md", "what": "an instruction file Claude Code reads from every parent" },
