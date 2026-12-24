@@ -1940,11 +1940,52 @@ export type ResumeOptions = {
 function workflow.resume(options: ResumeOptions): (View?, string?)
 	local view = workflow.read(options.dir)
 	local cp = view.checkpoint
-	local _, issues = validate.workflow(view.run.workflow, options.implementations, view.run.root)
-	if #issues > 0 then
-		return nil, table.concat(issues, "\n")
-	end
 	local rechecking: RecheckRequest?, retrying: RetryRequest? = options.recheck, options.retry
+	if options.stop and not rechecking and not retrying then
+		if options.answer ~= nil or options.closing ~= nil or options.note ~= nil or options.to ~= nil then
+			return nil, "a stop goes alone, with no answer, no note and no client closing a node"
+		end
+		if cp.status == "finished" or cp.status == "stopped" then
+			return nil, `the run is {cp.status} already`
+		end
+		local at = if view.awaiting then view.awaiting.node elseif cp.working then cp.working.node else (cp.next or "its start")
+		local reason = options.reason or "stopped by a person"
+		local _, issues = validate.workflow(view.run.workflow, options.implementations, view.run.root)
+		local finally = if #issues == 0 then view.run.workflow.finally else nil
+		cp.stopped = { at = at, reason = reason }
+		cp.working = nil
+		cp.told = nil
+		cp.finalizing = if finally then true else nil
+		cp.next = finally
+		if runtime.isFile(`{options.dir}/awaiting.json`) then
+			runtime.removeFile(`{options.dir}/awaiting.json`)
+		end
+		if not finally then
+			cp.status = "stopped"
+			checkpoint(options.dir, cp)
+			local say = options.log or function(_line: string) end
+			local tracker: events.Tracker = { seq = events.lastSeq(options.dir) }
+			events.append(options.dir, view.run.id, {
+				kind = "run.stopped",
+				node = if at ~= "" then at else nil,
+				reason = if reason ~= "" then reason else nil,
+			}, { tracker = tracker, say = say })
+			events.updateIndex(events.runsDirOf(options.dir), { kind = "remove", id = view.run.id }, say)
+			local final = workflow.read(options.dir)
+			local render = options.implementations.report[view.run.workflow.report or ""] or report.render
+			runtime.writeFile(`{options.dir}/report.md`, render(final))
+			return final, nil
+		end
+		cp.status = "running"
+		checkpoint(options.dir, cp)
+		view = workflow.read(options.dir)
+		cp = view.checkpoint
+	else
+		local _, issues = validate.workflow(view.run.workflow, options.implementations, view.run.root)
+		if #issues > 0 then
+			return nil, table.concat(issues, "\n")
+		end
+	end
 	if rechecking or retrying then
 		local what = if rechecking then "recheck" else "retry"
 		if options.answer ~= nil or options.closing ~= nil or options.stop or (rechecking and retrying) then
@@ -1995,28 +2036,6 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 	end
 	if options.to ~= nil and options.answer == nil then
 		return nil, "--to says where a send-back answer sends the run: give --answer too"
-	end
-	if options.stop then
-		if options.answer ~= nil or options.closing ~= nil or options.note ~= nil then
-			return nil, "a stop goes alone, with no answer, no note and no client closing a node"
-		end
-		if cp.status == "finished" or cp.status == "stopped" then
-			return nil, `the run is {cp.status} already`
-		end
-		local at = if view.awaiting then view.awaiting.node else (cp.next or "its start")
-		cp.stopped = { at = at, reason = options.reason or "stopped by a person" }
-		cp.working = nil
-		cp.told = nil
-		cp.status = "running"
-		local finally = view.run.workflow.finally
-		cp.finalizing = if finally then true else nil
-		cp.next = finally
-		if runtime.isFile(`{options.dir}/awaiting.json`) then
-			runtime.removeFile(`{options.dir}/awaiting.json`)
-		end
-		checkpoint(options.dir, cp)
-		view = workflow.read(options.dir)
-		cp = view.checkpoint
 	end
 	if options.note ~= nil and options.answer == nil then
 		if options.closing ~= nil then

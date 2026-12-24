@@ -1003,12 +1003,22 @@ function gates.paths(ctx: Ctx): Result
 			unreported += 1
 		end
 		calls += #own
-		-- The paths the system named in the commands it gave the client, such
-		-- as this repository's limen and the run's directory, and nothing below them.
+		-- The paths the system named in the commands it gave the client and in
+		-- the node's allowed commands, and nothing below them.
 		local named: { string } = {}
 		for _, command in session.commands or {} do
 			for _, path in pathAudit.named(command) do
 				table.insert(named, path)
+			end
+		end
+		local brief = ctx.state.brief
+		if typeof(brief) == "table" and typeof(brief.allow) == "table" then
+			for _, command in brief.allow do
+				if typeof(command) == "string" then
+					for _, path in pathAudit.named(command) do
+						table.insert(named, path)
+					end
+				end
 			end
 		end
 		local look: pathAudit.Look = {

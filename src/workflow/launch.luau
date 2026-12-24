@@ -422,9 +422,34 @@ end
 -- the client itself, so a client that stops at its limit reports doing so.
 launch.GRACE = 30
 
+-- Seconds to wait after an agent runs `limen work done` for its client to exit
+-- before stopping the client and judging what it left.
+launch.DONE_GRACE = harness.ACP_DONE_GRACE
+
 -- Seconds to wait before trying an interrupted session again, at most twice,
 -- the second wait longer than the first.
 launch.RETRY_WAITS = table.freeze({ 5, 15 })
+
+-- Reads `{workspace}/.limen/local/run/done.json` when it matches `attempt`.
+local function readDoneWord(workspace: string?, attempt: number): (boolean, string?)
+	if not workspace or workspace == "" then
+		return false, nil
+	end
+	local word = `{workspace}/.limen/local/run/done.json`
+	if not runtime.isFile(word) then
+		return false, nil
+	end
+	local ok, given = pcall(runtime.jsonDecode, runtime.readFile(word))
+	if not ok or typeof(given) ~= "table" then
+		return false, nil
+	end
+	local tbl = given :: { [string]: unknown }
+	if tbl.attempt ~= attempt then
+		return false, nil
+	end
+	local note = if typeof(tbl.note) == "string" then tbl.note else nil
+	return true, note
+end
 
 -- How long a client may run: its node's budget in seconds, else a minute a
 -- turn with two at least, else an hour.
@@ -539,6 +564,8 @@ export type Options = {
 	acpStartupTimeout: number?,
 	-- Grace seconds after ACP session/cancel before stopping the process.
 	acpCancelGrace: number?,
+	-- Grace seconds after `limen work done` before stopping a client that has not exited.
+	doneGrace: number?,
 	-- Environment lookup for expanding `{home}` in a report plug; defaults to `runtime.env`.
 	env: ((name: string) -> string?)?,
 	-- Seconds to wait before each retry of an interrupted session; defaults
@@ -627,6 +654,14 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	if packet.remove then
 		table.insert(named, packet.remove)
 	end
+	for _, command in packet.commands or {} do
+		table.insert(named, command)
+	end
+	local doneGrace = options.doneGrace or launch.DONE_GRACE
+	local function hasDoneWord(): boolean
+		local ok = readDoneWord(workspace, working.attempt)
+		return ok
+	end
 	local limit = launch.limit(budget)
 	if isAcp then
 		runtime.writeFile(
@@ -650,6 +685,9 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 			limit = limit,
 			startupTimeout = options.acpStartupTimeout,
 			cancelGrace = options.acpCancelGrace,
+			doneGrace = doneGrace,
+			doneCheck = hasDoneWord,
+			model = model,
 			bare = options.bare,
 			matchCommand = launch.commandMatcher(allow, launcher.slashes == "either"),
 		})
@@ -730,12 +768,18 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		child:write(stdin)
 	end
 	child:closeStdin()
-	local ended, timedOut = false, false
+	local ended, timedOut, stoppedAfterDone = false, false, false
 	local cancel = runtime.after(deadline, function()
 		if not ended then
 			timedOut = true
 			child:kill()
 		end
+	end)
+	local cancelDoneWatch = harness.watchDone(hasDoneWord, doneGrace, function(): boolean
+		return ended
+	end, function()
+		stoppedAfterDone = true
+		pcall(child.kill, child)
 	end)
 	local wroteLine = false
 	local events: { harness.Event } = {}
@@ -786,6 +830,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	end, reader)
 	ended = true
 	cancel()
+	cancelDoneWatch()
 	if reader then
 		reader:close()
 	end
@@ -794,22 +839,40 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		pcall(child.wait, child)
 		error(loopErr, 0)
 	end
-	if done or readerFailed then
+	local clientDoneNow = stoppedAfterDone or hasDoneWord()
+	local waited = false
+	local cancelExit: (() -> ())? = nil
+	if done or readerFailed or stoppedAfterDone then
 		-- Stopped, but not gone until it exits: on Windows a process holds its
 		-- working directory, so the workspace cannot be removed before this.
 		pcall(child.kill, child)
+	elseif clientDoneNow then
+		cancelExit = runtime.after(doneGrace, function()
+			if not waited then
+				pcall(child.kill, child)
+			end
+		end)
 	end
 	local status = child:wait()
+	waited = true
+	if cancelExit then
+		cancelExit()
+	end
 	local seconds = os.clock() - began
 	if not wroteLine then
 		runtime.appendFile(transcriptPath, "\n")
 	end
+	local clientDone = stoppedAfterDone or hasDoneWord()
 	local reason: string? = nil
 	-- A client that stopped itself at the limit it was given timed out too.
-	timedOut = timedOut or (done ~= nil and done.timedOut == true)
+	timedOut = not stoppedAfterDone and (timedOut or (done ~= nil and done.timedOut == true))
 	-- A session whose reader marked it interrupted, or whose client exited
-	-- without its reader reporting a done event, counts as interrupted.
-	local interrupted = not timedOut and readerFailed == nil and ((done ~= nil and done.interrupted == true) or (reader ~= nil and done == nil))
+	-- without its reader reporting a done event, counts as interrupted, unless
+	-- its agent already ran `limen work done`.
+	local interrupted = not timedOut and not clientDone and readerFailed == nil and ((done ~= nil and done.interrupted == true) or (reader ~= nil and done == nil))
+	if stoppedAfterDone then
+		say(`  {working.node}: client did not exit within {doneGrace}s of limen work done; stopping it and judging`)
+	end
 	if readerFailed then
 		reason = readerFailed
 	elseif timedOut then
@@ -822,6 +885,8 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		else
 			reason = "exited without reporting a result"
 		end
+	elseif clientDone and not done then
+		reason = nil
 	elseif done and not done.ok then
 		reason = done.reason
 	elseif not done and not status.ok then
@@ -855,11 +920,11 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		events = if reader then events else nil,
 		output = if done then done.output else nil,
 		seconds = seconds,
-		ok = not timedOut and not interrupted and readerFailed == nil and (if done then done.ok else status.ok),
+		ok = not timedOut and not interrupted and readerFailed == nil and (if done then done.ok elseif clientDone then true else status.ok),
 		reason = reason,
 		timedOut = if timedOut then true else nil,
 		exhausted = if done and done.exhausted then true else nil,
-		unstarted = if done and done.unstarted and not timedOut and not interrupted then true else nil,
+		unstarted = if done and done.unstarted and not timedOut and not interrupted and not clientDone then true else nil,
 		interrupted = if interrupted then true else nil,
 		refused = if done and done.refused and not timedOut and not interrupted and not done.exhausted and not done.unstarted then true else nil,
 		refusedCommands = if done and typeof(done.refusedCommands) == "table" and #done.refusedCommands > 0 then done.refusedCommands else nil,
@@ -954,10 +1019,9 @@ function launch.drive(options: Options): (Outcome?, string?)
 		end
 		-- The client's word that it is done, when it gave it.
 		local closing: workflow.Closing = { by = "runner" }
-		local word = `{session.workspace}/.limen/local/run/done.json`
-		if session.workspace and runtime.isFile(word) then
-			local ok, given = pcall(runtime.jsonDecode, runtime.readFile(word))
-			closing = { by = "client", note = if ok and typeof(given) == "table" and typeof((given :: any).note) == "string" then (given :: any).note else nil }
+		local clientDone, doneNote = readDoneWord(session.workspace, working.attempt)
+		if clientDone then
+			closing = { by = "client", note = doneNote }
 		end
 		local resumed, problem = workflow.resume({
 			dir = options.dir,

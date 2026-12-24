@@ -22,6 +22,9 @@ export type AcpOptions = {
 	limit: number,
 	startupTimeout: number?,
 	cancelGrace: number?,
+	doneGrace: number?,
+	doneCheck: (() -> boolean)?,
+	model: string?,
 	bare: boolean?,
 	matchCommand: ((command: string) -> boolean)?,
 }
@@ -50,6 +53,41 @@ acp.PROTOCOL_VERSION = 1
 acp.DEFAULT_STARTUP_TIMEOUT = 180
 acp.DEFAULT_CANCEL_GRACE = 2
 acp.DEFAULT_EXIT_GRACE = 1
+acp.DEFAULT_DONE_GRACE = 5
+
+-- Polls `isDone` while a client runs; once true, calls `onExpire` after
+-- `grace` seconds unless the session has ended or the returned cancel runs.
+function acp.watchDone(isDone: () -> boolean, grace: number, isEnded: () -> boolean, onExpire: () -> ()): () -> ()
+	local cancelled = false
+	local cancelTimer: (() -> ())? = nil
+	local function stop()
+		cancelled = true
+		if cancelTimer then
+			cancelTimer()
+			cancelTimer = nil
+		end
+	end
+	local function poll()
+		cancelTimer = nil
+		if cancelled or isEnded() then
+			cancelled = true
+			return
+		end
+		local ok, done = pcall(isDone)
+		if ok and done then
+			cancelTimer = runtime.after(grace, function()
+				cancelTimer = nil
+				if not cancelled and not isEnded() then
+					onExpire()
+				end
+			end)
+			return
+		end
+		cancelTimer = runtime.after(0.05, poll)
+	end
+	cancelTimer = runtime.after(0.05, poll)
+	return stop
+end
 
 local INTERRUPTED_TERMS = {
 	"connection",
@@ -92,6 +130,30 @@ local EDIT_KINDS: { [string]: boolean } = { edit = true, delete = true, move = t
 
 local function nonEmpty(value: unknown): string?
 	return if typeof(value) == "string" and value ~= "" then value else nil
+end
+
+local function extractModelConfig(optionsList: unknown): (string?, string?)
+	if typeof(optionsList) ~= "table" then
+		return nil, nil
+	end
+	local byId: { id: string, value: string? }? = nil
+	for _, item in optionsList :: { any } do
+		if typeof(item) == "table" then
+			local optId = nonEmpty(item.id)
+			if optId then
+				local val = nonEmpty(item.currentValue)
+				if item.category == "model" then
+					return optId, val
+				elseif optId == "model" and not byId then
+					byId = { id = optId, value = val }
+				end
+			end
+		end
+	end
+	if byId then
+		return byId.id, byId.value
+	end
+	return nil, nil
 end
 
 local function isInterruption(message: string?): boolean
@@ -391,6 +453,7 @@ function acp.run(options: AcpOptions): AcpResult
 	end
 	local startupTimeout = options.startupTimeout or acp.DEFAULT_STARTUP_TIMEOUT
 	local cancelGrace = options.cancelGrace or acp.DEFAULT_CANCEL_GRACE
+	local doneGrace = options.doneGrace or acp.DEFAULT_DONE_GRACE
 	local began = os.clock()
 
 	local child = runtime.spawn(options.program, options.args, {
@@ -402,9 +465,18 @@ function acp.run(options: AcpOptions): AcpResult
 	local wroteLine = false
 	local timedOut = false
 	local startupTimedOut = false
+	local stoppedAfterDone = false
+	local modelSetFailed = false
+	local nextReqId = 0
 	local cancelStartup: (() -> ())? = nil
 	local cancelTurn: (() -> ())? = nil
 	local cancelGraceTimer: (() -> ())? = nil
+	local cancelDoneWatch: (() -> ())? = nil
+
+	local function allocId(): number
+		nextReqId += 1
+		return nextReqId
+	end
 
 	local events: { types.Event } = {}
 	local eventLines: { string } = {}
@@ -759,9 +831,10 @@ function acp.run(options: AcpOptions): AcpResult
 			end
 		end)
 
+		local initId = allocId()
 		send({
 			jsonrpc = "2.0",
-			id = 1,
+			id = initId,
 			method = "initialize",
 			params = {
 				protocolVersion = acp.PROTOCOL_VERSION,
@@ -769,7 +842,7 @@ function acp.run(options: AcpOptions): AcpResult
 				clientCapabilities = {},
 			},
 		})
-		local initResp, initReadErr = waitResponse(1)
+		local initResp, initReadErr = waitResponse(initId)
 		if initReadErr or not initResp then
 			failureReason = if startupTimedOut then `timed out during startup after {startupTimeout} seconds` else "exited before answering initialize"
 			return
@@ -779,16 +852,17 @@ function acp.run(options: AcpOptions): AcpResult
 			return
 		end
 
+		local newId = allocId()
 		send({
 			jsonrpc = "2.0",
-			id = 2,
+			id = newId,
 			method = "session/new",
 			params = {
 				cwd = options.workspace,
 				mcpServers = runtime.jsonArray({}),
 			},
 		})
-		local newResp, newReadErr = waitResponse(2)
+		local newResp, newReadErr = waitResponse(newId)
 		if newReadErr or not newResp then
 			failureReason = if startupTimedOut then `timed out during startup after {startupTimeout} seconds` else "exited before answering session/new"
 			return
@@ -810,12 +884,77 @@ function acp.run(options: AcpOptions): AcpResult
 			cancelStartup = nil
 		end
 
-		local reportedModel: string? = nil
-		if typeof(newResult.models) == "table" then
-			reportedModel = nonEmpty((newResult.models :: any).currentModelId)
-		elseif typeof(newResult.model) == "string" then
-			reportedModel = nonEmpty(newResult.model)
+		local modelConfigId, configModelValue = extractModelConfig(newResult.configOptions)
+		local reportedModel: string? = configModelValue
+		if reportedModel == nil then
+			if typeof(newResult.models) == "table" then
+				reportedModel = nonEmpty((newResult.models :: any).currentModelId)
+			elseif typeof(newResult.model) == "string" then
+				reportedModel = nonEmpty(newResult.model)
+			end
 		end
+
+		local requestedModel = nonEmpty(options.model)
+		if requestedModel then
+			if modelConfigId then
+				local setId = allocId()
+				send({
+					jsonrpc = "2.0",
+					id = setId,
+					method = "session/set_config_option",
+					params = {
+						sessionId = sid,
+						configId = modelConfigId,
+						value = requestedModel,
+					},
+				})
+				local setResp, setReadErr = waitResponse(setId)
+				if setReadErr or not setResp then
+					failureReason = if startupTimedOut
+						then `timed out during startup after {startupTimeout} seconds`
+						else "exited before answering session/set_config_option"
+					return
+				end
+				if setResp.error ~= nil then
+					modelSetFailed = true
+					failureReason = `session/set_config_option failed: {formatRpcError(setResp.error)}`
+					return
+				end
+				local setResult: { [string]: any } = if typeof(setResp.result) == "table" then setResp.result :: { [string]: any } else {}
+				local _, updatedModel = extractModelConfig(setResult.configOptions)
+				reportedModel = updatedModel or requestedModel
+			elseif typeof(newResult.models) == "table" then
+				local setId = allocId()
+				send({
+					jsonrpc = "2.0",
+					id = setId,
+					method = "session/set_model",
+					params = {
+						sessionId = sid,
+						modelId = requestedModel,
+					},
+				})
+				local setResp, setReadErr = waitResponse(setId)
+				if setReadErr or not setResp then
+					failureReason = if startupTimedOut
+						then `timed out during startup after {startupTimeout} seconds`
+						else "exited before answering session/set_model"
+					return
+				end
+				if setResp.error ~= nil then
+					modelSetFailed = true
+					failureReason = `session/set_model failed: {formatRpcError(setResp.error)}`
+					return
+				end
+				local setResult: { [string]: any } = if typeof(setResp.result) == "table" then setResp.result :: { [string]: any } else {}
+				if typeof(setResult.models) == "table" then
+					reportedModel = nonEmpty((setResult.models :: any).currentModelId) or requestedModel
+				else
+					reportedModel = requestedModel
+				end
+			end
+		end
+
 		init = {
 			tools = {},
 			mcpServers = {},
@@ -829,6 +968,15 @@ function acp.run(options: AcpOptions): AcpResult
 			cwd = options.workspace,
 		}
 		emitEvent({ kind = "init", init = init :: types.Init })
+
+		if options.doneCheck then
+			cancelDoneWatch = acp.watchDone(options.doneCheck, doneGrace, function(): boolean
+				return ended
+			end, function()
+				stoppedAfterDone = true
+				pcall(child.kill, child)
+			end)
+		end
 
 		-- Turn wall-time timer starts once the session is open.
 		cancelTurn = runtime.after(options.limit, function()
@@ -847,9 +995,10 @@ function acp.run(options: AcpOptions): AcpResult
 			end
 		end)
 
+		local promptId = allocId()
 		send({
 			jsonrpc = "2.0",
-			id = 3,
+			id = promptId,
 			method = "session/prompt",
 			params = {
 				sessionId = sid,
@@ -858,7 +1007,7 @@ function acp.run(options: AcpOptions): AcpResult
 				},
 			},
 		})
-		local promptResp, promptReadErr = waitResponse(3)
+		local promptResp, promptReadErr = waitResponse(promptId)
 		if promptReadErr or not promptResp then
 			return
 		end
@@ -902,6 +1051,10 @@ function acp.run(options: AcpOptions): AcpResult
 		cancelGraceTimer()
 		cancelGraceTimer = nil
 	end
+	if cancelDoneWatch then
+		cancelDoneWatch()
+		cancelDoneWatch = nil
+	end
 	if not loopOk then
 		pcall(child.kill, child)
 		pcall(child.wait, child)
@@ -910,7 +1063,7 @@ function acp.run(options: AcpOptions): AcpResult
 
 	pcall(child.closeStdin, child)
 	local waitOk: boolean, status: unknown
-	if timedOut or startupTimedOut then
+	if timedOut or startupTimedOut or stoppedAfterDone then
 		pcall(child.kill, child)
 		waitOk, status = pcall(child.wait, child)
 	else
@@ -927,10 +1080,26 @@ function acp.run(options: AcpOptions): AcpResult
 		runtime.appendFile(options.transcriptPath, "\n")
 	end
 
+	local clientDone = stoppedAfterDone
+	if not clientDone and options.doneCheck then
+		local okCheck, flag = pcall(options.doneCheck)
+		clientDone = okCheck and flag == true
+	end
+
 	local interrupted = false
 	local unstarted = false
 	local finalReason: string? = failureReason
-	if timedOut then
+	if modelSetFailed then
+		unstarted = true
+	elseif clientDone then
+		if stoppedAfterDone then
+			timedOut = false
+		end
+		if stoppedAfterDone or not promptResponded then
+			promptOk = true
+			finalReason = nil
+		end
+	elseif timedOut then
 		finalReason = `timed out after {options.limit} seconds`
 	elseif startupTimedOut then
 		timedOut = true

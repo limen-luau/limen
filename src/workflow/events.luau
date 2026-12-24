@@ -34,6 +34,7 @@ local PROCESS_TAG = string.sub(runtime.sha256(tostring(os.clock()) .. tostring(m
 local LOCK_STALE_SECONDS = 2
 local LOCK_ATTEMPTS = 60
 local INDEX_ATTEMPTS = 32
+local RENAME_ATTEMPTS = 8
 
 local function normalizePath(path: string): string
 	local out = string.gsub(path, "\\", "/")
@@ -323,6 +324,28 @@ local function changeApplied(decoded: unknown, change: IndexChange): boolean
 	return false
 end
 
+-- Renames `tmp` over `target`, retrying briefly when another process holds
+-- `target` open, while aborting immediately if `target` changed concurrently.
+-- Never removes `target`.
+local function renameOver(tmp: string, target: string, beforeRaw: string?): (boolean, string?, boolean)
+	local lastErr: string? = nil
+	for attempt = 1, RENAME_ATTEMPTS do
+		local cmpOk, nowRaw = readRaw(target)
+		if not cmpOk or nowRaw ~= beforeRaw then
+			return false, "active index changed concurrently before rename", true
+		end
+		local renameOk, renameErr = pcall(runtime.rename, tmp, target)
+		if renameOk then
+			return true, nil, false
+		end
+		lastErr = tostring(renameErr)
+		if attempt < RENAME_ATTEMPTS then
+			backoff(attempt)
+		end
+	end
+	return false, lastErr or "could not rename active index", false
+end
+
 -- Atomically updates `runsDir/active.json` by reading, applying one run's
 -- change, writing to a unique temp file, comparing before rename, renaming
 -- over the index, and verifying after rename. Never throws.
@@ -387,18 +410,13 @@ function events.updateIndex(runsDir: string, change: IndexChange, say: ((string)
 					backoff(attempt)
 					continue
 				end
-				-- Compare what we read against what is on disk before renaming.
-				local cmpOk, nowRaw = readRaw(activePath)
-				if not cmpOk or nowRaw ~= beforeRaw then
-					lastErr = "active index changed concurrently before rename"
-					pcall(runtime.removeFile, tmp)
-					backoff(attempt)
-					continue
-				end
-				local renameOk, renameErr = pcall(runtime.rename, tmp, activePath)
+				local renameOk, renameErr, changed = renameOver(tmp, activePath, beforeRaw)
 				if not renameOk then
-					lastErr = tostring(renameErr)
+					lastErr = renameErr
 					pcall(runtime.removeFile, tmp)
+					if not changed then
+						return
+					end
 					backoff(attempt)
 					continue
 				end

@@ -27,6 +27,8 @@ local harness = {}
 
 harness.ACP_STARTUP_TIMEOUT = acp.DEFAULT_STARTUP_TIMEOUT
 harness.ACP_CANCEL_GRACE = acp.DEFAULT_CANCEL_GRACE
+harness.ACP_DONE_GRACE = acp.DEFAULT_DONE_GRACE
+harness.watchDone = acp.watchDone
 harness.runAcp = acp.run
 harness.READER_TIMEOUT = reader.DEFAULT_TIMEOUT
 harness.openReader = reader.open
