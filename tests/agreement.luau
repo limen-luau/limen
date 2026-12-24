@@ -991,6 +991,20 @@ local EVERY_RUN_EVENTS: { Case } = {
 			reason = "stopped by a person",
 		} :: schema.RunEvent,
 	},
+	{
+		label = "run-event:client.quota",
+		value = {
+			at = "2026-12-21T07:28:18Z",
+			run = "20261221T072700Z-7274b7",
+			seq = 14,
+			kind = "client.quota",
+			node = "implement",
+			attempt = 1,
+			launcher = "scripted",
+			resets = "2026-12-21T08:28:18Z",
+			wait = 3600,
+		} :: schema.RunEvent,
+	},
 }
 
 local EVERY_ACTIVE_RUNS: schema.ActiveRuns = {
