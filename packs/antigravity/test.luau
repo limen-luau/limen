@@ -396,6 +396,16 @@ return function(report: Report)
 		`interrupted={tostring(interruptedEnd and interruptedEnd.interrupted)} ({tostring(interruptedEnd and interruptedEnd.reason)}); refused={tostring(modelRefused and modelRefused.interrupted)}`
 	)
 
+	-- The account's own quota, named in its error text, read as seconds until it resets.
+	local quotaDone = doneOf(readerCmd, {
+		'{"event":"result","result":{"status":"ERROR","error":"Individual quota reached for this account. Resets in 1h2m3s","num_turns":0}}',
+	})
+	report(
+		quotaDone ~= nil and not quotaDone.ok and quotaDone.quota == 1 * 3600 + 2 * 60 + 3 and quotaDone.interrupted == true,
+		"the Antigravity reader reads its account's quota from the error text as seconds until it resets",
+		if quotaDone then `quota={tostring(quotaDone.quota)}` else "no end"
+	)
+
 	-- Unstarted vs after-turn and after-step errors.
 	local agyUnstarted = doneOf(readerCmd, { trim(runtime.readFile(`{FIXTURES}/unstarted.jsonl`)) })
 	local agyLater = doneOf(readerCmd, {
