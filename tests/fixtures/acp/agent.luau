@@ -20,6 +20,8 @@ local sessionId = if typeof(script.sessionId) == "string" and script.sessionId ~
 local trace: { [string]: any } = {
 	initialize = nil,
 	sessionNew = nil,
+	setConfigOption = nil,
+	setModel = nil,
 	prompt = nil,
 	permissions = runtime.jsonArray({}),
 	cancelled = false,
@@ -169,6 +171,9 @@ while true do
 			runtime.sleep(script.newDelay)
 		end
 		local result: { [string]: unknown } = { sessionId = sessionId }
+		if typeof(script.configOptions) == "table" then
+			result.configOptions = runtime.jsonArray(script.configOptions :: { any })
+		end
 		if typeof(script.model) == "string" and script.model ~= "" then
 			result.models = { currentModelId = script.model }
 		end
@@ -177,6 +182,52 @@ while true do
 			id = msg.id,
 			result = result,
 		})
+	elseif method == "session/set_config_option" then
+		trace.setConfigOption = msg.params
+		flushTrace()
+		if script.rejectModel == true then
+			send({
+				jsonrpc = "2.0",
+				id = msg.id,
+				error = { code = -32602, message = "unknown model" },
+			})
+		else
+			local params: { [string]: any } = if typeof(msg.params) == "table" then msg.params :: { [string]: any } else {}
+			local updated: { any } = {}
+			if typeof(script.configOptions) == "table" then
+				for _, entry in script.configOptions :: { any } do
+					if typeof(entry) == "table" then
+						local copy = table.clone(entry)
+						if copy.id == params.configId then
+							copy.currentValue = params.value
+						end
+						table.insert(updated, copy)
+					end
+				end
+			end
+			send({
+				jsonrpc = "2.0",
+				id = msg.id,
+				result = { configOptions = runtime.jsonArray(updated) },
+			})
+		end
+	elseif method == "session/set_model" then
+		trace.setModel = msg.params
+		flushTrace()
+		if script.rejectModel == true then
+			send({
+				jsonrpc = "2.0",
+				id = msg.id,
+				error = { code = -32602, message = "unknown model" },
+			})
+		else
+			local params: { [string]: any } = if typeof(msg.params) == "table" then msg.params :: { [string]: any } else {}
+			send({
+				jsonrpc = "2.0",
+				id = msg.id,
+				result = { models = { currentModelId = params.modelId } },
+			})
+		end
 	elseif method == "session/prompt" then
 		trace.prompt = msg.params
 		flushTrace()

@@ -640,4 +640,136 @@ return function(report: Report)
 		)
 		runs.cleanup(f, dir)
 	end
+
+	-- 5. Model selection over ACP: session/set_config_option when configOptions
+	--    advertises a model option, session/set_model when session/new returns
+	--    models, unstarted without prompt on rejection, and no unadvertised call.
+	do
+		local function runModelCase(
+			scriptBody: { [string]: any },
+			requestedModel: string
+		): (launch.Outcome?, string?, { schema.SessionEvent }, any)
+			local f, dir, impl = startSession(15)
+			local scriptPath = `{f.base}/model-script.json`
+			local tracePath = `{f.base}/model-trace.json`
+			runtime.writeFile(scriptPath, runtime.jsonEncode(scriptBody))
+			local launcher: schema.Launcher = {
+				id = "acp-model",
+				protocol = "acp",
+				command = { runtime.executable, "run", AGENT, scriptPath, tracePath },
+				spend = false,
+			}
+			local outcome, driveErr = launch.drive({
+				dir = dir,
+				launcher = launcher,
+				model = requestedModel,
+				implementations = impl,
+				log = function(_line: string) end,
+			})
+			local eventsPath = `{dir}/sessions/implement-1-1.events.jsonl`
+			local _, ev = readSessionEvents(eventsPath, sessionListSchema, loadedSchemas)
+			local trace = if runtime.isFile(tracePath) then runtime.jsonDecode(runtime.readFile(tracePath)) :: any else {}
+			runs.cleanup(f, dir)
+			return outcome, driveErr, ev, trace
+		end
+
+		local cfgOutcome, cfgErr, cfgEv, cfgTrace = runModelCase({
+			sessionId = "sess-model-cfg",
+			configOptions = {
+				{ id = "model", category = "model", currentValue = "default-model" },
+			},
+			steps = {
+				{
+					kind = "update",
+					update = { sessionUpdate = "agent_message_chunk", content = { type = "text", text = "ok" } },
+				},
+			},
+		}, "chosen-cfg-model")
+		local cfgInit = cfgEv[1]
+		report(
+			cfgErr == nil
+				and cfgOutcome ~= nil
+				and cfgOutcome.unstarted == nil
+				and typeof(cfgTrace.setConfigOption) == "table"
+				and cfgTrace.setConfigOption.sessionId == "sess-model-cfg"
+				and cfgTrace.setConfigOption.configId == "model"
+				and cfgTrace.setConfigOption.value == "chosen-cfg-model"
+				and cfgTrace.setModel == nil
+				and cfgInit ~= nil
+				and cfgInit.init ~= nil
+				and cfgInit.init.model == "chosen-cfg-model",
+			"ACP sends session/set_config_option when session/new advertises a model config option",
+			`setConfig={runtime.jsonEncode(cfgTrace.setConfigOption)}; initModel={tostring(cfgInit and cfgInit.init and cfgInit.init.model)}`
+		)
+
+		local legOutcome, legErr, legEv, legTrace = runModelCase({
+			sessionId = "sess-model-legacy",
+			model = "default-model",
+			steps = {
+				{
+					kind = "update",
+					update = { sessionUpdate = "agent_message_chunk", content = { type = "text", text = "ok" } },
+				},
+			},
+		}, "chosen-legacy-model")
+		local legInit = legEv[1]
+		report(
+			legErr == nil
+				and legOutcome ~= nil
+				and legOutcome.unstarted == nil
+				and typeof(legTrace.setModel) == "table"
+				and legTrace.setModel.sessionId == "sess-model-legacy"
+				and legTrace.setModel.modelId == "chosen-legacy-model"
+				and legTrace.setConfigOption == nil
+				and legInit ~= nil
+				and legInit.init ~= nil
+				and legInit.init.model == "chosen-legacy-model",
+			"ACP sends session/set_model when session/new returns legacy models",
+			`setModel={runtime.jsonEncode(legTrace.setModel)}; initModel={tostring(legInit and legInit.init and legInit.init.model)}`
+		)
+
+		local rejOutcome, rejErr, rejEv, rejTrace = runModelCase({
+			sessionId = "sess-model-reject",
+			configOptions = {
+				{ id = "model", category = "model", currentValue = "default-model" },
+			},
+			rejectModel = true,
+			steps = {},
+		}, "bad-model")
+		local rejDone = rejEv[#rejEv]
+		report(
+			rejErr == nil
+				and rejOutcome ~= nil
+				and rejOutcome.unstarted == "implement"
+				and rejTrace.prompt == nil
+				and rejDone ~= nil
+				and rejDone.kind == "done"
+				and rejDone.unstarted == true
+				and rejDone.interrupted == nil,
+			"when model selection fails with an error, ACP ends unstarted without prompting or retrying",
+			`unstarted={tostring(rejOutcome and rejOutcome.unstarted)}; prompt={tostring(rejTrace.prompt)}`
+		)
+
+		local noneOutcome, noneErr, noneEv, noneTrace = runModelCase({
+			sessionId = "sess-model-none",
+			steps = {
+				{
+					kind = "update",
+					update = { sessionUpdate = "agent_message_chunk", content = { type = "text", text = "ok" } },
+				},
+			},
+		}, "ignored-model")
+		local noneDone = noneEv[#noneEv]
+		report(
+			noneErr == nil
+				and noneOutcome ~= nil
+				and noneTrace.setConfigOption == nil
+				and noneTrace.setModel == nil
+				and noneDone ~= nil
+				and noneDone.kind == "done"
+				and noneDone.ok == true,
+			"when session/new advertises neither configOptions nor models, ACP sends no unadvertised model call",
+			`setConfig={tostring(noneTrace.setConfigOption)}; setModel={tostring(noneTrace.setModel)}`
+		)
+	end
 end
