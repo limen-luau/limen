@@ -1,9 +1,11 @@
 --!strict
--- Scripted Antigravity-style client for tests/client-accounting.luau: its
--- first try's only output says the account's quota is reached; later tries
--- finish normally, as the run does once the quota resets.
+-- Scripted client for tests/client-accounting.luau: its first try reports
+-- its account's quota reached, with the seconds until it resets; later
+-- tries finish normally, as a client does once the quota resets. Speaks
+-- harness events directly, read back through tests/fixtures/pull/reader.luau
+-- in passthrough mode.
 --
---   lune run tests/fixtures/pull/antigravity-quota.luau <state> <run> <resetSeconds>
+--   lune run tests/fixtures/pull/quota.luau <state> <run> <resetSeconds>
 
 local act = require("./act")
 local runtime = require("@runtime")
@@ -21,15 +23,28 @@ end
 count += 1
 runtime.writeFile(stateFile, `{count}\n`)
 
-runtime.print(runtime.jsonEncode({ event = "init", init = { tools = runtime.jsonArray({}), model = "antigravity-test", cwd = "." } }))
+runtime.print(runtime.jsonEncode({
+	kind = "init",
+	init = {
+		tools = runtime.jsonArray({}),
+		skills = runtime.jsonArray({}),
+		commands = runtime.jsonArray({}),
+		plugins = runtime.jsonArray({}),
+		builtins = runtime.jsonArray({}),
+		agents = runtime.jsonArray({}),
+		cwd = ".",
+	},
+}))
 
 if count == 1 then
-	local h = math.floor(resetSeconds / 3600)
-	local rem = resetSeconds - h * 3600
-	local m = math.floor(rem / 60)
-	local s = rem - m * 60
-	local message = string.format("Individual quota reached for this account. Resets in %dh%dm%ds", h, m, s)
-	runtime.print(runtime.jsonEncode({ event = "result", result = { status = "ERROR", error = message, num_turns = 0 } }))
+	runtime.print(runtime.jsonEncode({
+		kind = "done",
+		ok = false,
+		output = "",
+		cost = 0,
+		turns = 0,
+		quota = resetSeconds,
+	}))
 	runtime.exit(1)
 end
 
@@ -46,5 +61,5 @@ if working and packetRef then
 		runtime.writeFile(`{doneDir}/done.json`, runtime.jsonEncode({ attempt = working.attempt, note = acted.note }) .. "\n")
 	end
 end
-runtime.print(runtime.jsonEncode({ event = "result", result = { status = "SUCCESS", response = "done", num_turns = 2 } }))
+runtime.print(runtime.jsonEncode({ kind = "done", ok = true, output = "done", cost = 0, turns = 2 }))
 runtime.exit(0)

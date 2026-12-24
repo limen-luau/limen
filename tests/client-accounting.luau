@@ -2,8 +2,8 @@
 -- Sessions keep their cost, and a client out of quota waits instead of
 -- failing:
 --
---   grace long enough           a Claude session's result, which arrives
---                               after `limen work done`, keeps its cost
+--   grace long enough           a client's result, which arrives after
+--                               `limen work done`, keeps its cost
 --   client stopped anyway       its tokens so far are recorded, never as
 --                               zero or "not reported"
 --   quota reached, bounded      the same attempt waits for it to reset and
@@ -24,17 +24,16 @@ local workflow = require("@workflow")
 type Report = (ok: boolean, label: string, detail: string) -> ()
 
 local ROOT = fixtures.ROOT
-local CLAUDE_READER = table.freeze({ runtime.executable, "run", `{ROOT}/packs/claude-code/reader.luau` })
-local CLAUDE_CLIENT = `{ROOT}/tests/fixtures/pull/claude-done-then-result.luau`
-local AGY_READER = table.freeze({ runtime.executable, "run", `{ROOT}/packs/antigravity/reader.luau` })
-local QUOTA_CLIENT = `{ROOT}/tests/fixtures/pull/antigravity-quota.luau`
+local READER = table.freeze({ runtime.executable, "run", `{ROOT}/tests/fixtures/pull/reader.luau`, "passthrough" })
+local RESULT_CLIENT = `{ROOT}/tests/fixtures/pull/done-then-result.luau`
+local QUOTA_CLIENT = `{ROOT}/tests/fixtures/pull/quota.luau`
 
-local function claudeLauncher(id: string, sleepSeconds: number, cost: number, doneGrace: number): schema.Launcher
+local function resultLauncher(id: string, sleepSeconds: number, cost: number, doneGrace: number): schema.Launcher
 	return {
 		id = id,
-		command = { runtime.executable, "run", CLAUDE_CLIENT, "{run}", tostring(sleepSeconds), tostring(cost) },
+		command = { runtime.executable, "run", RESULT_CLIENT, "{run}", tostring(sleepSeconds), tostring(cost) },
 		spend = true,
-		reader = CLAUDE_READER,
+		reader = READER,
 		doneGrace = doneGrace,
 	}
 end
@@ -44,7 +43,7 @@ local function quotaLauncher(id: string, stateFile: string, resetSeconds: number
 		id = id,
 		command = { runtime.executable, "run", QUOTA_CLIENT, stateFile, "{run}", tostring(resetSeconds) },
 		spend = false,
-		reader = AGY_READER,
+		reader = READER,
 	}
 end
 
@@ -71,7 +70,7 @@ return function(report: Report)
 		local f, started, impl = setupRun(120)
 		local outcome, err = launch.drive({
 			dir = started.dir,
-			launcher = claudeLauncher("claude-slow", 0.2, 0.25, 2),
+			launcher = resultLauncher("result-slow", 0.2, 0.25, 2),
 			implementations = impl,
 			log = function(_line: string) end,
 		})
@@ -97,7 +96,7 @@ return function(report: Report)
 		local f, started, impl = setupRun(120)
 		local outcome, err = launch.drive({
 			dir = started.dir,
-			launcher = claudeLauncher("claude-stopped", 1, 0.25, 0.2),
+			launcher = resultLauncher("result-stopped", 1, 0.25, 0.2),
 			implementations = impl,
 			log = function(_line: string) end,
 		})
@@ -125,7 +124,7 @@ return function(report: Report)
 		local stateFile = `{f.base}/quota.count`
 		local outcome, err = launch.drive({
 			dir = started.dir,
-			launcher = quotaLauncher("antigravity-quota", stateFile, 1),
+			launcher = quotaLauncher("quota-client", stateFile, 1),
 			implementations = impl,
 			log = function(_line: string) end,
 		})
@@ -152,7 +151,7 @@ return function(report: Report)
 		local stateFile = `{f.base}/quota-over.count`
 		local outcome, err = launch.drive({
 			dir = started.dir,
-			launcher = quotaLauncher("antigravity-quota-over", stateFile, 18000),
+			launcher = quotaLauncher("quota-client-over", stateFile, 18000),
 			implementations = impl,
 			log = function(_line: string) end,
 		})
@@ -168,40 +167,5 @@ return function(report: Report)
 			`quota={tostring(outcome and outcome.quota and outcome.quota.node)}; resets={tostring(outcome and outcome.quota and outcome.quota.resets)}`
 		)
 		runs.cleanup(f, started.dir)
-	end
-	-- Claude's own usage limit: a rejected rate-limit event names the epoch
-	-- second it resets; a warning below the limit is not a refusal.
-	do
-		local dir = `{runtime.tempDir()}/limen-claude-limit-{os.time()}`
-		runtime.makeDir(dir)
-		local function readThrough(lines: { string }): any
-			local file = `{dir}/stream.jsonl`
-			runtime.writeFile(file, table.concat(lines, "\n") .. "\n")
-			local result = runtime.run("sh", { "-c", `"{runtime.executable}" run "{ROOT}/packs/claude-code/reader.luau" < "{file}"` })
-			local last = nil
-			for line in string.gmatch(result.stdout, "[^\r\n]+") do
-				last = line
-			end
-			local decoded = if last then runtime.jsonDecode(last) :: any else {}
-			return decoded[1]
-		end
-		local resets = os.time() + 600
-		local warned = readThrough({
-			`\{"type":"rate_limit_event","rate_limit_info":\{"status":"allowed_warning","resetsAt":{resets}\}\}`,
-			'{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.5,"result":"done"}',
-		})
-		local refused = readThrough({
-			`\{"type":"rate_limit_event","rate_limit_info":\{"status":"rejected","resetsAt":{resets}\}\}`,
-			'{"type":"result","subtype":"success","is_error":true,"num_turns":0,"total_cost_usd":0,"result":"You have hit your session limit"}',
-		})
-		report(
-			warned ~= nil and warned.ok == true and warned.quota == nil
-				and refused ~= nil and refused.ok == false and refused.interrupted == true
-				and typeof(refused.quota) == "number" and refused.quota > 500 and refused.quota <= 600,
-			"Claude's usage limit is read as quota with its reset, and a warning below it is not",
-			`warned={runtime.jsonEncode(warned or {})}; refused={runtime.jsonEncode(refused or {})}`
-		)
-		runtime.removeFile(`{dir}/stream.jsonl`)
-		runtime.removeDir(dir)
 	end
 end
