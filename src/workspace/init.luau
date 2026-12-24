@@ -34,6 +34,7 @@ export type Tools = {
 	read run: (program: string, args: { string }, options: { cwd: string?, env: { [string]: string }? }?) -> { ok: boolean, stdout: string, stderr: string },
 	read env: ((name: string) -> string?)?,
 	read os: string?,
+	read removeDir: ((path: string) -> ())?,
 }
 
 export type Hazard = {
@@ -478,6 +479,24 @@ function workspace.unique(tools: Tools, checkout: string, branch: string): ({ st
 	return commits, nil
 end
 
+-- Deletes a worktree's folder, then has git forget it. Git for Windows walks
+-- into a junction inside a worktree and deletes what it points to, and a path
+-- pin installs junctions to a whole checkout, so git never deletes the folder.
+local function deleteWorktree(tools: Tools, checkout: string, dir: string): string?
+	local removeDir = tools.removeDir
+	if not removeDir then
+		return `no removeDir to delete {dir} with`
+	end
+	if tools.isDir(dir) then
+		local ok, err = pcall(removeDir, dir)
+		if tools.isDir(dir) then
+			return `could not delete {dir}: {if ok then "it is still there" else tostring(err)}`
+		end
+	end
+	local _, pruned = gitOut(tools, checkout, { "worktree", "prune" })
+	return pruned
+end
+
 -- Removes a worktree and its branch. Refused while the branch holds commits
 -- no other ref does, unless `force`, so a run's work is never lost by accident.
 function workspace.removeWorktree(tools: Tools, worktree: { checkout: string, dir: string, branch: string }, force: boolean?): (boolean, string?)
@@ -490,13 +509,18 @@ function workspace.removeWorktree(tools: Tools, worktree: { checkout: string, di
 			return false, `{worktree.branch} has {#commits} commit(s) on no other ref; integrate them first, or remove it by force`
 		end
 	end
-	local args = { "worktree", "remove", worktree.dir }
-	if force then
-		table.insert(args, "--force")
+	if not force and tools.isDir(worktree.dir) then
+		local changed, statusProblem = gitOut(tools, worktree.dir, { "status", "--porcelain" })
+		if not changed then
+			return false, statusProblem
+		end
+		if string.match(changed, "%S") then
+			return false, `{worktree.dir} has uncommitted changes; commit them first, or remove it by force`
+		end
 	end
-	local _, removed = gitOut(tools, worktree.checkout, args)
+	local removed = deleteWorktree(tools, worktree.checkout, worktree.dir)
 	if removed then
-		return false, `git worktree remove failed: {removed}`
+		return false, removed
 	end
 	local _, deleted = gitOut(tools, worktree.checkout, { "branch", "-D", worktree.branch })
 	if deleted then
@@ -721,23 +745,20 @@ function workspace.retireWorktree(
 			return nil, `could not save uncommitted changes before removing worktree: {saveErr}`
 		end
 		saved = gotSaved
-		local _, removeErr = gitLong(tools, checkout, { "worktree", "remove", "--force", dir })
+		local removeErr = deleteWorktree(tools, checkout, dir)
 		local stillRegistered = isWorktreeRegistered(tools, checkout, dir)
-		local stillDir = tools.isDir(dir)
-		if removeErr and stillRegistered then
-			return nil, `git worktree remove failed: {removeErr}`
-		end
-		removedWorktree = true
-		if stillDir then
-			local rmOk, rmErr = pcall(tools.removeDir, dir)
-			if tools.isDir(dir) then
-				leftoverDir = dir
-				local detail = if not rmOk
-					then `: {tostring(rmErr)}`
-					elseif removeErr and removeErr ~= "" then `: {removeErr}`
-					else ""
-				table.insert(warnings, `git unregistered worktree, but directory at {dir} could not be deleted{detail}`)
-			end
+		if tools.isDir(dir) then
+			-- A folder that will not delete is left, and named, rather than
+			-- handed to git, which would delete through any link inside it.
+			leftoverDir = dir
+			removedWorktree = not stillRegistered
+			local detail = if removeErr and removeErr ~= "" then `: {removeErr}` else ""
+			local listed = if stillRegistered then "; git still lists it" else ""
+			table.insert(warnings, `the worktree at {dir} could not be deleted{detail}{listed}`)
+		elseif stillRegistered then
+			return nil, `could not remove worktree: {removeErr or "git still lists it"}`
+		else
+			removedWorktree = true
 		end
 	elseif registered then
 		gitLong(tools, checkout, { "worktree", "prune" })
