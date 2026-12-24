@@ -82,6 +82,7 @@ local CORE: { string } = {
 	"target-checks",
 	"command-logs",
 	"setup-follows-the-work",
+	"setup-and-landing",
 	"attempts-see-the-work",
 	"checks-see-the-tree",
 	"project-seat",
@@ -112,6 +113,12 @@ local CORE: { string } = {
 }
 
 local modules = {}
+local loading = false
+
+-- Whether `modules.load` is currently requiring a test module.
+function modules.isLoading(): boolean
+	return loading
+end
 
 -- Ordered list of every non-live test module, including discovered pack tests.
 function modules.list(): { string }
@@ -148,7 +155,9 @@ end
 function modules.load(name: string): (boolean, runner.ModuleFn?, string?)
 	local load: (string) -> any = require :: any
 	local target = modules.resolve(name)
+	loading = true
 	local ok, loaded = pcall(load, target)
+	loading = false
 	if not ok then
 		return false, nil, runner.firstLine(loaded)
 	end

@@ -304,9 +304,13 @@ export type Command = {
 	-- Relative to the checkout's root; "." for the root itself.
 	cwd: string,
 	run: { string },
-	-- Globs of the target's paths: when given, the step runs only when the
-	-- work changed a file one of them matches, as a CI job's path filter does.
+	-- Globs of the target's paths: when given, the step reruns after an
+	-- attempt only when the work changed a file one of them matches. Does
+	-- not skip the step at setup time.
 	paths: { Glob }?,
+	-- Role ids for which this setup step runs at setup time; when omitted,
+	-- it runs for every role.
+	roles: { string }?,
 }
 
 -- A named standing check command run in a directory of the target's checkout.

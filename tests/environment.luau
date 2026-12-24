@@ -90,10 +90,10 @@ end
 local USUAL = { fence(SETUP_MARK), fence(TOOLCHAIN), fence(HELLO, true) }
 
 -- The setup every case gets unless it says otherwise: a file git ignores,
--- and a step whose paths match nothing the role may change, which would fail.
+-- and a step restricted by roles to technical-writer, which would fail.
 local SETUP = {
 	{ cwd = ".", run = { "sh", "-c", "printf ready > src/.setup-mark" } },
-	{ cwd = ".", run = { "sh", "-c", "exit 3" }, paths = { "docs/**" } },
+	{ cwd = ".", run = { "sh", "-c", "exit 3" }, roles = { "technical-writer" } },
 }
 
 -- A fixture with `fields` in its target, a maintainer who may read every
@@ -229,8 +229,8 @@ return function(report: Report)
 	local treeView = workflow.read(treeDir)
 	local setupNode, preflight = visit(treeView, "setup"), visit(treeView, "preflight")
 	report(
-		setupNode ~= nil and setupNode.status == "passed" and string.find(setupNode.summary, "1 setup step(s) ran in the worktree, 1 skipped by their paths; 1 output", 1, true) ~= nil,
-		"the run's setup runs in its worktree, skips a step whose paths match nothing the role may change, and pins what it made",
+		setupNode ~= nil and setupNode.status == "passed" and string.find(setupNode.summary, "1 setup step(s) ran in the worktree, 1 skipped by their roles; 1 output", 1, true) ~= nil,
+		"the run's setup runs in its worktree, skips a step whose roles exclude the role, and pins what it made",
 		if setupNode then setupNode.summary else "no setup node"
 	)
 	report(

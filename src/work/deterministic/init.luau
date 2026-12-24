@@ -194,12 +194,12 @@ end
 
 -- The target's setup, in the run's worktree with its environment, before
 -- any agent node: what the target's commands need, such as installed
--- packages. A step with `paths` runs only when they match a file the node's
--- role may change, a tracked file it owns, since nothing else of the target
--- can change in the run; without a role every step runs. What setup made,
--- each path git ignores after it and did not before, is pinned, so every
--- workspace of the run is given it. A setup that leaves a change git shows
--- is refused: every gate would count it as the work's.
+-- packages. A step with `roles` runs only when the node's role is listed;
+-- `paths` never skips a step at setup time and decides only whether it reruns
+-- after an attempt. What setup made, each path git ignores after it and did
+-- not before, is pinned, so every workspace of the run is given it. A setup
+-- that leaves a change git shows is refused: every gate would count it as
+-- the work's.
 function nodes.setup(ctx: Ctx): Result
 	local worktree = ctx.state.worktree
 	if typeof(worktree) ~= "table" then
@@ -213,21 +213,10 @@ function nodes.setup(ctx: Ctx): Result
 	if #setupSteps == 0 then
 		return { ok = true, summary = `{target.id} declares no setup`, details = { steps = {} }, pins = { setup = { outputs = {} } } }
 	end
-	local changeable: { string }? = nil
 	if ctx.node.role then
 		local role, _, why = roleOf(ctx, target, targetFile)
 		if not role then
 			return fail(why :: string)
-		end
-		local owns = role.owns[target.id] or {}
-		changeable = {}
-		for _, path in silo.tracked(ctx.tools :: any, worktree.dir) do
-			for _, glob in owns do
-				if scope.glob.match(glob, path) then
-					table.insert(changeable :: { string }, path)
-					break
-				end
-			end
 		end
 	end
 	local before = statusOf(ctx, worktree.dir)
@@ -239,7 +228,7 @@ function nodes.setup(ctx: Ctx): Result
 	local writeLog: commandLogs.Writer? = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= ""
 		then commandLogs.writer(ctx.tools, ctx.run.dir, ctx.node.id, attemptNumber)
 		else nil
-	local results, failed = steps.setup(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = changeable, log = writeLog })
+	local results, failed = steps.setup(ctx.tools, worktree.dir, setupSteps, { env = worktree.env :: { [string]: string }?, role = ctx.node.role, log = writeLog })
 	local ran, skipped = 0, 0
 	for _, step in results do
 		if step.status == "skipped" then
@@ -268,7 +257,7 @@ function nodes.setup(ctx: Ctx): Result
 	details.outputs = outputs
 	return {
 		ok = true,
-		summary = `{ran} setup step(s) ran in the worktree{if skipped > 0 then `, {skipped} skipped by their paths` else ""}; {#outputs} output(s) for every workspace`,
+		summary = `{ran} setup step(s) ran in the worktree{if skipped > 0 then `, {skipped} skipped by their roles` else ""}; {#outputs} output(s) for every workspace`,
 		details = details,
 		pins = { setup = { outputs = outputs } },
 	}
@@ -513,6 +502,21 @@ local function checkoutsOf(ctx: Ctx, checkout: string, branch: string): { string
 	return out
 end
 
+-- Builds a commit subject and message from the brief's title for changes
+-- accepted with uncommitted edits in the worktree.
+local function acceptCommitMessage(brief: any, runId: string): (string, string)
+	local raw = if typeof(brief) == "table" and typeof(brief.title) == "string" and string.match(brief.title, "%S") ~= nil
+		then brief.title
+		elseif typeof(brief) == "table" and typeof(brief.id) == "string" and brief.id ~= "" then brief.id
+		else runId
+	local title = string.gsub(string.gsub(raw, "[\r\n%s]+", " "), "^%s*(.-)%s*$", "%1")
+	local subject = if string.match(title, "^%l+: ") then title else `chore: {title}`
+	if #subject > 100 then
+		subject = string.gsub(string.sub(subject, 1, 100), "%s+$", "")
+	end
+	return subject, `{subject}\n\nAccepted after review with uncommitted changes.\n`
+end
+
 -- The run's work brought to the target's base branch, only when the run's
 -- last answer was to accept, by the strategy the target declares:
 --
@@ -524,6 +528,12 @@ end
 --                  branch is left, and the record says why
 --   pull-request   refused: publishing is an outward action, and the user's
 --                  to allow
+--
+-- When review accepts uncommitted worktree changes (for example after an
+-- implement whose last attempt failed its checks), those changes are
+-- committed on the run branch before integrating, with a message drawn from
+-- the brief's title. When accept finds no uncommitted change and no commit
+-- ahead of base, the commit is skipped and flagged in the integration pin.
 function nodes.integrate(ctx: Ctx): Result
 	local answer = ctx.state.lastAnswer
 	if typeof(answer) ~= "table" or answer.option ~= "accept" then
@@ -541,17 +551,81 @@ function nodes.integrate(ctx: Ctx): Result
 	if strategy == "pull-request" then
 		return fail(`{target.id} integrates by pull request, which is not built: publishing is an outward action, behind a human node, and the user's to allow`)
 	end
+	local hasUncommitted = false
+	for _, entry in planCheck.status(ctx, worktree.dir, { "--untracked-files=all" }) or {} do
+		if entry.code ~= "!!" and string.sub(entry.path, 1, #OWN) ~= OWN then
+			hasUncommitted = true
+			break
+		end
+	end
+	local acceptedCommit: { sha: string, subject: string }? = nil
+	local allCommits: { { sha: string, subject: string } }? = nil
+	if hasUncommitted then
+		local _, staged = git(ctx, worktree.dir, { "add", "-A", "--", ".", ":(exclude).limen" })
+		if staged then
+			return fail(`accepted changes could not be staged: {staged}`)
+		end
+		-- Exit 0 means the index matches HEAD (nothing staged to commit).
+		local nothingStaged = ctx.tools.run("git", { "-C", worktree.dir, "diff", "--cached", "--quiet" }).ok
+		if not nothingStaged then
+			local subject, body = acceptCommitMessage(ctx.state.brief, ctx.run.id)
+			local messageFile = `{ctx.tools.tempDir()}/limen/{ctx.run.id}-accept-commit.txt`
+			workspace.makeDirs(ctx.tools, string.match(messageFile, "^(.*)/[^/]+$") :: string)
+			ctx.tools.writeFile(messageFile, body)
+			local _, committedErr = git(ctx, worktree.dir, { "commit", "--quiet", "-F", messageFile })
+			if committedErr then
+				return fail(`accepted changes could not be committed: {committedErr}`)
+			end
+			local sha = git(ctx, worktree.dir, { "rev-parse", "HEAD" }) :: string
+			local made = { sha = sha, subject = subject }
+			acceptedCommit = made
+			local existingPins: { [string]: any } = ctx.run.pins or {}
+			local list: { { sha: string, subject: string } } = {}
+			if typeof(existingPins.commits) == "table" then
+				for _, entry in existingPins.commits do
+					table.insert(list, entry)
+				end
+			end
+			table.insert(list, made)
+			allCommits = list
+			local committedState: { string } = ctx.state.committed or {}
+			table.insert(committedState, sha)
+			ctx.state.committed = committedState
+		end
+	end
 	local branch = (ctx.state.brief and ctx.state.brief.base) or ctx.inputs.base or "HEAD"
 	local checkout = worktree.checkout
 	local new = git(ctx, worktree.dir, { "rev-parse", "HEAD" }) :: string
+	local aheadLog = if typeof(worktree.commit) == "string" and worktree.commit ~= ""
+		then git(ctx, worktree.dir, { "log", "--format=%H", `{worktree.commit}..HEAD` }) or ""
+		else ""
+	local noChange = acceptedCommit == nil and #lines(aheadLog) == 0
 	local how = `git -C {checkout} merge --ff-only {worktree.branch}`
+	local commitNote = if acceptedCommit
+		then `committed {string.sub(acceptedCommit.sha, 1, 7)} {acceptedCommit.subject}; `
+		elseif noChange then "no changes to commit; skipped commit; "
+		else ""
+
+	local function withPins(integrated: { [string]: any }): { [string]: unknown }
+		if noChange then
+			integrated.noChange = true
+		end
+		local pins: { [string]: unknown } = { integrated = integrated }
+		if allCommits then
+			pins.commits = allCommits
+		end
+		return pins
+	end
 
 	-- The branch left for a person to merge, with why it was not moved, if it was to be.
 	local function leave(reason: string?): Result
+		local summary = if noChange
+			then `{commitNote}{worktree.branch} has no changes since {branch}{if reason then ". " .. reason else ""}`
+			else `{commitNote}{worktree.branch} left for {branch}; merge it with: {how}{if reason then ". " .. reason else ""}`
 		return {
 			ok = true,
-			summary = `{worktree.branch} left for {branch}; merge it with: {how}{if reason then ". " .. reason else ""}`,
-			pins = { integrated = { strategy = "branch", branch = worktree.branch, base = branch, head = new, how = how, reason = reason } },
+			summary = summary,
+			pins = withPins({ strategy = "branch", branch = worktree.branch, base = branch, head = new, how = how, reason = reason }),
 		}
 	end
 	if strategy == "branch" then
@@ -590,8 +664,8 @@ function nodes.integrate(ctx: Ctx): Result
 	end
 	return {
 		ok = true,
-		summary = `{branch} fast-forwarded from {string.sub(old, 1, 7)} to {string.sub(new, 1, 7)}`,
-		pins = { integrated = { strategy = "fast-forward", branch = branch, from = old, to = new } },
+		summary = `{commitNote}{branch} fast-forwarded from {string.sub(old, 1, 7)} to {string.sub(new, 1, 7)}`,
+		pins = withPins({ strategy = "fast-forward", branch = branch, from = old, to = new }),
 	}
 end
 

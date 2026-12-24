@@ -475,14 +475,14 @@ function gates.commands(ctx: Ctx): Result
 	local rerunResults: { steps.StepResult } = {}
 	local addedOutputs: { string } = {}
 	local updatedPins: { [string]: unknown }? = nil
-	if #setupSteps > 0 and steps.needsRerun(setupSteps, attempted) then
+	if #setupSteps > 0 and steps.needsRerun(setupSteps, attempted, ctx.node.role) then
 		local beforeIgnored = ignoredOf(ctx, worktree.dir)
 		local hadIgnored: { [string]: boolean } = {}
 		for _, path in beforeIgnored do
 			hadIgnored[path] = true
 		end
 		local beforeWork = worktreeState(ctx, worktree.dir)
-		local results, failed = steps.rerun(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = attempted, log = writeLog })
+		local results, failed = steps.rerun(ctx.tools, worktree.dir, setupSteps, { env = worktree.env, changed = attempted, role = ctx.node.role, log = writeLog })
 		rerunResults = results
 		if failed then
 			local last = results[#results]
@@ -593,6 +593,7 @@ function gates.commands(ctx: Ctx): Result
 	local checkResults: { steps.StepResult } = {}
 	local checkFeedback: { string } = {}
 	local failedIds: { string } = {}
+	local skippedIds: { string } = {}
 	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
 	if hasChecks then
 		local reusedChecks: { [string]: steps.StepResult } = {}
@@ -622,6 +623,7 @@ function gates.commands(ctx: Ctx): Result
 				checksPassed += 1
 			elseif item.status == "skipped" then
 				checksSkipped += 1
+				table.insert(skippedIds, item.id)
 			else
 				checksFailed += 1
 				table.insert(failedIds, item.id)
@@ -847,9 +849,12 @@ function gates.commands(ctx: Ctx): Result
 		return `{#rerunResults} setup step(s) ran again ({table.concat(stepIds(rerunResults), ", ")})`
 	end
 	local function checksSummary(): string
-		local skipped = if checksSkipped > 0 then `, {checksSkipped} skipped` else ""
+		local skipped = if checksSkipped > 0 then `, {checksSkipped} skipped ({table.concat(skippedIds, ", ")})` else ""
 		if checksFailed > 0 then
 			return `{checksFailed} of {#checkResults} target check(s) failed ({table.concat(failedIds, ", ")}){skipped}{checkWhere}`
+		end
+		if checksSkipped > 0 and checksPassed == 0 then
+			return `{checksSkipped} of {#checkResults} target check(s) skipped ({table.concat(skippedIds, ", ")}){checkWhere}`
 		end
 		if checksSkipped > 0 then
 			return `{checksPassed} of {#checkResults} target check(s) passed{skipped}{checkWhere}`
@@ -1026,6 +1031,7 @@ function gates.paths(ctx: Ctx): Result
 				return ctx.tools.isFile(path) or ctx.tools.isDir(path)
 			end,
 			home = home,
+			temp = ctx.tools.tempDir(),
 		}
 		for _, finding in pathAudit.outside(own, dir, look) do
 			local given = false

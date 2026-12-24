@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/target.json",
-	"version": "0.10.0",
+	"version": "0.11.0",
 	"layer": "socket",
 	"title": "Target",
 	"description": "A target repository declaration: where its checkout lives, the pinned pack version or local pack path it uses, optional pack sources, setup, environment files, tool directories, default models per launcher, worktree and integration settings, planning layout, standing checks, and seated packs.",
@@ -150,8 +150,15 @@
 				},
 				"paths": {
 					"type": "array",
+					"description": "Globs of the target's paths: when given, the step reruns after an attempt only when the work changed a file one of them matches. Does not skip the step at setup time.",
 					"minItems": 1,
 					"items": { "$ref": "schema:/common.json#/$defs/glob" }
+				},
+				"roles": {
+					"type": "array",
+					"description": "Role ids for which this setup step runs at setup time; when omitted, it runs for every role.",
+					"minItems": 1,
+					"items": { "$ref": "schema:/common.json#/$defs/id" }
 				}
 			}
 		},
@@ -170,8 +177,15 @@
 				},
 				"paths": {
 					"type": "array",
+					"description": "Globs of the target's paths: when given, the step reruns after an attempt only when the work changed a file one of them matches. Does not skip the step at setup time.",
 					"minItems": 1,
 					"items": { "$ref": "schema:/common.json#/$defs/glob" }
+				},
+				"roles": {
+					"type": "array",
+					"description": "Role ids for which this setup step runs at setup time; when omitted, it runs for every role.",
+					"minItems": 1,
+					"items": { "$ref": "schema:/common.json#/$defs/id" }
 				},
 				"concurrent": {
 					"type": "boolean",

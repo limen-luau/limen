@@ -143,6 +143,13 @@ local function integration(pins: { [string]: any }): { [string]: any }
 	if typeof(done) ~= "table" then
 		return { strategy = "none", done = false, summary = "Not integrated." }
 	end
+	if done.noChange then
+		return {
+			strategy = done.strategy,
+			done = done.strategy == "fast-forward",
+			summary = "No changes were found to commit, so the commit was skipped.",
+		}
+	end
 	if done.strategy == "fast-forward" then
 		return {
 			strategy = done.strategy,

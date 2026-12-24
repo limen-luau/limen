@@ -257,6 +257,7 @@ local SetupStep = check.record({
 	cwd = { check = Directory },
 	run = { check = check.array(Text, true) },
 	paths = { check = check.array(check.stringWhere(glob), true), optional = true },
+	roles = { check = check.array(Id, true), optional = true },
 })
 
 local Check = check.record({

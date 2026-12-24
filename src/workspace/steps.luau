@@ -2,14 +2,16 @@
 -- Target setup steps and standing checks: ordered commands run in a target's
 -- checkout or workspace with the target's environment.
 --
--- `paths` serves two distinct filters:
---   * At setup time (`steps.setup`) and for standing checks (`steps.checks`),
---     a step without `paths` always runs, and one with `paths` runs when they
---     match the given files (at setup time, the tracked files the role owns;
---     for standing checks, the files the attempt changed).
---   * On a setup rerun (`steps.rerun`), only steps that declare `paths`
---     matching a file the attempt changed run again; steps without `paths`
---     do not run again.
+-- Filtering:
+--   * At setup time (`steps.setup`), a step without `roles` (or a run without
+--     a role) always runs; a step with `roles` runs only for listed roles.
+--     `paths` never skips a step at setup time.
+--   * On a setup rerun (`steps.rerun`), only steps that apply to `role` (when
+--     given) and declare `paths` matching a file the attempt changed run
+--     again; steps without `paths` do not run again.
+--   * For standing checks (`steps.checks`), a check without `paths` (or a run
+--     without a file list) always runs, and one with `paths` runs when they
+--     match the files the attempt changed.
 
 local commandLogs = require("@workflow/logs")
 local glob = require("@scope/glob")
@@ -27,6 +29,7 @@ export type Tools = {
 export type RunOptions = {
 	env: { [string]: string }?,
 	changed: { string }?,
+	role: string?,
 	log: LogWriter?,
 }
 
@@ -40,6 +43,7 @@ export type CheckOptions = {
 export type RerunOptions = {
 	env: { [string]: string }?,
 	changed: { string },
+	role: string?,
 	log: LogWriter?,
 }
 
@@ -80,8 +84,17 @@ local function matches(paths: { string }?, files: { string }): boolean
 	return false
 end
 
--- Setup-time and standing-check selection: a step without `paths`, or a run
--- without a file list, always runs; otherwise its `paths` must match `files`.
+-- Whether a step declaring `roles` applies when running for `role`. A step
+-- without `roles`, or a run without a role, always applies.
+local function appliesRole(roles: { string }?, role: string?): boolean
+	if not roles or not role then
+		return true
+	end
+	return table.find(roles, role) ~= nil
+end
+
+-- Standing-check selection: a check without `paths`, or a run without a file
+-- list, always runs; otherwise its `paths` must match `files`.
 local function applies(paths: { string }?, files: { string }?): boolean
 	if not paths or not files then
 		return true
@@ -114,17 +127,17 @@ local function runOne(tools: Tools, dir: string, id: string, step: { cwd: string
 	}
 end
 
--- Runs a target's setup steps in order in `dir`, skipping any whose paths
--- match nothing in `changed` (the role's owned tracked files at setup time).
+-- Runs a target's setup steps in order in `dir`, skipping only steps whose
+-- `roles` exclude `options.role`. `paths` never skips a step at setup time.
 -- Stops at the first failure and returns each step's result plus the failing
 -- command, if one did.
 function steps.setup(tools: Tools, dir: string, commands: { types.Command }, options: RunOptions?): ({ StepResult }, string?)
 	local env = options and options.env
-	local changed = options and options.changed
+	local role = options and options.role
 	local writeLog = options and options.log
 	local results: { StepResult } = {}
 	for index, step in commands do
-		if not applies(step.paths, changed) then
+		if not appliesRole(step.roles, role) then
 			table.insert(results, { id = `setup-{index}`, status = "skipped", command = command(step.run), seconds = 0 })
 			continue
 		end
@@ -137,27 +150,30 @@ function steps.setup(tools: Tools, dir: string, commands: { types.Command }, opt
 	return results, nil
 end
 
--- Whether any setup step declares `paths` matching a file in `changed`.
-function steps.needsRerun(commands: { types.Command }, changed: { string }): boolean
+-- Whether any setup step applies to `role` (when given) and declares `paths`
+-- matching a file in `changed`.
+function steps.needsRerun(commands: { types.Command }, changed: { string }, role: string?): boolean
 	for _, step in commands do
-		if matches(step.paths, changed) then
+		if appliesRole(step.roles, role) and matches(step.paths, changed) then
 			return true
 		end
 	end
 	return false
 end
 
--- Runs again, in order in `dir`, each setup step that declares `paths`
--- matching a file the attempt changed (`options.changed`). Steps without
--- `paths` do not run again. Stops at the first failure and returns each rerun
--- step's result (keeping its `setup-<index>` id) plus the failing command.
+-- Runs again, in order in `dir`, each setup step that applies to
+-- `options.role` (when given) and declares `paths` matching a file the attempt
+-- changed (`options.changed`). Steps without `paths` do not run again. Stops
+-- at the first failure and returns each rerun step's result (keeping its
+-- `setup-<index>` id) plus the failing command.
 function steps.rerun(tools: Tools, dir: string, commands: { types.Command }, options: RerunOptions): ({ StepResult }, string?)
 	local env = options.env
 	local changed = options.changed
+	local role = options.role
 	local writeLog = options.log
 	local results: { StepResult } = {}
 	for index, step in commands do
-		if not matches(step.paths, changed) then
+		if not appliesRole(step.roles, role) or not matches(step.paths, changed) then
 			continue
 		end
 		local result = runOne(tools, dir, `setup-{index}`, step, env, writeLog)

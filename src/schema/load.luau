@@ -1580,6 +1580,28 @@ function load.activePacks(target: types.Target, options: PackForOptions?): (Acti
 	if #kindIssues > 0 then
 		return nil, kindIssues
 	end
+	if target.setup then
+		local roleIds: { [string]: boolean } = {}
+		for _, role in loadedPack.roles do
+			roleIds[role.id] = true
+		end
+		local roleIssues: Issues = {}
+		for stepIndex, step in target.setup do
+			if step.roles then
+				for roleIndex, roleId in step.roles do
+					if not roleIds[roleId] then
+						table.insert(
+							roleIssues,
+							`target {target.id}: target.setup[{stepIndex}].roles[{roleIndex}]: pack {loadedPack.pack.id} has no role {roleId}`
+						)
+					end
+				end
+			end
+		end
+		if #roleIssues > 0 then
+			return nil, roleIssues
+		end
+	end
 	return {
 		pack = loadedPack,
 		seats = seats,

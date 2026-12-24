@@ -30,6 +30,8 @@ export type Finding = { tool: string, path: string, said: string, why: Why? }
 export type Look = {
 	exists: (path: string) -> boolean,
 	home: string?,
+	-- The temporary folder, which Git Bash on Windows mounts at /tmp.
+	temp: string?,
 }
 
 local paths = {}
@@ -46,12 +48,19 @@ function paths.null(word: string): boolean
 	return NULL_DEVICES[string.lower(slashes(word))] == true
 end
 
--- `path` with `/`, a drive for Git Bash's /c/, `~` for `home`, made absolute
--- against `dir`, with no `.` or `..`; its case kept.
-local function resolved(path: string, dir: string, home: string?): string
+-- `path` with `/`, a drive for Git Bash's /c/ or URI-style /C:/, `~` for
+-- `home`, made absolute against `dir`, with no `.` or `..`; its case kept.
+local function resolved(path: string, dir: string, home: string?, temp: string?): string
 	local p = slashes(path)
-	-- Git Bash's /c/Users is C:/Users.
+	-- Git Bash on Windows mounts the temporary folder at /tmp. Elsewhere /tmp
+	-- is a folder of its own, so only a temporary folder on a drive maps.
+	if temp and string.match(temp, "^%a:") and (p == "/tmp" or string.sub(p, 1, 5) == "/tmp/") then
+		p = slashes(temp) .. string.sub(p, 5)
+	end
+	-- Git Bash's /c/Users and URI-style /C:/Users are C:/Users.
 	p = string.gsub(p, "^/(%a)/", "%1:/") :: string
+	p = string.gsub(p, "^/(%a:)/", "%1/") :: string
+	p = string.gsub(p, "^/(%a:)$", "%1/") :: string
 	if home and (p == "~" or string.sub(p, 1, 2) == "~/") then
 		p = slashes(home) .. string.sub(p, 2)
 	end
@@ -200,10 +209,10 @@ local function escapes(word: string, redirect: boolean, dir: string, look: Look)
 	if wild then
 		-- A wildcard reaches only below the folder written before it.
 		local folder = string.match(string.sub(spelled, 1, wild - 1), "^(.*)/") or ""
-		local root = resolved(if folder == "" then "/" else folder, dir, look.home)
+		local root = resolved(if folder == "" then "/" else folder, dir, look.home, look.temp)
 		return if look.exists(root) then "a wildcard reaches into it" else nil
 	end
-	local full = resolved(word, dir, look.home)
+	local full = resolved(word, dir, look.home, look.temp)
 	if look.exists(full) then
 		return "it exists"
 	end
@@ -212,6 +221,14 @@ local function escapes(word: string, redirect: boolean, dir: string, look: Look)
 		return "its folder exists"
 	end
 	return nil
+end
+
+-- Whether `path`, read with `look`'s home and temporary folder, is inside `dir`.
+local function insideFor(path: string, dir: string, look: Look?): boolean
+	if not look then
+		return paths.inside(path, dir)
+	end
+	return paths.inside(resolved(path, dir, look.home, look.temp), dir)
 end
 
 -- Every path the calls named outside `dir`: with `look`, each that escapes
@@ -235,7 +252,7 @@ function paths.outside(calls: { Call }, dir: string, look: Look?): { Finding }
 				for _, token in paths.tokens(text) do
 					local named = if token.redirect then { token.text } else candidates(token.text)
 					for _, path in named do
-						if paths.null(path) or paths.inside(path, dir) then
+						if paths.null(path) or insideFor(path, dir, look) then
 							continue
 						end
 						local why: Why? = if look then escapes(path, token.redirect, dir, look) else nil
@@ -247,7 +264,7 @@ function paths.outside(calls: { Call }, dir: string, look: Look?): { Finding }
 			end
 		end
 		for _, path in call.paths do
-			if not paths.inside(path, dir) then
+			if not insideFor(path, dir, look) then
 				table.insert(found, { tool = call.tool, path = path, said = if said == "" then path else said, why = if look then "a file tool named it" else nil })
 			end
 		end

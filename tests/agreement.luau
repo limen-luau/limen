@@ -241,7 +241,7 @@ local EVERY_TARGET: schema.Target = {
 	path = "../example-target",
 	pack = "example-pack@0.1.0",
 	setup = {
-		{ cwd = ".", run = { "tool", "install" }, paths = { "src/**", "manifest.toml" } },
+		{ cwd = ".", run = { "tool", "install" }, paths = { "src/**", "manifest.toml" }, roles = { "engineer" } },
 	},
 	environment = { "toolchain.toml", ".config/**" },
 	checks = {
@@ -2119,6 +2119,18 @@ local function targetEdgeCases(): { Case }
 		{
 			label = "edge:setup-concurrent-refused",
 			value = { id = "bad", pack = "base@0.1.0", setup = { { cwd = ".", run = { "echo" }, concurrent = true } } },
+		},
+		{
+			label = "edge:setup-roles-valid",
+			value = { id = "ok", pack = "base@0.1.0", setup = { { cwd = ".", run = { "echo" }, roles = { "engineer" }, paths = { "src/**" } } } },
+		},
+		{
+			label = "edge:setup-roles-empty-refused",
+			value = { id = "bad", pack = "base@0.1.0", setup = { { cwd = ".", run = { "echo" }, roles = {} } } },
+		},
+		{
+			label = "edge:setup-roles-bad-id-refused",
+			value = { id = "bad", pack = "base@0.1.0", setup = { { cwd = ".", run = { "echo" }, roles = { "Bad_Role" } } } },
 		},
 	}
 end

@@ -92,12 +92,12 @@ return function(report: Report)
 
 	local setupList: { schema.Command } = {
 		{ cwd = ".", run = { "git", "config", "--local", "target.setup", "yes" } },
-		{ cwd = ".", run = { runtime.executable, "run", "fail.luau" }, paths = { "docs/**" } },
+		{ cwd = ".", run = { runtime.executable, "run", "fail.luau" }, roles = { "technical-writer" } },
 		{ cwd = "sub", run = { "sh", "-c", 'test -f marker.txt && test "$CHECK_MARK" = forwarded' } },
 	}
 	local setupResults, setupFailed = steps.setup(runtime :: any, repo, setupList, {
 		env = { CHECK_MARK = "forwarded" },
-		changed = { "src/app.luau" },
+		role = "engineer",
 	})
 	local recorded = string.gsub(fixtures.git(repo, { "config", "--local", "--get", "target.setup" }).stdout, "%s+$", "")
 	report(
@@ -107,7 +107,7 @@ return function(report: Report)
 			and setupResults[2].status == "skipped"
 			and setupResults[3].status == "passed"
 			and recorded == "yes",
-		"steps.setup runs setup steps in order, forwards env and relative cwd, and skips unmatched paths",
+		"steps.setup runs setup steps in order, forwards env and relative cwd, and skips steps excluded by roles",
 		`failed={tostring(setupFailed)}, statuses={setupResults[1].status},{setupResults[2].status},{setupResults[3].status}, recorded={recorded}`
 	)
 
