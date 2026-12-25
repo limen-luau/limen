@@ -83,6 +83,7 @@ local CORE: { string } = {
 	"status",
 	"target-bin",
 	"target-checks",
+	"fast-checks",
 	"command-logs",
 	"setup-follows-the-work",
 	"setup-and-landing",
