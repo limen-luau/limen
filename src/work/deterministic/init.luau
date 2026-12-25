@@ -27,6 +27,19 @@ local workspace = require("@workspace")
 type Ctx = workflow.DeterministicContext
 type Result = workflow.Result
 
+-- One Done when command's outcome from a preflight, whether reused from an
+-- earlier preflight on the same base commit or freshly run.
+type PreflightCommandResult = {
+	command: string,
+	expected: string,
+	code: number,
+	ok: boolean,
+	count: number?,
+	output: string?,
+	log: string?,
+	reused: boolean?,
+}
+
 -- Where a session leaves its commit plan, inside its worktree. It is never
 -- committed itself.
 local PLAN = planCheck.PLAN
@@ -57,6 +70,24 @@ local function git(ctx: Ctx, dir: string, args: { string }): (string?, string?)
 		return nil, (string.gsub(result.stderr .. result.stdout, "%s+$", ""))
 	end
 	return (string.gsub(result.stdout, "%s+$", "")), nil
+end
+
+-- The paths a `git add` refusal names as ignored by a .gitignore file, when
+-- `stderr` has that shape; empty when it names none, so the error was
+-- something else.
+local function ignoredPathsIn(stderr: string): { string }
+	local body = string.match(stderr, "ignored by one of your %.gitignore files:\n(.-)\n[^\n]-Use %-f")
+	local out: { string } = {}
+	if not body then
+		return out
+	end
+	for line in string.gmatch(body, "[^\r\n]+") do
+		local trimmed = string.match(line, "^%s*(.-)%s*$")
+		if trimmed and trimmed ~= "" then
+			table.insert(out, trimmed)
+		end
+	end
+	return out
 end
 
 local function targetOf(ctx: Ctx): (schema.Target?, string, string?)
@@ -263,6 +294,65 @@ function nodes.setup(ctx: Ctx): Result
 	}
 end
 
+-- Where a command's cached preflight result lives: beside the runs this run
+-- is one of, never inside the target, so a later preflight in any run
+-- against the same root can reuse it. Nil when the run has no directory of
+-- its own, as in a context built only to call the node directly.
+local CACHE_FILE = "preflight-cache.json"
+
+local function cachePathFor(ctx: Ctx): string?
+	if typeof(ctx.run.dir) ~= "string" or ctx.run.dir == "" then
+		return nil
+	end
+	return `{schema.locate.parentDir(ctx.run.dir)}/{CACHE_FILE}`
+end
+
+-- The exit code a prior preflight recorded for `command` on `commit`, read
+-- fresh so a cache another run just wrote is seen. Only a pass or
+-- fail-to-pass command is ever looked up: a no-worse command is read for its
+-- printed count, which the cache does not hold.
+local function cachedCode(ctx: Ctx, path: string, commit: string, command: string): number?
+	if not ctx.tools.isFile(path) then
+		return nil
+	end
+	local ok, decoded = pcall(function()
+		return ctx.tools.jsonDecode(ctx.tools.readFile(path))
+	end)
+	if not ok or typeof(decoded) ~= "table" or typeof(decoded.entries) ~= "table" then
+		return nil
+	end
+	for _, entry in decoded.entries :: { any } do
+		if typeof(entry) == "table" and entry.commit == commit and entry.command == command and typeof(entry.code) == "number" then
+			return entry.code
+		end
+	end
+	return nil
+end
+
+-- Records the exit code observed for `command` on `commit`, replacing any
+-- entry already held for the same pair.
+local function recordCode(ctx: Ctx, path: string, commit: string, command: string, code: number)
+	local entries: { any } = {}
+	if ctx.tools.isFile(path) then
+		local ok, decoded = pcall(function()
+			return ctx.tools.jsonDecode(ctx.tools.readFile(path))
+		end)
+		if ok and typeof(decoded) == "table" and typeof(decoded.entries) == "table" then
+			for _, entry in decoded.entries :: { any } do
+				if not (typeof(entry) == "table" and entry.commit == commit and entry.command == command) then
+					table.insert(entries, entry)
+				end
+			end
+		end
+	end
+	table.insert(entries, { commit = commit, command = command, code = code })
+	local parent = string.match(path, "^(.*)/[^/]+$")
+	if parent then
+		workspace.makeDirs(ctx.tools, parent)
+	end
+	ctx.tools.writeFile(path, ctx.tools.jsonEncode({ version = 1, entries = entries }) .. "\n")
+end
+
 -- The brief's Done when commands, run before any session on the unchanged
 -- base, in the workspace the node's role will work in, with the run's
 -- environment, so a run that could not judge its work stops before it pays
@@ -270,7 +360,11 @@ end
 -- when it must fail: one that passes before the change witnesses nothing.
 -- One marked no-worse must print a count, whatever it exits, and the count is
 -- kept in the run's state as the base's, `state.baseCounts`, by the
--- command's index, for the commands gate to hold the work to.
+-- command's index, for the commands gate to hold the work to. A pass or
+-- fail-to-pass command already run by an earlier preflight on the same base
+-- commit, word for word, reuses the exit code it recorded instead of running
+-- again; a no-worse command always runs, since holding the work to the base
+-- needs its printed count, which the cache does not hold.
 -- In the worktree, a command may change nothing git shows. A silo is built
 -- for the preflight as the session's would be, and removed after it.
 function nodes.preflight(ctx: Ctx): Result
@@ -317,30 +411,55 @@ function nodes.preflight(ctx: Ctx): Result
 	for _, index in brief.noWorse or {} do
 		marked[index] = "count"
 	end
-	local ran, problems = {}, {}
+	local ran: { PreflightCommandResult }, problems = {}, {}
 	local counts: { [string]: number } = {}
 	local attemptNumber = (ctx.judging and ctx.judging.attempt) or ctx.attempt or 1
 	local writeLog: commandLogs.Writer? = if typeof(ctx.run.dir) == "string" and ctx.run.dir ~= ""
 		then commandLogs.writer(ctx.tools, ctx.run.dir, ctx.node.id, attemptNumber)
 		else nil
+	local cachePath = cachePathFor(ctx)
+	local shortBase = string.sub(worktree.commit, 1, 7)
+	local reused = 0
 	for index, command in commands do
-		local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
-		local logPath = if writeLog then writeLog(command, result.code, result.stdout, result.stderr) else nil
-		local logPart = if logPath then ` (log: {logPath})` else ""
-		local output = commandLogs.tailLines(result.stdout, result.stderr, 40)
 		local expected = marked[index] or "pass"
-		local count = if expected == "count" then briefs.count(result.stdout) else nil
-		table.insert(ran, { command = command, expected = expected, code = result.code, ok = result.ok, count = count, output = output, log = logPath })
-		if expected == "count" then
-			if count then
-				counts[tostring(index)] = count
-			else
-				table.insert(problems, `Done when command {index} is marked no-worse and its output's last line is no count, so nothing could hold the work to the base: {command}{logPart}\n{commandLogs.tailLines(output, "", 15)}`)
+		local cacheable = cachePath ~= nil and (expected == "pass" or expected == "fail")
+		local hit = if cacheable then cachedCode(ctx, cachePath :: string, worktree.commit, command) else nil
+		if hit ~= nil then
+			reused += 1
+			local ok = hit == 0
+			table.insert(ran, { command = command, expected = expected, code = hit, ok = ok, reused = true })
+			if expected == "pass" and not ok then
+				table.insert(
+					problems,
+					`Done when command {index} exited {hit} on the unchanged base, reused from a preflight that already ran it on {shortBase}: {command}`
+				)
+			elseif expected == "fail" and ok then
+				table.insert(
+					problems,
+					`Done when command {index} is marked fail-to-pass and passed on the unchanged base, reused from a preflight that already ran it on {shortBase}, so it witnesses nothing: {command}`
+				)
 			end
-		elseif expected == "pass" and not result.ok then
-			table.insert(problems, `Done when command {index} exited {result.code} on the unchanged base: {command}{logPart}\n{commandLogs.tailLines(output, "", 15)}`)
-		elseif expected == "fail" and result.ok then
-			table.insert(problems, `Done when command {index} is marked fail-to-pass and passed on the unchanged base, so it witnesses nothing: {command}{logPart}`)
+		else
+			local result = ctx.tools.run("sh", { "-c", command }, { cwd = at, env = worktree.env })
+			local logPath = if writeLog then writeLog(command, result.code, result.stdout, result.stderr) else nil
+			local logPart = if logPath then ` (log: {logPath})` else ""
+			local output = commandLogs.tailLines(result.stdout, result.stderr, 40)
+			local count = if expected == "count" then briefs.count(result.stdout) else nil
+			table.insert(ran, { command = command, expected = expected, code = result.code, ok = result.ok, count = count, output = output, log = logPath })
+			if expected == "count" then
+				if count then
+					counts[tostring(index)] = count
+				else
+					table.insert(problems, `Done when command {index} is marked no-worse and its output's last line is no count, so nothing could hold the work to the base: {command}{logPart}\n{commandLogs.tailLines(output, "", 15)}`)
+				end
+			elseif expected == "pass" and not result.ok then
+				table.insert(problems, `Done when command {index} exited {result.code} on the unchanged base: {command}{logPart}\n{commandLogs.tailLines(output, "", 15)}`)
+			elseif expected == "fail" and result.ok then
+				table.insert(problems, `Done when command {index} is marked fail-to-pass and passed on the unchanged base, so it witnesses nothing: {command}{logPart}`)
+			end
+			if cacheable then
+				recordCode(ctx, cachePath :: string, worktree.commit, command, result.code)
+			end
 		end
 	end
 	local _, after = statusOf(ctx, worktree.dir)
@@ -356,7 +475,12 @@ function nodes.preflight(ctx: Ctx): Result
 		return fail(`preflight stopped the run before any session, in {where}: {problems[1]}`, details :: any)
 	end
 	ctx.state.baseCounts = counts
-	return { ok = true, summary = `{#commands} Done when command(s) as the brief expects on the unchanged base, in {where}`, details = details :: any }
+	local reusedPart = if reused > 0 then `, {reused} reused from a preflight that already ran them on {shortBase}` else ""
+	return {
+		ok = true,
+		summary = `{#commands} Done when command(s) as the brief expects on the unchanged base, in {where}{reusedPart}`,
+		details = details :: any,
+	}
 end
 
 -- Checks that the branch holds a commit since its base and that the worktree
@@ -551,17 +675,56 @@ function nodes.integrate(ctx: Ctx): Result
 	if strategy == "pull-request" then
 		return fail(`{target.id} integrates by pull request, which is not built: publishing is an outward action, behind a human node, and the user's to allow`)
 	end
-	local hasUncommitted = false
+	local changed: { string } = {}
 	for _, entry in planCheck.status(ctx, worktree.dir, { "--untracked-files=all" }) or {} do
 		if entry.code ~= "!!" and string.sub(entry.path, 1, #OWN) ~= OWN then
-			hasUncommitted = true
-			break
+			table.insert(changed, entry.path)
 		end
 	end
+	local hasUncommitted = #changed > 0
 	local acceptedCommit: { sha: string, subject: string }? = nil
 	local allCommits: { { sha: string, subject: string } }? = nil
+	local droppedIgnored: { string } = {}
 	if hasUncommitted then
-		local _, staged = git(ctx, worktree.dir, { "add", "-A", "--", ".", ":(exclude).limen" })
+		-- Stage only what git reports as changed, by path: never a wildcard,
+		-- which an ignored path under it can still refuse. A path git calls
+		-- ignored on the add itself is dropped and retried rather than failing
+		-- the run; `changed` above already excludes limen's own folder.
+		local pending = table.clone(changed)
+		local staged: string? = nil
+		while #pending > 0 do
+			local args = { "add", "-A", "--" }
+			table.move(pending, 1, #pending, #args + 1, args)
+			local _, err = git(ctx, worktree.dir, args)
+			if not err then
+				staged = nil
+				break
+			end
+			local ignored = ignoredPathsIn(err)
+			if #ignored == 0 then
+				staged = err
+				break
+			end
+			local ignoredSet: { [string]: boolean } = {}
+			for _, path in ignored do
+				ignoredSet[path] = true
+			end
+			local kept: { string } = {}
+			for _, path in pending do
+				if ignoredSet[path] then
+					table.insert(droppedIgnored, path)
+				else
+					table.insert(kept, path)
+				end
+			end
+			if #kept == #pending then
+				-- Named paths that stayed pending but were not matched above;
+				-- retrying the same list would loop forever.
+				staged = err
+				break
+			end
+			pending = kept
+		end
 		if staged then
 			return fail(`accepted changes could not be staged: {staged}`)
 		end
@@ -601,14 +764,19 @@ function nodes.integrate(ctx: Ctx): Result
 		else ""
 	local noChange = acceptedCommit == nil and #lines(aheadLog) == 0
 	local how = `git -C {checkout} merge --ff-only {worktree.branch}`
-	local commitNote = if acceptedCommit
-		then `committed {string.sub(acceptedCommit.sha, 1, 7)} {acceptedCommit.subject}; `
-		elseif noChange then "no changes to commit; skipped commit; "
-		else ""
+	local droppedNote = if #droppedIgnored > 0 then `dropped {#droppedIgnored} ignored path(s) ({table.concat(droppedIgnored, ", ")}); ` else ""
+	local commitNote = droppedNote
+		.. (if acceptedCommit
+			then `committed {string.sub(acceptedCommit.sha, 1, 7)} {acceptedCommit.subject}; `
+			elseif noChange then "no changes to commit; skipped commit; "
+			else "")
 
 	local function withPins(integrated: { [string]: any }): { [string]: unknown }
 		if noChange then
 			integrated.noChange = true
+		end
+		if #droppedIgnored > 0 then
+			integrated.droppedIgnored = droppedIgnored
 		end
 		local pins: { [string]: unknown } = { integrated = integrated }
 		if allCommits then
