@@ -91,6 +91,19 @@ local function resolveTarget(
 	targetArg: string?
 ): (schema.Target?, string?, string?, string?)
 	if targetArg then
+		-- `--target <id>` names a seated target the same way `schema.load.targetForDir`
+		-- finds one: walking up from the working directory before a central
+		-- `targets/<id>.json`, so a project seated through its own
+		-- `.limen/limen.json` is found by its id, not only by its directory.
+		local matched, found = schema.load.targetForDir(cliRoot, cwd)
+		if matched and matched.target and matched.target.id == targetArg then
+			return matched.target, matched.file, matched.checkout, nil
+		end
+		for _, item in found do
+			if item.target.id == targetArg then
+				return item.target, item.file, item.checkout, nil
+			end
+		end
 		local file = schema.locate.target(cliRoot, targetArg)
 		local target, issues = schema.load.target(file)
 		if not target then
