@@ -114,6 +114,7 @@ local CORE: { string } = {
 	"docs-import",
 	"coordinate",
 	"consolidated",
+	"run-hygiene",
 	"shards",
 }
 
