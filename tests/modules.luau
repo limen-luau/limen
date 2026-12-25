@@ -100,6 +100,7 @@ local CORE: { string } = {
 	"findings",
 	"versions",
 	"versions-units",
+	"releases-real-loop-witness",
 	"pins",
 	"pins-lock",
 	"analyze-warnings",

@@ -5,9 +5,9 @@
 		{
 			"id": "runtime-boundary",
 			"files": ["**"],
-			"exclude": ["src/runtime/**"],
+			"exclude": ["src/runtime/**", "tests/fixtures/releases-real-loop/start/**"],
 			"forbidAliases": ["lune", "lute", "std"],
-			"reason": "outside src/runtime/, require @runtime instead"
+			"reason": "outside src/runtime/, require @runtime instead (one fixture ships into a foreign checkout with no @runtime alias of its own)"
 		},
 		{
 			"id": "deterministic-and-gates",

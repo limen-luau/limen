@@ -42,7 +42,7 @@
 			"id": "projects",
 			"names": ["dew", "aether", "rally"],
 			"scope": ["**"],
-			"exclude": [],
+			"exclude": ["tests/fixtures/releases-real-loop/**"],
 			"exampleMarks": []
 		},
 		{
