@@ -62,11 +62,14 @@ local function fail(summary: string, details: { [string]: unknown }?, feedback: 
 	return { ok = false, summary = summary, details = details, feedback = feedback }
 end
 
+-- A git command's success, by its exit code alone: a warning on stderr
+-- (such as git's own CRLF-conversion notice) never fails a command that
+-- exited zero, and stderr is kept for the caller only when it did not.
 local function git(ctx: Ctx, dir: string, args: { string }): (string?, string?)
 	local full = { "-C", dir }
 	table.move(args, 1, #args, 3, full)
 	local result = ctx.tools.run("git", full)
-	if not result.ok then
+	if result.code ~= 0 then
 		return nil, (string.gsub(result.stderr .. result.stdout, "%s+$", ""))
 	end
 	return (string.gsub(result.stdout, "%s+$", "")), nil
@@ -729,7 +732,7 @@ function nodes.integrate(ctx: Ctx): Result
 			return fail(`accepted changes could not be staged: {staged}`)
 		end
 		-- Exit 0 means the index matches HEAD (nothing staged to commit).
-		local nothingStaged = ctx.tools.run("git", { "-C", worktree.dir, "diff", "--cached", "--quiet" }).ok
+		local nothingStaged = ctx.tools.run("git", { "-C", worktree.dir, "diff", "--cached", "--quiet" }).code == 0
 		if not nothingStaged then
 			local subject, body = acceptCommitMessage(ctx.state.brief, ctx.run.id)
 			local messageFile = `{ctx.tools.tempDir()}/limen/{ctx.run.id}-accept-commit.txt`
