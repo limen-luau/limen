@@ -584,6 +584,11 @@ function gates.commands(ctx: Ctx): Result
 		elseif not result.ok then
 			table.insert(doneFeedback, `Done when command {index} exited {result.code}: {command}{logPart}\n{output}`)
 		end
+		-- Fail fast: the first Done when command to fail stops the rest, and
+		-- the target's standing checks and every seated check never run.
+		if #doneFeedback > 0 then
+			break
+		end
 	end
 	if siloed then
 		pcall(ctx.tools.removeDir, at)
@@ -595,7 +600,7 @@ function gates.commands(ctx: Ctx): Result
 	local failedIds: { string } = {}
 	local skippedIds: { string } = {}
 	local checksPassed, checksFailed, checksSkipped = 0, 0, 0
-	if hasChecks then
+	if hasChecks and #doneFeedback == 0 then
 		local reusedChecks: { [string]: steps.StepResult } = {}
 		for _, item in target.checks :: { schema.Check } do
 			local itemCwd = if item.cwd == "." then checkDir else `{checkDir}/{item.cwd}`
@@ -654,7 +659,7 @@ function gates.commands(ctx: Ctx): Result
 			})
 		end
 	end
-	if hasSeatedChecks then
+	if hasSeatedChecks and #doneFeedback == 0 then
 		local snapshotPath = snapshotFor(ctx, worktree)
 		local snapDir = schema.locate.parentDir(snapshotPath)
 		local snapName = string.match(snapshotPath, "([^/]+)$") or `{ctx.node.id}.json`
