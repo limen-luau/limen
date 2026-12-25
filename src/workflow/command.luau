@@ -326,7 +326,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		-- only stops it.
 		local id: string? = named.launcher
 		local guessed: string? = nil
-		if id == nil and not named.stop then
+		if id == nil and not named.stop and not workflow.stopsAtClient(before, named.answer) then
 			guessed = command.lastLauncher(before)
 			if guessed and runtime.lacks.spawn then
 				runtime.print(`the run last ran launcher {guessed}, which {runtime.name} cannot start ({runtime.lacks.spawn}), so it waits for a client`)

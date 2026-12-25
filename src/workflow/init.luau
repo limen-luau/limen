@@ -1936,6 +1936,15 @@ export type ResumeOptions = {
 	log: ((string) -> ())?,
 }
 
+-- Whether `answer` at `view`'s current wait is `stop` taken at a client wait,
+-- where there is no menu of options to take it from: it stops the run
+-- exactly as `--stop` does, never opening a client. A `human` wait's own
+-- `stop` option, if its workflow declares one, is left to its menu.
+function workflow.stopsAtClient(view: View, answer: string?): boolean
+	local cp = view.checkpoint
+	return answer == "stop" and cp.status == "awaiting" and view.awaiting ~= nil and view.awaiting.kind == "agent"
+end
+
 -- Drives a run from its checkpoint: a new one from its start, a crashed one
 -- from the first node it did not finish, a waiting one from its `human` node
 -- with an answer. Writes report.md from the run directory once it stops.
@@ -1944,8 +1953,9 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 	local view = workflow.read(options.dir)
 	local cp = view.checkpoint
 	local rechecking: RecheckRequest?, retrying: RetryRequest? = options.recheck, options.retry
-	if options.stop and not rechecking and not retrying then
-		if options.answer ~= nil or options.closing ~= nil or options.note ~= nil or options.to ~= nil then
+	local stopAtClient = workflow.stopsAtClient(view, options.answer)
+	if (options.stop or stopAtClient) and not rechecking and not retrying then
+		if options.closing ~= nil or options.note ~= nil or options.to ~= nil or (options.stop and options.answer ~= nil) then
 			return nil, "a stop goes alone, with no answer, no note and no client closing a node"
 		end
 		if cp.status == "finished" or cp.status == "stopped" then
@@ -1983,6 +1993,10 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		checkpoint(options.dir, cp)
 		view = workflow.read(options.dir)
 		cp = view.checkpoint
+		-- The stop is spent: driving on to `finally` takes no answer of its own,
+		-- whether this stop came as `--stop` or as `stop` at a client wait.
+		options = table.clone(options)
+		options.answer = nil
 	else
 		local _, issues = validate.workflow(view.run.workflow, options.implementations, view.run.root)
 		if #issues > 0 then
