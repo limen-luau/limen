@@ -482,7 +482,8 @@ echo "tick ok: $1"
 			`same={sameCount}; rootCwd={rootCwdCount}; subCwd={subCwdCount}; diffArg={diffArgCount}; diffProg={diffProgCount}`
 		)
 
-		-- A failing matching command also runs once and fails both Done when and the target check.
+		-- A failing matching command stops the run before target checks: the
+		-- command runs once, and its failure is reported only under Done when.
 		local targetFile = `{df.root}/targets/example.json`
 		local tData = runtime.jsonDecode(runtime.readFile(targetFile)) :: any
 		tData.checks = {
@@ -503,9 +504,9 @@ echo "tick ok: $1"
 			not fRes.ok
 				and failCount == 1
 				and doneFailed
-				and sameFailCheck ~= nil and sameFailCheck.status == "failed"
-				and sameFailCheck.log == fDetails.commands[1].log,
-			"a failing Done when command equal to a target check runs once and reports failure under both",
+				and sameFailCheck == nil
+				and #fDetails.checks == 0,
+			"a failing Done when command equal to a target check runs once, and target checks do not run",
 			`failCount={failCount}; summary={fRes.summary}`
 		)
 
