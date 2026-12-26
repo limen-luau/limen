@@ -1,5 +1,6 @@
 {
 	"extends": "sprint",
+	"limits": { "usd": 25, "visits": 6 },
 	"patch": {
 		"implement": {
 			"checks": [
