@@ -196,17 +196,26 @@ return function(report: Report)
 			'{"type":"system","subtype":"init","cwd":"C:\\\\w\\\\implement-1","session_id":"e1411b60-5285","model":"m","tools":[]}',
 		}
 		local events, err = readAll(readerCmd, lines)
-		local scratch: string? = nil
+		local scratch: { [string]: boolean } = {}
+		local listed: { string } = {}
 		for _, event in events or {} do
 			if event.kind == "scratch" then
-				scratch = event.path
+				scratch[event.path] = true
+				table.insert(listed, event.path)
 			end
 		end
 		local temp = string.gsub(runtime.tempDir(), "\\", "/")
+		local configured = runtime.env("CLAUDE_CONFIG_DIR")
+		local config = if configured and configured ~= "" then string.gsub(configured, "\\", "/") else "~/.claude"
 		report(
-			err == nil and scratch == `{temp}/claude/C--w-implement-1/e1411b60-5285`,
+			err == nil and scratch[`{temp}/claude/C--w-implement-1/e1411b60-5285`] == true,
 			"the Claude Code reader reports the session's background task folder as its scratch",
-			tostring(scratch) .. " " .. tostring(err)
+			table.concat(listed, ", ") .. " " .. tostring(err)
+		)
+		report(
+			err == nil and scratch[`{config}/projects/C--w-implement-1/e1411b60-5285`] == true,
+			"the Claude Code reader reports the session's spilled tool results folder as its scratch",
+			table.concat(listed, ", ") .. " " .. tostring(err)
 		)
 	end
 

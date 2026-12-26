@@ -150,12 +150,17 @@ local function read(line: string): { Event }
 	if e.type == "system" and e.subtype == "init" then
 		table.insert(found, { kind = "init", init = initOf(e) } :: Event)
 		-- Claude Code keeps a session's background task output under the system
-		-- temporary folder, in claude/<working folder as a slug>/<session id>/;
-		-- that folder is the session's own, as its workspace is.
+		-- temporary folder, in claude/<working folder as a slug>/<session id>/,
+		-- and spills long tool results under its config folder, in
+		-- projects/<slug>/<session id>/; both folders are the session's own, as
+		-- its workspace is.
 		if typeof(e.session_id) == "string" and string.match(e.session_id, "^[%w%-]+$") and typeof(e.cwd) == "string" and e.cwd ~= "" then
 			local slug = string.gsub(e.cwd, "[^%w%-]", "-")
 			local temp = string.gsub(runtime.tempDir(), "\\", "/")
 			table.insert(found, { kind = "scratch", path = `{temp}/claude/{slug}/{e.session_id}` } :: Event)
+			local configured = runtime.env("CLAUDE_CONFIG_DIR")
+			local config = if configured and configured ~= "" then string.gsub(configured, "\\", "/") else "~/.claude"
+			table.insert(found, { kind = "scratch", path = `{config}/projects/{slug}/{e.session_id}` } :: Event)
 		end
 	elseif e.type == "assistant" and typeof(e.message) == "table" and typeof(e.message.content) == "table" then
 		for _, block in e.message.content do
