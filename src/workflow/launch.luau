@@ -418,6 +418,19 @@ local function timesItself(launcher: schema.Launcher): boolean
 	return false
 end
 
+-- Whether a launcher is capped: its command fills a {usd} placeholder, so its
+-- client is told a dollar limit and stops there.
+function launch.capped(launcher: schema.Launcher): boolean
+	for _, arg in launcher.command do
+		for _, word in if typeof(arg) == "table" then arg else { arg } do
+			if string.find(word, "{usd}", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- How long the runner waits past a client's own time limit before it stops
 -- the client itself, so a client that stops at its limit reports doing so.
 launch.GRACE = 30
@@ -598,6 +611,14 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 	end
 	local node = resolve.node(declared, working.state or cp.state, view.run.inputs)
 	local budget = if typeof(node.budget) == "table" then node.budget else nil
+	-- A capped launcher given less than the node's whole budget, through
+	-- openNext's ceiling check, is held to the dollars it was given.
+	local usd = budget and budget.usd
+	for _, entry in working.given or {} do
+		if entry.attempt == working.attempt then
+			usd = entry.usd
+		end
+	end
 
 	local allow = {}
 	for _, command in packet.commands or {} do
@@ -625,7 +646,7 @@ local function work(options: Options, view: workflow.View, retryWait: number?): 
 		workspace = workspace,
 		run = options.dir,
 		model = model,
-		usd = budget and budget.usd,
+		usd = usd,
 		turns = budget and budget.turns,
 		seconds = budget and budget.seconds,
 		allow = allow,
@@ -1094,6 +1115,7 @@ function launch.drive(options: Options): (Outcome?, string?)
 			dir = options.dir,
 			closing = closing,
 			spend = options.launcher.spend,
+			capped = launch.capped(options.launcher),
 			implementations = options.implementations,
 			log = say,
 		})

@@ -240,6 +240,9 @@ type Drive = {
 	-- Whether the client that works the attempts this drive opens reports what
 	-- it spends: false for a launcher that does not, nil when no launcher does.
 	spend: boolean?,
+	-- Whether that launcher is capped: its command fills a `{usd}` placeholder,
+	-- so its client is told a dollar limit and stops there.
+	capped: boolean?,
 	tracker: events.Tracker,
 }
 
@@ -695,6 +698,24 @@ local function projected(d: Drive, node: Node, budget: unknown): (number, string
 	return 0, nil, true
 end
 
+-- For an agent node whose launcher is capped (its command fills `{usd}`) and
+-- reports spend, whether the ceiling holds it to what remains rather than its
+-- whole budget: true when it does, with the dollars to give its client
+-- (`min(usd, left)`) when at least a quarter of `usd` remains under
+-- `ceiling`, or nil and the dollars left when too little remains. False, with
+-- both nil, for any other node or launcher, which the ceiling counts at the
+-- node's whole budget as it always has.
+local function capRemaining(d: Drive, node: Node, usd: number, ceiling: number, spent: number): (boolean, number?, number?)
+	if node.kind ~= "agent" or d.spend ~= true or d.capped ~= true or usd <= 0 then
+		return false, nil, nil
+	end
+	local left = ceiling - spent
+	if left < usd / 4 then
+		return true, nil, left
+	end
+	return true, math.min(usd, left), nil
+end
+
 -- What a pulled node records of a client session: everything but its events.
 local function sessionSummary(session: types.ClientSession): { [string]: any }
 	local servers = {}
@@ -864,11 +885,23 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?, cl
 		if ceiling and unbounded then
 			return { ok = false, summary = `stopped before attempt {working.attempt + 1}: {unbounded}` }
 		end
-		if ceiling and cp.cost + working.cost + budget > ceiling then
-			return {
-				ok = false,
-				summary = string.format("stopped before attempt %d: $%.4f spent, and up to $%.4f more would pass the ceiling of $%.4f", working.attempt + 1, cp.cost + working.cost, budget, ceiling),
-			}
+		local givenUsd: number? = nil
+		if ceiling then
+			local capApplies, capGiven, left = capRemaining(d, node, budget, ceiling, cp.cost + working.cost)
+			if capApplies then
+				if left then
+					return {
+						ok = false,
+						summary = string.format("stopped before attempt %d: $%.4f left, under a quarter of the $%.4f budget", working.attempt + 1, left, budget),
+					}
+				end
+				givenUsd = capGiven
+			elseif cp.cost + working.cost + budget > ceiling then
+				return {
+					ok = false,
+					summary = string.format("stopped before attempt %d: $%.4f spent, and up to $%.4f more would pass the ceiling of $%.4f", working.attempt + 1, cp.cost + working.cost, budget, ceiling),
+				}
+			end
 		end
 		-- An attempt never replaces another's packet.
 		local base = string.format("packets/%s-%d", node.id, working.attempt + 1)
@@ -882,6 +915,12 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?, cl
 			-- Its dollars go unreported, so the ceiling counted none for it.
 			working.unpriced = working.unpriced or {}
 			table.insert(working.unpriced :: { number }, working.attempt)
+		end
+		if givenUsd and givenUsd < budget then
+			-- A capped launcher's client is held to what remained, less than
+			-- its whole budget.
+			working.given = working.given or {}
+			table.insert(working.given :: { { attempt: number, usd: number } }, { attempt = working.attempt, usd = givenUsd })
 		end
 		-- A client note reaches only this attempt, never later attempts or nodes.
 		local previousTold = working.told
@@ -1022,6 +1061,9 @@ local function visitPulled(d: Drive, declared: Node, closing: types.Closing?, cl
 		end
 		if working.unpriced then
 			details.unpriced = working.unpriced
+		end
+		if working.given then
+			details.given = working.given
 		end
 		if not (result.ok and not failedCheck) and #working.feedback > 0 then
 			-- What its last attempt was told, for a person who tries it again.
@@ -1322,10 +1364,19 @@ local function drive(d: Drive, answer: string?, note: string?, closing: types.Cl
 			checkpoint(dir, cp)
 			continue
 		end
-		if maxUsd and cp.cost + budget > maxUsd and not exempt then
-			stop(node.id, string.format("$%.4f spent, and up to $%.4f more would pass the ceiling of $%.4f", cp.cost, budget, maxUsd))
-			checkpoint(dir, cp)
-			continue
+		if maxUsd and not exempt then
+			local capApplies, _, left = capRemaining(d, node, budget, maxUsd, cp.cost)
+			if capApplies then
+				if left then
+					stop(node.id, string.format("$%.4f left, under a quarter of the $%.4f budget", left, budget))
+					checkpoint(dir, cp)
+					continue
+				end
+			elseif cp.cost + budget > maxUsd then
+				stop(node.id, string.format("$%.4f spent, and up to $%.4f more would pass the ceiling of $%.4f", cp.cost, budget, maxUsd))
+				checkpoint(dir, cp)
+				continue
+			end
 		end
 		local entry: NodeRecord, nextId: string?
 		-- An agent node left with a check failing on its last attempt.
@@ -1932,6 +1983,9 @@ export type ResumeOptions = {
 	-- Whether the client that will work any attempt this resume opens reports
 	-- what it spends, as its launcher says; nil when no launcher starts one.
 	spend: boolean?,
+	-- Whether that launcher is capped: its command fills a `{usd}` placeholder,
+	-- so its client is told a dollar limit and stops there.
+	capped: boolean?,
 	implementations: Implementations,
 	-- Receives one line per node as it finishes.
 	log: ((string) -> ())?,
@@ -2031,6 +2085,7 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 			tools = workflow.tools(say),
 			say = say,
 			spend = options.spend,
+			capped = options.capped,
 			tracker = { seq = events.lastSeq(options.dir) },
 		}
 		if retrying then
@@ -2120,6 +2175,7 @@ function workflow.resume(options: ResumeOptions): (View?, string?)
 		tools = workflow.tools(say),
 		say = say,
 		spend = options.spend,
+		capped = options.capped,
 		tracker = { seq = events.lastSeq(options.dir) },
 	}
 	local isInitialStart = d.tracker.seq == 1

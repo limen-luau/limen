@@ -40,6 +40,7 @@ local CORE: { string } = {
 	"committing",
 	"commit-step",
 	"ceiling",
+	"ceiling-remaining",
 	"worktree-links",
 	"lookup",
 	"attempts",

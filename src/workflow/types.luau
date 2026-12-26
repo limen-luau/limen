@@ -406,6 +406,9 @@ export type Working = {
 	workspace: Fingerprint?,
 	-- The attempts whose client reports no spend, which the ceiling priced at nothing.
 	unpriced: { number }?,
+	-- The attempts given fewer dollars than their budget, through a capped
+	-- launcher whose ceiling had too little left for the whole of it.
+	given: { { attempt: number, usd: number } }?,
 }
 
 -- What a node's workspace holds, so a later look can tell whether anything

@@ -411,6 +411,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 			recheck = if named.recheck then { node = named.recheck, note = named.note or "", by = asker(root), commit = commitOf(framework) } else nil,
 			retry = if named.retry then { node = named.retry, note = named.note or "", by = asker(root), commit = commitOf(framework) } else nil,
 			spend = if launcher then launcher.spend else nil,
+			capped = if launcher then launch.capped(launcher) else nil,
 			implementations = implementations,
 			log = runtime.print,
 		})
@@ -473,6 +474,7 @@ function command.run(args: { string }, root: string, implementations: workflow.I
 		local resumed, refused = workflow.resume({
 			dir = view.dir,
 			spend = if launcher then launcher.spend else nil,
+			capped = if launcher then launch.capped(launcher) else nil,
 			implementations = implementations,
 			log = runtime.print,
 		})
