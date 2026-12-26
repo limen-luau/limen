@@ -459,6 +459,12 @@ export type RunEvent = {
 	wait: number?,
 }
 
+-- The process that wrote a `working` entry: its id and this machine's name.
+export type ActiveRunner = {
+	pid: number,
+	host: string,
+}
+
 -- Summary entry for one active run in runs/active.json.
 export type ActiveRun = {
 	id: string,
@@ -470,6 +476,11 @@ export type ActiveRun = {
 	seq: number,
 	at: string,
 	dir: string,
+	-- The process that wrote this entry, present only while `state` is `working`.
+	runner: ActiveRunner?,
+	-- Whether a sweep found this entry's runner gone and moved it to
+	-- `waiting-for-client` without a client ever picking it up.
+	interrupted: boolean?,
 }
 
 -- runs/active.json: index of runs that have not finished or stopped.

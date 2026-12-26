@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "schema:/active-runs.json",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"layer": "socket",
 	"title": "Active runs index",
 	"description": "Index of active runs in a runs directory that have not finished or stopped, replaced atomically as runs progress.",
@@ -71,6 +71,31 @@
 				"dir": {
 					"$ref": "schema:/common.json#/$defs/nonEmptyString",
 					"description": "Path to the run's directory."
+				},
+				"runner": {
+					"$ref": "#/$defs/runner",
+					"description": "The process that wrote this entry, present only while state is working."
+				},
+				"interrupted": {
+					"description": "Whether a sweep found this entry's runner gone, or no runner at all, and moved it to waiting-for-client without a client ever picking it up.",
+					"type": "boolean"
+				}
+			}
+		},
+		"runner": {
+			"description": "The process that wrote a working entry: its id and the machine it ran on.",
+			"type": "object",
+			"required": ["pid", "host"],
+			"additionalProperties": false,
+			"properties": {
+				"pid": {
+					"description": "The runner's process id.",
+					"type": "integer",
+					"minimum": 1
+				},
+				"host": {
+					"$ref": "schema:/common.json#/$defs/nonEmptyString",
+					"description": "The name of the machine the runner ran on."
 				}
 			}
 		}

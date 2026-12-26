@@ -123,6 +123,11 @@ export type Runtime = {
 	pid: () -> number?,
 	-- Whether a process with this id is running; nil when the system cannot say.
 	alive: (pid: number) -> boolean?,
+	-- Whether a process with this id is running, treating an unknown answer
+	-- as running so a live process is never mistaken for gone.
+	running: (pid: number) -> boolean,
+	-- This machine's name; nil when the system cannot say.
+	hostname: () -> string?,
 	-- The bytes free to this user on the drive that holds `path`; nil when the
 	-- system cannot say.
 	freeSpace: (path: string) -> number?,

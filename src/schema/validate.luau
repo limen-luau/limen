@@ -743,6 +743,11 @@ local function RunEvent(value: unknown, path: string, issues: check.Issues)
 	branch(value, path, issues)
 end
 
+local ActiveRunner = check.record({
+	pid = { check = integer(1) },
+	host = { check = Text },
+})
+
 local ActiveRun = check.record({
 	id = { check = Text },
 	workflow = { check = WorkflowId },
@@ -753,6 +758,8 @@ local ActiveRun = check.record({
 	seq = { check = Seq },
 	at = { check = Timestamp },
 	dir = { check = Text },
+	runner = { check = ActiveRunner, optional = true },
+	interrupted = { check = check.boolean(), optional = true },
 })
 
 local ActiveRuns = check.record({

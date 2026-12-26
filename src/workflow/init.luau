@@ -1867,6 +1867,7 @@ function workflow.create(options: CreateOptions): View
 		error(table.concat(inputIssues, "\n"), 0)
 	end
 	local runs = options.runs or `{options.root}/runs`
+	events.sweep(runs)
 	local id = `{stamp()}-{string.sub(runtime.sha256(options.file .. tostring(os.clock()) .. tostring(math.random())), 1, 6)}`
 	local dir = `{runs}/{id}`
 	for _, path in { runs, dir, `{dir}/nodes`, `{dir}/handoffs` } do
@@ -1950,6 +1951,7 @@ end
 -- with an answer. Writes report.md from the run directory once it stops.
 -- Returns the run as it then is, or nil and why the resume was refused.
 function workflow.resume(options: ResumeOptions): (View?, string?)
+	events.sweep(events.runsDirOf(options.dir))
 	local view = workflow.read(options.dir)
 	local cp = view.checkpoint
 	local rechecking: RecheckRequest?, retrying: RetryRequest? = options.recheck, options.retry

@@ -1,18 +1,32 @@
 --!strict
 -- What the operating system knows about processes and drives, which neither
--- runtime exposes: this process's id, whether another process is alive, and
--- the free space on a drive. One implementation per platform, each asking the
--- system through a command whose exit code or number it reads, never prose
--- meant for a person. What cannot be measured is nil: the caller decides
--- what unknown means.
+-- runtime exposes: this process's id, whether another process is alive, the
+-- name of this machine, and the free space on a drive. One implementation per
+-- platform, each asking the system through a command whose exit code or
+-- number it reads, never prose meant for a person. What cannot be measured is
+-- nil: the caller decides what unknown means, except `running`, which decides
+-- for the caller that an unknown answer counts as running.
 
 local types = require("./types")
 
 export type Run = (program: string, args: { string }, options: types.SpawnOptions?) -> types.RunResult
 
+-- What a platform asks the system for directly.
+type Platform = {
+	pid: () -> number?,
+	alive: (pid: number) -> boolean?,
+	hostname: () -> string?,
+	freeSpace: (path: string) -> number?,
+}
+
 export type Host = {
 	pid: () -> number?,
 	alive: (pid: number) -> boolean?,
+	-- Whether the process named `pid` is running; an answer the system cannot
+	-- give counts as running, so a live process is never mistaken for gone.
+	running: (pid: number) -> boolean,
+	-- This machine's name, as the system names it; nil when it cannot say.
+	hostname: () -> string?,
 	freeSpace: (path: string) -> number?,
 }
 
@@ -25,7 +39,7 @@ local function powershell(run: Run, script: string): types.RunResult
 	return run("powershell.exe", { "-NoProfile", "-NonInteractive", "-Command", script })
 end
 
-local function windows(run: Run): Host
+local function windows(run: Run): Platform
 	return {
 		-- PowerShell's parent is the process that started it: this one.
 		pid = function(): number?
@@ -41,6 +55,14 @@ local function windows(run: Run): Host
 			end
 			return nil
 		end,
+		-- `hostname.exe` itself needs no shell, but running it directly through a
+		-- runtime's child process is unproven; PowerShell is already how this
+		-- platform asks the system every other question here.
+		hostname = function(): string?
+			local result = powershell(run, "[System.Environment]::MachineName")
+			local name = if result.ok then string.match(result.stdout, "%S+") else nil
+			return if name and name ~= "" then name else nil
+		end,
 		freeSpace = function(path: string): number?
 			local result = powershell(run, `([System.IO.DriveInfo]::new({quoted(path)})).AvailableFreeSpace`)
 			return if result.ok then tonumber(string.match(result.stdout, "^%s*(%d+)%s*$")) else nil
@@ -48,7 +70,7 @@ local function windows(run: Run): Host
 	}
 end
 
-local function posix(run: Run): Host
+local function posix(run: Run): Platform
 	return {
 		-- The shell's parent is the process that started it: this one.
 		pid = function(): number?
@@ -83,14 +105,22 @@ local function posix(run: Run): Host
 			local blocks = if #lines >= 2 then tonumber(fields[4]) else nil
 			return if blocks then blocks * 1024 else nil
 		end,
+		-- `hostname` prints this machine's name on POSIX, read no differently
+		-- than any other command this platform already runs through `run`.
+		hostname = function(): string?
+			local result = run("hostname", {})
+			local name = if result.ok then string.match(result.stdout, "%S+") else nil
+			return if name and name ~= "" then name else nil
+		end,
 	}
 end
 
 -- The host for a platform, as the runtime names it, asking through `run`.
--- This process's id is asked once.
+-- This process's id and this machine's name are each asked once.
 return function(os: string, run: Run): Host
 	local host = if string.match(string.lower(os), "^windows") then windows(run) else posix(run)
 	local asked, known = false, nil :: number?
+	local namedAsked, namedKnown = false, nil :: string?
 	return {
 		pid = function(): number?
 			if not asked then
@@ -99,6 +129,15 @@ return function(os: string, run: Run): Host
 			return known
 		end,
 		alive = host.alive,
+		running = function(pid: number): boolean
+			return host.alive(pid) ~= false
+		end,
+		hostname = function(): string?
+			if not namedAsked then
+				namedAsked, namedKnown = true, host.hostname()
+			end
+			return namedKnown
+		end,
 		freeSpace = host.freeSpace,
 	}
 end

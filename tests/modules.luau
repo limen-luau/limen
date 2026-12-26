@@ -14,6 +14,7 @@ local CORE: { string } = {
 	"markdown",
 	"workflow",
 	"run-events",
+	"run-liveness",
 	"pinned-events",
 	"live-transcripts",
 	"session-readout",

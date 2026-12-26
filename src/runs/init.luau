@@ -8,6 +8,7 @@
 --   lune run limen runs open <id>
 
 local report = require("@self/report")
+local events = require("@workflow/events")
 local runtime = require("@runtime")
 local schema = require("@schema")
 local summary = require("@queue/summary")
@@ -664,6 +665,7 @@ function runs.command(args: { string }, root: string, options: Options?): number
 		if not target or not targetFile or not checkout then
 			return refuse(`limen runs: {err}`)
 		end
+		events.sweep(runsDir)
 		local entries = runs.list(target, targetFile, checkout, runsDir)
 		runtime.print(runs.render(target.id, checkout, entries))
 		return 0

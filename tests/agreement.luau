@@ -1021,6 +1021,19 @@ local EVERY_ACTIVE_RUNS: schema.ActiveRuns = {
 			seq = 7,
 			at = "2026-12-21T07:28:10Z",
 			dir = "/tmp/runs/20261221T072700Z-7274b7",
+			interrupted = true,
+		},
+		{
+			id = "20261221T072800Z-8385c8",
+			workflow = "sprint",
+			target = "example",
+			brief = "say-hello",
+			node = "implement",
+			state = "working",
+			seq = 3,
+			at = "2026-12-21T07:28:10Z",
+			dir = "/tmp/runs/20261221T072800Z-8385c8",
+			runner = { pid = 4242, host = "build-01" },
 		},
 	},
 }
@@ -1478,6 +1491,78 @@ local function activeRunsEdgeCases(): { Case }
 				updated = "2026-12-21T07:27:00Z",
 				runs = {
 					{ id = "r1", workflow = "sprint", state = "working", seq = 1, at = "2026-12-21T07:27:00Z", dir = "/runs/r1" },
+				},
+			},
+		},
+		{
+			label = "edge:working-with-runner-allowed",
+			value = {
+				version = 1,
+				updated = "2026-12-21T07:27:00Z",
+				runs = {
+					{
+						id = "r1",
+						workflow = "sprint",
+						state = "working",
+						seq = 1,
+						at = "2026-12-21T07:27:00Z",
+						dir = "/runs/r1",
+						runner = { pid = 123, host = "build-01" },
+					},
+				},
+			},
+		},
+		{
+			label = "edge:runner-without-host-refused",
+			value = {
+				version = 1,
+				updated = "2026-12-21T07:27:00Z",
+				runs = {
+					{
+						id = "r1",
+						workflow = "sprint",
+						state = "working",
+						seq = 1,
+						at = "2026-12-21T07:27:00Z",
+						dir = "/runs/r1",
+						runner = { pid = 123 },
+					},
+				},
+			},
+		},
+		{
+			label = "edge:runner-pid-not-integer-refused",
+			value = {
+				version = 1,
+				updated = "2026-12-21T07:27:00Z",
+				runs = {
+					{
+						id = "r1",
+						workflow = "sprint",
+						state = "working",
+						seq = 1,
+						at = "2026-12-21T07:27:00Z",
+						dir = "/runs/r1",
+						runner = { pid = "123", host = "build-01" },
+					},
+				},
+			},
+		},
+		{
+			label = "edge:interrupted-wrong-type-refused",
+			value = {
+				version = 1,
+				updated = "2026-12-21T07:27:00Z",
+				runs = {
+					{
+						id = "r1",
+						workflow = "sprint",
+						state = "waiting-for-client",
+						seq = 1,
+						at = "2026-12-21T07:27:00Z",
+						dir = "/runs/r1",
+						interrupted = "true",
+					},
 				},
 			},
 		},

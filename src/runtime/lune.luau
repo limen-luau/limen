@@ -354,6 +354,8 @@ local runtime: Runtime = {
 
 	pid = system.pid,
 	alive = system.alive,
+	running = system.running,
+	hostname = system.hostname,
 	freeSpace = system.freeSpace,
 	now = function(): number
 		return datetime.now().unixTimestampMillis / 1000

@@ -355,6 +355,8 @@ local runtime: Runtime = {
 
 	pid = hosted.pid,
 	alive = hosted.alive,
+	running = hosted.running,
+	hostname = hosted.hostname,
 	freeSpace = hosted.freeSpace,
 	-- Lute 1.0.0 has no wall clock with a fraction; os.time counts whole seconds.
 	now = function(): number

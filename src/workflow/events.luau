@@ -231,6 +231,24 @@ local function backoff(attempt: number)
 	runtime.sleep(base + math.random() * 0.01)
 end
 
+-- Names this process and machine on an entry written `working` that does not
+-- already name one, and clears any runner on an entry in any other state. A
+-- process or machine the runtime cannot name leaves the entry with no
+-- runner, as a legacy entry written before runners were named has.
+local function withRunner(entry: schema.ActiveRun): schema.ActiveRun
+	local named = table.clone(entry) :: any
+	if entry.state == "working" then
+		if named.runner == nil then
+			local pid = runtime.pid()
+			local host = runtime.hostname()
+			named.runner = if pid and host then { pid = pid, host = host } else nil
+		end
+	else
+		named.runner = nil
+	end
+	return named :: schema.ActiveRun
+end
+
 -- Acquires a short-lived advisory lock in `runsDir` to serialize concurrent
 -- updates to `active.json`; breaks stale locks left by crashed processes.
 local function acquireLock(runsDir: string): (boolean, string?)
@@ -380,8 +398,15 @@ function events.updateIndex(runsDir: string, change: IndexChange, say: ((string)
 					end
 				end
 				if change.kind == "upsert" then
-					local entry = (change :: { kind: "upsert", entry: schema.ActiveRun }).entry
-					byId[entry.id] = entry
+					local entry = withRunner((change :: { kind: "upsert", entry: schema.ActiveRun }).entry)
+					local current = byId[entry.id]
+					-- A sweep's "this entry's runner is gone" decision is made from a
+					-- snapshot that can go stale while the OS check it waits on runs: the
+					-- run it names may finish and write a newer entry before the sweep's
+					-- own write lands. Never let an older `seq` overwrite a newer one.
+					if current == nil or typeof(current.seq) ~= "number" or current.seq <= entry.seq then
+						byId[entry.id] = entry
+					end
 				else
 					local removedId = (change :: { kind: "remove", id: string }).id
 					byId[removedId] = nil
@@ -448,6 +473,40 @@ function events.updateIndex(runsDir: string, change: IndexChange, say: ((string)
 		return false
 	end
 	return true
+end
+
+-- Rewrites every `working` entry in `runsDir/active.json` whose runner ran on
+-- this host and has ended, and every `working` entry with no runner at all,
+-- as `waiting-for-client` with `interrupted = true`, keeping its other
+-- fields. Entries on another host, live ones, and entries in any other state
+-- are left exactly as they are. Updates the index the same atomic way
+-- `updateIndex` does. Returns how many entries it changed.
+function events.sweep(runsDir: string): number
+	local index = events.readIndex(runsDir)
+	if not index then
+		return 0
+	end
+	local host = runtime.hostname()
+	local pid = runtime.pid()
+	local changed = 0
+	for _, entry in index.runs do
+		if entry.state == "working" then
+			-- This process's own pid is certainly running: skip the OS check.
+			local self = entry.runner ~= nil and pid ~= nil and entry.runner.pid == pid and entry.runner.host == host
+			local gone = entry.runner == nil
+				or (not self and host ~= nil and entry.runner.host == host and not runtime.running(entry.runner.pid))
+			if gone then
+				local swept = table.clone(entry) :: any
+				swept.state = "waiting-for-client"
+				swept.interrupted = true
+				swept.runner = nil
+				if events.updateIndex(runsDir, { kind = "upsert", entry = swept :: schema.ActiveRun }) then
+					changed += 1
+				end
+			end
+		end
+	end
+	return changed
 end
 
 return table.freeze(events)
