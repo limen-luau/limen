@@ -5,6 +5,7 @@
 		"limen": [
 			".gitignore",
 			".luaurc",
+			"LICENSE",
 			"examples/**",
 			"limen.luau",
 			"packs/**",
