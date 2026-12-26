@@ -23,6 +23,7 @@ export type Options = {
 	timingsFile: string?,
 	writeTimings: boolean?,
 	timeout: number?,
+	maxSeconds: number?,
 	onOutput: ((text: string) -> ())?,
 	spawn: SpawnFn?,
 	quietPasses: boolean?,
@@ -194,10 +195,31 @@ function shard.run(options: Options): Result
 		end
 
 		local began = runtime.clock()
-		local timedOut = false
-		local cancelTimer = runtime.after(timeout, function()
-			timedOut = true
-			pcall(child.kill, child)
+		local lastActivity = began
+		local idleTimedOut = false
+		local maxTimedOut = false
+
+		-- A single poll loop (rather than a timer cancelled and recreated on
+		-- every line) avoids racing the stdout and stderr readers, which run
+		-- as separate coroutines and would otherwise both touch the same
+		-- cancel handle.
+		local maxSeconds: number = options.maxSeconds or math.huge
+		local watchDone = false
+		runtime.defer(function()
+			while not watchDone do
+				local now = runtime.clock()
+				if now - lastActivity >= timeout then
+					idleTimedOut = true
+					pcall(child.kill, child)
+					break
+				end
+				if now - began >= maxSeconds then
+					maxTimedOut = true
+					pcall(child.kill, child)
+					break
+				end
+				runtime.sleep(0.25)
+			end
 		end)
 
 		local stdoutLines: { string } = {}
@@ -212,6 +234,7 @@ function shard.run(options: Options): Result
 					if not okRead or line == nil then
 						break
 					end
+					lastActivity = runtime.clock()
 					table.insert(stderrLines, line)
 				end
 				stderrDone = true
@@ -223,11 +246,12 @@ function shard.run(options: Options): Result
 			if not okRead or line == nil then
 				break
 			end
+			lastActivity = runtime.clock()
 			table.insert(stdoutLines, line)
 		end
 
 		local waitOk, statusOrErr = pcall(child.wait, child)
-		pcall(cancelTimer)
+		watchDone = true
 		while not stderrDone do
 			runtime.sleep(0.005)
 		end
@@ -271,10 +295,15 @@ function shard.run(options: Options): Result
 		end
 
 		local extraFails: { { label: string, detail: string } } = {}
-		if timedOut then
+		if idleTimedOut then
 			table.insert(extraFails, {
-				label = `{name} timed out after {timeout}s`,
-				detail = `child process did not finish within {timeout}s`,
+				label = `{name} gave no output for {timeout}s`,
+				detail = `child process printed nothing for {timeout}s`,
+			})
+		elseif maxTimedOut then
+			table.insert(extraFails, {
+				label = `{name} ran past {options.maxSeconds}s`,
+				detail = `child process ran past {options.maxSeconds}s`,
 			})
 		elseif not sawPassed and not sawFailed then
 			local errInfo = if #stderrLines > 0

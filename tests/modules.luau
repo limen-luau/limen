@@ -118,6 +118,7 @@ local CORE: { string } = {
 	"consolidated",
 	"run-hygiene",
 	"shards",
+	"shard-idle",
 }
 
 local modules = {}

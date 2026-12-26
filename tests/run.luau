@@ -71,6 +71,7 @@ if jobs > 1 then
 		jobs = jobs,
 		timingsFile = timingsFile,
 		writeTimings = subset == nil or subset == "",
+		maxSeconds = 1800,
 		commandFor = function(name: string): shard.CommandSpec
 			return {
 				program = runtime.executable,

@@ -71,9 +71,9 @@ return function(report: Report)
 		local res = shard.run({ modules = { "steady" }, jobs = 1, timeout = 0.8, commandFor = spec, onOutput = function() end })
 		local took = runtime.now() - started
 		report(
-			res.ok and res.passed == 1 and res.failures == 0 and took >= 2,
+			res.ok and res.passed == 8 and res.failures == 0 and took >= 2,
 			"a module that keeps printing passes even when it runs well past the timeout",
-			`ok={tostring(res.ok)}; failures={res.failures}; took={string.format("%.1f", took)}s; failed={table.concat(res.failedChecks, " | ")}`
+			`ok={tostring(res.ok)}; passed={res.passed}; failures={res.failures}; took={string.format("%.1f", took)}s; failed={table.concat(res.failedChecks, " | ")}`
 		)
 	end
 

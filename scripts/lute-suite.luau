@@ -40,6 +40,7 @@ if jobs > 1 then
 		jobs = jobs,
 		timingsFile = "scratch/test-timings-lute.json",
 		writeTimings = subset == nil or subset == "",
+		maxSeconds = 1800,
 		quietPasses = true,
 		commandFor = function(name: string): shard.CommandSpec
 			return {
