@@ -149,6 +149,14 @@ local function read(line: string): { Event }
 	local found: { Event } = {}
 	if e.type == "system" and e.subtype == "init" then
 		table.insert(found, { kind = "init", init = initOf(e) } :: Event)
+		-- Claude Code keeps a session's background task output under the system
+		-- temporary folder, in claude/<working folder as a slug>/<session id>/;
+		-- that folder is the session's own, as its workspace is.
+		if typeof(e.session_id) == "string" and string.match(e.session_id, "^[%w%-]+$") and typeof(e.cwd) == "string" and e.cwd ~= "" then
+			local slug = string.gsub(e.cwd, "[^%w%-]", "-")
+			local temp = string.gsub(runtime.tempDir(), "\\", "/")
+			table.insert(found, { kind = "scratch", path = `{temp}/claude/{slug}/{e.session_id}` } :: Event)
+		end
 	elseif e.type == "assistant" and typeof(e.message) == "table" and typeof(e.message.content) == "table" then
 		for _, block in e.message.content do
 			if block.type == "tool_use" then

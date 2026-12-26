@@ -190,6 +190,26 @@ return function(report: Report)
 
 	local readerCmd = claude.reader :: { string }
 
+	-- A session's background task folder is reported as its own scratch folder.
+	do
+		local lines = {
+			'{"type":"system","subtype":"init","cwd":"C:\\\\w\\\\implement-1","session_id":"e1411b60-5285","model":"m","tools":[]}',
+		}
+		local events, err = readAll(readerCmd, lines)
+		local scratch: string? = nil
+		for _, event in events or {} do
+			if event.kind == "scratch" then
+				scratch = event.path
+			end
+		end
+		local temp = string.gsub(runtime.tempDir(), "\\", "/")
+		report(
+			err == nil and scratch == `{temp}/claude/C--w-implement-1/e1411b60-5285`,
+			"the Claude Code reader reports the session's background task folder as its scratch",
+			tostring(scratch) .. " " .. tostring(err)
+		)
+	end
+
 	-- Full session stream: init, calls, paths, MCP servers, tool results, text, and spend.
 	do
 		local lines = {
