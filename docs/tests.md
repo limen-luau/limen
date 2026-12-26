@@ -94,12 +94,21 @@ list of module names restricts which registered modules the test runners
 execute; partial runs filtered by `LIMEN_TEST_MODULES` do not overwrite saved
 timings.
 
-Sharded workers enforce a 240-second timeout by default, terminating stalled
-children and failing the run while naming the affected module. Strict
-completion accounting records spawn errors, worker exceptions, timeouts,
-missing terminal status lines, inconsistent exit codes, and any listed module
-that failed to run as explicit named failures so crashed, hung, or dropped
-workers cannot silently bypass test coverage.
+Each sharded worker watches its child on a background loop for two kinds of
+timeout, polled on a short fixed interval. A silence window, 240 seconds by
+default, resets whenever the child writes a line to either standard output or
+standard error; once a child goes quiet that long, the run fails and names the
+affected module as having produced no output. `tests/run` and the
+Lune-hosted Lute suite wrapper also give each child a 1800-second ceiling on
+its total running time, independent of how much it prints, and fail the run
+under a separate label naming that ceiling once a child runs that long
+overall. Because both checks are polled rather than fired the instant a
+threshold is crossed, the actual stop can lag the configured limit by a small
+fraction of a second. Strict completion accounting records spawn errors,
+worker exceptions, either kind of timeout, missing terminal status lines,
+inconsistent exit codes, and any listed module that failed to run as explicit
+named failures so crashed, hung, or dropped workers cannot silently bypass
+test coverage.
 
 ## Self-contained fixtures and runtime efficiency
 
@@ -210,7 +219,7 @@ model, or binary location.
 
 | Runner / Interface | Signature or flags | Default |
 | :--- | :--- | :--- |
-| `--jobs` | `--jobs <n>` or `--jobs=<n>` on `tests/run` and the Lute suite wrapper accepting a positive integer worker limit; invalid values or `--jobs` greater than `1` directly under Lute exit with status `2`. Sharded workers time out after 240 seconds by default | `1` (serial in-process execution) |
+| `--jobs` | `--jobs <n>` or `--jobs=<n>` on `tests/run` and the Lute suite wrapper accepting a positive integer worker limit; invalid values or `--jobs` greater than `1` directly under Lute exit with status `2`. Sharded workers go idle after 240 seconds of silence by default, and `tests/run` and the Lute suite wrapper also stop a child after 1800 seconds total regardless of output | `1` (serial in-process execution) |
 | `LIMEN_TEST_MODULES` | Environment variable holding a comma-separated list of test module names to restrict which modules the test runners execute; filtered partial runs do not overwrite saved timings | Unset (all registered core and pack test modules run) |
 | `LIMEN_TEST_SKIP_HOME_REDIRECT` | Environment variable set to `1` to suppress temporary home redirection when testing enforcement of the home isolation preflight check | Unset (temporary home redirection is active) |
 | `tests/only` | `only <name>` accepting a core test module name, an installed pack identifier, or explicit `pack:<name>` | None |
