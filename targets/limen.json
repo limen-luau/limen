@@ -4,7 +4,10 @@
 	"pack": "limen@0.2.0",
 	"sources": { "planning": "../../limen-packs/planning/planning" },
 	"seats": { "planning": { "version": "0.4.1", "settings": {} } },
-	"setup": [{ "cwd": ".", "run": ["rokit", "install"] }],
+	"setup": [
+		{ "cwd": ".", "run": ["rokit", "install"] },
+		{ "cwd": ".", "run": ["lune", "run", "scripts/install-packages.luau"], "paths": ["pesde.toml", "pesde.lock"] }
+	],
 	"checks": [
 		{ "id": "analyze", "cwd": ".", "run": ["lune", "run", "scripts/analyze"] },
 		{ "id": "check-imports", "cwd": ".", "run": ["lune", "run", "scripts/check-imports"] },
